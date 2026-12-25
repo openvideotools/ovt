@@ -24,6 +24,13 @@ FocusScope {
     property string panelId: "hex"
     readonly property alias hex: hex
     readonly property alias table: table
+    // What the test IPC reads (§14.10.3 script 1): the highlighted field and the file bytes of the rows in view.
+    readonly property var highlightedBitSpan: hex.highlightedBitSpan
+    readonly property real firstVisibleOffset: table.rows > 0 ? hex.offsetOfRow(Math.max(0, table.topRow)) : -1
+    readonly property real lastVisibleOffset: table.rows > 0
+                                              ? Math.min(hex.fileSize - 1,
+                                                         hex.offsetOfRow(Math.max(0, table.bottomRow)) + 15)
+                                              : -1
 
     objectName: "hexPanel"
     implicitHeight: 300

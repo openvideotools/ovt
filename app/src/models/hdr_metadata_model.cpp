@@ -348,6 +348,16 @@ QString HdrMetadataModel::provenance(const HdrSignalInfo& signal) {
   return QStringLiteral("container ") + s;  // colr, mdcv, clli, dvcC, dvvC, av1C, vpcC
 }
 
+QString HdrMetadataModel::mdcv_from_box() const {
+  const HdrSignalInfo* s = first_present({"mdcv"});
+  return s != nullptr ? s->summary : QString();
+}
+
+QString HdrMetadataModel::mdcv_from_sei() const {
+  const HdrSignalInfo* s = first_present({"sei_137", "obu_metadata_2"});
+  return s != nullptr ? s->summary : QString();
+}
+
 const HdrSignalInfo* HdrMetadataModel::first_present(std::initializer_list<const char*> sources) const {
   for (const char* source : sources) {
     for (const HdrSignalInfo& s : input_.signal_list) {

@@ -73,3 +73,54 @@ local build's options (render and plugins off, Qt without Qt Graphs):
 
 The two new files add about 4.1 s to `ovt_tests_app_qml` on this machine (debug build), which runs on Linux and in
 the macOS PR lane.
+
+## Part b: interaction scripts 1, 2 and 5 (AT3)
+
+Each script runs twice, once on a small file in the tree and once on the corpus file §14.10.3 names. The in-tree
+case is in the PR lane (`gui_<script>_pytest`, labels `fast;gui`) and fails if it skips while the test IPC is built
+in. The corpus case (`gui_<script>_corpus_pytest`, labels `gui;needs-corpus`) shows as Skipped, naming the corpus id,
+when the file is not in `OVT_CORPORA_DIR`. Both cases make the same assertions, and every expected value is read from
+the file under test by a reader in `app/tests/scripts/wi1576_support.py`, not written into the script.
+
+| Script | In-tree file | Corpus file (§14.10.3) | What is asserted |
+|---|---|---|---|
+| 1 `test_open_click_field_hex.py` | `core/tests/data/h265/hevc.265` | `jctvc_AMP_A_Samsung_7` (fast set, gui job) | the Hex panel's highlighted bit span of `units[1]/…/pic_width_in_luma_samples` equals the span read from the SPS (and, for the corpus file, the `trace_headers` golden span), and its bytes are in view |
+| 2 `test_timeline_scrub.py` | `core/tests/data/av1/hidden_altref_64x48.ivf` | `syn_av1_hidden_altref_showexisting` (nightly oracle image only) | a click on the timeline at decode index 37 selects the decode and display index read from the frame headers; the hidden-frame count equals the file's |
+| 5 `test_hdr_panel.py` | `core/tests/data/hdr/hdr10_boxes.mp4` | `syn_h265_main10_pq_hdr` (nightly oracle image only) | MaxCLL equals the file's; the mastering display from the `mdcv` box is shown and equals the one from SEI 137 |
+
+What the small files cover and what they do not (deviation logged on #1535):
+
+- `hevc.265` has `sps_max_sub_layers_minus1 = 0`, so the field sits at bit 124 and spans 3 bytes; the AMP_A
+  stream has one more sub-layer and puts it at bit 140. Both go through the same lookup; only the corpus file
+  checks against a recorded `trace_headers` golden.
+- `hidden_altref_64x48.ivf` (libaom 3.8.2, recipe in `make_av1_fixtures.sh`) has 60 frame headers, 12 hidden
+  alt-ref frames and 10 `show_existing_frame` headers; display 37 is decode 48. `test_index_av1_index.cpp` asserts
+  this from the file. The test IPC clicks the timeline by decode index, so the script clicks decode 37 (display 30
+  here, because 7 hidden frames come before it). The spec fixture's golden lists only 7 frames, so on that file the
+  script clicks its last frame.
+- `hdr10_boxes.mp4` is `hdr_pq.mp4` with `mdcv` and `clli` boxes added by `add_hdr_boxes.py`; it carries the SEI
+  too, so the box/SEI comparison has both sides. It is 1 frame of 64x64; it does not exercise HDR10+ or a 10-bit
+  picture.
+- The spec fixtures for scripts 2 and 5 are made only by the nightly oracle image, and the nightly lane has no GUI
+  build, so their run is owed on the Mac Mini (run file `/mnt/project-files/wi-1.576/partb-mini-run.md`). Part b
+  is not Done until that record is added here.
+
+Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-25):
+
+```
+$ python3 -m pytest -q -rs -s -p no:cacheprovider app/tests/scripts/test_open_click_field_hex.py \
+    app/tests/scripts/test_timeline_scrub.py app/tests/scripts/test_hdr_panel.py \
+    --ovt-studio build/linux-x64-debug/app/ovt-studio
+hevc.265: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 13, 'bitOffset': 124, 'firstByte': 50, 'lastByte': 52, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=124, bit_length=13, value=64), bytes 50..52
+hidden_altref_64x48.ivf: click 37 -> decode 37, display 30, hidden 12; expected Av1Frame(decode_index=37, shown=True, show_existing=False, display_index=30), hidden 12
+hdr10_boxes.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
+SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file jctvc_AMP_A_Samsung_7 not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file syn_av1_hidden_altref_showexisting not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file syn_h265_main10_pq_hdr not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+3 passed, 3 skipped in 3.32s
+```
+
+The corpus cases skip here because itu.int is blocked in this container; in the gui job the fast set brings
+`jctvc_AMP_A_Samsung_7`. Also run here: `ovt_tests_index_builder "index_av1_hidden_altref_64x48*"` (99 assertions
+pass), `ovt_tests_app_models "[hdr],[hex],[syntax]"` (the new cases pass) and `ovt_tests_app_qml` (301 passed, 0
+failed).

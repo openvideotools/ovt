@@ -772,6 +772,8 @@ void HexModel::recompute_highlight() {
       next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
       next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
       next.name = selection_->field_path();
+      next.unit = unit_index;
+      next.bits = bits;
     } else if (selection_->is_container_field()) {
       // A box field (§11.4.1 Container fields, FR-GUI-015): the bits count from bit 0 of the file, no EPBs.
       const std::uint64_t last_bit = bits.bit_offset + bits.bit_length - 1;
@@ -782,6 +784,7 @@ void HexModel::recompute_highlight() {
       next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
       next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
       next.name = selection_->field_path();
+      next.bits = bits;
     } else if (selection_->byte_length() > 0) {
       next.active = true;
       next.first = static_cast<std::uint64_t>(selection_->byte_offset());
@@ -793,6 +796,19 @@ void HexModel::recompute_highlight() {
     Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1), {HighlightRole, SelectedRole});
   }
   Q_EMIT highlightChanged();
+}
+
+QVariantMap HexModel::highlighted_bit_span() const {
+  QVariantMap out;
+  if (!highlight_.active || !highlight_.is_field) {
+    return out;
+  }
+  out.insert(QStringLiteral("unit"), highlight_.unit);
+  out.insert(QStringLiteral("bitOffset"), static_cast<qulonglong>(highlight_.bits.bit_offset));
+  out.insert(QStringLiteral("bitLength"), static_cast<qulonglong>(highlight_.bits.bit_length));
+  out.insert(QStringLiteral("firstByte"), static_cast<qulonglong>(highlight_.first));
+  out.insert(QStringLiteral("lastByte"), static_cast<qulonglong>(highlight_.last));
+  return out;
 }
 
 QVariantList HexModel::ribbon() const {

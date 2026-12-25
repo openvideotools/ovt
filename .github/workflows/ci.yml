@@ -535,6 +535,9 @@ jobs:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           qt: "true"
+          # WI-1.576 scripts 1, 2 and 5 also run on the corpus files §14.10.3 names (gui_*_corpus_pytest): the fast set
+          # holds jctvc_AMP_A_Samsung_7; the syn_* files are made only by the nightly oracle image and skip here.
+          corpora: fast
 
       # OVT_ENABLE_TEST_IPC is OFF in every preset (the release bundles never contain the test IPC); this job turns it on.
       - name: Configure
