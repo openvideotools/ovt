@@ -25,8 +25,8 @@ set -euo pipefail
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="200 300 500 1000"
-nofix_delays="300 500"
+delays="200 300 500 700 1000"
+nofix_delays="1000 1500"
 out=""
 
 while [ $# -gt 0 ]; do
