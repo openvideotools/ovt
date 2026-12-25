@@ -349,18 +349,24 @@ namespace {
 // The hidden dump metric: writes the linear-light planes it receives as <dir>/{ref,dist}_<k>.f32.
 std::string g_dump_dir;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): set by the hidden test only
 
+std::vector<uint8_t> make_dump_descriptor() {
+  flatbuffers::FlatBufferBuilder fbb(256);
+  const auto id = fbb.CreateString("test_dump_linear");
+  ovt::fb::MetricDescriptorBuilder d(fbb);
+  d.add_id(id);
+  d.add_kind(ovt::fb::MetricKind::FullReference);
+  d.add_domain(ovt::fb::WorkingDomain::LinearLight);
+  fbb.Finish(d.Finish());
+  return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+}
+
 ovt_Buffer dump_descriptor() noexcept {
-  static const std::vector<uint8_t> bytes = [] {
-    flatbuffers::FlatBufferBuilder fbb(256);
-    const auto id = fbb.CreateString("test_dump_linear");
-    ovt::fb::MetricDescriptorBuilder d(fbb);
-    d.add_id(id);
-    d.add_kind(ovt::fb::MetricKind::FullReference);
-    d.add_domain(ovt::fb::WorkingDomain::LinearLight);
-    fbb.Finish(d.Finish());
-    return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
-  }();
-  return ovt_Buffer{bytes.data(), bytes.size()};
+  try {
+    static const std::vector<uint8_t> bytes = make_dump_descriptor();
+    return ovt_Buffer{bytes.data(), bytes.size()};
+  } catch (...) {
+    return ovt_Buffer{nullptr, 0};
+  }
 }
 ovt_status dump_create(const char* /*options*/, ovt_Metric** out) noexcept {
   *out = reinterpret_cast<ovt_Metric*>(&g_dump_dir);
