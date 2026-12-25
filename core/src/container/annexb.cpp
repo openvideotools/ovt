@@ -217,8 +217,8 @@ fb::Codec annexb_stream_codec(const io::RandomAccessFile& file) {
   if (guess == AnnexBCodec::H265) {
     return fb::Codec::H265;
   }
-  constexpr uint64_t kWindow = uint64_t{64} << 10U;  // parameter sets are looked for in the first 64 KiB
-  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kWindow)));
+  constexpr uint64_t kCodecWindow = uint64_t{64} << 10U;  // parameter sets are looked for in the first 64 KiB
+  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kCodecWindow)));
   fb::Codec codec = fb::Codec::Unknown;
   annexb_split(head.bytes, 0, [&](const NalSpan& nal) {
     if (codec != fb::Codec::Unknown || nal.file_span.length < 2) {
