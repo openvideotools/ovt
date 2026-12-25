@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "models/diagnostics_model.h"
+#include "models/edit_list_model.h"
 #include "models/encryption_model.h"
 #include "models/field_table_model.h"
 #include "models/fragment_model.h"
@@ -63,6 +64,8 @@ class ContainerSource {
   [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
   // The SampleTable FlatBuffer of one track, every sample (ovt_container_sample_table); empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> samples(int /*track_index*/) { return {}; }
+  // The EditList FlatBuffer of one track (ovt_container_edit_list); empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> edit_list(int /*track_index*/) { return {}; }
   // The EncryptionInfo FlatBuffer of one track, track-level summary only (ovt_container_encryption).
   [[nodiscard]] virtual std::vector<std::uint8_t> encryption(int /*track_index*/) { return {}; }
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata).
@@ -77,17 +80,23 @@ class ContainerSource {
   virtual ovt_status expand_all() { return OVT_E_UNSUPPORTED; }
 };
 
-// The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
-// the buffer ovt_container_tree returns lives only until an expand and the next tree read, so every tree copy and every
-// expand takes the exclusive lock; the Hex panel's byte reads share it. invalidate() (the session closing) leaves an
-// object that reads nothing, so a holder (a job, the Hex model) never touches a closed container.
+// The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). Concurrent calls on one container handle
+// are undefined except the byte service among themselves, and the buffer ovt_container_tree returns lives only until an
+// expand and the next tree read, so every container call takes the exclusive lock (the byte service shares it). With
+// the session's ovt_File, the Hex panel's byte reads go to ovt_file_read instead, which rule 4 allows concurrently on
+// that other handle (ovt/io.h: "Thread-safe: may be called concurrently on the same handle"), under a lock of their
+// own: a long container call (the first sample table of a long fragmented file, #1480) never stalls the GUI thread.
+// invalidate() (the session closing) leaves an object that reads nothing, so a holder (a job, the Hex model) never
+// touches a closed container or file.
 class ContainerGuard final : public ContainerSource, public ByteSource {
  public:
-  explicit ContainerGuard(ovt_Container* container) : container_(container) {}
+  // `file` (nullable) is the ovt_File the container was opened on and must outlive the guard's last read.
+  explicit ContainerGuard(ovt_Container* container, ovt_File* file = nullptr) : container_(container), file_(file) {}
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
   [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> samples(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> edit_list(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> encryption(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> hdr(int track_index) override;
   ovt_status validate(std::vector<std::uint8_t>& out) override;
@@ -102,6 +111,8 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
  private:
   mutable std::shared_mutex mutex_;
   ovt_Container* container_;
+  mutable std::shared_mutex file_mutex_;  // byte reads through file_; exclusive only in invalidate()
+  ovt_File* file_;
 };
 
 // One verified ContainerTree buffer; `tree` points into `bytes`, so it is only ever shared, never copied.
@@ -142,6 +153,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
   Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
   Q_PROPERTY(ovt::app::SampleTableModel* samples READ samples CONSTANT)  // WI-1.460e
+  Q_PROPERTY(ovt::app::EditListModel* editList READ edit_list CONSTANT)  // WI-1.460g
   // The Encryption and HDR tabs (WI-1.460d). The HDR tab shows the HDR panel's own table for the chosen track.
   Q_PROPERTY(ovt::app::EncryptionModel* encryption READ encryption CONSTANT)
   Q_PROPERTY(ovt::app::HdrMetadataModel* hdr READ hdr CONSTANT)
@@ -196,6 +208,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
   [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
   [[nodiscard]] SampleTableModel* samples() const { return samples_; }
+  [[nodiscard]] EditListModel* edit_list() const { return edit_list_; }
   [[nodiscard]] EncryptionModel* encryption() const { return encryption_; }
   [[nodiscard]] HdrMetadataModel* hdr() const { return hdr_; }
   [[nodiscard]] int hdr_track() const { return hdr_track_; }
@@ -233,6 +246,13 @@ class ContainerTreeModel : public QAbstractItemModel {
   // A Samples row click: the sample of the selection's track becomes the selected sample (Hex, Unit list); a sample
   // of another track selects its bytes.
   Q_INVOKABLE void selectSample(int track_index, int sample_index, const QString& origin = QStringLiteral("container"));
+  // Loads the Edit list tab for track `track_index`: ovt_container_edit_list and the skip counts over the track's
+  // sample table, in one job of the session (WI-1.460g).
+  Q_INVOKABLE void loadEditList(int track_index);
+  // An Edit list row click: the segment's first sample is selected as a Samples row click would select it, when the
+  // Samples tab holds that track or it is the selection's track; an empty edit (no sample) selects nothing.
+  Q_INVOKABLE void selectEditSegment(int track_index, qlonglong first_sample,
+                                     const QString& origin = QStringLiteral("container"));
   // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
   Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
   // The Encryption and HDR tabs for track `track_index`, each in a job of the session (WI-1.460d).
@@ -322,6 +342,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   TrackTableModel* tracks_;        // child
   FragmentModel* fragments_;       // child
   SampleTableModel* samples_;      // child
+  EditListModel* edit_list_;       // child
   bool totals_requested_ = false;  // the Tracks tab's fragment totals (#1466) are asked once per source
   EncryptionModel* encryption_;    // child
   HdrMetadataModel* hdr_;          // child

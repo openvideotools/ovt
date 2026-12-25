@@ -4,7 +4,9 @@
 // `ovt analyze` (chapter 12 §12.2.8): block-level FrameAnalysis export over the analysis path (ovt/analysis.h,
 // ADR-009). WI-2.521a: the frame selectors, --order, --plugin, --fields and the --no-* switches, streamed
 // fb/json/csv/mv-csv output and the text summary. WI-2.521b: --format yuview/aom-inspect and --validate (also on a
-// stored input). --planes is WI-2.521c and --verify-with WI-2.521d; until they land their flags are unknown options.
+// stored input). WI-2.521d: --verify-with <id>, the oracle plugin's analysis handle and the ovt_verify_* handle of
+// ovt/analysis.h, whose VER-* Diagnostics join the emitted records (exit 8 on any mismatch). --planes is WI-2.521c;
+// until it lands its flag is an unknown option.
 
 #ifndef OVT_CLI_CMD_ANALYZE_H
 #define OVT_CLI_CMD_ANALYZE_H
@@ -48,6 +50,7 @@ struct AnalyzeArgs {
   std::vector<std::string> yuview_types;  // --yuview-types <list>, comma lists, repeatable; empty = all types
   std::string yuview_poc_column;          // --yuview-poc-column display_index|poc; empty = not given
   bool validate = false;                  // --validate
+  std::string verify_with;  // --verify-with <id>: the oracle plugin of chapter 07 §7.6.4 verify mode (WI-2.521d)
 };
 
 // Adds `analyze` to cli.app().

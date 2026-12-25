@@ -29,7 +29,10 @@
 #include <thread>
 #include <vector>
 
+#include "metrics/kernels/psnr_metric.h"
 #include "metrics/sidecar/sidecar_host.h"
+#include "ovt_metrics_generated.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -116,6 +119,28 @@ sc::Configure geometry(uint32_t w, uint32_t h) {
   c.height = h;
   c.fps = 24.0;
   return c;
+}
+
+// The frames of an 8-bit 4:2:0 Y4M file.
+std::vector<Pic> read_y4m(const fs::path& path) {
+  std::ifstream f(path, std::ios::binary);
+  REQUIRE(f);
+  std::string header;
+  std::getline(f, header);
+  uint32_t w = 0;
+  uint32_t h = 0;
+  REQUIRE(std::sscanf(header.c_str(), "YUV4MPEG2 W%u H%u", &w, &h) == 2);  // NOLINT(cert-err34-c)
+  std::vector<Pic> out;
+  std::string line;
+  while (std::getline(f, line)) {
+    REQUIRE(line.rfind("FRAME", 0) == 0);
+    Pic p(w, h, 0);
+    f.read(reinterpret_cast<char*>(p.bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+           static_cast<std::streamsize>(p.bytes.size()));
+    REQUIRE(f.gcount() == static_cast<std::streamsize>(p.bytes.size()));
+    out.push_back(std::move(p));
+  }
+  return out;
 }
 
 bool has_code(const sc::SidecarHost& host, const std::string& code) {
@@ -209,6 +234,18 @@ TEST_CASE("sidecar: manifests are parsed strictly and discovered in path order",
   CHECK(c.rejected[0].second.find("64 KiB") != std::string::npos);
   CHECK(c.rejected[1].second.find("not a regular file") != std::string::npos);
   fs::remove_all(root);
+}
+
+TEST_CASE("sidecar: the shipped ColorVideoVDP manifest is discovered (WI-4.305)", "[metrics][sidecar][fast]") {
+  const fs::path dir = fs::path(OVT_TEST_SOURCE_DIR) / "python" / "ovt_sidecar" / "manifests";
+  const auto d = sc::discover_manifests({dir.string()});
+  CHECK(d.rejected.empty());
+  REQUIRE(d.manifests.size() == 1);
+  const sc::Manifest& m = d.manifests[0];
+  CHECK(m.id == "cvvdp");
+  CHECK(m.exec == std::vector<std::string>{"python3", "-m", "ovt_sidecar.cvvdp"});
+  CHECK(m.env == std::vector<std::pair<std::string, std::string>>{{"PYTORCH_ENABLE_MPS_FALLBACK", "1"}});
+  CHECK(m.handshake_timeout_s == 120.0);
 }
 
 TEST_CASE("sidecar: the child environment is restricted", "[metrics][sidecar][fast]") {
@@ -445,6 +482,49 @@ TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths",
   fs::remove_all(dir);
 }
 
+// WI-4.304 acceptance test 1.
+TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair",
+          "[metrics][sidecar][golden][needs-corpus][fast]") {
+  const auto ref = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc00_576x324"));
+  const auto dist = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc01_576x324"));
+  REQUIRE(ref.size() == dist.size());
+  auto started = sc::SidecarHost::start(fake("mse"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(ref[0].w, ref[0].h)));
+
+  const ovt_MetricApi* psnr = ovt::metrics::psnr_metric_api();
+  ovt_Metric* inst = nullptr;
+  REQUIRE(psnr->create("{}", &inst) == OVT_OK);
+  const std::unique_ptr<ovt_Metric, void (*)(ovt_Metric*)> guard(inst, psnr->destroy);
+  std::vector<double> expected;
+  std::vector<sc::FrameResult> got;
+  for (size_t i = 0; i < ref.size(); ++i) {
+    const auto r = ref[i].planes();
+    const auto d = dist[i].planes();
+    const ovt_FrameId id{static_cast<int32_t>(i), static_cast<int32_t>(i)};
+    ovt_Buffer out{};
+    REQUIRE(psnr->score(inst, &r, &d, id, &out) == OVT_OK);
+    expected.push_back(flatbuffers::GetRoot<ovt::fb::FrameScore>(out.data)->values()->Get(5));  // mse_y
+    auto done = host.submit(&r, d, id);
+    INFO(done.message());
+    REQUIRE(done);
+    got.insert(got.end(), done.value().begin(), done.value().end());
+  }
+  auto fin = host.finish();
+  REQUIRE(fin);
+  got.insert(got.end(), fin.value().frames.begin(), fin.value().frames.end());
+  CHECK_FALSE(fin.value().sequence);
+  REQUIRE(got.size() == expected.size());
+  for (size_t i = 0; i < got.size(); ++i) {
+    CAPTURE(i);
+    CHECK(got[i].id.decode_index == static_cast<int32_t>(i));
+    REQUIRE(got[i].values.size() == 1);
+    CHECK(std::fabs(got[i].values[0] - expected[i]) <= 1e-9 * std::max(1.0, expected[i]));
+  }
+  CHECK(host.diagnostics().empty());
+}
+
 // WI-4.304 acceptance test 2.
 TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is killed and leaves no shm",
           "[metrics][sidecar][fast]") {
@@ -642,4 +722,18 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
   CHECK(r.message() == "VQ-SIDE-0001 sidecar fake_mse: no configure reply within 0.3 s");
   CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
   CHECK_FALSE(host.running());
+}
+
+TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fast]") {
+  auto started = sc::SidecarHost::start(fake("map"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  const auto fin = one_frame(host);
+  REQUIRE(fin);
+  REQUIRE(fin.value().frames.size() == 1);
+  const auto& map = fin.value().frames[0].map_values;
+  REQUIRE(map.size() == 8);  // (64 / 16) × (32 / 16) blocks
+  for (const float v : map) {
+    CHECK(v == 1.5F);
+  }
 }

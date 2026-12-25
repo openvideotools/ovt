@@ -38,23 +38,27 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "color_override.h"
 #include "native_surface_host.h"
 #include "picture_frame.h"
 #include "picture_overlays.h"
+#include "render_error.h"
 
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;      // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
-                        // first frame
-  QString error;        // VideoSurface::last_error() or the renderer's own reason; "" when none
-  bool native = false;  // the surface presents to the NativeSurfaceHost's target (WI-1.463)
-  QString encoding;     // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
+  QString interop;          // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
+                            // first frame
+  QString error;            // VideoSurface::last_error() or the renderer's own reason; "" when none
+  bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
+  bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
+  QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
   std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
   int native_frames = 0;            // NATIVE renders (presents) since the surface was created
   int surface_resizes = 0;          // VideoSurface::resize() calls since the surface was created
@@ -136,6 +140,14 @@ class PictureHost : public QQuickRhiItem {
   // Renderer state for the status strip and the tests.
   Q_PROPERTY(QString interop READ interop NOTIFY statsChanged)
   Q_PROPERTY(QString lastError READ last_error NOTIFY statsChanged)
+  // Where the panel shows `lastError` (render_error.h, #1501): `errorState` replaces the picture (nothing can be
+  // drawn); `renderError` is the one-line badge beside a picture that still renders. Either way the code, message and
+  // severity make the Diagnostics entry.
+  Q_PROPERTY(QString errorState READ error_state NOTIFY statsChanged)
+  Q_PROPERTY(QString renderError READ render_error NOTIFY statsChanged)
+  Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
+  Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
+  Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
@@ -259,6 +271,19 @@ class PictureHost : public QQuickRhiItem {
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
+  [[nodiscard]] QString error_state() const { return render_error_view(stats_.error, stats_.no_picture).state; }
+  [[nodiscard]] QString render_error() const { return render_error_view(stats_.error, stats_.no_picture).badge; }
+  [[nodiscard]] QString render_error_code() const { return render_error_view(stats_.error, stats_.no_picture).code; }
+  [[nodiscard]] QString render_error_message() const {
+    return render_error_view(stats_.error, stats_.no_picture).message;
+  }
+  [[nodiscard]] int render_error_severity() const {
+    return render_error_view(stats_.error, stats_.no_picture).severity;
+  }
+  // Test seam (#1501): replaces the renderer's error and no-picture flag in every later report, and gives the host a
+  // 16 x 16 all-zero picture when it has none, so a QML test can drive the panel's error display without a failing GPU.
+  // An empty `error` with `noPicture` false ends the override.
+  Q_INVOKABLE void setRendererStateForTest(const QString& error, bool noPicture);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
@@ -270,7 +295,7 @@ class PictureHost : public QQuickRhiItem {
   void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
-  void report_stats(const PictureHostStats& stats);
+  void report_stats(const PictureHostStats& reported);
   // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
@@ -339,7 +364,9 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
-  std::vector<PngExportRequest> png_exports_;  // requested, not yet taken by the renderer
+  PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
+  std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
+  std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
   quint64 next_png_export_ = 0;
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;

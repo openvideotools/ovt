@@ -10,7 +10,7 @@
 # (picture_export.cpp), the PGM / one-frame Y4M writer over the io module's Y4M builder.
 
 include("${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/playback_sources.cmake")
-target_sources(ovt_core_objects PRIVATE picture_export.cpp picture_hash.cpp playback_host.cpp
+target_sources(ovt_core_objects PRIVATE picture_export.cpp picture_hash.cpp playback_host.cpp unsupported_tools.cpp
                                         ${OVT_FFMPEG_PLAYBACK_SOURCES})
 set_source_files_properties(
   ${OVT_FFMPEG_PLAYBACK_SOURCES} TARGET_DIRECTORY ovt_core_objects

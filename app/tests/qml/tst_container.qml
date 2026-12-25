@@ -109,7 +109,7 @@ TestCase {
         mouseClick(panel.tracksTab.table.itemAtCell(Qt.point(0, 0)))
         compare(panel.boxes.currentPath, "moov/trak")
         // This file is not fragmented: the Fragments tab says so.
-        panel.tabs.currentIndex = 3
+        panel.tabs.currentIndex = 4
         verify(panel.fragmentsTab.visible)
         tryVerify(() => !panel.boxes.fragments.loading)
         compare(panel.fragmentsTab.table.rows, 0)
@@ -133,15 +133,41 @@ TestCase {
         panel.tabs.currentIndex = 0
     }
 
+    // WI-1.460g: the Edit list tab. The test file has no elst, so the one row is the implicit edit over all 10 samples
+    // and the summary says so; a row click selects the segment's first sample.
+    function test_3c_edit_list_tab() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 2  // the Samples tab loads track 0, so the row click below selects bytes
+        tryVerify(() => panel.boxes.samples.track === 0 && !panel.boxes.samples.loading)
+        panel.tabs.currentIndex = 3
+        verify(panel.editListTab.visible)
+        tryVerify(() => panel.boxes.editList.track === 0 && !panel.boxes.editList.loading)
+        verify(!panel.boxes.editList.present)
+        waitForRendering(panel.editListTab.table)
+        compare(panel.editListTab.table.rows, 1)
+        compare(panel.editListTab.table.itemAtCell(Qt.point(1, 0)).display, "normal (implicit)")
+        compare(panel.editListTab.table.itemAtCell(Qt.point(6, 0)).display.replace(/\u2009/g, ""), "0 – 9")
+        const summary = findByObjectName(panel, "containerEditListSummary")
+        verify(summary.visible)
+        verify(summary.text.startsWith("No elst"))
+        verify(!findByObjectName(panel, "containerEditListEmpty").visible)
+        const cell = panel.editListTab.table.itemAtCell(Qt.point(0, 0))
+        compare(cell.firstSample, 0)
+        mouseClick(cell)
+        compare(Selection.byteOffset, panel.boxes.samples.data(panel.boxes.samples.index(0, 0), SampleTableModel.OffsetRole))
+        verify(Selection.byteLength > 0)
+        panel.tabs.currentIndex = 0
+    }
+
     // WI-1.460d: the Encryption and HDR tabs load for the chosen track, and the search field finds a box.
     function test_4_encryption_hdr_tabs_and_search() {
         tryCompare(panel.boxes, "state", "ready")
-        panel.tabs.currentIndex = 4
+        panel.tabs.currentIndex = 5
         verify(panel.encryptionTab.visible)
         tryVerify(() => panel.boxes.encryption.track === 0 && !panel.boxes.encryption.loading)
         verify(!panel.boxes.encryption.encrypted)  // h264.mp4 is clear
         compare(panel.encryptionTab.list.count, 0)
-        panel.tabs.currentIndex = 5
+        panel.tabs.currentIndex = 6
         verify(panel.hdrTab.visible)
         tryVerify(() => panel.boxes.hdrTrack === 0 && !panel.boxes.hdrLoading)
         panel.tabs.currentIndex = 0

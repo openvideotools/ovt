@@ -57,3 +57,15 @@ def test_flag_is_a_usage_error() -> None:
     assert (
         subprocess.run([sys.executable, "-I", str(TOOL), "--bogus"], capture_output=True, check=False).returncode == 2
     )
+
+
+def test_only_the_sidecar_shared_memory_module_is_exempt(tmp_path: Path) -> None:
+    # #1518: the exemption is one exact repository path; the same file name elsewhere, or a sibling, is still found.
+    pkg = tmp_path / "python" / "ovt_sidecar" / "ovt_sidecar"
+    pkg.mkdir(parents=True)
+    (pkg / "_shm.py").write_text("import mmap\n", encoding="utf-8")
+    (pkg / "__init__.py").write_text("import mmap\n", encoding="utf-8")
+    out = run(tmp_path)
+    assert out.returncode == 1 and "_shm.py:1" in out.stdout and "__init__.py:1" in out.stdout
+    exempt = (REPO / "python/ovt_sidecar/ovt_sidecar/_shm.py").read_text(encoding="utf-8")
+    assert "shm_open" in exempt and "open(" not in exempt.replace("shm_open(", "")  # maps shared memory, opens no file

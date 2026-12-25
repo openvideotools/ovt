@@ -14,6 +14,10 @@
 //    "<decode_index>/<stage>/<plane>" (chapter 6 §6.6.2); OVT_MOCK_BAD_BLOB_ID emits "<stage>-<plane>" instead.
 //    The environment variable OVT_MOCK_PLANE_SIZE=<width>x<height> (WI-2.523, read at every pull) replaces the luma
 //    size, so a test can make the mock emit 4K planes over a tiny stream for the memory-budget checks.
+//    OVT_MOCK_FLIP=<plugin id>:<decode_index>:<plane>:<x>:<y> (WI-2.521d, read at every pull) xors 0x10 into that
+//    sample of the Reconstruction plane when <plugin id> is this variant's id (<decode_index> "*" = every frame): the
+//    WI-4.106 "one flipped sample" hook for the verify-mode acceptance tests (chapter 12 WI-2.521d AT6), so two
+//    variants can disagree on one sample.
 //  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
 //    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
 //    registry's "table ignored, plugin kept" test.
@@ -22,6 +26,7 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -30,7 +35,9 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -154,11 +161,52 @@ LumaSize luma_size(uint32_t cells_w, uint32_t cells_h) {
   return LumaSize{cells_w * 4, cells_h * 4};
 }
 
+// $OVT_MOCK_FLIP for this variant: the Reconstruction sample to xor with 0x10, or nullopt (WI-2.521d test hook).
+struct Flip {
+  int32_t decode_index = -1;
+  uint32_t plane = 0;
+  uint32_t x = 0;
+  uint32_t y = 0;
+};
+std::optional<Flip> flip_sample() {
+  const char* text = std::getenv("OVT_MOCK_FLIP");  // NOLINT(concurrency-mt-unsafe): tests set it before the call
+  if (text == nullptr) {
+    return std::nullopt;
+  }
+  const std::string_view spec(text);
+  const std::size_t colon = spec.find(':');
+  if (colon == std::string_view::npos || spec.substr(0, colon) != OVT_MOCK_ID) {
+    return std::nullopt;
+  }
+  std::array<unsigned long, 4> v{};  // NOLINT(google-runtime-int): strtoul's type
+  const char* p = text + colon + 1;  // NOLINT(*-pro-bounds-pointer-arithmetic): past the id
+  bool every_frame = false;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    char* end = nullptr;
+    if (i == 0 && *p == '*') {
+      every_frame = true;
+      end = const_cast<char*>(p) + 1;  // NOLINT(*-const-cast,*-pro-bounds-pointer-arithmetic): strtoul's contract
+    } else {
+      v.at(i) = std::strtoul(p, &end, 10);
+    }
+    if (end == p || (i + 1 < v.size() ? *end != ':' : *end != '\0')) {
+      return std::nullopt;
+    }
+    p = end + 1;  // NOLINT(*-pro-bounds-pointer-arithmetic): past ':'
+  }
+  if (v[0] > static_cast<unsigned long>(INT32_MAX) || v[1] > 2) {  // NOLINT(google-runtime-int)
+    return std::nullopt;
+  }
+  return Flip{every_frame ? -1 : static_cast<int32_t>(v[0]), static_cast<uint32_t>(v[1]), static_cast<uint32_t>(v[2]),
+              static_cast<uint32_t>(v[3])};
+}
+
 // Appends the PlaneRefs of the requested stages to `refs` and their sample rows to `out.planes`.
 void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::Frame& f, uint32_t cells_w,
                 uint32_t cells_h, uint32_t stages, ovt_AnalysisDecoder::Out& out,
                 std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>>& refs) {
   const LumaSize luma = luma_size(cells_w, cells_h);
+  const std::optional<Flip> flip = flip_sample();
   for (uint32_t stage = 0; stage < 2; ++stage) {
     if ((stages & (1U << stage)) == 0) {
       continue;
@@ -175,6 +223,10 @@ void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::
         for (uint32_t x = 0; x < w; ++x) {
           row[x] = static_cast<uint8_t>((x + base) & 0xFFU);  // NOLINT(*-pro-bounds-pointer-arithmetic)
         }
+      }
+      if (flip && stage == 0 && (flip->decode_index < 0 || flip->decode_index == f.decode_index) &&
+          flip->plane == plane && flip->x < w && flip->y < h) {
+        rows[static_cast<std::size_t>(flip->y) * stride + flip->x] ^= 0x10U;
       }
 #ifdef OVT_MOCK_BAD_BLOB_ID
       const std::string id = std::string(kStageNames[stage]) + "-" + kPlaneNames[plane];
