@@ -13,8 +13,16 @@
 #include "metrics/vmaf/vmaf_host.h"
 
 #include <dlfcn.h>
+#if !defined(__ANDROID__)  // WI-4.304c: sidecars as metric ids; Android builds no sidecar host (§9.7)
+#define OVT_METRICS_SIDECARS 1
+#include "metrics/sidecar/sidecar_metric.h"
+#endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -168,6 +176,25 @@ bool descriptor_dumps_as_json(const ovt::fb::MetricDescriptor& d) noexcept {
   }
 }
 
+#if defined(OVT_METRICS_SIDECARS)
+// <prefix>/share/ovt/sidecars next to the running executable's <prefix>/bin (§9.7.1); "" when unknown.
+std::string default_sidecar_share_dir() {
+  std::filesystem::path exe;
+#if defined(__APPLE__)
+  std::array<char, 4096> buf{};
+  auto size = static_cast<uint32_t>(buf.size());
+  if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+    exe = buf.data();
+  }
+#else
+  std::error_code ec;
+  exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+#endif
+  return exe.has_parent_path() ? (exe.parent_path() / ".." / "share" / "ovt" / "sidecars").lexically_normal().string()
+                               : std::string();
+}
+#endif
+
 }  // namespace
 
 const ovt::fb::MetricDescriptor* MetricPlugin::descriptor() const noexcept {
@@ -263,6 +290,13 @@ ovt_status PluginRegistry::register_builtin(const ovt_MetricApi* api, std::strin
   return register_locked(api, std::string(), std::move(origin), nullptr, nullptr);
 }
 
+void PluginRegistry::set_sidecar_dirs(std::optional<std::string> ovt_sidecar_path,
+                                      std::optional<std::string> share_dir) {
+  const std::lock_guard lock(mutex_);
+  sidecar_path_ = std::move(ovt_sidecar_path);
+  sidecar_share_dir_ = std::move(share_dir);
+}
+
 ovt_status PluginRegistry::add_search_path(std::string dir) {
   if (dir.empty()) {
     return OVT_E_INVALID_ARG;
@@ -316,7 +350,97 @@ ovt_status PluginRegistry::scan() {
       }
     }
   }
+  scan_sidecars_locked();
   return OVT_OK;
+}
+
+// SPEC-ASSUMPTION(#1586): manifests in search path order, then file name; invalid manifests, duplicate ids and ids
+// already registered are rejected first and take no slot; the rest take slots in that order until none is left.
+// SPEC-ASSUMPTION(#1585): a sidecar is registered with its cached descriptor, else the placeholder, unstarted.
+void PluginRegistry::scan_sidecars_locked() {
+#if defined(OVT_METRICS_SIDECARS)
+  const char* env = sidecar_path_.has_value() ? (sidecar_path_->empty() ? nullptr : sidecar_path_->c_str())
+                                              : std::getenv("OVT_SIDECAR_PATH");  // NOLINT(concurrency-mt-unsafe)
+  const std::string share = sidecar_share_dir_.has_value() ? *sidecar_share_dir_ : default_sidecar_share_dir();
+  const sidecar::Discovery d = sidecar::discover_manifests(sidecar::manifest_dirs(env, share));
+  for (const auto& [path, why] : d.rejected) {
+    if (!sidecar_paths_.contains(path)) {
+      const bool duplicate = why.starts_with("duplicate id");
+      std::string message = "sidecar manifest ";
+      message.append(path).append(" rejected: ").append(why);
+      reject_locked(path, duplicate ? "" : std::string(kCodeRejected), message);
+    }
+  }
+  for (const sidecar::Manifest& m : d.ordered) {
+    if (sidecar_paths_.contains(m.path)) {
+      continue;  // bound on an earlier scan: a slot never rebinds (#1586)
+    }
+    if (const MetricPlugin* first = find_locked(m.id); first != nullptr) {
+      const std::string from = first->path.empty() ? first->origin : first->path;
+      reject_locked(m.path, "", "sidecar " + m.id + " (" + m.path + ") ignored: id already registered from " + from);
+      continue;
+    }
+    std::vector<uint8_t> descriptor = sidecar::placeholder_descriptor(m.id);
+    if (const std::optional<nlohmann::json> cached = sidecar::read_cached_descriptor(m); cached) {
+      if (auto fb = sidecar::descriptor_from_json(*cached); fb) {
+        descriptor = std::move(fb).value();
+      }
+    }
+    const ovt_MetricApi* api = sidecar::bind_slot(m, std::move(descriptor));
+    if (api == nullptr) {
+      reject_locked(m.path, std::string(kCodeRejected),
+                    "sidecar " + m.id + " (" + m.path + "): more than " + std::to_string(sidecar::kMaxSidecars) +
+                        " sidecars are installed; this one is not registered");
+      continue;
+    }
+    sidecar_paths_.insert(m.path);
+    (void)register_locked(api, m.path, std::filesystem::path(m.path).parent_path().string(), nullptr, &m.id);
+  }
+#endif
+}
+
+const MetricPlugin* PluginRegistry::handshake_sidecar(const MetricPlugin* plugin) {
+#if defined(OVT_METRICS_SIDECARS)
+  const sidecar::Manifest* m = sidecar::slot_manifest(plugin->api);
+  if (m == nullptr) {
+    return plugin;
+  }
+  {
+    const std::lock_guard lock(mutex_);
+    if (sidecars_live_.contains(plugin->id)) {
+      return find_locked(plugin->id);
+    }
+  }
+  Result<std::vector<uint8_t>> fb = sidecar::handshake_descriptor(*m);  // outside the lock: it can take minutes
+  const std::lock_guard lock(mutex_);
+  if (sidecars_live_.contains(plugin->id)) {
+    return find_locked(plugin->id);  // another thread finished first
+  }
+  if (!fb) {
+    reject_locked(m->path, std::string(kCodeRejected), "sidecar " + m->id + " (" + m->path + "): " + fb.message());
+    return nullptr;
+  }
+  sidecar::set_slot_descriptor(plugin->api, std::move(fb).value());
+  for (auto& p : plugins_) {
+    if (p->id != plugin->id) {
+      continue;
+    }
+    std::string error;
+    std::optional<std::vector<uint8_t>> verified = validate_metric_api(p->api, &p->id, error);
+    if (!verified) {
+      reject_locked(m->path, std::string(kCodeRejected), "sidecar " + m->id + " (" + m->path + "): " + error);
+      return nullptr;
+    }
+    auto live = std::make_unique<MetricPlugin>(*p);  // a new entry: callers may hold pointers to the old one
+    live->descriptor_fb = std::move(*verified);
+    retired_.push_back(std::exchange(p, std::move(live)));
+    sidecars_live_.insert(plugin->id);
+    return p.get();
+  }
+  return nullptr;
+#else
+  return plugin;
+#endif
 }
 
 ovt_status PluginRegistry::rescan() {
@@ -442,8 +566,12 @@ std::vector<const MetricPlugin*> PluginRegistry::plugins() {
 
 const MetricPlugin* PluginRegistry::find(std::string_view id) {
   (void)scan();
-  const std::lock_guard lock(mutex_);
-  return find_locked(id);
+  const MetricPlugin* p = nullptr;
+  {
+    const std::lock_guard lock(mutex_);
+    p = find_locked(id);
+  }
+  return p != nullptr ? handshake_sidecar(p) : nullptr;
 }
 
 std::string PluginRegistry::descriptors_json() {

@@ -39,6 +39,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "index/source_hash.h"
 #include "ovt/cxx/log.hpp"
 #include "ovt/status.h"
 
@@ -204,7 +205,21 @@ Result<std::string> read_manifest(const fs::path& file) {
 // A manifest file read and parsed, or the reason it is refused.
 Result<Manifest> load_manifest(const fs::path& file) {
   const auto text = read_manifest(file);
-  return text ? parse_manifest(text.value(), file.string()) : Result<Manifest>::error(text.status(), text.message());
+  if (!text) {
+    return Result<Manifest>::error(text.status(), text.message());
+  }
+  auto m = parse_manifest(text.value(), file.string());
+  if (m) {  // the descriptor cache key (#1585)
+    ovt::index::Sha256 h;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): hashing the bytes of a string
+    h.update(std::span(reinterpret_cast<const uint8_t*>(text.value().data()), text.value().size()));
+    static constexpr std::string_view kHex = "0123456789abcdef";
+    for (const uint8_t b : h.finish()) {
+      m.value().sha256 += kHex[b >> 4U];
+      m.value().sha256 += kHex[b & 0xFU];
+    }
+  }
+  return m;
 }
 
 // The *.ovt-sidecar.json files of `dir`, sorted; none when it cannot be listed.
@@ -276,6 +291,7 @@ Discovery discover_manifests(const std::vector<std::string>& dirs) {
         d.rejected.emplace_back(file.string(), "duplicate id " + id);
         continue;
       }
+      d.ordered.push_back(m.value());
       by_id.emplace(std::move(id), std::move(m).value());
     }
   }
@@ -597,6 +613,7 @@ Result<void> SidecarHost::handshake() {
     return Result<void>::error(f.status(), f.message());
   }
   descriptor_ = h["descriptor"];
+  engine_ = str_or(descriptor_, "version", "").empty() ? id() : id() + " " + str_or(descriptor_, "version", "");
   capabilities_ = at_or_null(h, "capabilities");
   if (!capabilities_.is_object()) {
     capabilities_ = json::object();
@@ -609,6 +626,24 @@ Result<void> SidecarHost::handshake() {
   }
   return Result<void>::ok();
 }
+
+namespace {
+
+// The configure reply's optional "engine" (#1520): absent keeps `engine`; present must be 1 to kMaxEngineBytes bytes.
+bool engine_from(const json& reply, std::string& engine) {
+  const auto e = reply.find("engine");
+  if (e == reply.end()) {
+    return true;
+  }
+  if (!e->is_string() || e->get_ref<const std::string&>().empty() ||
+      e->get_ref<const std::string&>().size() > kMaxEngineBytes) {
+    return false;
+  }
+  engine = e->get<std::string>();
+  return true;
+}
+
+}  // namespace
 
 Result<void> SidecarHost::configure(const Configure& c) {
   if (!running() || configured_) {
@@ -669,12 +704,21 @@ Result<void> SidecarHost::configure(const Configure& c) {
   if (!reply) {
     return Result<void>::error(reply.status(), reply.message());
   }
-  if (true_at(reply.value(), "ok")) {
+  return configure_reply(reply.value());
+}
+
+Result<void> SidecarHost::configure_reply(const json& reply) {
+  if (true_at(reply, "ok")) {
+    // SPEC-ASSUMPTION(#1520): an optional "engine" names what really scored (MetricsResult.engine); protocol 1.
+    if (!engine_from(reply, engine_)) {
+      auto f = fail("VQ-SIDE-0003", "protocol error: \"engine\" must be a string of 1 to 1024 bytes");
+      return Result<void>::error(f.status(), f.message());
+    }
     configured_ = true;
     return Result<void>::ok();
   }
-  if (reply.value().contains("error")) {
-    const json& e = reply.value()["error"];
+  if (reply.contains("error")) {
+    const json& e = reply["error"];
     stop(/*graceful=*/true);
     return Result<void>::error(OVT_E_PLUGIN, "sidecar " + id() + ": configure refused: " + str_or(e, "code", "error") +
                                                  ": " + str_or(e, "message", e.dump()));
@@ -787,19 +831,30 @@ Result<FrameResult> SidecarHost::collect_oldest() {
   return R::ok(std::move(out));
 }
 
-Result<SidecarHost::Finished> SidecarHost::finish() {
-  using R = Result<Finished>;
-  if (!running() || !configured_) {
-    return R::error(OVT_E_INVALID_ARG, "sidecar " + id() + ": not configured or stopped");
-  }
-  Finished out;
+Result<std::vector<FrameResult>> SidecarHost::drain() {
+  using R = Result<std::vector<FrameResult>>;
+  std::vector<FrameResult> out;
   while (!in_flight_.empty()) {
     auto r = collect_oldest();
     if (!r) {
       return R::error(r.status(), r.message());
     }
-    out.frames.push_back(std::move(r).value());
+    out.push_back(std::move(r).value());
   }
+  return R::ok(std::move(out));
+}
+
+Result<SidecarHost::Finished> SidecarHost::finish() {
+  using R = Result<Finished>;
+  if (!running() || !configured_) {
+    return R::error(OVT_E_INVALID_ARG, "sidecar " + id() + ": not configured or stopped");
+  }
+  auto drained = drain();
+  if (!drained) {
+    return R::error(drained.status(), drained.message());
+  }
+  Finished out;
+  out.frames = std::move(drained).value();
   if (auto r = send({{"cmd", "finish"}}, frame_deadline(), "VQ-SIDE-0002", frame_late(std::nullopt)); !r) {
     return R::error(r.status(), r.message());
   }

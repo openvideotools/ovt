@@ -17,6 +17,10 @@
 
 #include "metrics/host/job_maps.h"
 #include "metrics/host/scene_feed.h"
+#if !defined(__ANDROID__)
+#define OVT_METRICS_SIDECARS 1
+#include "metrics/sidecar/sidecar_metric.h"
+#endif
 #include "ovt/abi/metric_v1.h"
 #include "ovt/status.h"
 
@@ -81,8 +85,15 @@ void store_score(const ScoreInput& in, Dispatch& x, uint32_t at, std::unique_ptr
 
 template <typename T>
 Result<T> plugin_error(ovt_status st, const ScoredMetric& m, const std::string& what) {
-  return Result<T>::error(st == OVT_OK ? OVT_E_PLUGIN : st,
-                          "metric " + m.plugin->id + ": " + what + " failed: " + ovt_status_string(st));
+  std::string why;
+#if defined(OVT_METRICS_SIDECARS)
+  if (sidecar::slot_manifest(m.plugin->api) != nullptr) {  // ovt_MetricApi carries no message: the VQ-SIDE text
+    why = sidecar::last_failure();
+  }
+#endif
+  return Result<T>::error(
+      st == OVT_OK ? OVT_E_PLUGIN : st,
+      "metric " + m.plugin->id + ": " + what + " failed: " + ovt_status_string(st) + (why.empty() ? "" : ": " + why));
 }
 
 }  // namespace
@@ -152,6 +163,11 @@ Result<void> finish_one(const ScoreInput& in, Dispatch& x) {
   if (!copied) {
     return Result<void>::error(copied.status(), "metric " + x.metric->plugin->id + ": " + copied.message());
   }
+#if defined(OVT_METRICS_SIDECARS)
+  if (auto engine = sidecar::instance_engine(x.metric->plugin->api, x.instance.get()); engine) {
+    x.metric->engine = std::move(*engine);
+  }
+#endif
   if (std::unique_ptr<ovt::fb::FrameScoreT>& fs = copied.value(); fs) {
     const bool has_frame = fs->frame && (fs->frame->decode_index() >= 0 || fs->frame->display_index() >= 0);
     if (has_frame) {
@@ -268,6 +284,13 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
   if (in.dist == nullptr) {
     return R::error(OVT_E_INVALID_ARG, "score_pairs: no distorted input");
   }
+#if defined(OVT_METRICS_SIDECARS)
+  sidecar::JobContext sidecar_context;  // what a sidecar's configure needs beyond the planes (WI-4.304c)
+  sidecar_context.fps = in.dist->info().fps_den != 0 ? static_cast<double>(in.dist->info().fps_num) /
+                                                           static_cast<double>(in.dist->info().fps_den)
+                                                     : 0.0;
+  const sidecar::ScopedJobContext sidecar_scope(&sidecar_context);
+#endif
   Result<std::vector<Dispatch>> dispatch = create_instances(metrics);
   if (!dispatch) {
     return R::error(dispatch.status(), dispatch.message());
@@ -299,6 +322,9 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
     if (!pipe) {
       return R::error(pipe.status(), pipe.message());
     }
+#if defined(OVT_METRICS_SIDECARS)
+    sidecar_context.display = &pipe.value()->display_model();
+#endif
     // SPEC-ASSUMPTION(#1394) point 4: pairs are scored in reference display order; score() gets the distorted id.
     const ovt_FrameId id = pics.value().second.id;
     const CurrentMapPair current(in.map_keys ? map_pair_index(in, at) : -1);

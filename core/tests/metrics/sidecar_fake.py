@@ -18,6 +18,9 @@ Speaks the protocol of §9.7.2-§9.7.3 with the standard library only. ``sidecar
   grandkid forks a grandchild that sleeps, reports its pid in the descriptor, answers a score with non-JSON
   deaf     handshakes, then never reads its input again
   env      reports its environment, process group and working directory in the descriptor, then behaves as mse
+  engine   answers configure with an "engine" string (#1520), then behaves as mse
+  badengine answers configure with an empty "engine" (VQ-SIDE-0003)
+  nooutputs handshakes with an empty "outputs" list (the registry rejects it, #1585), then behaves as mse
 """
 
 import _posixshmem  # CPython 3.8+ shm_open; multiprocessing.shared_memory would unlink the host's objects
@@ -90,6 +93,8 @@ def main():
         "domain": "CodeValue",
         "outputs": ["mse_y"],
     }
+    if mode == "nooutputs":
+        descriptor["outputs"] = []
     if mode == "env":
         descriptor["env"] = dict(os.environ)
         descriptor["pgid"] = os.getpgid(0)
@@ -106,7 +111,11 @@ def main():
         {
             "ovt_sidecar": 1,
             "descriptor": descriptor,
-            "capabilities": {"shm": ["posix"], "domains": ["code_value"], "map": mode in ("badmap", "map")},
+            "capabilities": {
+                "shm": ["posix"],
+                "domains": ["code_value"],
+                "map": mode in ("badmap", "map"),
+            },
         }
     )
     if mode == "deaf":
@@ -117,7 +126,19 @@ def main():
         if cmd == "configure":
             if mode == "noconfig":
                 time.sleep(3600)
-            write({"ok": True})
+            if mode == "engine":
+                write(
+                    {
+                        "ok": True,
+                        "engine": "fake engine 2.0 (display "
+                        + str(msg["display_model"])
+                        + ")",
+                    }
+                )
+            elif mode == "badengine":
+                write({"ok": True, "engine": ""})
+            else:
+                write({"ok": True})
         elif cmd == "score":
             if mode == "silent":
                 time.sleep(3600)
@@ -141,9 +162,20 @@ def main():
             elif mode == "badmap":
                 write({"frame": msg["frame"], "values": [0.0], "map": msg["map"] + "x"})
             elif mode == "errors":
-                write({"frame": msg["frame"], "error": {"code": "fake", "message": "no score"}})
+                write(
+                    {
+                        "frame": msg["frame"],
+                        "error": {"code": "fake", "message": "no score"},
+                    }
+                )
             else:
-                write({"frame": msg["frame"], "values": [mse(msg["ref"], msg["dist"])], "map": None})
+                write(
+                    {
+                        "frame": msg["frame"],
+                        "values": [mse(msg["ref"], msg["dist"])],
+                        "map": None,
+                    }
+                )
         elif cmd == "finish":
             write({"values": None})
         elif cmd == "quit":
