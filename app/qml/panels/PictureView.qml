@@ -266,10 +266,37 @@ Item {
         view.reportedRenderError = shown
         DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
+    // SPEC-ASSUMPTION(#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
+    // RND-0080 entry per newly unavailable group (once per surface), and the dependent modes and Legend entries read
+    // "n/a (renderer)". The monitor window adds nothing, as above.
+    property int reportedPasses: 0
+    property bool reportedMeasurements: false
+    function reportRendererCaps() {
+        if (view.monitor)
+            return
+        const passes = host.rendererUnavailablePasses
+        for (let i = 0; i < 6; ++i) {
+            const passBit = 1 << i
+            if ((passes & passBit) !== 0 && (view.reportedPasses & passBit) === 0) {
+                const text = host.overlayPassMessage(passBit)
+                DiagnosticsModel.addGui(1, "RND-0080", text.substring("RND-0080 ".length))
+            }
+        }
+        view.reportedPasses = view.reportedPasses | passes
+        if (!host.measurementsAvailable && !view.reportedMeasurements) {
+            view.reportedMeasurements = true
+            DiagnosticsModel.addGui(1, "RND-0080", host.measurementsMessage.substring("RND-0080 ".length))
+        }
+        if (view.ownsOverride)
+            OverlayModes.setRendererCaps(passes, host.measurementsAvailable)
+    }
     Connections {
         target: host
 
-        function onStatsChanged() { view.reportRenderError() }
+        function onStatsChanged() {
+            view.reportRenderError()
+            view.reportRendererCaps()
+        }
     }
 
     // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through

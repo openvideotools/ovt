@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // The report parts of EncryptionInfo that sit on top of the per-sample map (chapter 08 §8.10, WI-4.212): the
-// `pssh` payload summaries and the key-rotation summary. Internal header (not installed).
+// `pssh` payload summaries. Internal header (not installed).
 
 #ifndef OVT_CONTAINER_ISOBMFF_CENC_REPORT_H
 #define OVT_CONTAINER_ISOBMFF_CENC_REPORT_H
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "ovt_container_generated.h"
 
@@ -21,19 +20,7 @@ namespace ovt::container::isobmff {
 // ` key_ids=[<uuid>,...]`. Never throws.
 void fill_pssh_summary(fb::PsshInfoT& info, std::span<const uint8_t> data);
 
-// key_rotation() is internal; its output (CLI/JSON) is WI-4.212b (#1309).
-//
-// One run of consecutive samples that share a KID.
-struct KeyRun {
-  std::vector<uint8_t> kid;  // empty for a run of unprotected samples
-  uint64_t first_sample = 0;
-  uint64_t last_sample = 0;  // inclusive
-};
-
-// The key-rotation summary of the samples of `info` (the requested range): maximal runs of consecutive entries with
-// the same KID in sample order, unprotected samples as runs with an empty KID. More than one run with a KID, or a KID
-// different from `info.default_kid`, means the track rotates keys. Deterministic.
-[[nodiscard]] std::vector<KeyRun> key_rotation(const fb::EncryptionInfoT& info);
+// The key-rotation summary (§8.4.4 rule 7) was re-homed as `ovt/cxx/model/key_rotation.hpp` by WI-4.212b (#1309).
 
 }  // namespace ovt::container::isobmff
 

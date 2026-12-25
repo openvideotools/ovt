@@ -5,6 +5,7 @@
 // ovt::io::RandomAccessFile. Exceptions never cross the ABI (§12.3.1 rule 8).
 // SPEC-ASSUMPTION(#110): both opens use OpenMode::Pread; ovt_file_open_fd dup()s a borrowed fd; an
 // IoError maps to its own code (INVALID_ARG, IO or UNSUPPORTED).
+// WI-1.513 (#1362): ovt_file_open_memory wraps the caller's bytes in an ovt::io::MemoryFile, copied or borrowed.
 
 #if defined(__APPLE__)
 #include <sys/fcntl.h>  // macOS declares open(2), fcntl(2) and the O_/F_ constants here
@@ -17,10 +18,12 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <span>
 #include <string>
 #include <utility>
 
 #include "api/last_error.hpp"
+#include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
@@ -99,6 +102,31 @@ OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, c
   return guarded([&] {
     // open_fd closes `owned` if it throws; the RandomAccessFile closes it if allocating the handle throws.
     auto file = ovt::io::RandomAccessFile::open_fd(owned, size, true, std::move(name), ovt::io::OpenMode::Pread);
+    auto handle = std::make_unique<ovt_File>(ovt_File{std::move(file)});
+    *out = handle.release();
+    return OVT_OK;
+  });
+}
+
+OVT_API ovt_status ovt_file_open_memory(const uint8_t* data, size_t size, int copy, ovt_File** out) noexcept {
+  ovt::api::clear_last_error();
+  if (out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = nullptr;
+  if ((data == nullptr && size > 0) || copy < 0 || copy > 1) {
+    return OVT_E_INVALID_ARG;
+  }
+  return guarded([&] {
+    // SPEC-ASSUMPTION(#1362): the display name is "memory:<size>"; an empty span is a valid (empty) file.
+    const std::span<const uint8_t> bytes(size > 0 ? data : nullptr, size);
+    std::string name = "memory:" + std::to_string(size);
+    std::unique_ptr<ovt::io::RandomAccessFile> file;
+    if (copy != 0) {
+      file = std::make_unique<ovt::io::MemoryFile>(bytes, std::move(name));
+    } else {
+      file = std::make_unique<ovt::io::MemoryFile>(ovt::io::MemoryFile::Borrow{}, bytes, std::move(name));
+    }
     auto handle = std::make_unique<ovt_File>(ovt_File{std::move(file)});
     *out = handle.release();
     return OVT_OK;
