@@ -559,7 +559,7 @@ jobs:
         run: cmake --preset linux-x64-asan-ubsan
 
       - name: Build (sanitizers)
-        timeout-minutes: 90 # 70 cut cold-ccache builds at step 1144 of 1179 and 1175 of 1182 (#1557, #1570, 2026-12-25)
+        timeout-minutes: 90 # 70 cut cold-ccache builds 5-35 steps short of the end (#1364, #1478, #1557, #1570; 2026-12-25)
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)
