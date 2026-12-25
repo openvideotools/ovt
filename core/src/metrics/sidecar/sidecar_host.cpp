@@ -6,6 +6,9 @@
 
 #include "metrics/sidecar/sidecar_host.h"
 
+#if defined(__GLIBC__)
+#include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
@@ -69,6 +72,57 @@ bool inherited(std::string_view name) noexcept {
       "PATH", "HOME", "LANG", "TMPDIR", "CUDA_VISIBLE_DEVICES", "OMP_NUM_THREADS"};
   return std::find(kExact.begin(), kExact.end(), name) != kExact.end() || name.rfind("XDG_", 0) == 0 ||
          name.rfind("PYTHON", 0) == 0;
+}
+
+#if defined(__GLIBC__)
+// posix_spawn_file_actions_addchdir_np (glibc 2.29) and _addclosefrom_np (2.34) are newer than the manylinux_2_28
+// wheels' glibc, so libovt_core must not import them (tools/ci/check_glibc_floor.py): they are looked up at run time,
+// and a glibc without them gets the /bin/sh cwd trampoline and no closefrom, as a wheel build does.
+struct GlibcSpawnFns {
+  int (*addchdir)(posix_spawn_file_actions_t*, const char*) = nullptr;
+  int (*addclosefrom)(posix_spawn_file_actions_t*, int) = nullptr;
+};
+
+const GlibcSpawnFns& glibc_spawn_fns() noexcept {
+  static const GlibcSpawnFns fns = [] {
+    GlibcSpawnFns f;
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): dlsym() returns void*, POSIX requires the cast
+    f.addchdir = reinterpret_cast<decltype(f.addchdir)>(::dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np"));
+    f.addclosefrom =
+        reinterpret_cast<decltype(f.addclosefrom)>(::dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addclosefrom_np"));
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    return f;
+  }();
+  return fns;
+}
+#endif
+
+// Adds the child's working directory (and, on glibc 2.34+, closefrom(3)) to `fa`; true when the child has to enter
+// `cwd` through the /bin/sh trampoline instead. posix_spawn_file_actions_addchdir_np() is glibc 2.29+ (macOS 10.15+);
+// without it (manylinux_2_28 wheels) /bin/sh changes directory in the child and execs the sidecar, so the host process
+// never calls chdir(), which would move every thread. A missing directory then fails the child with status 127.
+bool add_spawn_cwd(posix_spawn_file_actions_t& fa, const std::optional<std::string>& cwd, bool force_shell) noexcept {
+#if defined(__GLIBC__)
+  const GlibcSpawnFns& fns = glibc_spawn_fns();
+  if (fns.addclosefrom != nullptr) {
+    fns.addclosefrom(&fa, 3);  // no other host descriptor leaks into the child either
+  }
+  const bool via_shell = cwd.has_value() && (force_shell || fns.addchdir == nullptr);
+  if (cwd && !via_shell) {
+    fns.addchdir(&fa, cwd->c_str());
+  }
+  return via_shell;
+#elif defined(OVT_HAVE_SPAWN_ADDCHDIR)
+  const bool via_shell = cwd.has_value() && force_shell;
+  if (cwd && !via_shell) {
+    ::posix_spawn_file_actions_addchdir_np(&fa, cwd->c_str());
+  }
+  return via_shell;
+#else
+  (void)fa;
+  (void)force_shell;
+  return cwd.has_value();
+#endif
 }
 
 }  // namespace
@@ -517,22 +571,7 @@ Result<void> SidecarHost::spawn() {
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDIN_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDOUT_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, ep[1], STDERR_FILENO);
-#if defined(__GLIBC__)  // nested: clang rejects an undefined function-like macro even after a false &&
-#if __GLIBC_PREREQ(2, 34)
-  ::posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // no other host descriptor leaks into the child either
-#endif
-#endif
-  // The child's working directory. posix_spawn_file_actions_addchdir_np() is glibc 2.29+ (macOS 10.15+); without it
-  // (manylinux_2_28 wheels) /bin/sh changes directory in the child and execs the sidecar, so the host process never
-  // calls chdir(), which would move every thread. A missing directory then fails the child with status 127.
-#if defined(OVT_HAVE_SPAWN_ADDCHDIR)
-  const bool via_shell = manifest_.cwd.has_value() && options_.chdir_via_shell;
-  if (manifest_.cwd && !via_shell) {
-    ::posix_spawn_file_actions_addchdir_np(&fa, manifest_.cwd->c_str());
-  }
-#else
-  const bool via_shell = manifest_.cwd.has_value();
-#endif
+  const bool via_shell = add_spawn_cwd(fa, manifest_.cwd, options_.chdir_via_shell);
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
   constexpr int kCloexecDefault = POSIX_SPAWN_CLOEXEC_DEFAULT;  // macOS: no other host descriptor leaks into the child
 #else
