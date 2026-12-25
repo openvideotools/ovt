@@ -134,12 +134,18 @@ unset(_fails)
 unset(_ovt_vi_expect)
 unset(_ovt_vi)
 
-# ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7) -----------------------------------------------------------
+# ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7), driven against sidecar_fake.py (WI-4.304b) ------------
 if(NOT ANDROID)
+  find_package(Python3 3.8 COMPONENTS Interpreter QUIET) # _posixshmem: 3.8
   add_executable(ovt_tests_metrics_sidecar test_metrics_sidecar.cpp)
   target_include_directories(ovt_tests_metrics_sidecar PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
-  target_link_libraries(ovt_tests_metrics_sidecar PRIVATE ovt_core_objects ovt_test_support ovt::flags
-                                                          ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  target_link_libraries(
+    ovt_tests_metrics_sidecar PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
+                                      ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  # An empty OVT_SIDECAR_PYTHON (no Python 3.8+ found) makes the process tests skip.
+  target_compile_definitions(
+    ovt_tests_metrics_sidecar PRIVATE "OVT_SIDECAR_PYTHON=\"${Python3_EXECUTABLE}\""
+                                      "OVT_SIDECAR_FAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/sidecar_fake.py\"")
   ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
   ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
 endif()
