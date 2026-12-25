@@ -62,7 +62,7 @@ void check_balanced(const SurfaceLifecycle& life, const Windows& windows) {
 
 }  // namespace
 
-TEST_CASE("surface lifecycle: create, resize, destroy", "[android][wi-a.400]") {
+TEST_CASE("surface lifecycle: create, resize, destroy", "[fast][android][wi-a.400]") {
   SurfaceLifecycle life;
   Windows windows;
   attach(life, windows, 0);
@@ -84,7 +84,7 @@ TEST_CASE("surface lifecycle: create, resize, destroy", "[android][wi-a.400]") {
   check_balanced(life, windows);
 }
 
-TEST_CASE("surface lifecycle: the attached window again only redraws", "[android][wi-a.400]") {
+TEST_CASE("surface lifecycle: the attached window again only redraws", "[fast][android][wi-a.400]") {
   SurfaceLifecycle life;
   Windows windows;
   attach(life, windows, 0);
@@ -97,7 +97,7 @@ TEST_CASE("surface lifecycle: the attached window again only redraws", "[android
   check_balanced(life, windows);
 }
 
-TEST_CASE("surface lifecycle: rotation and recreation never leak a window", "[android][wi-a.400]") {
+TEST_CASE("surface lifecycle: rotation and recreation never leak a window", "[fast][android][wi-a.400]") {
   SurfaceLifecycle life;
   Windows windows;
   // Start, rotate (same Surface, new size), recreate (destroy + new Surface), rotate back.
@@ -121,7 +121,7 @@ TEST_CASE("surface lifecycle: rotation and recreation never leak a window", "[an
   CHECK(life.stats().acquired == life.stats().released);
 }
 
-TEST_CASE("surface lifecycle: a failed init holds the window until it is destroyed", "[android][wi-a.400]") {
+TEST_CASE("surface lifecycle: a failed init holds the window until it is destroyed", "[fast][android][wi-a.400]") {
   SurfaceLifecycle life;
   Windows windows;
   attach(life, windows, 0, /*init_ok=*/false);
@@ -134,7 +134,7 @@ TEST_CASE("surface lifecycle: a failed init holds the window until it is destroy
   CHECK(windows.total() == 0);
 }
 
-TEST_CASE("surface lifecycle: hidden sibling draws nothing, showing it redraws", "[android][wi-a.400]") {
+TEST_CASE("surface lifecycle: hidden sibling draws nothing, showing it redraws", "[fast][android][wi-a.400]") {
   SurfaceLifecycle life;
   Windows windows;
   CHECK(life.stats().visible);
