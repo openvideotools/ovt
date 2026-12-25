@@ -144,7 +144,10 @@ if(Python3_Interpreter_FOUND)
                                            --check)
   add_test(NAME fuzz_box_seeds_check COMMAND "${Python3_EXECUTABLE}" -I
                                              "${PROJECT_SOURCE_DIR}/tools/extract_box_payloads.py" --check)
-  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check PROPERTIES LABELS "fast;fuzz-regress")
+  # WI-0.569b: the libFuzzer dictionaries (dictionaries/ovt_fuzz_<target>.dict) match their generator.
+  add_test(NAME fuzz_dicts_check COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/gen_fuzz_dicts.py"
+                                         --check)
+  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check fuzz_dicts_check PROPERTIES LABELS "fast;fuzz-regress")
 endif()
 
 # WI-2.583: push() of ovt-plugin-ffmpeg (chapter 14 §14.7.1). The source lives with the plugin; the target loads the built

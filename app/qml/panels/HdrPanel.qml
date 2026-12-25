@@ -6,7 +6,9 @@
 //    each core diagnostic (DEC-HDR-0001 when container and bitstream disagree).
 //  - Measurements: the declared MaxCLL/MaxFALL; the per-frame measurement, the range scan and the declared-vs-measured
 //    verdict (VQ-HDR-0002, computed by the core) are wired by a later work item, so they read "—" here.
-//  - Display: the HDR output request, the ViewState HDR controls (HdrView), the macOS encoding and the Dolby label.
+//  - Display: the HDR output request, the ViewState HDR controls (HdrView), the colour override (FR-HDR-005,
+//    WI-1.472a), the macOS encoding and the Dolby label.
+// While a colour override is set, the Metadata tab says so above the table, which keeps the file's own values.
 // Scopes arrive with the scope textures of phase 4 (WI-4.454). Nothing here computes or classifies codec data.
 
 import QtQuick
@@ -24,6 +26,36 @@ Item {
     Accessible.name: "HDR"
 
     readonly property alias currentTab: tabs.currentIndex
+    // The picture's own colour description ({primaries, transfer, matrix, fullRange}; {} without a picture): the
+    // main window's PictureHost.fileColor, for the "From file (…)" entries of the colour override.
+    readonly property var fileColor: ExportActions.pictureHost && ExportActions.pictureHost.fileColor
+                                     ? ExportActions.pictureHost.fileColor : ({})
+
+    // One field of the colour override: "From file (<the file's value>)" first, then HdrView.colorChoices(field).
+    component OverrideCombo: ComboBox {
+        id: combo
+
+        required property string field
+        // The file's code of this field; undefined without a picture.
+        property var fileCode
+        // HdrView's value of the field (-1 = from the file).
+        property int value: -1
+        signal picked(int code)
+
+        readonly property var choices: HdrView.colorChoices(field)
+        implicitHeight: OvtStyle.hitHeight(this)
+        model: [fileCode === undefined ? qsTr("From file")
+                                       : qsTr("From file (%1)").arg(HdrView.colorLabel(field, fileCode))]
+               .concat(choices.map(c => c.label))
+        currentIndex: {
+            for (let i = 0; i < choices.length; ++i) {
+                if (choices[i].code === value)
+                    return i + 1
+            }
+            return 0
+        }
+        onActivated: index => combo.picked(index === 0 ? -1 : choices[index - 1].code)
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -63,6 +95,19 @@ Item {
             ColumnLayout {
                 spacing: OvtStyle.spacing
 
+                // WI-1.472a: an override is never mistaken for the file's metadata.
+                Label {
+                    objectName: "colorOverrideBanner"
+                    Layout.fillWidth: true
+                    Layout.leftMargin: OvtStyle.spacing
+                    Layout.rightMargin: OvtStyle.spacing
+                    Layout.topMargin: OvtStyle.spacing
+                    visible: HdrView.colorOverrideActive
+                    wrapMode: Text.Wrap
+                    color: OvtStyle.error
+                    text: qsTr("The picture uses a colour override (%1). This table shows the file's own values.")
+                          .arg(HdrView.colorOverrideText)
+                }
                 Label {
                     objectName: "hdrKind"
                     Layout.margins: OvtStyle.spacing
@@ -261,6 +306,59 @@ Item {
                         value: HdrView.targetPeakOverride
                         onValueModified: HdrView.targetPeakOverride = value
                         Accessible.name: "Target peak override"
+                    }
+
+                    // ---- Colour override (FR-HDR-005, WI-1.472a): display only, never the file's metadata ----
+                    Label {
+                        Layout.columnSpan: 2
+                        Layout.topMargin: OvtStyle.spacing
+                        text: qsTr("Colour override (display only)")
+                        font.bold: true
+                    }
+                    Label { text: qsTr("Matrix") }
+                    OverrideCombo {
+                        objectName: "matrixOverrideCombo"
+                        field: "matrix"
+                        fileCode: panel.fileColor.matrix
+                        value: HdrView.matrixOverride
+                        onPicked: code => HdrView.matrixOverride = code
+                        Accessible.name: "Matrix override"
+                    }
+                    Label { text: qsTr("Range") }
+                    OverrideCombo {
+                        objectName: "rangeOverrideCombo"
+                        field: "range"
+                        fileCode: panel.fileColor.fullRange
+                        value: HdrView.rangeOverride
+                        onPicked: code => HdrView.rangeOverride = code
+                        Accessible.name: "Range override"
+                    }
+                    Label { text: qsTr("Primaries") }
+                    OverrideCombo {
+                        objectName: "primariesOverrideCombo"
+                        field: "primaries"
+                        fileCode: panel.fileColor.primaries
+                        value: HdrView.primariesOverride
+                        onPicked: code => HdrView.primariesOverride = code
+                        Accessible.name: "Primaries override"
+                    }
+                    Label { text: qsTr("Transfer") }
+                    OverrideCombo {
+                        objectName: "transferOverrideCombo"
+                        field: "transfer"
+                        fileCode: panel.fileColor.transfer
+                        value: HdrView.transferOverride
+                        onPicked: code => HdrView.transferOverride = code
+                        Accessible.name: "Transfer override"
+                    }
+                    Item { implicitWidth: 1; implicitHeight: 1 }
+                    Button {
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
+                        objectName: "clearColorOverride"
+                        text: qsTr("Use the file's colours")
+                        enabled: HdrView.colorOverrideActive
+                        onClicked: HdrView.clearColorOverride()
                     }
 
                     Label { text: qsTr("Views") }

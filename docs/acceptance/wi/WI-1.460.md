@@ -29,6 +29,18 @@ SHA-256 `a05a3cceda575c3e57b92d86193033efc4a4de461a3dc490e0d324a0e35e6d75`, matc
 Command: `OVT_REQUIRE_CORPORA=1 OVT_CORPORA_DIR=<scratch corpora> build/macos-arm64-release/app/tests/ovt_tests_app_models
 "Container acceptance d-1*"`, exit 0. Output: `All tests passed (18 assertions in 1 test case)`.
 
+## WI-1.460f test f-2: `syn_mp4_broken_stco_beyond_eof` validates to CNT-2007. PASSED
+
+Date: 2026-12-24. Machine: Mac mini M4, preset `macos-arm64-release`, build of 0f962473654f4733eee1dbab8c7ba6468d949e1b
+(#1465 head).
+
+Corpus: `syn_mp4_broken_stco_beyond_eof`, generated in the pinned oracle image; SHA-256
+`e753223342d2854964bdf098e011728cda54896cfca05182f2aedc42bc7700c8`, matching `manifest.json`.
+
+Command: `OVT_REQUIRE_CORPORA=1 OVT_CORPORA_DIR=<scratch corpora> build/macos-arm64-release/app/tests/ovt_tests_app_models
+"Container acceptance f-2: syn_mp4_broken_stco_beyond_eof validates to CNT-2007"`, exit 0. Output: `All tests passed
+(4 assertions in 1 test case)`.
+
 ## Test 2 (WI-1.460b): clicking `tkhd.duration` highlights the field's bytes in Hex. PASSED
 
 Date: 2026-12-24. Machine and build as for test 1.

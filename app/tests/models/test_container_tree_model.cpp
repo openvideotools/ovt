@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// ContainerTreeModel and FieldTableModel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a/b). The tree comes from the real
-// core (ovt_container_open over a small MP4 written to a temporary file, or a fixture opened through the app's
+// ContainerTreeModel and FieldTableModel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a/b/c/e). The tree comes from the
+// real core (ovt_container_open over a small MP4 written to a temporary file, or a fixture opened through the app's
 // session chain), so the lazy expansion and the field spans are the ones the application gets.
 
 #include <catch2/catch_test_macros.hpp>
@@ -31,6 +31,7 @@
 #include "models/fragment_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
+#include "models/sample_table_model.h"
 #include "models/selection_model.h"
 #include "ovt/container.h"
 #include "ovt/io.h"
@@ -554,4 +555,169 @@ TEST_CASE("Container acceptance 1: syn_mp4_frag_cmaf lists every moof with the r
     INFO("segment " << k);
     REQUIRE(times[k] == k * 20U * timescale / 30U);
   }
+}
+
+// ---- WI-1.460e: the Samples tab, and the Tracks tab's totals for fragmented tracks (#1466) -------------------------
+
+namespace samples_tab {
+
+fx::Bytes read_fixture(const char* name) {
+  QFile file(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromUtf8(name));
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QByteArray bytes = file.readAll();
+  return {bytes.begin(), bytes.end()};
+}
+
+void put_u32(fx::Bytes& b, std::size_t at, std::uint32_t v) {
+  for (std::size_t i = 0; i < 4; ++i) {
+    b[at + i] = static_cast<std::uint8_t>(v >> (24U - (8U * i)));
+  }
+}
+
+std::uint32_t get_u32(const fx::Bytes& b, std::size_t at) {
+  return (std::uint32_t{b[at]} << 24U) | (std::uint32_t{b[at + 1]} << 16U) | (std::uint32_t{b[at + 2]} << 8U) |
+         std::uint32_t{b[at + 3]};
+}
+
+// h264_frag.mp4 (4 moofs × 3 samples of 512 ticks at 12 800 Hz, movie timescale 1000, no mehd) with a version-0
+// mehd declaring `declared` movie ticks inserted as mvex's first child: moov at 28, mvex at 654 (fixture layout).
+fx::Bytes frag_with_mehd(std::uint32_t declared) {
+  fx::Bytes b = read_fixture("h264_frag.mp4");
+  REQUIRE(get_u32(b, 654 + 4) == 0x6D766578U);  // "mvex"
+  fx::Bytes mehd(16, 0);
+  put_u32(mehd, 0, 16);
+  put_u32(mehd, 4, 0x6D656864U);  // "mehd"
+  put_u32(mehd, 12, declared);
+  b.insert(b.begin() + 662, mehd.begin(), mehd.end());
+  put_u32(b, 28, get_u32(b, 28) + 16);
+  put_u32(b, 654, get_u32(b, 654) + 16);
+  return b;
+}
+
+// The inner source, except that every SampleTable read fails: the fragments are never summed.
+class NoSamplesSource final : public ContainerSource {
+ public:
+  explicit NoSamplesSource(std::shared_ptr<ContainerSource> inner) : inner_(std::move(inner)) {}
+  std::vector<std::uint8_t> tree() override { return inner_->tree(); }
+  ovt_status expand(std::uint64_t box_offset) override { return inner_->expand(box_offset); }
+
+ private:
+  std::shared_ptr<ContainerSource> inner_;
+};
+
+QString cell(const TrackTableModel& tracks, int column, int role = Qt::DisplayRole) {
+  return tracks.data(tracks.index(0, column), role).toString();
+}
+
+}  // namespace samples_tab
+
+TEST_CASE("Container Samples tab: rows equal ovt_container_sample_table, and a row click selects the sample",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile f("h264.mp4");
+  SelectionModel selection;
+  ContainerTreeModel model;
+  model.set_selection(&selection);
+  model.setSource(f.source);
+  REQUIRE(model.state() == QStringLiteral("ready"));
+
+  ovt_Buffer buffer{nullptr, 0};
+  REQUIRE(ovt_container_sample_table(f.container, 0, 0, 0, &buffer) == OVT_OK);
+  const std::vector<std::uint8_t> oracle_bytes(buffer.data,
+                                               std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  flatbuffers::Verifier verifier(oracle_bytes.data(), oracle_bytes.size());
+  REQUIRE(verifier.VerifyBuffer<ovt::fb::SampleTable>(nullptr));
+  const auto* oracle = flatbuffers::GetRoot<ovt::fb::SampleTable>(oracle_bytes.data());
+  REQUIRE(oracle->count() > 1);
+
+  model.loadSamples(0);
+  const SampleTableModel& samples = *model.samples();
+  REQUIRE_FALSE(samples.loading());
+  REQUIRE(samples.track() == 0);
+  REQUIRE(static_cast<std::uint64_t>(samples.rowCount()) == oracle->count());
+  const auto text = [&](int row, int column) { return samples.data(samples.index(row, column)).toString(); };
+  const auto number = [](std::uint64_t v) { return QString::number(v); };
+  for (int row = 0; row < samples.rowCount(); ++row) {
+    const auto i = static_cast<flatbuffers::uoffset_t>(row);
+    INFO("sample " << row);
+    CHECK(text(row, SampleTableModel::ColIndex) == number(i));
+    CHECK(samples.data(samples.index(row, 0), SampleTableModel::OffsetRole).toULongLong() == oracle->offset()->Get(i));
+    CHECK(samples.data(samples.index(row, 0), SampleTableModel::SizeRole).toULongLong() == oracle->size()->Get(i));
+    CHECK(text(row, SampleTableModel::ColSize).remove(QChar(0x2009)) == number(oracle->size()->Get(i)));
+    CHECK(text(row, SampleTableModel::ColDts).remove(QChar(0x2009)) == QString::number(oracle->dts()->Get(i)));
+    CHECK(text(row, SampleTableModel::ColCts).remove(QChar(0x2009)) ==
+          QString::number(oracle->dts()->Get(i) + oracle->cts_offset()->Get(i)));
+    CHECK(text(row, SampleTableModel::ColDuration).remove(QChar(0x2009)) == number(oracle->duration()->Get(i)));
+    CHECK(text(row, SampleTableModel::ColSync).isEmpty() == !oracle->is_sync()->Get(i));
+    CHECK(text(row, SampleTableModel::ColChunk).remove(QChar(0x2009)) == number(oracle->chunk_index()->Get(i)));
+  }
+  CHECK(text(0, SampleTableModel::ColSync) == QStringLiteral("sync"));
+
+  // A row click: no stream index here, so the sample's bytes are the selection.
+  selection.setSource(QStringLiteral("test"), 0, QStringLiteral("test"));
+  model.selectSample(0, 1);
+  CHECK(selection.byte_range().offset == oracle->offset()->Get(1));
+  CHECK(selection.byte_range().length == oracle->size()->Get(1));
+  // A track without samples, and a closed source, give no rows.
+  model.loadSamples(5);
+  CHECK(samples.rowCount() == 0);
+  model.setSource(nullptr);
+  CHECK(samples.track() == -1);
+}
+
+TEST_CASE("Container acceptance e-1: a fragmented track's Samples and Duration count every trun (#1466)",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile f(samples_tab::read_fixture("h264_frag.mp4"));
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  const TrackTableModel& tracks = *model.tracks();
+  REQUIRE(tracks.rowCount() == 1);
+  // 4 moofs × 3 trun samples, none in stsz; 12 × 512 ticks at 12 800 Hz.
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColSamples) == QStringLiteral("12 (incl. fragments)"));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration) == QStringLiteral("0.480 s (incl. fragments)"));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColBitrate).endsWith(QStringLiteral("kb/s (incl. fragments)")));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration, Qt::ToolTipRole).isEmpty());  // no mehd
+  // The Samples tab lists the same 12, each in its moof.
+  model.loadSamples(0);
+  REQUIRE(model.samples()->rowCount() == 12);
+  CHECK(model.samples()->data(model.samples()->index(11, SampleTableModel::ColChunk)).toString() ==
+        QStringLiteral("moof[3]"));
+}
+
+TEST_CASE("Container acceptance e-2: a mehd that disagrees shows the summed duration and says so in the tooltip",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile f(samples_tab::frag_with_mehd(10000));  // 10 s at the movie timescale 1000, against 0.480 s summed
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  const TrackTableModel& tracks = *model.tracks();
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration) == QStringLiteral("0.480 s (incl. fragments)"));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration, Qt::ToolTipRole) ==
+        QStringLiteral("mehd declares 10.000 s"));
+
+  // Within one sample (512 / 12 800 s = 40 ms) of the sum: no tooltip.
+  const OpenFile close(samples_tab::frag_with_mehd(500));
+  model.setSource(close.source);
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration, Qt::ToolTipRole).isEmpty());
+}
+
+TEST_CASE("Container acceptance e-3: unread fragments show the moov part as a lower bound, or mehd's duration",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile plain(samples_tab::read_fixture("h264_frag.mp4"));
+  ContainerTreeModel model;
+  model.setSource(std::make_shared<samples_tab::NoSamplesSource>(plain.source));
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  const TrackTableModel& tracks = *model.tracks();
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColSamples) == QStringLiteral("≥ 0 (fragments not all read)"));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration) == QStringLiteral("≥ 0.000 s"));
+
+  const OpenFile declared(samples_tab::frag_with_mehd(10000));
+  model.setSource(std::make_shared<samples_tab::NoSamplesSource>(declared.source));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration) == QStringLiteral("10.000 s (mehd)"));
+  CHECK(samples_tab::cell(tracks, TrackTableModel::ColSamples) == QStringLiteral("≥ 0 (fragments not all read)"));
 }

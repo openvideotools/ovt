@@ -30,6 +30,7 @@
 #include <QColor>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPoint>
@@ -55,7 +56,13 @@
 #include <utility>
 #include <vector>
 
+#include "color_override.h"
 #include "models/histogram_model.h"
+#include "output/png_writer.h"
+#include "ovt/container.h"
+#include "ovt/decode.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
 #include "ovt/render/video_surface.h"
 #include "picture_frame.h"
 #include "picture_host.h"
@@ -615,6 +622,515 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   };
   check_png(hdr, 16, {9, 16, 0, 1});
   check_png(sdr, 8, {1, 13, 0, 1});
+}
+
+// ---- WI-1.472a: the colour override (FR-HDR-005) ----------------------------------------------------------------
+
+namespace {
+
+// An opened, indexed stream of a committed file and its playback decoder (the core chain the app's decode feed uses).
+struct Decoded {
+  explicit Decoded(const char* repo_path) {
+    const std::string path = std::string(OVT_TEST_SOURCE_DIR "/") + repo_path;
+    REQUIRE(ovt_file_open(path.c_str(), &file) == OVT_OK);
+    REQUIRE(ovt_container_open(file, &container) == OVT_OK);
+    REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
+    ovt_Buffer index{nullptr, 0};
+    REQUIRE(ovt_stream_build_index(stream, nullptr, &index) == OVT_OK);
+    ovt_buffer_free(&index);
+    const ovt_status opened = ovt_decoder_open(stream, 0, &decoder);
+    if (opened == OVT_E_UNSUPPORTED) {
+      return;  // this build has no decoder for the codec: picture stays null
+    }
+    REQUIRE(opened == OVT_OK);
+    REQUIRE(ovt_decoder_frame(decoder, 0, &picture) == OVT_OK);
+    REQUIRE(picture != nullptr);
+  }
+  ~Decoded() {
+    if (picture != nullptr) {
+      ovt_picture_release(picture);
+    }
+    if (decoder != nullptr) {
+      ovt_decoder_close(decoder);
+    }
+    ovt_stream_close(stream);
+    ovt_container_close(container);
+    ovt_file_close(file);
+  }
+  Decoded(const Decoded&) = delete;
+  Decoded& operator=(const Decoded&) = delete;
+  Decoded(Decoded&&) = delete;
+  Decoded& operator=(Decoded&&) = delete;
+
+  // Frame 0 as the decode feed hands it to the host (picture_frame_from(): planes copied, colour and id kept).
+  [[nodiscard]] std::shared_ptr<PictureFrame> frame() const {
+    ovt_ColorDescription color = picture->color;
+    color.chroma_format = picture->chroma_format;
+    std::shared_ptr<PictureFrame> f =
+        ovt::app::make_picture_frame(picture->planes[0].width, picture->planes[0].height, color);
+    REQUIRE(f != nullptr);
+    for (std::size_t i = 0; i < f->picture.num_planes; ++i) {
+      const ovt_PlaneView& src = picture->planes[i];
+      const ovt::render::PlaneData& dst = f->picture.planes[i];
+      REQUIRE(src.sample_bytes == dst.sample_bytes);
+      const std::size_t row = static_cast<std::size_t>(dst.width) * dst.sample_bytes;
+      for (std::uint32_t y = 0; y < dst.height; ++y) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): rows of a C plane view
+        std::copy_n(src.data + (static_cast<std::size_t>(y) * src.stride_bytes), row,
+                    f->planes.at(i).begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * dst.stride_bytes));
+      }
+    }
+    f->picture.id = ovt::fb::FrameId(picture->id.decode_index, picture->id.display_index);
+    if (picture->crop_w > 0 && picture->crop_h > 0) {
+      f->picture.crop = ovt::fb::Rect(picture->crop_x, picture->crop_y, picture->crop_w, picture->crop_h);
+    }
+    return f;
+  }
+
+  ovt_File* file = nullptr;
+  ovt_Container* container = nullptr;
+  ovt_Stream* stream = nullptr;
+  ovt_Decoder* decoder = nullptr;
+  ovt_Picture* picture = nullptr;
+};
+
+// Whether the decode feed's H.265 decoder exists. A build with the pool-covered decoders in core
+// (OVT_PATENT_CODECS_IN_CORE, the default and every CI build) must have it: a missing decoder there FAILS the case
+// rather than skipping it, so that the gui job can never report these pixel tests as passed without running them
+// (reviewer D on #1374). Only the patent-pool-free split build skips.
+[[nodiscard]] bool has_decoder(const Decoded& d) {
+#if OVT_TEST_H265_PLAYBACK_REQUIRED
+  INFO("OVT_PATENT_CODECS_IN_CORE is ON, so libovt-core's builtin playback table must decode H.265");
+  REQUIRE(d.picture != nullptr);
+#endif
+  return d.picture != nullptr;
+}
+
+// R, G, B of the pixel (x, y) of an RGBA8 frame w pixels wide.
+std::array<int, 3> rgb_at(const std::vector<std::uint8_t>& px, int w, int x, int y) {
+  const std::size_t at =
+      ((static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) + static_cast<std::size_t>(x)) * 4;
+  return {px.at(at), px.at(at + 1), px.at(at + 2)};
+}
+
+// A copy of `frame`'s Picture with `color` (the planes are `frame`'s): the reference side of the comparisons.
+ovt::render::Picture with_color(const PictureFrame& frame, const ovt_ColorDescription& color) {
+  ovt::render::Picture p = frame.picture;
+  p.color = color;
+  p.generation = ovt::app::next_picture_generation();
+  return p;
+}
+
+// reference_pixels() of a Picture rather than a frame.
+std::vector<std::uint8_t> reference_of(const ovt::render::Picture& picture, int w, int h) {
+  auto surface = ovt::render::VideoSurface::create("reference");
+  ovt::render::DisplayTarget target;
+  target.width = w;
+  target.height = h;
+  REQUIRE(surface->init(target));
+  surface->set_frame(picture);
+  ovt::render::ViewState view;
+  view.zoom = 1.0;
+  view.pan_x = w / 2.0;
+  view.pan_y = h / 2.0;
+  surface->render(view);
+  INFO(surface->last_error());
+  ovt::render::detail::OutputPixels px;
+  REQUIRE(ovt::render::detail::download_output(*surface, px));
+  return px.bytes;
+}
+
+// Renders until the host has taken its newest picture and stats.
+std::vector<std::uint8_t> settled_frame(Harness& h) {
+  static_cast<void>(h.frame());
+  h.host().update();
+  return h.frame();
+}
+
+// File > Export > Frame as PNG of `kind` from the host: the written file, or an empty path on failure.
+QString export_png(Harness& h, const QTemporaryDir& dir, const char* name, int kind) {
+  const QSignalSpy spy(&h.host(), &PictureHost::pngExported);
+  const QString path = dir.filePath(QString::fromLatin1(name));
+  REQUIRE(h.host().requestPngExport(path, kind) != 0);
+  for (int i = 0; i < 4 && spy.empty(); ++i) {
+    static_cast<void>(h.frame());
+  }
+  REQUIRE(spy.size() == 1);
+  INFO(spy.at(0).at(2).toString().toStdString());
+  REQUIRE(spy.at(0).at(1).toBool());
+  return path;
+}
+
+// The cICP chunk of a PNG file (4 bytes), empty without one.
+QByteArray cicp_of(const QString& path) {
+  QFile f(path);
+  REQUIRE(f.open(QIODevice::ReadOnly));
+  for (const auto& [type, data] : png_chunks(f.readAll())) {
+    if (type == "cICP") {
+      return data;
+    }
+  }
+  return {};
+}
+
+// The largest per-channel difference between two RGB images of the same size (alpha ignored).
+int max_rgb_difference(const QImage& a, const QImage& b) {
+  REQUIRE(a.size() == b.size());
+  int worst = 0;
+  for (int y = 0; y < a.height(); ++y) {
+    for (int x = 0; x < a.width(); ++x) {
+      const QColor ca = a.pixelColor(x, y);
+      const QColor cb = b.pixelColor(x, y);
+      worst = std::max(
+          {worst, std::abs(ca.red() - cb.red()), std::abs(ca.green() - cb.green()), std::abs(ca.blue() - cb.blue())});
+    }
+  }
+  return worst;
+}
+
+}  // namespace
+
+// FR-HDR-005's own acceptance test, on the fast-lane form of corpus recipe 42 (no colour description in the VUI,
+// black Y 16 | white Y 235, limited). SPEC-ASSUMPTION(#1369): the FR text has the black levels the wrong way round
+// (it says 16/255 -> 0); a limited-range picture shows code 16 as black, and Full shows it as a dark grey.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472a AT0: range Full on a stream without colour description lifts black like ovt dump --range full",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/sdr_unspecified.265");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  REQUIRE(decoded.picture->color.primaries == 2);
+  REQUIRE(decoded.picture->color.matrix == 2);
+  REQUIRE(decoded.picture->color.full_range == 0);
+  const std::shared_ptr<PictureFrame> frame = decoded.frame();
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  Harness harness;
+  REQUIRE(harness.init(QSize(w, h)).empty());
+  harness.host().set_picture(frame);
+  std::vector<std::uint8_t> shown = settled_frame(harness);
+  REQUIRE(harness.host().last_error().isEmpty());
+  const std::array<int, 3> black_auto = rgb_at(shown, w, 0, 0);
+  CHECK(black_auto[0] <= 1);
+  CHECK(rgb_at(shown, w, w - 1, 0)[0] >= 254);
+
+  // The Histogram panel's range markers follow the effective range (#1369 ruling 7995120136); the counts don't move.
+  ovt::app::HistogramModel histogram;
+  histogram.set_host(&harness.host());
+  const auto counted = [&histogram](int after) {
+    for (int i = 0; i < 200 && histogram.revision() <= after; ++i) {
+      QCoreApplication::processEvents();
+    }
+    REQUIRE(histogram.revision() > after);
+  };
+  counted(0);
+  REQUIRE(histogram.valid());
+  CHECK((histogram.range_low() == 16 && histogram.range_high() == 235 && !histogram.full_range()));
+  const std::vector<std::uint32_t> file_counts = histogram.counts();
+  const int file_revision = histogram.revision();
+
+  harness.host().set_range_override(1);
+  CHECK(harness.host().color_overridden());
+  CHECK(harness.host().picture()->source == frame);  // the same decoded samples: nothing was decoded again
+  counted(file_revision);
+  CHECK((histogram.range_low() == 0 && histogram.range_high() == 255 && histogram.full_range()));
+  CHECK(histogram.counts() == file_counts);
+  shown = settled_frame(harness);
+  const std::array<int, 3> black_full = rgb_at(shown, w, 0, 0);
+  INFO("black at (0, 0): auto " << black_auto[0] << ", full " << black_full[0]);
+  CHECK(black_full[0] > black_auto[0] + 2);
+  CHECK(rgb_at(shown, w, w - 1, 0)[0] < 254);
+
+  // The app's SdrPng8 export equals `ovt dump --range full --png` (the CLI's PngWriter on the same decoded picture)
+  // within the +-1 of the app's dither.
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QImage app_png(export_png(harness, dir, "app.png", 1));
+  ovt::cli::PngWriter writer;
+  std::string why;
+  REQUIRE(writer.open(why));
+  const QString cli_path = dir.filePath(QStringLiteral("cli.png"));
+  REQUIRE(writer.write(*decoded.picture, ovt::cli::PngDepth::Png8, ovt::cli::RangeOverride::Full,
+                       cli_path.toStdString(), why));
+  const QImage cli_png(cli_path);
+  REQUIRE(!app_png.isNull());
+  REQUIRE(!cli_png.isNull());
+  CHECK(max_rgb_difference(app_png, cli_png) <= 1);
+  CHECK(std::abs(app_png.pixelColor(0, 0).red() - black_full[0]) <= 1);
+}
+
+// a-AT1 (and C5's analytic check): range full on a limited BT.709 MP4 matches the reference render with
+// full_range = 1; with the transfer and primaries of the output (sRGB, BT.709) the picture is shown unconverted, so
+// codes 16 and 235 read 16 and 235 under Full and 0 and 255 from the file.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472a AT1: a range override re-renders the decoded picture without decoding it again", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/sdr_bt709.mp4");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  const std::shared_ptr<PictureFrame> frame = decoded.frame();
+  REQUIRE(frame->picture.color.full_range == 0);
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  Harness harness;
+  REQUIRE(harness.init(QSize(w, h)).empty());
+  harness.host().set_picture(frame);
+  const std::vector<std::uint8_t> before = settled_frame(harness);
+  const std::uint64_t file_generation = frame->picture.generation;
+
+  harness.host().set_range_override(1);
+  const std::shared_ptr<const PictureFrame> shown_frame = harness.host().picture();
+  REQUIRE(shown_frame != nullptr);
+  CHECK(shown_frame->source == frame);
+  CHECK(shown_frame->picture.planes[0].data == frame->picture.planes[0].data);
+  CHECK(shown_frame->picture.generation > file_generation);
+  const std::vector<std::uint8_t> after = settled_frame(harness);
+  ovt_ColorDescription full = frame->picture.color;
+  full.full_range = 1;
+  const std::size_t differ = differing_pixels(after, reference_of(with_color(*frame, full), w, h));
+  INFO(differ << " of " << total << " pixels differ from the full-range reference");
+  CHECK(differ * 1000 <= total);
+  CHECK(differing_pixels(before, after) * 10 > total);  // the override is visible
+
+  // Clearing the override shows the file's colours again, under a newer generation (never an earlier one).
+  harness.host().set_range_override(-1);
+  CHECK(!harness.host().color_overridden());
+  CHECK(harness.host().picture()->picture.generation > shown_frame->picture.generation);
+  CHECK(differing_pixels(before, settled_frame(harness)) * 1000 <= total);
+
+  // Analytic: black and white of sdr_unspecified.265 with transfer sRGB and primaries BT.709 (no conversion).
+  const Decoded patches("core/tests/data/hdr/sdr_unspecified.265");
+  REQUIRE(has_decoder(patches));
+  const std::shared_ptr<PictureFrame> bw = patches.frame();
+  harness.host().set_transfer_override(13);
+  harness.host().set_primaries_override(1);
+  harness.host().set_picture(bw);
+  std::vector<std::uint8_t> px = settled_frame(harness);
+  CHECK(rgb_at(px, w, 0, 0)[0] <= 1);
+  CHECK(rgb_at(px, w, w - 1, 0)[0] >= 254);
+  harness.host().set_range_override(1);
+  px = settled_frame(harness);
+  for (int c = 0; c < 3; ++c) {
+    CHECK(std::abs(rgb_at(px, w, 0, 0).at(static_cast<std::size_t>(c)) - 16) <= 1);
+    CHECK(std::abs(rgb_at(px, w, w - 1, 0).at(static_cast<std::size_t>(c)) - 235) <= 1);
+  }
+}
+
+// a-AT2: transfer and primaries BT.709 on a PQ BT.2020 file: the picture matches the reference with those codes, the
+// tone-map badge's input is SDR, and File > Export > Frame as HDR PNG is tagged with the effective description.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472a AT2: transfer and primaries override on a PQ file; the HDR PNG carries the effective cICP",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/hdr_pq.mp4");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  const std::shared_ptr<PictureFrame> frame = decoded.frame();
+  REQUIRE(frame->picture.color.transfer == 16);
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  Harness harness;
+  REQUIRE(harness.init(QSize(w, h)).empty());
+  harness.host().set_picture(frame);
+  static_cast<void>(settled_frame(harness));
+  CHECK(harness.host().picture_transfer() == 16);
+
+  harness.host().set_transfer_override(1);
+  harness.host().set_primaries_override(1);
+  CHECK(harness.host().picture_transfer() == 1);  // the tone-map badge sees SDR input and hides
+  CHECK(harness.host().file_color().value(QStringLiteral("transfer")).toInt() == 16);
+  const std::vector<std::uint8_t> shown = settled_frame(harness);
+  ovt_ColorDescription sdr = frame->picture.color;
+  sdr.transfer = 1;
+  sdr.primaries = 1;
+  const std::size_t differ = differing_pixels(shown, reference_of(with_color(*frame, sdr), w, h));
+  INFO(differ << " of " << total << " pixels differ from the reference");
+  CHECK(differ * 1000 <= total);
+  CHECK(ovt::app::color_override_summary(ovt::app::ColorOverride{-1, -1, 1, 1}) ==
+        QStringLiteral("primaries BT.709, transfer BT.709"));
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QByteArray cicp = cicp_of(export_png(harness, dir, "hdr.png", 0));
+  REQUIRE(cicp.size() == 4);
+  // An SDR effective transfer exports a 16-bit sRGB PNG (§10.8, export_target()), never the file's own 9/16.
+  CHECK(static_cast<std::uint8_t>(cicp.at(0)) == 1);   // BT.709 primaries
+  CHECK(static_cast<std::uint8_t>(cicp.at(1)) == 13);  // sRGB, the encoding of an SDR HDR-PNG export
+  harness.host().set_primaries_override(-1);
+  harness.host().set_transfer_override(18);
+  static_cast<void>(settled_frame(harness));
+  const QByteArray hlg = cicp_of(export_png(harness, dir, "hlg.png", 0));
+  REQUIRE(hlg.size() == 4);
+  CHECK(static_cast<std::uint8_t>(hlg.at(0)) == 9);
+  CHECK(static_cast<std::uint8_t>(hlg.at(1)) == 18);  // an HDR effective transfer (HLG over PQ) is carried as is
+}
+
+// a-AT3 (and C5's analytic check): matrix BT.601 on a BT.709-tagged stream of four saturated bars (sdr_bars.265;
+// testsrc2 in sdr_bt709.mp4 has almost no uniform chroma, so BT.601 and BT.709 agree on it). With transfer sRGB and
+// primaries BT.709 the shown RGB is the matrix conversion itself: where the chroma around a pixel is uniform, it
+// matches BT.601 computed here within +-2, and a VideoSurface given the host's picture picks the same colour in linear
+// light. NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472a AT3: a matrix override renders BT.601 and the surface's pick follows it", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/sdr_bars.265");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  const std::shared_ptr<PictureFrame> frame = decoded.frame();
+  REQUIRE(frame->picture.color.bit_depth == 8);
+  REQUIRE(frame->picture.color.matrix == 1);
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  Harness harness;
+  REQUIRE(harness.init(QSize(w, h)).empty());
+  harness.host().set_picture(frame);
+  harness.host().set_matrix_override(6);
+  std::vector<std::uint8_t> shown = settled_frame(harness);
+  ovt_ColorDescription bt601 = frame->picture.color;
+  bt601.matrix = 6;
+  const std::size_t differ = differing_pixels(shown, reference_of(with_color(*frame, bt601), w, h));
+  INFO(differ << " of " << total << " pixels differ from the BT.601 reference");
+  CHECK(differ * 1000 <= total);
+
+  harness.host().set_transfer_override(13);
+  harness.host().set_primaries_override(1);
+  shown = settled_frame(harness);
+  const auto code = [&](std::size_t plane, int x, int y) {
+    const ovt::render::PlaneData& p = frame->picture.planes[plane];
+    return static_cast<double>(
+        frame->planes.at(plane).at((static_cast<std::size_t>(y) * p.stride_bytes) + static_cast<std::size_t>(x)));
+  };
+  int checked = 0;
+  int distinct = 0;  // pixels where BT.601 and BT.709 differ clearly, so the check can tell them apart
+  for (int cy = 1; cy + 1 < h / 2; ++cy) {
+    for (int cx = 1; cx + 1 < w / 2; ++cx) {
+      bool uniform = true;
+      for (int dy = -1; dy <= 1 && uniform; ++dy) {
+        for (int dx = -1; dx <= 1 && uniform; ++dx) {
+          uniform = code(1, cx + dx, cy + dy) == code(1, cx, cy) && code(2, cx + dx, cy + dy) == code(2, cx, cy);
+        }
+      }
+      if (!uniform) {
+        continue;
+      }
+      const int x = cx * 2;
+      const int y = (cy * 2) + 1;
+      const double yy = (code(0, x, y) - 16.0) / 219.0;
+      const double cb = (code(1, cx, cy) - 128.0) / 224.0;
+      const double cr = (code(2, cx, cy) - 128.0) / 224.0;
+      const auto to8 = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
+      const std::array<int, 3> want601{to8(yy + (1.402 * cr)), to8(yy - (0.344136 * cb) - (0.714136 * cr)),
+                                       to8(yy + (1.772 * cb))};
+      const std::array<int, 3> want709{to8(yy + (1.5748 * cr)), to8(yy - (0.187324 * cb) - (0.468124 * cr)),
+                                       to8(yy + (1.8556 * cb))};
+      const std::array<int, 3> got = rgb_at(shown, w, x, y);
+      for (std::size_t c = 0; c < 3; ++c) {
+        INFO("pixel (" << x << ", " << y << ") channel " << c);
+        CHECK(std::abs(got.at(c) - want601.at(c)) <= 2);
+      }
+      if (std::abs(want601[0] - want709[0]) > 6 || std::abs(want601[2] - want709[2]) > 6) {
+        ++distinct;
+      }
+      ++checked;
+    }
+  }
+  INFO(checked << " pixels checked, " << distinct << " tell BT.601 from BT.709");
+  CHECK(checked >= 8);
+  CHECK(distinct >= 2);
+
+  // pick() and measure() derive from the description the surface was given: the host's picture is the overridden
+  // one, so they follow the override (a surface given the file's own picture picks another colour).
+  const auto picked = [w, h](const ovt::render::Picture& pic, int x, int y) {
+    auto surface = ovt::render::VideoSurface::create("pick");
+    ovt::render::DisplayTarget target;
+    target.width = w;
+    target.height = h;
+    REQUIRE(surface->init(target));
+    surface->set_frame(pic);
+    ovt::render::ViewState view;
+    view.zoom = 1.0;
+    view.pan_x = w / 2.0;
+    view.pan_y = h / 2.0;
+    surface->render(view);
+    return surface->pick(x, y);
+  };
+  ovt_ColorDescription analytic = frame->picture.color;
+  analytic.matrix = 6;
+  analytic.transfer = 13;
+  analytic.primaries = 1;
+  const ovt::render::Pick from_host = picked(harness.host().picture()->picture, w / 2, h / 2);
+  const ovt::render::Pick reference = picked(with_color(*frame, analytic), w / 2, h / 2);
+  const ovt::render::Pick from_file = picked(frame->picture, w / 2, h / 2);
+  REQUIRE(from_host.hit);
+  for (std::size_t c = 0; c < 3; ++c) {
+    CHECK(std::abs(from_host.rgb_linear[c] - reference.rgb_linear[c]) < 1e-4F);
+  }
+  CHECK(std::abs(from_host.rgb_linear[0] - from_file.rgb_linear[0]) +
+            std::abs(from_host.rgb_linear[2] - from_file.rgb_linear[2]) >
+        1e-3F);
+}
+
+// a-AT4, pixel half (the badge and banner half is tst_color_override.qml): the HDR monitor window shows the main
+// window's overridden picture; an A/B swap and a cleared override bring the file's colours back in both.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472a AT4: the HDR monitor window shows the override; an A/B swap clears it", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/sdr_unspecified.265");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  const std::shared_ptr<PictureFrame> frame = decoded.frame();
+  const QSize size(static_cast<int>(frame->picture.coded_width), static_cast<int>(frame->picture.coded_height));
+  Harness main_window;
+  Harness monitor_window;
+  REQUIRE(main_window.init(size).empty());
+  REQUIRE(monitor_window.init(size).empty());
+  main_window.host().set_picture(frame);
+  monitor_window.host().set_follow(&main_window.host());
+  static_cast<void>(settled_frame(main_window));
+  CHECK(rgb_at(settled_frame(monitor_window), size.width(), 0, 0)[0] <= 1);
+
+  main_window.host().set_range_override(1);
+  CHECK(monitor_window.host().picture() == main_window.host().picture());
+  CHECK(monitor_window.host().color_overridden());
+  CHECK(monitor_window.host().range_override() == -1);  // the monitor has no override of its own
+  const std::vector<std::uint8_t> main_px = settled_frame(main_window);
+  const std::vector<std::uint8_t> monitor_px = settled_frame(monitor_window);
+  CHECK(rgb_at(monitor_px, size.width(), 0, 0)[0] > 3);
+  const std::size_t total = static_cast<std::size_t>(size.width()) * static_cast<std::size_t>(size.height());
+  CHECK(differing_pixels(main_px, monitor_px) * 1000 <= total);
+
+  // "Set as B from memory" keeps the file's colours in B; X (swap) makes it A and drops the override.
+  REQUIRE(main_window.host().snapshotAsB());
+  REQUIRE(main_window.host().picture_b() != nullptr);
+  CHECK(!main_window.host().picture_b()->color_overridden);
+  CHECK(main_window.host().picture_b()->picture.color.full_range == 0);
+  const QSignalSpy cleared(&main_window.host(), &PictureHost::colorOverrideChanged);
+  main_window.host().swapAB();
+  CHECK(cleared.size() == 1);
+  CHECK(main_window.host().range_override() == -1);
+  CHECK(!main_window.host().color_overridden());
+  CHECK(!main_window.host().picture_b()->color_overridden);
+  CHECK(!monitor_window.host().color_overridden());
+  static_cast<void>(settled_frame(main_window));
+  CHECK(rgb_at(settled_frame(monitor_window), size.width(), 0, 0)[0] <= 1);
 }
 
 // WI-1.471 (FR-PLN-006): the Histogram panel's model bound to a real PictureHost follows the item's picture, zoom,
