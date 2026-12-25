@@ -254,4 +254,55 @@ TestCase {
         compare(testIndex.rangeFirst, chart.positionAt(300))
         compare(testIndex.rangeLast, chart.positionAt(380))
     }
+
+    Component {
+        id: narrowComponent
+
+        TimelinePanel {
+            width: 246
+            height: 300
+            index: testIndex
+        }
+    }
+
+    // Device run of #1527 (3.3): on a phone the Timeline panel is about 246 dp wide, and its one-line controls made
+    // the chart 592 dp wide, clipped by the panel. The controls now wrap and the chart fits the panel; at the desktop
+    // width they stay on one line.
+    function test_chartFitsANarrowPanel() {
+        const narrow = createTemporaryObject(narrowComponent, testCase)
+        verify(narrow !== null)
+        waitForRendering(narrow.chart)
+        const row = findChild(narrow, "timelineToolRow")
+        verify(narrow.chart.width <= narrow.width, "chart " + narrow.chart.width + " in a panel " + narrow.width)
+        verify(row.width <= narrow.width, "controls " + row.width)
+        verify(row.height > findChild(narrow, "seriesBox").height * 1.5, "controls wrap: height " + row.height)
+        const wide = createPanel()
+        const wideRow = findChild(wide, "timelineToolRow")
+        verify(wide.chart.width <= wide.width)
+        verify(wideRow.height < findChild(wide, "seriesBox").height * 1.5, "one line: height " + wideRow.height)
+    }
+
+    // Device run of #1527 (3.3): the first two-finger drag right after a pinch zoomed out on the emulator. Here the
+    // drag right after a pinch pans and keeps the zoom, in the narrow panel too.
+    function test_twoFingerDragRightAfterAPinchPans() {
+        for (const component of [panelComponent, narrowComponent]) {
+            testIndex.clearRange()
+            const panel = createTemporaryObject(component, testCase)
+            waitForRendering(panel.chart)
+            const chart = panel.chart
+            const cy = chart.height / 2
+            const cx = chart.width / 2
+            mouseWheel(chart, 1, cy, 0, 120 * 8)
+            twoFingers(chart, cx, cy, 20, 60, 0)  // pinch out
+            const first = chart.viewFirst
+            const count = chart.viewCount
+            // As on the device, where a screenshot came between: not so soon that the first finger's press makes a
+            // double-click with the pinch's (a double-click fits the chart).
+            wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+            twoFingers(chart, cx + 20, cy, 30, 30, -40)
+            verify(chart.viewFirst > first, "viewFirst " + chart.viewFirst + " from " + first)
+            fuzzyCompare(chart.viewCount, count, 1e-6)
+            verify(!testIndex.hasRange)
+        }
+    }
 }
