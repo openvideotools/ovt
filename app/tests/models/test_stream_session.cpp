@@ -96,6 +96,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::vector<std::vector<std::uint8_t>> tracks;  // TrackInfo per track; empty = an elementary stream
   ovt_status stream_open_status = OVT_OK;
   bool analysis_available = true;
+  ovt_status analysis_open_failure = OVT_E_UNSUPPORTED;  // what analysis_open returns when unavailable
   int frames = 120;
 
   void record(std::string event) {
@@ -142,7 +143,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   }
   ovt_status analysis_open(ovt_Stream* /*stream*/, ovt_Analysis** out) override {
     if (!analysis_available) {
-      return OVT_E_UNSUPPORTED;
+      return analysis_open_failure;
     }
     *out = handle<ovt_Analysis>(3);
     return opened_one();
@@ -520,6 +521,27 @@ TEST_CASE("StreamSession #1623: no analysis plugin is one Warning row and n/a (p
   fx.project.closeAll();
   CHECK(diagnostics.rowCount() == 0);
   CHECK(modes.analysisUnavailableReason().isEmpty());
+}
+
+TEST_CASE("StreamSession #1623: a plugin that cannot be used is its own code and reason, not DEC-PLUGIN-0001",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  fx.core->analysis_available = false;
+  fx.core->analysis_open_failure = OVT_E_PLUGIN;
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable() == "ANA-PLG-0001: analysis plugin could not be used (h265)");
+  CHECK(session->analysisUnavailableReason() == "The analysis plugin for H.265 could not be used");
+  REQUIRE(diagnostics.rowCount() == 1);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "ANA-PLG-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis plugin could not be used (h265)");
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
 }
 
 TEST_CASE("StreamSession #1623: with the plugin, pending then analysed is unchanged and adds no row",

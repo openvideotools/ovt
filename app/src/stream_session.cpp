@@ -496,7 +496,8 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
         result.analysis_unavailable = status == OVT_E_UNSUPPORTED
                                           ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)")
                                                 .arg(codecSlug(api.stream_codec(handles.stream)))
-                                          : QString::fromUtf8(ovt_status_string(status));
+                                          : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)")
+                                                .arg(codecSlug(api.stream_codec(handles.stream)));
       }
     }
   }
@@ -700,6 +701,9 @@ QString StreamSession::analysisUnavailableReason() const {
   if (analysis_unavailable_.startsWith(QStringLiteral("DEC-PLUGIN-0001"))) {
     return tr("No analysis plugin for %1 is installed").arg(codecName(codec()));
   }
+  if (analysis_unavailable_.startsWith(QStringLiteral("ANA-PLG-"))) {
+    return tr("The analysis plugin for %1 could not be used").arg(codecName(codec()));
+  }
   const qsizetype colon = analysis_unavailable_.indexOf(QStringLiteral(": "));
   return colon > 0 ? analysis_unavailable_.mid(colon + 2) : analysis_unavailable_;
 }
@@ -899,6 +903,8 @@ void StreamSessions::on_index_ready(const QString& id) {
     entry.code = colon > 0 ? unavailable.left(colon) : QStringLiteral("DEC-PLUGIN-0001");
     entry.message = colon > 0 ? unavailable.mid(colon + 2) : unavailable;
     diagnostics_->setSource(id + QStringLiteral("/analysis"), {entry});
+  } else if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));  // a re-ready with analysis leaves no stale row
   }
   Q_EMIT indexReady(id);
   update_active();

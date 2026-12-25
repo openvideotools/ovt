@@ -37,6 +37,12 @@ TestCase {
         actions: actions
     }
 
+    Component {
+        id: menuComponent
+
+        OvtMenu {}
+    }
+
     function findNote() {
         return findChild(bar, "statusNote")
     }
@@ -59,6 +65,32 @@ TestCase {
         compare(actions.disabledReason("overlays.mode.f5"), reason)
         compare(actions.disabledReason("overlays.mode.f11"), "")  // Plain picture needs no analysis
         compare(actions.disabledReason("file.quit"), "")
+    }
+
+    // Review of #1639: the reason is a second line under the disabled menu item, and screen readers get it too.
+    function test_menuItemShowsTheReasonAsASecondLine() {
+        const menu = createTemporaryObject(menuComponent, testCase, {
+            "actions": actions, "menuComponent": menuComponent,
+            "entries": [{"id": "analysis.frame", "text": "Analyse current frame"},
+                        {"id": "file.quit", "text": "Quit"}]})
+        verify(menu !== null)
+        menu.populate()
+        menu.open()
+        tryCompare(menu, "opened", true)
+        const analyse = menu.itemAt(0)
+        verify(analyse !== null)
+        verify(!analyse.enabled)
+        const line = findChild(analyse, "menuItemReason")
+        verify(line !== null)
+        verify(line.visible)
+        compare(line.text, reason)
+        compare(analyse.Accessible.description, reason)
+        const quit = menu.itemAt(1)
+        const none = findChild(quit, "menuItemReason")
+        verify(none !== null)
+        verify(!none.visible)  // no reason, no second line
+        compare(quit.Accessible.description, "")
+        menu.close()
     }
 
     function test_pressingAShowsTheReasonAndStartsNothing() {
