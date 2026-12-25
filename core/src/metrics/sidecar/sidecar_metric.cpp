@@ -341,10 +341,13 @@ constexpr std::array<ovt_MetricApi, sizeof...(N)> make_tables(std::index_sequenc
 constexpr std::array<ovt_MetricApi, kMaxSidecars> kTables = make_tables(std::make_index_sequence<kMaxSidecars>{});
 
 std::optional<size_t> slot_of(const ovt_MetricApi* api) noexcept {
-  if (api < kTables.data() || api >= kTables.data() + kTables.size()) {  // NOLINT: a pointer range check
-    return std::nullopt;
+  // Equality only: ordering pointers that may not point into kTables is unspecified.
+  for (size_t i = 0; i < kTables.size(); ++i) {
+    if (&kTables.at(i) == api) {
+      return i;
+    }
   }
-  return static_cast<size_t>(api - kTables.data());
+  return std::nullopt;
 }
 
 // ---- Cache (#1585) ------------------------------------------------------------------------------------------
