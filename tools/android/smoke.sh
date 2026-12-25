@@ -196,7 +196,8 @@ dump_threads() {
 # thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
 # stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
 cold_starts() {
-  local n="$1" i ok=0 stalled=0 crashed=0 pid
+  local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
+  : > "$out/first-frame-ms.txt"
   echo "== 2b. $n cold starts (#1386)"
   adb shell setprop debug.ovt.picture_selftest 1
   adb logcat -G 16M || true
@@ -215,6 +216,14 @@ cold_starts() {
       cp "$out/cold-start.txt" "$out/crash-logcat.txt"
     elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
       ok=$((ok + 1))
+      # OvtQtSurface's timing: how long after its surface Qt drew, and whether the hand-over was needed.
+      sed -n "s/.*OVT: first Qt frame \([0-9]*\) ms after Qt's surface.*/\1/p" "$out/cold-start.txt" |
+        head -n 1 >> "$out/first-frame-ms.txt"
+      if grep -q "handing the surface to Qt again" "$out/cold-start.txt"; then
+        handed=$((handed + 1))
+        echo "cold start $i: Qt drew only after the surface hand-over:"
+        grep -E "OVT: (no Qt frame|first Qt frame)" "$out/cold-start.txt" || true
+      fi
     else
       stalled=$((stalled + 1))
       echo "cold start $i: no title within 30 s"
@@ -229,7 +238,12 @@ cold_starts() {
     fi
   done
   adb shell setprop debug.ovt.picture_selftest 0
-  echo "cold starts: $ok ok, $stalled stalled, $crashed crashed, of $n"
+  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n"
+  # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
+  sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
+    if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
+    printf "first Qt frame after its surface, ms (%d starts): min %d, median %d, p95 %d, max %d\n",
+      NR, v[1], v[int((NR + 1) / 2)], v[int(NR * 0.95 + 0.999)], v[NR] }'
   if [ "$stalled" != 0 ] || [ "$crashed" != 0 ]; then
     fail "$stalled of $n cold starts stalled before the QML root's title and $crashed crashed (#1386)"
   fi
