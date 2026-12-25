@@ -37,10 +37,12 @@
 #include <vector>
 
 #include "demux/mp4_fixture.h"
+#include "hashed_byte_source.h"
 #include "models/analysis_host.h"
 #include "models/container_tree_model.h"
 #include "models/diagnostics_model.h"
 #include "models/frame_analysis_store.h"
+#include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
@@ -107,6 +109,13 @@ class Setup : public QObject {
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
     engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
+  }
+
+  // Called by tst_hex.qml: gives a Hex panel's model a file of `size` bytes that is never held (#1547).
+  void openHugeHex(QObject* hex, double size) {
+    if (auto* model = qobject_cast<ovt::app::HexModel*>(hex)) {
+      model->setSource(std::make_shared<ovt::app::testing::HashedByteSource>(static_cast<std::uint64_t>(size)));
+    }
   }
 
   // Called by tst_timeline.qml once the module is loaded: the Selection singleton derives unit and sample from the

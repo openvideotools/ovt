@@ -139,4 +139,44 @@ TestCase {
         compare(Selection.byteOffset, first)
         compare(recorder.order.length, 0, "F3 is the panel's key while it has focus, not Motion vectors")
     }
+
+    // #1547: a file past 4 GiB. The table holds a window of rows, so Go to, the scroll bar and a click all work past
+    // the 2^31 px a TableView can position; any of them used to freeze the panel for good.
+    function test_fileOverFourGiBScrollsGoesToAndSelects() {
+        const size = 6 * 1024 * 1024 * 1024
+        testSetup.openHugeHex(panel.hex, size)
+        tryVerify(function () { return panel.table.visible })
+        compare(panel.hex.totalRows, size / 16)
+        verify(panel.table.rows <= 524288, "the table holds a window, not one row per 16 bytes")
+
+        // Go to a byte past 4 GiB: the window moves and the row is on screen.
+        const field = findByName(panel, "hexGoto")
+        field.text = "0x1A0000123"
+        field.accepted()
+        compare(Selection.byteOffset, 0x1A0000123)
+        verify(panel.hex.windowFirstRow > 0)
+        tryVerify(function () {
+            const r = panel.hex.rowOfOffset(0x1A0000123)
+            return r >= panel.table.topRow && r <= panel.table.bottomRow
+        })
+        compare(panel.topViewRow <= 0x1A0000123 / 16 && panel.topViewRow + panel.visibleRows >= 0x1A0000123 / 16, true)
+
+        // The scroll bar covers the whole file: scrolling to its end shows the last row, and its position follows.
+        const bar = findByName(panel, "hexScrollBar")
+        verify(bar !== null)
+        panel.scrollToViewRow(panel.hex.totalRows - 1)
+        tryVerify(function () { return panel.table.bottomRow === panel.hex.rowCount - 1 })
+        verify(bar.position > 0.99 - bar.size)
+        panel.scrollToViewRow(0)
+        tryVerify(function () { return panel.topViewRow === 0 })
+        verify(bar.position < 0.001)
+
+        // A byte clicked on the last page selects its real offset.
+        panel.scrollToViewRow(panel.hex.totalRows - 1)
+        tryVerify(function () { return panel.table.bottomRow === panel.hex.rowCount - 1 })
+        const off = panel.hex.offsetOfRow(panel.table.bottomRow) + 5
+        panel.hex.selectByteRange(off, off)
+        compare(Selection.byteOffset, off)
+        verify(off > 0xFFFFFFFF)
+    }
 }
