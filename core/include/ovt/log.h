@@ -56,6 +56,17 @@ OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) OVT_NOEXCEPT;
  */
 OVT_API void ovt_set_log_level(int level) OVT_NOEXCEPT;
 
+/**
+ * Emits one log line through the installed logger exactly as the library's own lines (chapter 7 §7.1.6 format:
+ * the callback receives @p level, @p module and @p msg, prefixed with "[<code>] " when @p code is given), for
+ * separate shared libraries (libovt-render, chapter 10 §10.10) and plugins that cannot call the hidden C++
+ * ovt::log (chapter 12 §12.3.4; issue #209 item 4; WI-1.513, #1362). @p level is clamped to 0..OVT_LOG_OFF; a
+ * line below the ovt_set_log_level() threshold, or at OVT_LOG_OFF, is dropped without being formatted. @p module
+ * and @p msg are required: a NULL in either drops the line (no crash, nothing recorded). @p code is nullable
+ * (NULL or "" = no code). Silent while no logger is installed (chapter 04 FR-API-006). Thread-safe; never fails.
+ */
+OVT_API void ovt_log_write(int level, const char* module, const char* code, const char* msg) OVT_NOEXCEPT;
+
 #ifdef __cplusplus
 }
 #endif

@@ -391,12 +391,16 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }
-    // SPEC-ASSUMPTION(#1389): the segments are in reference display indices (§9.8.2) while FrameScore.frame is the
-    // distorted picture; per-scene pooling by the exporters matches them once WI-3.323 adds FrameScore.ref_frame.
+    // The segments are in reference display indices (§9.8.2), like FrameScore.ref_frame; FrameScore.frame is the
+    // distorted picture.
     for (const auto& s : scenes_) {
       r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
     }
     pool::pool_result(r);  // §9.8.1 fixed statistics
+    // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
+    if (m.sequence) {
+      r.sequence = std::make_unique<ovt::fb::FrameScoreT>(*m.sequence);
+    }
     results_.push_back(std::move(r));
     sequences_.push_back(std::move(m.sequence));
   }
