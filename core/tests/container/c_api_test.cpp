@@ -77,6 +77,8 @@ TEST_CASE("container C API: NULL handles and outputs are OVT_E_INVALID_ARG", "[c
   CHECK(ovt_container_fragments(nullptr, 0, nullptr, &out) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_encryption(nullptr, 0, 0, 0, &out) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_hdr_metadata(nullptr, 0, nullptr, &out, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_edit_list(nullptr, 0, nullptr, &out) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_ts_timing(nullptr, nullptr, &out) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_items(nullptr, &out) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_item_bytes(nullptr, 1, &out) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_validate(nullptr, &out) == OVT_E_INVALID_ARG);
@@ -102,6 +104,8 @@ TEST_CASE("container C API: a valid handle with NULL outputs is OVT_E_INVALID_AR
   CHECK(ovt_container_fragments(c, 0, nullptr, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_encryption(c, 0, 0, 0, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_hdr_metadata(c, 0, nullptr, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_edit_list(c, 0, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_ts_timing(c, nullptr, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_items(c, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_item_bytes(c, 1, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_validate(c, nullptr) == OVT_E_INVALID_ARG);
