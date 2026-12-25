@@ -153,15 +153,13 @@ class HdrSurfaceView
             val show = wantVisible && !clipped.isEmpty
             if (show != pictureVisible) {
                 pictureVisible = show
-                if (ownership.mayControl(this)) {
-                    OvtNative.nativeSetVisible(session, show) // before GONE: nothing is drawn into a dying surface
-                }
+                ownership.visibilityChanged(this, show, pushVisible) // before GONE: nothing drawn into a dying surface
                 visibility = if (show) VISIBLE else GONE
             }
         }
 
         override fun surfaceCreated(holder: SurfaceHolder) {
-            ownership.created(this)
+            ownership.created(this, pictureVisible, pushVisible) // a replaced view may have hidden native output
             attach(holder)
         }
 
@@ -194,6 +192,8 @@ class HdrSurfaceView
                 Log.i(TAG, "OVT: surfaceDestroyed of a replaced HdrSurfaceView ignored (#1464)")
             }
         }
+
+        private val pushVisible: (Boolean) -> Unit = { OvtNative.nativeSetVisible(session, it) }
 
         private fun attach(holder: SurfaceHolder) {
             val surface = holder.surface

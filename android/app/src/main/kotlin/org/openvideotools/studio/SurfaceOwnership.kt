@@ -30,6 +30,29 @@ internal class SurfaceOwnership<T : Any> {
      */
     fun mayControl(view: T): Boolean = owner == null || owner === view
 
+    /**
+     * `surfaceCreated` (WI-A.400): [view] takes over as in [created] and pushes its [visible], because a replaced view
+     * may have turned the native flag off before its own surface went.
+     */
+    fun created(
+        view: T,
+        visible: Boolean,
+        push: (Boolean) -> Unit,
+    ): Boolean {
+        created(view)
+        push(visible)
+        return true
+    }
+
+    /** A visibility change of [view] (WI-A.400): pushed to native code only when [mayControl]. */
+    fun visibilityChanged(
+        view: T,
+        visible: Boolean,
+        push: (Boolean) -> Unit,
+    ) {
+        if (mayControl(view)) push(visible)
+    }
+
     /** `surfaceDestroyed`: true when [view] owned the native surface, which the caller then detaches. */
     fun destroyed(view: T): Boolean {
         if (owner !== view) {

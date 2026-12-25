@@ -10,4 +10,3 @@ org.openvideotools.studio.SafFlowsTest run on the Mini emulator only so far; mov
 org.openvideotools.studio.WindowInsetsTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
 org.openvideotools.studio.SessionTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
 org.openvideotools.studio.HardwareKeysTest key injection needs a device or emulator with a hardware keyboard (Fold record in docs/acceptance/wi/WI-A.453.md); not shown to pass on the CI emulator
-org.openvideotools.studio.HdrSurfaceGeometryTest run on the Mini emulator only so far (docs/acceptance/wi/WI-A.400.md); move to instrumented_classes.txt once it has passed in CI

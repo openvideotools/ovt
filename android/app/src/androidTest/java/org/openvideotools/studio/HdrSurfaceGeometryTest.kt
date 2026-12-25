@@ -143,6 +143,7 @@ class HdrSurfaceGeometryTest {
             assertTrue("the old window was released (${before.released} -> ${after.released})", after.released > before.released)
             assertTrue("a new window was taken (${before.acquired} -> ${after.acquired})", after.acquired > before.acquired)
             assertSurfaceMatchesReport(second!!)
+            assertTrue("the new owner's picture is visible to native code (#854 review)", after.visible)
         }
         waitUntil("the window is released after the Activity finished") { stats().held == 0L }
         assertEquals(0L, stats().let { it.acquired - it.released })
