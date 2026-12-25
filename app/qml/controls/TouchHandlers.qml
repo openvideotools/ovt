@@ -33,6 +33,17 @@ Item {
     // 6.8.3 it holds a passive grab of one point only while two fingers are down, so a count of grabs said 1 and the
     // one-finger pan went on under the pinch (#1522).
     readonly property int touchPoints: (finger1.active ? 1 : 0) + (finger2.active ? 1 : 0)
+    // When the last two-finger gesture ended (Date.now()), for partOfMultiTouch().
+    property double multiTouchEndedAt: 0
+
+    onMultiTouchChanged: if (!multiTouch) multiTouchEndedAt = Date.now()
+
+    // True while two fingers are down and for a double-click interval after they lift. A double-click the panel
+    // receives then is the first finger of that gesture paired with the next press (a drag straight after a pinch),
+    // not a double-tap, and must not fit the view (WI-A.453b, reviewer R1).
+    function partOfMultiTouch() {
+        return multiTouch || Date.now() - multiTouchEndedAt <= Qt.styleHints.mouseDoubleClickInterval
+    }
 
     // The zoom factor since the previous signal (> 1 zooms in) and the centroid it applies to.
     signal pinchZoom(real factor, real x, real y)

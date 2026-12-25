@@ -63,6 +63,10 @@ install(FILES "${CMAKE_SOURCE_DIR}/core/share/models/uvq/manifest.json"
               "${CMAKE_SOURCE_DIR}/core/share/models/uvq/labels_yt8m.txt"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/ovt/models/uvq" COMPONENT core)
 
+# Sidecar manifests (chapter 9 §9.7.1; WI-4.305). The adapters themselves come from the ovt-sidecar wheel.
+install(FILES "${CMAKE_SOURCE_DIR}/python/ovt_sidecar/manifests/cvvdp.ovt-sidecar.json"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/ovt/sidecars" COMPONENT core)
+
 set(_ovt_plugin_targets "")
 foreach(_t ovt_plugin_aom ovt_plugin_ffmpeg ovt_plugin_ffmpeg_hevc ovt_plugin_de265)
   if(TARGET ${_t})

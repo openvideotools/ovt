@@ -20,6 +20,7 @@
 #include <iterator>
 #include <utility>
 
+#include "ovt/io.h"
 #include "stream_session.h"
 
 namespace ovt::app {
@@ -171,11 +172,18 @@ std::vector<std::uint8_t> ContainerGuard::hdr(int track_index) {
 }
 
 std::uint64_t ContainerGuard::size() const {
+  if (const std::shared_lock file_lock(file_mutex_); file_ != nullptr) {
+    return ovt_file_size(file_);
+  }
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
 }
 
 std::size_t ContainerGuard::read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const {
+  if (const std::shared_lock file_lock(file_mutex_); file_ != nullptr) {
+    std::size_t got = 0;
+    return ovt_file_read(file_, offset, dst, len, &got) == OVT_OK ? got : 0;
+  }
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
 }
@@ -197,8 +205,9 @@ ovt_status ContainerGuard::expand_all() {
 }
 
 void ContainerGuard::invalidate() {
-  const std::unique_lock lock(mutex_);
+  const std::scoped_lock lock(mutex_, file_mutex_);
   container_ = nullptr;
+  file_ = nullptr;
 }
 
 // ---- ContainerTreeSnapshot ---------------------------------------------------------------------------------------

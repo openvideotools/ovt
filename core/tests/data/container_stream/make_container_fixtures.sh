@@ -45,3 +45,12 @@ python3 gen_h264_reorder.py h264_reorder2_novui.264 \
   "If:0:fn=0:idr,Pf:16:fn=1,Pf:8:fn=2,Bf:4:fn=3:ref=0,Bf:12:fn=3:ref=0,Pf:32:fn=3,Pf:24:fn=4,Bf:20:fn=5:ref=0,Bf:28:fn=5:ref=0"
 python3 gen_h264_reorder.py h264_paff_idr_leading.264 \
   "It:8:fn=0:idr,Pb:9:fn=0,Bt:0:fn=1:ref=0,Bb:1:fn=1:ref=0,Bt:4:fn=1:ref=0,Bb:5:fn=1:ref=0,Pt:20:fn=1,Pb:21:fn=1"
+# #1538: FMO (two interleaved slice groups, Extended profile). In h264_fmo.264 the second picture refers to the FMO
+# PPS; in h264_fmo_unused.264 the FMO PPS is present but no slice refers to it.
+python3 gen_h264_reorder.py --fmo-pps h264_fmo.264 "If:0:fn=0:idr,Pf:2:fn=1:fmo"
+python3 gen_h264_reorder.py --fmo-pps h264_fmo_unused.264 "If:0:fn=0:idr,Pf:2:fn=1"
+# #1538: the same FMO stream with its parameter sets only out of band, in avcC and in Matroska CodecPrivate.
+for ext in mp4 mkv; do
+  ff -fflags +genpts+bitexact -r 25 -i h264_fmo.264 -c copy -bsf:v "filter_units=remove_types=7|8" -fflags +bitexact \
+    "h264_fmo_out_of_band.$ext"
+done
