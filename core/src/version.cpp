@@ -3,6 +3,8 @@
 //
 // ovt/version.h entry points (chapter 12 §12.3.2).
 
+#include <spawn.h>  // TEMPORARY
+#include <cstdlib>  // TEMPORARY
 #include "ovt/version.h"
 #include "api/last_error.hpp"
 
@@ -38,6 +40,15 @@ OVT_API void ovt_version(int* out_major, int* out_minor, int* out_patch) noexcep
 }
 
 OVT_API const char* ovt_version_string(void) noexcept {
+  // TEMPORARY (glibc floor check proof, reverted in the next commit): a glibc 2.29 call.
+#if defined(__GLIBC__)
+  if (std::getenv("OVT_GLIBC_FLOOR_PROBE_NEVER_SET") != nullptr) {
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addchdir_np(&fa, "/");
+    posix_spawn_file_actions_destroy(&fa);
+  }
+#endif
   return kVersionString;
 }
 
