@@ -390,10 +390,18 @@ runs:
         echo "ThinLTO cache $dir: $(du -sh "$dir" | cut -f1)"
         echo "OVT_THINLTO_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
+    # One entry per preset per 3-hour UTC block: `ccache-<os>-<preset>-<YYYYMMDD>-b<0..7>`. With one key per UTC day,
+    # every main save after the day's first failed ("Unable to reserve cache ... another job may be creating this
+    # cache", 2026-12-24 19:06Z), so the entry pull requests restored stayed at the day's first build while main moved
+    # on. A block, not a run id, caps the saves at 8 a day per preset whatever the merge rate (the first main save of a
+    # block wins, later ones fail as before). The prefix restore takes the newest entry; fuzz-smoke's cleanup job
+    # deletes the older ones of each preset.
     - name: ccache day
       id: ccacheday
       shell: bash
-      run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      run: |
+        now=$(date -u +%Y%m%d-%H)
+        echo "day=${now%-*}-b$(( 10#${now#*-} / 3 ))" >> "$GITHUB_OUTPUT"
 
     # On the self-hosted Mac the per-runner directory persists between jobs, so it is the cache: no GitHub cache round
     # trip (the restore found nothing there anyway), and every job, pull requests included, writes to it. Until
@@ -414,7 +422,9 @@ runs:
         append-timestamp: false
         restore: ${{ runner.environment != 'self-hosted' }}
         save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
-        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '1G' }}
+        # 2G on hosted runners: linux-x64-release (GUI, LTO objects) filled 1G on main with 3 cleanups and 28-44 % hits
+        # (2026-12-24); asan-ubsan (0.48G) and fuzz (0.34G) stay below 1G anyway, so they do not grow.
+        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '2G' }}
 
     - name: ccache settings
       shell: bash
