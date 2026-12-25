@@ -456,20 +456,19 @@ class MainActivity : AppCompatActivity() {
      * rule's verdict through `pictureSurfaceChanged(string)` whenever either changes; the HDR surface follows.
      */
     private fun bindPictureSurface() {
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_PICTURE_SIGNAL,
-                String::class.java,
-                QtSignalListener<String> { _, text ->
-                    val geometry = PictureGeometry.parse(text)
-                    if (geometry == null) {
-                        Log.w(TAG, "OVT: bad picture geometry '$text'")
-                    } else {
-                        pictureGeometry = geometry
-                        hdrSurface.onPictureGeometry(geometry)
-                    }
-                },
-            )
+        qtView.connectSignalListener(
+            SHELL_PICTURE_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, text ->
+                val geometry = PictureGeometry.parse(text)
+                if (geometry == null) {
+                    Log.w(TAG, "OVT: bad picture geometry '$text'")
+                } else {
+                    pictureGeometry = geometry
+                    hdrSurface.onPictureGeometry(geometry)
+                }
+            },
+        )
     }
 
     /** The last picture area the QML root reported (WI-A.400); written on the Qt thread. */
