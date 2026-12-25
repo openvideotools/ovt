@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// See y4m_writer.h.
+// See y4m_header.h. Moved from cli/src/output/y4m_writer.cpp (WI-1.507) by WI-2.488b, so that the Studio's plane
+// export and `ovt dump` share one builder.
 
-#include "output/y4m_writer.h"
+#include "io/y4m_header.h"
 
 #include <fmt/format.h>
 
@@ -11,33 +12,9 @@
 #include <cstddef>
 #include <span>
 
-namespace ovt::cli {
+namespace ovt::io {
 
 namespace {
-
-struct Rect {
-  std::uint32_t x = 0;
-  std::uint32_t y = 0;
-  std::uint32_t w = 0;
-  std::uint32_t h = 0;
-};
-
-// The part of plane `p` that is written: the crop window scaled by the chroma subsampling (sizes rounded up, as
-// FFmpeg's AV_CEIL_RSHIFT does), clamped to the plane.
-Rect plane_rect(const ovt_Picture& pic, int p, bool crop) {
-  const ovt_PlaneView& v = pic.planes[p];
-  if (!crop || pic.crop_w <= 0 || pic.crop_h <= 0) {
-    return {0, 0, v.width, v.height};
-  }
-  const unsigned sx = p > 0 && (pic.chroma_format == 1 || pic.chroma_format == 2) ? 1U : 0U;
-  const unsigned sy = p > 0 && pic.chroma_format == 1 ? 1U : 0U;
-  Rect r;
-  r.x = std::min(static_cast<std::uint32_t>(std::max(pic.crop_x, 0)) >> sx, v.width);
-  r.y = std::min(static_cast<std::uint32_t>(std::max(pic.crop_y, 0)) >> sy, v.height);
-  r.w = std::min((static_cast<std::uint32_t>(pic.crop_w) + (1U << sx) - 1U) >> sx, v.width - r.x);
-  r.h = std::min((static_cast<std::uint32_t>(pic.crop_h) + (1U << sy) - 1U) >> sy, v.height - r.y);
-  return r;
-}
 
 std::uint32_t convert(std::uint32_t v, unsigned from, unsigned to) {
   if (to > from) {
@@ -50,7 +27,25 @@ std::uint32_t convert(std::uint32_t v, unsigned from, unsigned to) {
   return v;
 }
 
-void append_plane(const ovt_PlaneView& v, const Rect& r, unsigned out_depth, std::vector<std::uint8_t>& out) {
+}  // namespace
+
+PlaneRect plane_rect(const ovt_Picture& pic, int plane, bool crop) {
+  const ovt_PlaneView& v = pic.planes[plane];
+  if (!crop || pic.crop_w <= 0 || pic.crop_h <= 0) {
+    return {0, 0, v.width, v.height};
+  }
+  const unsigned sx = plane > 0 && (pic.chroma_format == 1 || pic.chroma_format == 2) ? 1U : 0U;
+  const unsigned sy = plane > 0 && pic.chroma_format == 1 ? 1U : 0U;
+  PlaneRect r;
+  r.x = std::min(static_cast<std::uint32_t>(std::max(pic.crop_x, 0)) >> sx, v.width);
+  r.y = std::min(static_cast<std::uint32_t>(std::max(pic.crop_y, 0)) >> sy, v.height);
+  r.w = std::min((static_cast<std::uint32_t>(pic.crop_w) + (1U << sx) - 1U) >> sx, v.width - r.x);
+  r.h = std::min((static_cast<std::uint32_t>(pic.crop_h) + (1U << sy) - 1U) >> sy, v.height - r.y);
+  return r;
+}
+
+void append_plane(const ovt_PlaneView& v, const PlaneRect& r, unsigned out_depth, bool big_endian,
+                  std::vector<std::uint8_t>& out) {
   const unsigned in_depth = v.bit_depth;
   const bool wide_out = out_depth > 8;
   const std::size_t plane_size = static_cast<std::size_t>(v.stride_bytes) * v.height;
@@ -70,27 +65,32 @@ void append_plane(const ovt_PlaneView& v, const Rect& r, unsigned out_depth, std
         s |= static_cast<std::uint32_t>(row[at + 1]) << 8U;
       }
       s = convert(s, in_depth, out_depth);
-      out.push_back(static_cast<std::uint8_t>(s & 0xFFU));
-      if (wide_out) {
-        out.push_back(static_cast<std::uint8_t>(s >> 8U));
+      const auto lo = static_cast<std::uint8_t>(s & 0xFFU);
+      const auto hi = static_cast<std::uint8_t>(s >> 8U);
+      if (!wide_out) {
+        out.push_back(lo);
+      } else if (big_endian) {
+        out.push_back(hi);
+        out.push_back(lo);
+      } else {
+        out.push_back(lo);
+        out.push_back(hi);
       }
     }
   }
 }
 
-}  // namespace
-
 PictureFormat append_planes(const ovt_Picture& pic, const PlaneSelection& sel, std::vector<std::uint8_t>& out) {
   PictureFormat f;
   f.chroma_format = pic.chroma_format;
   f.bit_depth = static_cast<std::uint8_t>(sel.bit_depth > 0 ? sel.bit_depth : pic.planes[0].bit_depth);
-  const Rect luma = plane_rect(pic, 0, sel.crop);
+  const PlaneRect luma = plane_rect(pic, 0, sel.crop);
   f.width = luma.w;
   f.height = luma.h;
   const int count = pic.chroma_format == 0 ? 1 : 3;
   for (int p = 0; p < count; ++p) {
     if (sel.planes.at(static_cast<std::size_t>(p)) && pic.planes[p].data != nullptr) {
-      append_plane(pic.planes[p], plane_rect(pic, p, sel.crop), f.bit_depth, out);
+      append_plane(pic.planes[p], plane_rect(pic, p, sel.crop), f.bit_depth, false, out);
     }
   }
   return f;
@@ -114,4 +114,4 @@ std::string y4m_header(const Y4mParams& p) {
   return h + "\n";
 }
 
-}  // namespace ovt::cli
+}  // namespace ovt::io

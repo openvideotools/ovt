@@ -270,6 +270,50 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(last_done == kFrames);
 }
 
+// #1537: an Annex B H.264 stream without VUI timing gets the index's 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
+// That base is not a rate: the source must say its rate is assumed rather than report 1 fps.
+TEST_CASE("Coded source: an Annex B stream in the index's frame-count time base has an assumed 25 fps (#1537)",
+          "[metrics][job][fast]") {
+  auto annexb = ovt::metrics::open_coded_frame_source(fixture("dist_h264_notiming.264"), -1, nullptr);
+  REQUIRE(annexb);
+  const ovt::metrics::FrameSourceInfo& info = annexb.value()->info();
+  CHECK(info.rate_assumed);
+  CHECK(info.frame_count == kFrames);
+  CHECK(static_cast<double>(info.fps_num) / info.fps_den == Catch::Approx(25.0));
+  auto t = annexb.value()->timing();
+  REQUIRE(t);
+  REQUIRE(t.value().pts_seconds.size() == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(t.value().pts_seconds[k] == Catch::Approx(static_cast<double>(k) / 25.0));
+  }
+  // The same frames in MP4 carry container timing, which is real.
+  auto mp4 = ovt::metrics::open_coded_frame_source(fixture("dist_h264.mp4"), -1, nullptr);
+  REQUIRE(mp4);
+  CHECK_FALSE(mp4.value()->info().rate_assumed);
+}
+
+TEST_CASE("MetricJob pairs an MP4 reference with the same frames as Annex B by index (#1537)",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto mp4 = f.make(pair_spec("psnr"));
+  REQUIRE(mp4->run(nullptr) == OVT_OK);
+  JobSpec spec = pair_spec("psnr");
+  spec.dist_path = fixture("dist_h264_notiming.264");
+  Fixture g;
+  auto annexb = g.make(spec);
+  REQUIRE(annexb->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& a = mp4->results().front();
+  const ovt::fb::MetricsResultT& b = annexb->results().front();
+  REQUIRE(b.frames.size() == kFrames);  // timed at 1 fps against 25 fps, timestamp matching paired only 2 frames
+  CHECK(b.frames_total == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(b.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    CHECK(b.frames[k]->values == a.frames[k]->values);
+  }
+}
+
 TEST_CASE("MetricJob honours frames, subsample and a fixed offset", "[metrics][job][run][fast]") {
   Fixture f;
   JobSpec spec = pair_spec("psnr");

@@ -44,12 +44,12 @@
 #include "app.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
 #include "input_open.h"
+#include "io/y4m_header.h"  // the core Y4M builder ovt_picture_export_plane() shares (WI-2.488b)
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
 #include "output/framemd5.h"
 #include "output/json_writer.h"
 #include "output/png_writer.h"
-#include "output/y4m_writer.h"
 #include "ovt/container.h"
 #include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/decode.h"
@@ -62,6 +62,12 @@
 #include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
+
+using io::append_planes;
+using io::kY4mFrame;
+using io::PictureFormat;
+using io::PlaneSelection;
+using io::y4m_header;
 
 namespace {
 
