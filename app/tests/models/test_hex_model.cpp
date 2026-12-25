@@ -579,9 +579,9 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
   HexModel model;
   model.setSource(std::make_shared<HashedByteSource>(kSixGiB + 5));  // a short last row
   // The whole file is addressable but the table holds at most kWindowRows rows (9.4 M px, far below 2^31).
-  REQUIRE(model.totalRows() == static_cast<qlonglong>((kSixGiB + 5 + 15) / 16));
+  REQUIRE(model.total_rows() == static_cast<qlonglong>((kSixGiB + 5 + 15) / 16));
   REQUIRE(model.rowCount() == HexModel::kWindowRows);
-  REQUIRE(model.windowFirstRow() == 0);
+  REQUIRE(model.window_first_row() == 0);
   REQUIRE(model.rowOfOffset(static_cast<qlonglong>(kSixGiB)) == -1);  // not in the window yet
 
   // showViewRow moves the window so that the row is inside it, and returns its table row.
@@ -589,7 +589,7 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
   const int row = model.showViewRow(deep);
   REQUIRE(row >= HexModel::kWindowMargin);
   REQUIRE(row < HexModel::kWindowRows - HexModel::kWindowMargin);
-  REQUIRE(model.windowFirstRow() + row == deep);
+  REQUIRE(model.window_first_row() + row == deep);
   REQUIRE(model.offsetOfRow(row) == deep * 16);
   REQUIRE(model.offsetOfRow(row) > (qlonglong{1} << 32));  // an offset that does not fit 32 bits
 
@@ -601,7 +601,7 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
   REQUIRE(model.data(model.index(row, HexModel::ColOffset)).toString().size() == 16);  // 16 digits past 4 GiB
 
   // The last row is short: 5 bytes, the rest of the row is empty.
-  const int last = model.showViewRow(model.totalRows() - 1);
+  const int last = model.showViewRow(model.total_rows() - 1);
   REQUIRE(last == model.rowCount() - 1);
   const auto end = kSixGiB;
   REQUIRE(ovt::app::testing::spin_until([&] { return cell(model, end, HexModel::LoadedRole).toBool(); }, 2000ms));
@@ -610,8 +610,8 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
 
   // Back to the top: near the start the window sits at 0 again.
   REQUIRE(model.showViewRow(0) == 0);
-  REQUIRE(model.windowFirstRow() == 0);
-  REQUIRE(model.showViewRow(model.totalRows()) == -1);
+  REQUIRE(model.window_first_row() == 0);
+  REQUIRE(model.showViewRow(model.total_rows()) == -1);
 }
 
 TEST_CASE("HexModel: Go to and selecting a byte past 4 GiB move the window and reveal the row (#1547)",
@@ -627,10 +627,10 @@ TEST_CASE("HexModel: Go to and selecting a byte past 4 GiB move the window and r
   REQUIRE(selection.byte_offset() == 0x1A0000123);
   REQUIRE(selection.byte_length() == 1);
   REQUIRE(moved.count() >= 1);
-  REQUIRE(model.windowFirstRow() > 0);
+  REQUIRE(model.window_first_row() > 0);
   REQUIRE(reveal.count() == 1);
   const int row = reveal.at(0).at(0).toInt();
-  REQUIRE(model.windowFirstRow() + row == 0x1A0000123 / 16);
+  REQUIRE(model.window_first_row() + row == 0x1A0000123 / 16);
   REQUIRE(model.rowOfOffset(0x1A0000123) == row);
   // The selected cell is the byte at that offset.
   REQUIRE(model.data(model.index(row, HexModel::ColByte0 + 3), HexModel::SelectedRole).toBool());

@@ -232,6 +232,9 @@ class HexModel : public QAbstractTableModel {
   // view.
   Q_INVOKABLE [[nodiscard]] int rowOfOffset(qlonglong offset) const;
   Q_INVOKABLE [[nodiscard]] qlonglong offsetOfRow(int row) const;
+  // Every row of the view, and the view row that table row 0 shows (the Q_PROPERTYs totalRows / windowFirstRow).
+  [[nodiscard]] qlonglong total_rows() const;
+  [[nodiscard]] qlonglong window_first_row() const { return window_first_; }
   // The view row (0 = the first row of the scope) that holds a file offset, or -1 outside the view.
   Q_INVOKABLE [[nodiscard]] qlonglong viewRowOfOffset(qlonglong offset) const;
   // Makes a view row addressable and returns its table row: moves the window (a model reset) when the row is outside it
@@ -344,8 +347,6 @@ class HexModel : public QAbstractTableModel {
   ByteSpan box_span_;
   Scope scope_ = ScopeFile;
   bool show_ribbon_ = true;
-  [[nodiscard]] qlonglong total_rows() const;
-  [[nodiscard]] qlonglong window_first_row() const { return window_first_; }
   [[nodiscard]] std::uint64_t view_origin_row() const { return view_begin_ / kBytesPerRow; }
   std::uint64_t view_begin_ = 0;
   qlonglong window_first_ = 0;  // the view row shown by table row 0
