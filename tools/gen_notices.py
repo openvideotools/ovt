@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` drops the script directory
 
 import license_gate as lg  # noqa: E402
+import qt_embedded  # noqa: E402
 from versions_to_cmake import dep_id  # noqa: E402
 
 # SPEC-ASSUMPTION(#57): the artefact component set comes from tools/release/manifest.toml (chapter 13 WI-0.036,
@@ -340,6 +341,10 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
                 out.append(f"**{fname}**\n")
             fence = fence_for(body)
             out.append(f"{fence}text\n{body}{fence}\n")
+    qt_rows = [c for c in comps if key_of(c["component"]) == "qt"]
+    if args.qt_embedded and qt_rows:
+        qt_version = str(qt_rows[0].get("version") or "6")
+        out.extend(qt_embedded.render(args.qt_embedded, args.qt_platform, qt_version, args.root / "LICENSES"))
     out.append("## Files derived from other projects\n")
     if derived:
         out.append("| File in OVT | Upstream | Commit | Licence |")
@@ -368,6 +373,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--versions", type=Path, required=True, help="third_party/VERSIONS.md")
     ap.add_argument("--licenses-dir", type=Path, action="append", default=[], help="repeatable")
     ap.add_argument("--qt-licenses", type=Path)
+    ap.add_argument("--qt-embedded", type=Path, help="third_party/qt-embedded: the code embedded in Qt's libraries")
+    ap.add_argument("--qt-platform", choices=qt_embedded.PLATFORMS, help="platform whose Qt build --qt-embedded lists")
     ap.add_argument("--vcpkg-share", type=Path, help="<vcpkg prefix>/share (ports' copyright files)")
     ap.add_argument("--derived", type=Path, help="tools/derived_files.toml")
     ap.add_argument("--artifact", required=True, help="artefact id, shown in the heading")
@@ -400,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             raise UsageError(f"cannot read {args.versions}: {e}") from e
         derived = read_derived(args.derived)
+        if args.qt_embedded and not args.qt_platform:
+            raise UsageError("--qt-embedded needs --qt-platform")
     except UsageError as e:
         print(f"gen_notices: {e}", file=sys.stderr)
         return 2
