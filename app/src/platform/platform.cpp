@@ -24,6 +24,10 @@
 #include "platform/shell_bridge.h"
 
 #if defined(Q_OS_ANDROID)
+#include <QJniObject>
+
+#include <memory>
+
 #include "platform/qt_android_pin.h"
 #endif
 
@@ -32,6 +36,29 @@ namespace ovt::app {
 namespace {
 
 QSGRendererInterface::GraphicsApi g_selected = QSGRendererInterface::Unknown;
+
+#if defined(Q_OS_ANDROID)
+// #1386: OvtQtSurface.java hands Qt its window surface again when Qt has drawn nothing 2 s after the surface. Only Qt
+// knows when it has drawn (TextureView's onSurfaceTextureUpdated also fires for a mere resize), so the shell window's
+// first frameSwapped (render thread) tells it, once.
+void reportFirstFrame(QQuickWindow* window) {
+  if (window == nullptr) {
+    return;
+  }
+  auto connection = std::make_shared<QMetaObject::Connection>();
+  *connection = QObject::connect(
+      window, &QQuickWindow::frameSwapped, window,
+      [connection, window] {
+        QObject::disconnect(*connection);
+        // winId() is the window's Java QtWindow, the key of OvtQtSurface's watches.
+        QJniObject::callStaticMethod<void>(
+            "org/qtproject/qt/android/OvtQtSurface", "qtFrameSwapped", "(Ljava/lang/Object;)V",
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            reinterpret_cast<jobject>(window->winId()));
+      },
+      Qt::DirectConnection);
+}
+#endif
 
 }  // namespace
 
@@ -105,6 +132,21 @@ void Platform::setWindowingMode(const QString& value) {
 
 void Platform::attachShell(QObject* root) {
   shell_bridge::attach(root);
+#if defined(Q_OS_ANDROID)
+  if (auto* item = qobject_cast<QQuickItem*>(root)) {
+    if (item->window() != nullptr) {
+      reportFirstFrame(item->window());
+    } else {  // QQuickView sets the window after the root's Component.onCompleted
+      auto connection = std::make_shared<QMetaObject::Connection>();
+      *connection = QObject::connect(item, &QQuickItem::windowChanged, item, [connection](QQuickWindow* window) {
+        if (window != nullptr) {
+          QObject::disconnect(*connection);
+          reportFirstFrame(window);
+        }
+      });
+    }
+  }
+#endif
 }
 
 bool Platform::isGuiThread() {

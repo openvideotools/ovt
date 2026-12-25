@@ -105,7 +105,10 @@ class _Record:
         cols = {k: v for k, v in fields.items() if hasattr(v, "shape") and getattr(v, "ndim", 0) == 1 and len(v) > 0}
         if cols:
             n = max(len(v) for v in cols.values())
-            return pd.DataFrame({k: v for k, v in cols.items() if len(v) == n})
+            short = sorted(k for k, v in cols.items() if len(v) != n)
+            if short:
+                raise ValueError(f"columns {short} are shorter than the {n}-row table; use to_json() for this record")
+            return pd.DataFrame(cols)
         scalars = {k: v for k, v in fields.items() if isinstance(v, (bool, int, float, str))}
         return pd.DataFrame([scalars])
 
