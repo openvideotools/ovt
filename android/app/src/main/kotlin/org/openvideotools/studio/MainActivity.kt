@@ -921,9 +921,10 @@ class MainActivity : AppCompatActivity() {
     /**
      * Issue #1646: nothing of Qt may keep this destroyed Activity. Qt holds each root signal listener, which captures
      * this Activity, by a JNI global reference until it is disconnected; OvtQtResume.releaseDestroyed drops Qt's
-     * delegate for this Activity and its Activity references. Runs after super.onDestroy(), where Qt's own lifecycle
-     * callback has seen the destroy. The native view itself is deleted once Qt runs again (Qt's event loop is stopped
-     * while no Activity is started), so the last Activity of a finished task stays reachable until the next start.
+     * registrations of this Activity's delegate. Runs after super.onDestroy(), where Qt's own lifecycle callback has
+     * seen the destroy. Qt's native Activity reference and its backends move only at the next Activity, and the native
+     * view is deleted once Qt runs again (its event loop is stopped while no Activity is started), so the last
+     * destroyed Activity stays reachable until the next one starts.
      */
     private fun releaseQt(view: QtQuickView) {
         for (id in rootListeners) if (id >= 0) view.disconnectSignalListener(id)

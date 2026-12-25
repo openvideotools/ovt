@@ -98,8 +98,8 @@ public final class OvtQtResume {
      * which holds the Activity, stayed registered as an app-state listener, as a DisplayManager listener (each delegate
      * registers one when its view starts Qt) and in the factory map, and the newest one also as Qt's window, menu and
      * input backend, so every destroyed Activity stayed reachable with its views. Its Application lifecycle callback is
-     * dropped by OvtApplication. When no newer Activity has taken over, Qt's native Activity reference is cleared too
-     * (OvtApplication points it at each new Activity, see {@link #qtDelegateCreated()}).
+     * dropped by OvtApplication, and Qt's native Activity reference moves to each new Activity ({@link
+     * #qtDelegateCreated()}).
      */
     public static void releaseDestroyed(android.app.Activity activity, android.view.View qtView) {
         // A View in the signature: QtView is package-private, and a caller in another package that names it fails at
@@ -113,20 +113,11 @@ public final class OvtQtResume {
             delegate.removeView(view); // view is a QtView here: the delegate came from it
         }
         QtEmbeddedViewInterfaceFactory.remove(activity);
-        // A newer Activity (a CLEAR_TASK relaunch creates it before this one is destroyed) has a delegate of its own:
-        // it replaced the backends when it registered them, and Qt's references point at it already.
-        if (QtNative.activity() != activity || !QtNative.getStateDetails().isStarted)
-            return;
-        if (!BackendRegister.isNull()) {
-            // The next Activity's delegate registers its own at its first state change (it resumes: Active).
-            BackendRegister.unregisterBackend(QtWindowInterface.class);
-            BackendRegister.unregisterBackend(QtMenuInterface.class);
-            BackendRegister.unregisterBackend(QtInputInterface.class);
-        }
-        // Qt's own quit path does the same. Native code checks the reference, and nothing creates a window until the
-        // next Activity's delegate sets it again.
-        QtNative.setActivity(null);
-        QtNative.updateNativeActivity();
+        // Not dropped here: Qt's native Activity reference and, for the newest delegate, the window/menu/input
+        // backends. Qt's platform plugin still runs posted work (a QWindow setVisible) between this destroy and the next
+        // Activity's onCreate, and aborts on a null Activity (JNI GetMethodID with a NULL jclass; Mini run at 4039b49).
+        // The next delegate replaces both in one step (qtDelegateCreated, and its backend registration at its first
+        // state change), so at most the last destroyed Activity stays reachable until then.
     }
 
     /**
