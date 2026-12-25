@@ -21069,6 +21069,30 @@
       }
     },
     {
+      "id": "syn_mkv_hdr10_sei_only",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "71",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "mkv",
+        "hdr10"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "hdr10_sei_only.mkv"
+      ],
+      "sha256": "9a9e7eedb43daed1da6b33e9e50909eb0fa019604cc5bc52cfa704ea52e528a4",
+      "size_bytes": 1045995,
+      "files": {
+        "syn_mkv_hdr10_sei_only.mkv": "9a9e7eedb43daed1da6b33e9e50909eb0fa019604cc5bc52cfa704ea52e528a4"
+      }
+    },
+    {
       "id": "syn_mkv_dv_p5",
       "source": "syn",
       "kind": "stream",
