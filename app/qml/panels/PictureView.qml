@@ -199,8 +199,26 @@ Item {
         id: emptyState
 
         anchors.fill: parent
-        visible: !host.hasPicture || host.lastError !== ""
-        text: host.lastError !== "" ? host.lastError : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+        // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
+        visible: !host.hasPicture || host.errorState !== ""
+        text: host.errorState !== "" ? host.errorState
+                                     : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+    }
+
+    // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
+    // switch) is the red one-line badge below, never text over the picture, and one Diagnostics entry per message.
+    // The monitor window shows the main window's picture, whose view reports it already.
+    property string reportedRenderError: ""
+    function reportRenderError() {
+        if (host.renderError === "" || host.renderError === view.reportedRenderError || view.monitor)
+            return
+        view.reportedRenderError = host.renderError
+        DiagnosticsModel.addGui(2, host.renderErrorCode, host.renderErrorMessage)
+    }
+    Connections {
+        target: host
+
+        function onStatsChanged() { view.reportRenderError() }
     }
 
     // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through
@@ -233,6 +251,8 @@ Item {
 
     // §11.3.2 error: the last decoded picture stays; the message says why the frame did not decode.
     Rectangle {
+        id: decodeError
+
         objectName: "pictureDecodeError"
         anchors.left: parent.left
         anchors.bottom: parent.bottom
@@ -253,6 +273,51 @@ Item {
             text: feed.error
             color: "#ffffff"
             elide: Text.ElideRight
+        }
+    }
+
+    Rectangle {
+        objectName: "pictureRenderError"
+        anchors.left: parent.left
+        anchors.bottom: decodeError.visible ? decodeError.top : parent.bottom
+        anchors.margins: OvtStyle.spacing
+        visible: host.renderError !== "" && host.hasPicture
+        width: Math.min(renderErrorRow.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: renderErrorRow.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Row {
+            id: renderErrorRow
+
+            anchors.left: parent.left
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: OvtStyle.spacing
+
+            Label {
+                objectName: "pictureRenderErrorText"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth,
+                                view.width - OvtStyle.spacing * 5 - detailsLink.implicitWidth - renderErrorRow.spacing)
+                text: host.renderError
+                color: "#ffffff"
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            Label {
+                id: detailsLink
+
+                objectName: "pictureRenderErrorDetails"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "<a href=\"diagnostics\">" + qsTr("Details") + "</a>"
+                textFormat: Text.StyledText
+                linkColor: "#ffffff"
+                color: "#ffffff"
+                onLinkActivated: DockModel.openPanel("diagnostics")
+                Accessible.role: Accessible.Link
+                Accessible.name: qsTr("Details")
+            }
         }
     }
 

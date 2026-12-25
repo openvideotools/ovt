@@ -387,6 +387,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     stats_.error = QString::fromUtf8(surface_->last_error());
     surface_.reset();
     init_failed_ = true;  // no retry every frame; the panel shows lastError
+    stats_.init_failed = true;
   }
 
   // WI-1.463: follows the NativeSurfaceHost's target. retarget() keeps the surface's uploaded frames (§10.2.7).
@@ -1243,7 +1244,7 @@ void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vec
 
 void PictureHost::report_stats(const PictureHostStats& stats) {
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
-                       stats.surface_resizes != stats_.surface_resizes ||
+                       stats.init_failed != stats_.init_failed || stats.surface_resizes != stats_.surface_resizes ||
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
                        stats.encoding != stats_.encoding;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
