@@ -28,11 +28,9 @@ unlinks segments it did not create.
 
 from __future__ import annotations
 
-import _posixshmem  # CPython 3.8+: shm_open() without multiprocessing's resource tracker
 import io
 import json
 import math
-import mmap
 import os
 import struct
 import sys
@@ -42,6 +40,8 @@ from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING, Any
 
 import numpy as np
+
+from . import _shm
 
 if TYPE_CHECKING:
     from .base import SidecarMetric
@@ -109,17 +109,13 @@ def _plane_size(header: tuple[Any, ...], index: int) -> tuple[int, int]:
     return (height + sy) >> sy, (width + sx) >> sx
 
 
-def _open(url: str, writable: bool) -> mmap.mmap:
+def _open(url: str, writable: bool) -> _shm.SharedMap:
     if not url.startswith("shm://"):
         raise ProtocolError(f"not a shared-memory URL: {url!r}")
-    flags = os.O_RDWR if writable else os.O_RDONLY
-    fd = _posixshmem.shm_open(url[len("shm://") :], flags, 0)
-    try:  # an explicit size: mmap(fd, 0) needs S_ISREG, which a macOS shm object is not
-        size = os.fstat(fd).st_size
-        prot = mmap.PROT_READ | (mmap.PROT_WRITE if writable else 0)
-        return mmap.mmap(fd, size, prot=prot)
-    finally:
-        os.close(fd)
+    try:
+        return _shm.map_shm(url[len("shm://") :], writable)
+    except ValueError as e:
+        raise ProtocolError(str(e)) from None
 
 
 def open_shm_frame(url: str) -> FrameView:

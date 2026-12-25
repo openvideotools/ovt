@@ -12,7 +12,6 @@ from __future__ import annotations
 import _posixshmem
 import json
 import math
-import mmap
 import os
 import struct
 import subprocess
@@ -26,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ovt_sidecar import FrameView, map_blocks, open_shm_frame  # noqa: E402
+from ovt_sidecar._shm import map_shm  # noqa: E402
 
 HEADER = struct.Struct("<8s13IB3s")
 DOMAINS = {"code_value": 0, "linear_light": 1}
@@ -34,12 +34,7 @@ DOMAINS = {"code_value": 0, "linear_light": 1}
 class ShmObject:
     def __init__(self, name: str, size: int) -> None:
         self.name = name
-        fd = _posixshmem.shm_open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
-        try:
-            os.ftruncate(fd, size)
-            self.map = mmap.mmap(fd, size)
-        finally:
-            os.close(fd)
+        self.map = map_shm(name, True, create_size=size)
 
     @property
     def url(self) -> str:
