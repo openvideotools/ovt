@@ -132,23 +132,6 @@ void frame_units_before(const fb::StreamIndex& index, uint32_t target, int32_t f
   }
 }
 
-// The units fed before the target, ascending and unique.
-std::vector<uint32_t> replay_units(const fb::StreamIndex& index, uint32_t target) {
-  std::vector<uint32_t> out;
-  if (const auto* ps = index.parameter_sets(); ps != nullptr) {
-    for (const fb::Unit* u : *ps) {
-      if (u->index() < target) {
-        out.push_back(u->index());
-      }
-    }
-  }
-  const fb::Unit* unit = index.units()->Get(target);
-  frame_units_before(index, target, unit->frame() != nullptr ? unit->frame()->decode_index() : -1, out);
-  std::sort(out.begin(), out.end());
-  out.erase(std::unique(out.begin(), out.end()), out.end());
-  return out;
-}
-
 void feed(StreamIndexBuilder& builder, const fb::StreamIndex& index, const io::RandomAccessFile& file, uint32_t u) {
   const fb::Unit* unit = index.units()->Get(u);
   const fb::ByteSpan* span = unit->file_span();
@@ -164,6 +147,22 @@ void feed(StreamIndexBuilder& builder, const fb::StreamIndex& index, const io::R
 }
 
 }  // namespace
+
+std::vector<uint32_t> replay_units(const fb::StreamIndex& index, uint32_t target) {
+  std::vector<uint32_t> out;
+  if (const auto* ps = index.parameter_sets(); ps != nullptr) {
+    for (const fb::Unit* u : *ps) {
+      if (u->index() < target) {
+        out.push_back(u->index());
+      }
+    }
+  }
+  const fb::Unit* unit = index.units()->Get(target);
+  frame_units_before(index, target, unit->frame() != nullptr ? unit->frame()->decode_index() : -1, out);
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
 
 std::vector<uint8_t> reparse_unit_syntax(const fb::StreamIndex& index, const io::RandomAccessFile& file,
                                          uint32_t unit_index) {
