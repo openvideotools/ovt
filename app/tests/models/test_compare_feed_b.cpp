@@ -753,9 +753,9 @@ TEST_CASE("Decoder consistency: forwards, backwards, first and second decoder, h
         }
       }
       std::printf(" | %s differs: %lld of %lld bytes, max %d, mean %.2f, sizes %lld/%lld, equals sw frame %d",
-                  passes[p].name, differing, static_cast<long long>(n), largest,
-                  n > 0 ? static_cast<double>(sum) / static_cast<double>(n) : 0.0, static_cast<long long>(got.size()),
-                  static_cast<long long>(reference[at].size()), equals_frame);
+                  passes[p].name, differing, n, largest,
+                  n > 0 ? static_cast<double>(sum) / static_cast<double>(n) : 0.0, got.size(), reference[at].size(),
+                  equals_frame);
     }
     std::printf("\n");
   }
