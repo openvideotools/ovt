@@ -16,6 +16,14 @@ cd android
 The native code is built by the Qt Gradle plugin, which configures the repository root with the Qt kit's
 `qt-cmake` for every ABI and packages the result as an AAR (see the header of `app/build.gradle.kts`).
 
+## Third-party notices (#1628)
+
+The APK carries its notices under `assets/licenses/`: `THIRD_PARTY_NOTICES.md` for the native libraries (the CMake
+target `ovt_notices`, which the native build runs), `THIRD_PARTY_NOTICES_JVM.md` for the Java and Kotlin libraries (the
+Gradle task `ovtJvmNotices`: the jk1 report through `tools/license_gate.py --gradle`, the licence texts from
+`LICENSES/`, and every NOTICE file the libraries' jars and AARs ship), and `libaom/` for the AV1 plugin. The build
+fails when a licence text or a NOTICE file is missing. `ThirdPartyNoticesTest` checks the files on the emulator.
+
 ## Plugins and the codec pack (WI-0.053)
 
 The base APK bundles one analysis plugin, the AV1 one (`libovt_plugin_aom.so`, libaom with inspection; #1624), in

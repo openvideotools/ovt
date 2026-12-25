@@ -27,8 +27,8 @@ ovt_set_license(ovt_jni "GPL-3.0-or-later")
 # distribution's documentation; the AOM PATENTS file stays with the code): the LICENSE_FILES that
 # third_party/libaom.cmake declares are copied to ${CMAKE_BINARY_DIR}/android_assets/licenses/libaom/, which
 # android/app/build.gradle.kts adds to the app's assets (assets/licenses/libaom/ in the APK). Relative names are in the
-# pinned archive, absolute ones in this repository (as cmake/OvtNotices.cmake stages them). The full notices file and
-# the About screen are WI-0.056.
+# pinned archive, absolute ones in this repository (as cmake/OvtNotices.cmake stages them). The full notices file is
+# THIRD_PARTY_NOTICES.md (#1628, below); the About screen that shows it is WI-0.056.
 if(TARGET ovt_plugin_aom)
   set_property(TARGET ovt_studio APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:ovt_plugin_aom>")
   add_dependencies(ovt_studio ovt_plugin_aom)
@@ -63,3 +63,10 @@ if(TARGET ovt_plugin_aom)
   unset(_src)
   unset(_name)
 endif()
+# #1628: the third-party notices of the native libraries in the APK. ovt_notices (cmake/OvtNotices.cmake, WI-0.603)
+# runs the licence gate over this build's license_manifest.json and writes THIRD_PARTY_NOTICES.md, with every licence
+# text, into android/app/src/main/assets/licenses/ (git-ignored), which Gradle packages as assets/licenses/. It fails
+# the build with E-NOTICE-MISSING when a linked component has no text. The Java and Kotlin libraries are listed by the
+# Gradle build (ovtJvmNotices in android/app/build.gradle.kts). ovt_notices is defined after app/ (root
+# CMakeLists.txt); add_dependencies resolves it at generate time.
+add_dependencies(ovt_studio ovt_notices)

@@ -15,8 +15,11 @@
 import com.android.build.api.variant.FilterConfiguration
 import com.github.jk1.license.render.JsonReportRenderer
 import com.github.jk1.license.render.ReportRenderer
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -252,6 +255,8 @@ val qtCMakeArguments =
         "-DOVT_BUILD_PLUGIN_HM=OFF",
         "-DOVT_BUILD_METRIC_XPSNR=OFF",
         "-DOVT_PRODUCT_NAME=$ovtProductName",
+        // #1628: the heading of the APK's THIRD_PARTY_NOTICES.md (ovt_notices, which the Android build runs).
+        "-DOVT_NOTICES_ARTIFACT=android",
     ) +
         ovtAbis.map { "-DQT_PATH_ANDROID_ABI_$it=${qtKitDir(it)}" }
 
@@ -273,6 +278,7 @@ val qtForwardedVariables =
         "OVT_BUILD_PLUGIN_HM",
         "OVT_BUILD_METRIC_XPSNR",
         "OVT_PRODUCT_NAME",
+        "OVT_NOTICES_ARTIFACT",
     )
 
 QtBuild {
@@ -349,4 +355,205 @@ dependencies {
 licenseReport {
     configurations = arrayOf("fossReleaseRuntimeClasspath", "playReleaseRuntimeClasspath")
     renderers = arrayOf<ReportRenderer>(JsonReportRenderer("index.json"))
+}
+
+// #1628: the notices of the Java and Kotlin libraries in the APK, assets/licenses/THIRD_PARTY_NOTICES_JVM.md (the
+// native ones are THIRD_PARTY_NOTICES.md, from the CMake target ovt_notices). The jk1 report above goes through the
+// licence gate (tools/license_policy.toml maps its licence names to SPDX ids and fails on one it does not allow), and
+// gen_notices.py --gradle writes each library with the full text of its licence from LICENSES/, failing with
+// E-NOTICE-MISSING when a text is missing. Apache-2.0 §4(d) also asks for a library's own NOTICE file: the task opens
+// every jar and AAR of the same release runtime classpaths (an AAR's classes.jar and libs/*.jar too), copies each
+// NOTICE file it finds into the notices verbatim, and fails when one of them is not in the written file. The APK's own
+// META-INF/NOTICE* may be dropped by AGP's packaging, so the notices file is where they live.
+// Python >= 3.11 (tomllib): ovt.python, else python3 on PATH.
+val ovtPython = setting("ovt.python", "OVT_PYTHON") ?: "python3"
+val ovtNoticeClasspaths = listOf("fossReleaseRuntimeClasspath", "playReleaseRuntimeClasspath")
+
+abstract class OvtJvmNotices : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val licenseReport: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val toolInputs: ConfigurableFileCollection
+
+    /** "group:module" of each library artefact, in the order of [libraryFiles]. */
+    @get:Input
+    abstract val libraryIds: ListProperty<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val libraryFiles: ListProperty<RegularFile>
+
+    @get:Input
+    abstract val python: Property<String>
+
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Internal
+    abstract val repositoryRoot: DirectoryProperty
+
+    @get:Internal
+    abstract val reportDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    private val noticeName = Regex("(?i)^(META-INF/)?NOTICE(\\.(txt|md))?$")
+
+    /** NOTICE files of one zip (jar or AAR) as (path, text); an AAR's nested jars are read as well. */
+    private fun notices(
+        name: String,
+        bytes: () -> java.io.InputStream,
+        nested: Boolean,
+    ): List<Pair<String, String>> {
+        val found = mutableListOf<Pair<String, String>>()
+        java.util.zip.ZipInputStream(bytes()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val path = entry.name
+                if (noticeName.matches(path)) {
+                    found += (if (name.isEmpty()) path else "$name!/$path") to zip.readBytes().toString(Charsets.UTF_8)
+                } else if (nested && path.endsWith(".jar") && (path == "classes.jar" || path.startsWith("libs/"))) {
+                    val inner = zip.readBytes()
+                    found += notices(path, { inner.inputStream() }, false)
+                }
+            }
+        }
+        return found
+    }
+
+    private fun json(text: String): String {
+        val out = StringBuilder("\"")
+        for (c in text) {
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c < ' ' -> out.append("\\u%04x".format(c.code))
+                else -> out.append(c)
+            }
+        }
+        return out.append('"').toString()
+    }
+
+    @TaskAction
+    fun generate() {
+        val root = repositoryRoot.get().asFile
+        val out = outputDir.get().asFile.resolve("licenses")
+        out.deleteRecursively()
+        out.mkdirs()
+        val reports = reportDir.get().asFile
+        reports.mkdirs()
+
+        val byLibrary = sortedMapOf<String, MutableSet<Pair<String, String>>>()
+        libraryIds.get().zip(libraryFiles.get()).forEach { (id, file) ->
+            val f = file.asFile
+            if (f.name.endsWith(".jar") || f.name.endsWith(".aar")) {
+                val found = notices("", { f.inputStream() }, f.name.endsWith(".aar"))
+                if (found.isNotEmpty()) byLibrary.getOrPut(id) { sortedSetOf(compareBy({ it.first }, { it.second })) } += found
+            }
+        }
+        val noticesJson = reports.resolve("jar_notices.json")
+        noticesJson.writeText(
+            byLibrary.entries.joinToString(",\n", "{\n", "\n}\n") { (id, list) ->
+                json(id) + ": [" + list.joinToString(", ") { "{\"path\": ${json(it.first)}, \"text\": ${json(it.second)}}" } + "]"
+            },
+        )
+        val count = byLibrary.values.sumOf { it.size }
+        logger.lifecycle(
+            "ovtJvmNotices: $count NOTICE file(s) in ${libraryIds.get().size} library artefacts" +
+                byLibrary.entries.joinToString("") { (id, list) -> "\n  $id: " + list.joinToString(", ") { it.first } },
+        )
+
+        val gateReport = reports.resolve("gradle_license_gate_report.json")
+        exec.exec {
+            commandLine(
+                python.get(),
+                "-I",
+                root.resolve("tools/license_gate.py").path,
+                "--policy",
+                root.resolve("tools/license_policy.toml").path,
+                "--gradle",
+                licenseReport.get().asFile.path,
+                "--require-all",
+                "--report",
+                gateReport.path,
+            )
+        }
+        val notices = out.resolve("THIRD_PARTY_NOTICES_JVM.md")
+        exec.exec {
+            commandLine(
+                python.get(),
+                "-I",
+                root.resolve("tools/gen_notices.py").path,
+                "--gradle",
+                "--report",
+                gateReport.path,
+                "--versions",
+                root.resolve("third_party/VERSIONS.md").path,
+                "--spdx-texts",
+                root.resolve("LICENSES").path,
+                "--jar-notices",
+                noticesJson.path,
+                "--artifact",
+                "android",
+                "--version",
+                version.get(),
+                "--out",
+                notices.path,
+            )
+        }
+        // Every NOTICE file found must be in the written notices (line ends and surrounding blank lines aside).
+        val written = notices.readText()
+        val absent =
+            byLibrary.flatMap { (id, list) ->
+                list.filter { (_, text) -> text.replace("\r\n", "\n").replace('\r', '\n').trim() !in written }.map { "$id ${it.first}" }
+            }
+        if (absent.isNotEmpty()) {
+            throw GradleException("#1628: NOTICE files missing from ${notices.name}: ${absent.joinToString()}")
+        }
+    }
+}
+
+val ovtJvmNotices by tasks.registering(OvtJvmNotices::class) {
+    dependsOn("generateLicenseReport")
+    licenseReport.set(layout.buildDirectory.file("reports/dependency-license/index.json"))
+    toolInputs.from(
+        ovtRoot.resolve("tools/license_gate.py"),
+        ovtRoot.resolve("tools/gen_notices.py"),
+        ovtRoot.resolve("tools/versions_to_cmake.py"),
+        ovtRoot.resolve("tools/license_policy.toml"),
+        ovtRoot.resolve("third_party/VERSIONS.md"),
+        ovtRoot.resolve("LICENSES"),
+    )
+    // The libraries of both release classpaths (our own modules aside), as the jk1 report lists them.
+    val libraries =
+        ovtNoticeClasspaths
+            .map { name -> configurations.named(name).flatMap { it.incoming.artifacts.resolvedArtifacts } }
+            .reduce { a, b -> a.zip(b) { x, y -> x + y } }
+            .map { all ->
+                all
+                    .mapNotNull { a ->
+                        (a.id.componentIdentifier as? ModuleComponentIdentifier)?.let { "${it.group}:${it.module}" to a.file }
+                    }.distinctBy { it.second }
+            }
+    libraryIds.set(libraries.map { list -> list.map { it.first } })
+    libraryFiles.set(libraries.map { list -> list.map { layout.projectDirectory.file(it.second.path) } })
+    python.set(ovtPython)
+    version.set(ovtVersion)
+    repositoryRoot.set(ovtRoot)
+    reportDir.set(layout.buildDirectory.dir("reports/ovt"))
+    outputDir.set(layout.buildDirectory.dir("generated/ovt/jvmNotices"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(ovtJvmNotices) { it.outputDir }
+    }
 }
