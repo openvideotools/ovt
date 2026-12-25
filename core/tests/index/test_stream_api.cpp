@@ -26,10 +26,13 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/container.h"
+#include "ovt/cxx/model/canonical.hpp"
+#include "ovt/cxx/model/schema_id.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt/index.h"
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -146,6 +149,100 @@ std::string hex(std::span<const uint8_t> bytes) {
   return out;
 }
 
+// A caller-owned out buffer of the C API, released the way ovt_buffer_free() does (see Opened::build).
+Bytes take(ovt_Buffer& b) {
+  const std::unique_ptr<const uint8_t[]> owner(b.data);  // NOLINT(*-avoid-c-arrays)
+  Bytes out(b.data, std::next(b.data, static_cast<std::ptrdiff_t>(b.size)));
+  b = ovt_Buffer{nullptr, 0};
+  return out;
+}
+
+// The message of the thread's last error (chapter 12 §12.3.3); empty when there is none.
+std::string last_error_message() {
+  const ovt_Buffer b = ovt_last_error();
+  if (b.data == nullptr) {
+    return "";
+  }
+  flatbuffers::Verifier v(b.data, b.size);
+  REQUIRE(v.VerifyBuffer<fb::Diagnostic>(nullptr));
+  const auto* d = flatbuffers::GetRoot<fb::Diagnostic>(b.data);
+  return d->message() == nullptr ? "" : d->message()->str();
+}
+
+// WI-1.125c acceptance tests 1 to 3 (#1361) over one built stream.
+void check_frame_accessors(Opened& o, const Bytes& index) {
+  const fb::StreamIndex& si = root(index);
+  const int frames = static_cast<int>(si.frames()->size());
+  REQUIRE(ovt_stream_frame_count(o.stream) == frames);
+  std::vector<int> display_of(static_cast<size_t>(frames), -1);
+  for (uint32_t d = 0; d < si.display_order()->size(); ++d) {
+    const int32_t dec = si.display_order()->Get(d);
+    REQUIRE((dec >= 0 && dec < frames));
+    // A frame owns at most one display slot (second fields share the first field's slot, not a slot of their own).
+    REQUIRE(display_of.at(static_cast<size_t>(dec)) == -1);
+    display_of.at(static_cast<size_t>(dec)) = static_cast<int>(d);
+    CHECK(ovt_stream_display_to_decode(o.stream, static_cast<int>(d)) == dec);
+  }
+  CHECK(ovt_stream_display_to_decode(o.stream, -1) == -1);
+  CHECK(ovt_stream_display_to_decode(o.stream, static_cast<int>(si.display_order()->size())) == -1);
+  for (int i = 0; i < frames; ++i) {
+    CAPTURE(i);
+    const fb::FrameInfo& f = *si.frames()->Get(static_cast<uint32_t>(i));
+    // AT2: the two maps invert each other on shown frames; a hidden frame has no display index.
+    const int d = ovt_stream_decode_to_display(o.stream, i);
+    CHECK(d == display_of.at(static_cast<size_t>(i)));
+    if (d >= 0) {
+      CHECK(ovt_stream_display_to_decode(o.stream, d) == i);
+    } else {
+      CHECK((!f.shown() || f.show_existing_of() >= 0 || f.structure() != fb::PictureStructure::Frame));
+    }
+    // AT1: frame_info verifies as a FrameInfo, equals frames[i] field for field, is canonical and deterministic.
+    ovt_Buffer buf{nullptr, 0};
+    REQUIRE(ovt_stream_frame_info(o.stream, i, &buf) == OVT_OK);
+    const Bytes info = take(buf);
+    flatbuffers::Verifier v(info.data(), info.size());
+    REQUIRE(v.VerifyBuffer<fb::FrameInfo>(nullptr));
+    const fb::FrameInfo& g = *flatbuffers::GetRoot<fb::FrameInfo>(info.data());
+    CHECK(g.type() == f.type());
+    CHECK(g.poc() == f.poc());
+    CHECK(g.size_bytes() == f.size_bytes());
+    CHECK(g.is_rap() == f.is_rap());
+    CHECK(g.shown() == f.shown());
+    REQUIRE(g.id() != nullptr);
+    CHECK(g.id()->decode_index() == f.id()->decode_index());
+    flatbuffers::FlatBufferBuilder fbb;
+    fb::FrameInfoT object;
+    f.UnPackTo(&object);
+    fbb.Finish(fb::FrameInfo::Pack(fbb, &object));
+    CHECK(ovt::model::structural_diff({fbb.GetBufferPointer(), fbb.GetSize()}, info, ovt::model::SchemaId::Model,
+                                      "ovt.fb.FrameInfo")
+              .empty());
+    CHECK(ovt::model::canonicalize(info, ovt::model::SchemaId::Model, "ovt.fb.FrameInfo") == info);
+    REQUIRE(ovt_stream_frame_info(o.stream, i, &buf) == OVT_OK);
+    CHECK(take(buf) == info);
+  }
+  // AT3: out of range.
+  ovt_Buffer buf{nullptr, 0};
+  CHECK(ovt_stream_frame_info(o.stream, frames, &buf) == OVT_E_INVALID_ARG);
+  CHECK(buf.data == nullptr);
+  CHECK(last_error_message().find("ovt_stream_frame_info") != std::string::npos);
+  CHECK(ovt_stream_frame_info(o.stream, -1, &buf) == OVT_E_INVALID_ARG);
+  CHECK(ovt_stream_decode_to_display(o.stream, frames) == -1);
+  CHECK(ovt_stream_decode_to_display(o.stream, -1) == -1);
+  CHECK(ovt_stream_frame_info(o.stream, 0, nullptr) == OVT_E_INVALID_ARG);
+}
+
+// The IndexSummary of a built stream, verified; the caller checks the fields.
+Bytes summary_of(ovt_Stream* stream) {
+  ovt_Buffer buf{nullptr, 0};
+  REQUIRE(ovt_stream_index_summary(stream, &buf) == OVT_OK);
+  const Bytes summary = take(buf);
+  flatbuffers::Verifier v(summary.data(), summary.size());
+  REQUIRE(v.VerifyBuffer<fb::IndexSummary>(nullptr));
+  REQUIRE(ovt::model::canonicalize(summary, ovt::model::SchemaId::Model, "ovt.fb.IndexSummary") == summary);
+  return summary;
+}
+
 }  // namespace
 
 TEST_CASE("source_hash: SHA-256 of prefix, size and mtime", "[index][fast]") {
@@ -198,9 +295,9 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(ovt_stream_index(o.stream).data == nullptr);  // before build_index
   CHECK(ovt_stream_rap_before(o.stream, 0) == -1);
   ovt_ColorDescription color{};
-  CHECK(ovt_stream_index_summary(o.stream, &buf) == OVT_E_UNSUPPORTED);
-  CHECK(ovt_stream_unit_syntax(o.stream, 0, &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.125)
-  CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_stream_index_summary(o.stream, &buf) == OVT_E_INVALID_ARG);               // before build_index (WI-1.125c)
+  CHECK(ovt_stream_unit_syntax(o.stream, 0, &buf) == OVT_E_INVALID_ARG);              // before build_index (WI-1.125)
+  CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_INVALID_ARG);               // before build_index (WI-1.125c)
   CHECK(ovt_stream_color(o.stream, &color) == OVT_E_INVALID_ARG);                     // before build_index (WI-1.240a)
   CHECK(ovt_stream_extract(o.stream, nullptr, 0, "obu", &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.508)
   CHECK(ovt_stream_min_cvs_units(o.stream, 0, 0, &buf) == OVT_E_INVALID_ARG);
@@ -333,5 +430,179 @@ TEST_CASE("index_truncated_file: OVT_OK, a diagnostic and every complete frame",
       CHECK(has_code(root(index), "BR-0001"));  // the reader ran off the unit: it belongs to no frame
       CHECK(root(index).frames()->size() == 11);
     }
+  }
+}
+
+TEST_CASE("stream C API: frame accessors before the index is built name the function (WI-1.125c AT3)",
+          "[index][api][fast]") {
+  const Bytes obu = seed("seed_0_altref_gop.bin");
+  Opened o(obu, "stream.obu");
+  REQUIRE(o.stream_status == OVT_OK);
+  ovt_Buffer buf{nullptr, 1};
+  CHECK(ovt_stream_index_summary(o.stream, &buf) == OVT_E_INVALID_ARG);
+  CHECK(buf.data == nullptr);
+  CHECK(buf.size == 0);
+  CHECK(last_error_message() == "ovt_stream_index_summary: build the index first");
+  CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_INVALID_ARG);
+  CHECK(last_error_message() == "ovt_stream_frame_info: build the index first");
+  CHECK(ovt_stream_frame_count(o.stream) == -1);
+  CHECK(last_error_message() == "ovt_stream_frame_count: build the index first");
+  CHECK(ovt_stream_display_to_decode(o.stream, 0) == -1);
+  CHECK(last_error_message() == "ovt_stream_display_to_decode: build the index first");
+  CHECK(ovt_stream_decode_to_display(o.stream, 0) == -1);
+  CHECK(last_error_message() == "ovt_stream_decode_to_display: build the index first");
+  // The empty-code Diagnostic round-trips through the JSON reader too (§12.3.3).
+  const std::string json = ovt_last_error_json();
+  CHECK(json.find("\"code\": \"\"") != std::string::npos);
+  CHECK(json.find("ovt_stream_decode_to_display: build the index first") != std::string::npos);
+  // NULL handles: -1 / OVT_E_INVALID_ARG, nothing recorded.
+  CHECK(ovt_stream_frame_count(nullptr) == -1);
+  CHECK(ovt_stream_display_to_decode(nullptr, 0) == -1);
+  CHECK(ovt_stream_decode_to_display(nullptr, 0) == -1);
+  CHECK(ovt_stream_frame_info(nullptr, 0, &buf) == OVT_E_INVALID_ARG);
+  CHECK(ovt_stream_index_summary(nullptr, &buf) == OVT_E_INVALID_ARG);
+  CHECK(last_error_message().empty());
+}
+
+TEST_CASE("stream C API: frame_info, frame_count and the display maps over the index (WI-1.125c AT1, AT2)",
+          "[index][api][fast]") {
+  // AV1 with a hidden ALTREF and a show_existing_frame, H.264 with B-frames (display order != decode order) and an
+  // H.265 open GOP: the three codecs' display-order rules of chapter 6 §6.2.5.
+  for (const auto& [name, ext] :
+       {std::pair{"seed_0_altref_gop.bin", "a.obu"}, std::pair{"seed_2_h264_bframes.bin", "a.264"},
+        std::pair{"seed_3_h265_open_gop.bin", "a.265"}}) {
+    CAPTURE(name);
+    const Bytes data = seed(name);
+    Opened o(data, ext);
+    REQUIRE(o.stream_status == OVT_OK);
+    const Bytes index = o.build();
+    check_frame_accessors(o, index);
+    const fb::StreamIndex& si = root(index);
+    if (si.codec() == fb::Codec::AV1) {
+      // The ALTREF GOP seed holds at least one hidden frame, so decode_to_display really returns -1 somewhere.
+      CHECK(si.display_order()->size() < si.frames()->size());
+    } else {
+      // B-frames / an open GOP: the display order really differs from the decode order somewhere.
+      bool reordered = false;
+      for (uint32_t d = 0; d < si.display_order()->size(); ++d) {
+        reordered = reordered || si.display_order()->Get(d) != static_cast<int32_t>(d);
+      }
+      CHECK(reordered);
+    }
+  }
+}
+
+TEST_CASE("stream C API: index_summary counts frames, units, RAPs, hidden frames, GOPs and types (WI-1.125c)",
+          "[index][api][fast]") {
+  const Bytes data = seed("seed_2_h264_bframes.bin");
+  Opened o(data, "a.264");
+  REQUIRE(o.stream_status == OVT_OK);
+  const Bytes index = o.build();
+  const fb::StreamIndex& si = root(index);
+  const Bytes summary = summary_of(o.stream);
+  const fb::IndexSummary& sum = *flatbuffers::GetRoot<fb::IndexSummary>(summary.data());
+  CHECK(sum.frames() == si.frames()->size());
+  CHECK(sum.units() == si.units()->size());
+  // Expected values straight from the index: the same rule as `ovt index --summary` (frames before the first RAP
+  // belong to no GOP; the last GOP runs to the end).
+  uint32_t raps = 0;
+  uint32_t hidden = 0;
+  uint32_t gop = 0;
+  uint32_t gop_max = 0;
+  std::array<uint32_t, 8> count{};
+  std::array<uint64_t, 8> bytes{};
+  for (const fb::FrameInfo* f : *si.frames()) {
+    if (f->is_rap()) {
+      ++raps;
+      gop_max = std::max(gop_max, gop);
+      gop = 0;
+    }
+    if (raps > 0) {
+      ++gop;
+    }
+    hidden += f->shown() ? 0U : 1U;
+    ++count.at(static_cast<size_t>(f->type()));
+    bytes.at(static_cast<size_t>(f->type())) += f->size_bytes();
+  }
+  gop_max = std::max(gop_max, gop);
+  CHECK(sum.raps() == raps);
+  CHECK(raps == 2);  // IDR at 0 and 6 (see the rap_before table of the codec test)
+  CHECK(sum.hidden_frames() == hidden);
+  CHECK(sum.gop_len_max() == gop_max);
+  CHECK(gop_max == 6);
+  REQUIRE(sum.stats() != nullptr);
+  size_t n = 0;
+  fb::FrameType previous = fb::FrameType::I;
+  for (const fb::FrameTypeStat* st : *sum.stats()) {
+    CAPTURE(fb::EnumNameFrameType(st->type()));
+    CHECK((n == 0 || st->type() > previous));  // enum order
+    previous = st->type();
+    const auto t = static_cast<size_t>(st->type());
+    CHECK(st->count() == count.at(t));
+    CHECK(count.at(t) > 0);
+    CHECK(st->avg_bytes() == bytes.at(t) / count.at(t));
+    ++n;
+  }
+  CHECK(n == static_cast<size_t>(std::ranges::count_if(count, [](uint32_t c) { return c > 0; })));
+  CHECK(n >= 2);  // I and at least one inter type
+  // Deterministic (§0.7.5) and equal after a rebuild.
+  CHECK(summary_of(o.stream) == summary);
+  static_cast<void>(o.build());
+  CHECK(summary_of(o.stream) == summary);
+  CHECK(ovt_stream_index_summary(o.stream, nullptr) == OVT_E_INVALID_ARG);
+}
+
+TEST_CASE("stream C API: a partial index exposes exactly the frames it holds (WI-1.125c)", "[index][api][fast]") {
+  // The OBU stream cut inside its last but one temporal unit: the accessors see the complete frames only, and the
+  // summary of that index equals the summary of the uncut stream's first frames.
+  const Bytes obu = seed("seed_0_altref_gop.bin");
+  Opened whole(obu, "a.obu");
+  REQUIRE(whole.stream_status == OVT_OK);
+  const Bytes whole_index = whole.build();
+  Opened cut(std::span<const uint8_t>(obu).first(obu.size() - 8), "cut.obu");
+  REQUIRE(cut.stream_status == OVT_OK);
+  const Bytes cut_index = cut.build();
+  const int frames = ovt_stream_frame_count(cut.stream);
+  REQUIRE(frames == static_cast<int>(root(cut_index).frames()->size()));
+  CHECK(frames < ovt_stream_frame_count(whole.stream));
+  check_frame_accessors(cut, cut_index);
+  for (int i = 0; i < frames; ++i) {
+    ovt_Buffer a{nullptr, 0};
+    ovt_Buffer b{nullptr, 0};
+    REQUIRE(ovt_stream_frame_info(cut.stream, i, &a) == OVT_OK);
+    REQUIRE(ovt_stream_frame_info(whole.stream, i, &b) == OVT_OK);
+    const Bytes fa = take(a);
+    const Bytes fb_ = take(b);
+    // The same frame of both indexes: same bytes except for the units' diagnostics the cut may add to its last frame.
+    CHECK(flatbuffers::GetRoot<fb::FrameInfo>(fa.data())->size_bytes() ==
+          flatbuffers::GetRoot<fb::FrameInfo>(fb_.data())->size_bytes());
+  }
+  const Bytes summary = summary_of(cut.stream);
+  CHECK(flatbuffers::GetRoot<fb::IndexSummary>(summary.data())->frames() == static_cast<uint32_t>(frames));
+}
+
+TEST_CASE("stream C API: hidden frames of the libaom vectors have no display index (WI-1.125c AT2)",
+          "[index][api][fast][needs-corpus]") {
+  // SPEC-ASSUMPTION(#1361): AT2 names av1-1-b8-01-size-66x66.ivf, but that vector holds two shown frames and no
+  // hidden one; av1-1-b8-05-mv (a hidden ALTREF shown later by show_existing_frame) is the vector that exercises the
+  // -1 arm, so both run and only the second must have hidden frames.
+  for (const auto& [id, must_hide] :
+       {std::pair{"aom_av1_1_b8_01_size_66x66", false}, std::pair{"aom_av1_1_b8_05_mv", true}}) {
+    CAPTURE(id);
+    const std::filesystem::path path = ovt::test::corpus_or_skip(id);
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in.good());
+    const Bytes ivf{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    Opened o(ivf, path.filename().string());
+    REQUIRE(o.stream_status == OVT_OK);
+    const Bytes index = o.build();
+    check_frame_accessors(o, index);
+    const fb::StreamIndex& si = root(index);
+    const auto hidden =
+        static_cast<uint32_t>(std::ranges::count_if(*si.frames(), [](const fb::FrameInfo* f) { return !f->shown(); }));
+    CHECK((hidden > 0) == must_hide);
+    CHECK(si.display_order()->size() + hidden == si.frames()->size());
+    const Bytes summary = summary_of(o.stream);
+    CHECK(flatbuffers::GetRoot<fb::IndexSummary>(summary.data())->hidden_frames() == hidden);
   }
 }

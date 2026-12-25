@@ -103,6 +103,7 @@ ovt_tests_render = "LGPL-2.1-or-later"
 # Targets built under a `tests/` directory need no row here: the gate checks their own licence and link graph without one
 # (SPEC-ASSUMPTION(#432), WI-0.032). Rows are for what ships or is built outside such a directory:
 ovt_core_objects = "LGPL-2.1-or-later"
+ovt_render_gles_test = "LGPL-2.1-or-later"  # WI-A.408a: test-only GLES build of ovt_render, in render/CMakeLists.txt
 ovt_gen_completions = "GPL-3.0-or-later"
 ovt_tests_cli = "GPL-3.0-or-later"       # defined in cli/CMakeLists.txt, outside a tests/ directory
 ovt_tests_cli_plugins = "GPL-3.0-or-later"  # WI-2.520b: `ovt plugins` tests, same place as ovt_tests_cli

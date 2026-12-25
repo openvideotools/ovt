@@ -421,10 +421,11 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   display_name:string; kind:MetricKind; domain:WorkingDomain; per_plane:bool; higher_is_better:bool;
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
-table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort; }
+table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort; ref_frame:FrameId /* the pair's reference picture, host-filled; #1394 */; }
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
-  alignment_offset_frames:int /* D9 sign: distorted i ↔ reference i+o */; alignment_confidence:double /* S(o*) − S(o₂) in [0, 2] */; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" — exact pinned version string */; }
+  alignment_offset_frames:int /* D9 sign: distorted i ↔ reference i+o */; alignment_confidence:double /* S(o*) − S(o₂) in [0, 2] */; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" — exact pinned version string */;
+  /* … chapter 06 §6.5 extension fields …; */ sequence:FrameScore /* the finish() sequence-level score, absent when none; #1394 */; }
 ```
 
 ---
