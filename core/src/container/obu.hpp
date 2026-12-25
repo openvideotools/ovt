@@ -113,6 +113,11 @@ ObuWalkSummary obu_walk(const io::RandomAccessFile& file, ObuFraming framing, co
 ObuWalkSummary obu_walk(std::span<const uint8_t> data, uint64_t base_offset, ObuFraming framing,
                         const ObuVisitor& visitor, const FindingSink& findings = {});
 
+// obu_detect() with its finding: CNT-OBU-0002 (Info, offset 0, §8.6.4 step 3) when both framings parse and the
+// first-byte rule chose one.
+[[nodiscard]] ObuDetectResult obu_detect(std::span<const uint8_t> prefix, uint64_t file_size,
+                                         const FindingSink& findings);
+
 // ---- re-framing ------------------------------------------------------------------------------------------------
 // Re-frames one Annex B OBU (its file_span bytes, `obu_length` of them) into Section 5 form in `out` (replacing its
 // content): obu_has_size_field = 1 and a leb128 obu_size after the header. An OBU that already has the size field

@@ -28,18 +28,6 @@ CNT-9002
 CNT-9003
 
 # no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
-CNT-0040
-CNT-1004
-CNT-1031
-CNT-1033
-CNT-1034
-CNT-1035
-CNT-2032
-CNT-2033
-CNT-6011
-CNT-6012
-CNT-6013
-CNT-OBU-0002
 
 # ivf_test.cpp (WI-1.225)
 CNT-IVF-0001
@@ -55,6 +43,7 @@ CNT-ESB-0005
 
 # obu_test.cpp (WI-1.227)
 CNT-OBU-0001
+CNT-OBU-0002
 CNT-OBU-0003
 CNT-OBU-0004
 

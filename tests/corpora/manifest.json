@@ -10461,7 +10461,10 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H264"
+        "codec": "H264",
+        "diagnostics": [
+          "CNT-0040"
+        ]
       }
     },
     {
@@ -10633,7 +10636,10 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H264"
+        "codec": "H264",
+        "diagnostics": [
+          "CNT-0040"
+        ]
       }
     },
     {
@@ -11995,7 +12001,11 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "diagnostics": [
+          "CNT-0040",
+          "CNT-2033"
+        ]
       }
     },
     {
@@ -12024,7 +12034,11 @@
       "note": "SPEC-ASSUMPTION(#160): media/encryption/enc_cenc.mp4 does not exist upstream (the folder holds only GPAC config files); stands in with the CENC-protected dolby_vision_cenc.ismv",
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "diagnostics": [
+          "CNT-0040",
+          "CNT-2033"
+        ]
       }
     },
     {
@@ -21422,7 +21436,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-2002"
+          "CNT-2002",
+          "CNT-2033"
         ]
       },
       "sha256": "f1b31074e664b733b168a54ec2881af8f198c40734589cc988359aeadb9f275a",
@@ -22864,7 +22879,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-4005",
-          "CNT-4020"
+          "CNT-4020",
+          "CNT-2032"
         ]
       },
       "sha256": "7c59be98b0a06873dcf624ea1b6e3efa0aa6ce1c78e7e137a17f77ee5efb242a",
@@ -23346,7 +23362,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6005"
+          "CNT-6005",
+          "CNT-0040"
         ]
       },
       "sha256": "09e34f3c5c277d8ae5c56db6d812b0afb52433ee2d0dc8690742503f769a988a",
@@ -24791,7 +24808,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-6001",
-          "CNT-6015"
+          "CNT-6015",
+          "CNT-0040"
         ]
       },
       "sha256": "adf18cdac7f89a035c54e5e750005dbe216997f20ebf4984b602a5824479e4e1",
@@ -24822,7 +24840,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-6003",
-          "CNT-6001"
+          "CNT-6001",
+          "CNT-0040"
         ]
       },
       "sha256": "0442dd3d8fd6a3420774819882fd3ad2a95072203fe7adae1b8d9ded8136df83",
@@ -24852,7 +24871,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6004"
+          "CNT-6004",
+          "CNT-0040"
         ]
       },
       "sha256": "6a2a56f439bfd41cca2fe71d6f379b08e5685eb9d30fa5fcd8ddf875718c2328",
@@ -24882,7 +24902,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6009"
+          "CNT-6009",
+          "CNT-0040"
         ]
       },
       "sha256": "9564e4db6b8e805876b9bc9a522ef08a0055a48b6ae0202227b9eca970b7357f",
@@ -24912,7 +24933,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6014"
+          "CNT-6014",
+          "CNT-0040"
         ]
       },
       "sha256": "d7fc1902ce44970cb156420fe56de32aebd7e79e61652084e6b646e8d0e8e201",
@@ -24942,7 +24964,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6002"
+          "CNT-6002",
+          "CNT-0040"
         ]
       },
       "sha256": "940a9f679226e07eb3d79766036d77416bff700c376c969090bdc4a046ef2b59",
@@ -24972,7 +24995,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6006"
+          "CNT-6006",
+          "CNT-0040"
         ]
       },
       "sha256": "60368c7af5d14f14d5e435ba90f82cb56435798331653749152c8aa5c2d58414",
@@ -25002,7 +25026,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6007"
+          "CNT-6007",
+          "CNT-0040"
         ]
       },
       "sha256": "ef016331471f92c7086658fcae09b5c13aabc9cc71984bedbbde17089269cc85",
@@ -25032,7 +25057,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6008"
+          "CNT-6008",
+          "CNT-0040"
         ]
       },
       "sha256": "483ff8d663ff7de5f7051902a2070509b0309424d3184b21100fd218b1e6d1c2",
@@ -25062,7 +25088,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6015"
+          "CNT-6015",
+          "CNT-0040"
         ]
       },
       "sha256": "e759f7dbb9cd1c9e3a2fc7dfdbe47216f5b04434f5e41d9098ed77f1582e643c",
@@ -25092,7 +25119,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6010"
+          "CNT-6010",
+          "CNT-0040"
         ]
       },
       "sha256": "85b1ae14c8c0e3a616b49faebc11f85a115a315c3fdb4ef847c5b260efdcf1d6",
@@ -25159,6 +25187,309 @@
       "size_bytes": 20209,
       "files": {
         "frag_samples_overlap.mp4": "4d04893802942dff988d1c9eec0ff91d86684d1a2277033e972cd01c052faffa"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_hdlr_unknown_handler",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "hdlr_unknown_handler.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1031"
+        ]
+      },
+      "sha256": "8dc960c10405f47b90bd8ca4e32fad0b18a49b94f60f3699dc76b3ff6f748f7b",
+      "size_bytes": 19910,
+      "files": {
+        "hdlr_unknown_handler.mp4": "8dc960c10405f47b90bd8ca4e32fad0b18a49b94f60f3699dc76b3ff6f748f7b"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_mdhd_duration",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_mdhd_duration.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1033"
+        ]
+      },
+      "sha256": "ada5b8191b07e8f7bb49fa9b8a403dd2f58d5bfb1bcf207be54da87d71173856",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_mdhd_duration.mp4": "ada5b8191b07e8f7bb49fa9b8a403dd2f58d5bfb1bcf207be54da87d71173856"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_size_scaled",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_size_scaled.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1034"
+        ]
+      },
+      "sha256": "26aa5f70d8d4752d1e8586b7232870cef9a593d780b9d449c44a4d49fe37c2df",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_size_scaled.mp4": "26aa5f70d8d4752d1e8586b7232870cef9a593d780b9d449c44a4d49fe37c2df"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_not_in_movie",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_not_in_movie.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1035"
+        ]
+      },
+      "sha256": "66a7db779f502f0508a748b832aee7b53e9284e993b48dbab6635aab507f75c9",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_not_in_movie.mp4": "66a7db779f502f0508a748b832aee7b53e9284e993b48dbab6635aab507f75c9"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_frag_zero_duration",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "frag_zero_duration.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2032"
+        ]
+      },
+      "sha256": "e7a9e41a84344ea3e5766a6a30daeaf586bc048bb401fd4e07748d59d5d48db2",
+      "size_bytes": 20289,
+      "files": {
+        "frag_zero_duration.mp4": "e7a9e41a84344ea3e5766a6a30daeaf586bc048bb401fd4e07748d59d5d48db2"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_ctts_late_start",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "ctts_late_start.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2033"
+        ]
+      },
+      "sha256": "094a9884268c732148689547c6c347f439abeb3ed328ee723f1f809ec046b95b",
+      "size_bytes": 19889,
+      "files": {
+        "ctts_late_start.mp4": "094a9884268c732148689547c6c347f439abeb3ed328ee723f1f809ec046b95b"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_piff_and_cenc",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "piff_and_cenc.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-6011",
+          "CNT-6010",
+          "CNT-0040"
+        ]
+      },
+      "sha256": "635165143b269b25dd3e9f84040933ac0ddb0371fd77870432f32ae1cd5c9eda",
+      "size_bytes": 20929,
+      "files": {
+        "piff_and_cenc.mp4": "635165143b269b25dd3e9f84040933ac0ddb0371fd77870432f32ae1cd5c9eda"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_encv_no_sinf",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "encv_no_sinf.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-6012"
+        ]
+      },
+      "sha256": "5d4b1082b6cc27ee2f28258af9bf0bcf77d9e00e2783adbe617cccf677be5f3b",
+      "size_bytes": 20289,
+      "files": {
+        "encv_no_sinf.mp4": "5d4b1082b6cc27ee2f28258af9bf0bcf77d9e00e2783adbe617cccf677be5f3b"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tenc_zero_kid",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tenc_zero_kid.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-6013",
+          "CNT-0040"
+        ]
+      },
+      "sha256": "67e5f6bc095dffac2dd3c687931e136a9978f375c883758c779a8ef949397d6c",
+      "size_bytes": 20881,
+      "files": {
+        "tenc_zero_kid.mp4": "67e5f6bc095dffac2dd3c687931e136a9978f375c883758c779a8ef949397d6c"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_flags_reserved",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_flags_reserved.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1004"
+        ]
+      },
+      "sha256": "07438934525a477c26dbd4cf081cfe5dc5b960edb68acdf460fa74b3e5ee600c",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_flags_reserved.mp4": "07438934525a477c26dbd4cf081cfe5dc5b960edb68acdf460fa74b3e5ee600c"
       }
     },
     {
