@@ -45,17 +45,15 @@ adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace=|leak check"
 
 Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (an x86_64 image is not accelerated there):
 
-- Runs 1 and 2 (ec45322, 10884fd): rotation failed in run 1 (API 36 ignores `requestedOrientation` on large
-  screens; now `UiAutomation.setRotation`); no injected drag moved the splitter (#862).
+- Runs 1 and 2 (ec45322, 10884fd): rotation failed (now `UiAutomation.setRotation`); injected drags did nothing (#862).
 - Run 3 (ae3b3b3): all 3 PASS. The resize ran 1459 → 1455 → 1451 … with every frame matching; rotation
   1598x1110 → 902x1413. Files: `/mnt/project-files/wiA400-pr854-ae3b3b3-*`.
 - Run 4 (1c1d87d, 2026-12-25; `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching. Reset
   `enable_freeform_support` and `force_resizable_activities` (left on by `freeform_resize.sh`) first.
 
-Leak check: owed. Runs 1 to 4 checked nothing: LeakCanary's watcher was never installed in the app process (its
-installer is a provider of the test APK), and at 41d1944 `AppWatcher.manualInstall` failed in all three tests
-(`Resources$NotFoundException`: LeakCanary's UI resources exist only in the test APK). Now LeakCanary's
-`ObjectWatcher` alone (`leakcanary-object-watcher`, Apache-2.0, test-only) runs in the app process, watches every
-destroyed Activity and its `HdrSurfaceView`, and after each test and a forced GC asserts that none is reachable
-(`OVT: leak check watched=… retained=…`). The same steps on the JVM report a deliberately held object as retained
-and a released one as not (scratch check, not committed). LeakCanary cannot see the native window; the counts do.
+Leak check: owed. Runs 1 to 4 watched nothing (LeakCanary's installer runs only in the test APK's process), and
+`AppWatcher.manualInstall` failed at 41d1944 (its UI resources are only in the test APK). Now LeakCanary's
+`ObjectWatcher` alone (Apache-2.0, test-only) watches each destroyed MainActivity and its `HdrSurfaceView` in the app
+process; after each test and a forced GC at least one of each must have been watched and none may be reachable
+(`OVT: leak check activities=… views=… retained=…`). On the JVM (scratch, not committed) the same steps gave
+retained=1 for a held object, 0 for a released one.
