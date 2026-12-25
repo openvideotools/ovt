@@ -28,6 +28,7 @@ final class OvtSurfaceWatch {
     private long deliveredAt = -1;
     private long handedAgainAt = -1;
     private long firstFrameAt = -1;
+    private volatile long swappedAt = -1; // written on Qt's render thread
 
     OvtSurfaceWatch(boolean recover, boolean withholdFirstForTest) {
         this.recover = recover;
@@ -46,7 +47,18 @@ final class OvtSurfaceWatch {
         return Delivery.FORWARD_FIRST;
     }
 
-    /** onSurfaceTextureUpdated at {@code now}: true for the first frame, which the caller logs. */
+    /** Qt's render thread: the window's first frame was swapped at {@code now}. */
+    void swapped(long now) {
+        if (swappedAt < 0)
+            swappedAt = now;
+    }
+
+    /** True once {@link #swapped} has been called, on any thread. */
+    boolean hasSwapped() {
+        return swappedAt >= 0;
+    }
+
+    /** UI thread, after {@link #swapped}: true for the first frame, which the caller logs. */
     boolean framed(long now) {
         if (firstFrameAt >= 0)
             return false;

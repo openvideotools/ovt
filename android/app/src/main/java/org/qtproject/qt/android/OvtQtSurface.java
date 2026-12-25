@@ -13,6 +13,10 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 /**
  * Hands Qt 6.8 its window surface again when Qt dropped the first delivery (issue #1386).
  *
@@ -37,22 +41,27 @@ public final class OvtQtSurface {
 
     private OvtQtSurface() {}
 
-    /** Uptime of Qt's first frame in this process, -1 before it (written on Qt's render thread). */
-    private static volatile long s_firstFrameAt = -1;
-    /** The watch of the newest QtTextureView, which the first frame is timed against. UI thread only. */
-    private static OvtSurfaceWatch s_current;
+    /**
+     * The watch of each QtWindow's surface, by the QtWindow. Per window, so that a second Activity in the same process
+     * (a recreation, #1464, #1561) gets a watch of its own and the old window's frames are not counted for it.
+     */
+    private static final Map<QtWindow, OvtSurfaceWatch> s_watches = Collections.synchronizedMap(new WeakHashMap<>());
 
     /**
-     * Called once by native code (Platform::attachShell, platform.cpp) on Qt's render thread, at the shell window's
-     * first frameSwapped. TextureView's onSurfaceTextureUpdated cannot tell: it also fires after a mere resize.
+     * Called by native code (Platform::attachShell, platform.cpp) on Qt's render thread at a Qt Quick window's first
+     * frameSwapped, which the threaded render loop emits only after a frame on the window's swap chain, that is, on
+     * the surface Qt received. {@code qtWindow} is the window's QtWindow (QAndroidPlatformWindow::winId()).
+     * TextureView's onSurfaceTextureUpdated cannot tell: it also fires after a mere resize.
      */
     @UsedFromNativeCode
-    static void qtFrameSwapped() {
+    static void qtFrameSwapped(Object qtWindow) {
         final long now = SystemClock.uptimeMillis();
-        s_firstFrameAt = now;
+        final OvtSurfaceWatch watch = qtWindow instanceof QtWindow ? s_watches.get((QtWindow)qtWindow) : null;
+        if (watch == null)
+            return;
+        watch.swapped(now);
         new Handler(Looper.getMainLooper()).post(() -> {
-            OvtSurfaceWatch watch = s_current;
-            if (watch == null || !watch.framed(now))
+            if (!watch.framed(now))
                 return;
             // With a hand-over, a first frame right after it shows that the dropped surface was the stall.
             long after = watch.frameDelayAfterHandOver();
@@ -113,11 +122,10 @@ public final class OvtQtSurface {
     private static void watchTexture(QtTextureView view, QtWindow window, Options options) {
         final OvtSurfaceWatch watch = new OvtSurfaceWatch(options.recover, options.dropNext);
         options.dropNext = false;
-        s_current = watch;
-        s_firstFrameAt = -1; // a new Qt view (an Activity recreated in this process) draws its own first frame
+        s_watches.put(window, watch);
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable check = () -> {
-            if (s_firstFrameAt >= 0)
+            if (watch.hasSwapped())
                 return; // drawn; its line is on its way to the UI thread
             SurfaceTexture texture = view.getSurfaceTexture();
             boolean active = QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationActive;

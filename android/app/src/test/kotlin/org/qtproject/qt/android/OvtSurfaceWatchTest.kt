@@ -64,6 +64,19 @@ class OvtSurfaceWatchTest {
     }
 
     @Test
+    fun eachWindowHasItsOwnWatch() {
+        // A second Activity in the same process (#1464, #1561): the old window's frame says nothing about the new one.
+        val old = OvtSurfaceWatch(true, false)
+        val new = OvtSurfaceWatch(true, false)
+        old.delivered(0)
+        new.delivered(500)
+        old.swapped(600)
+        assertTrue(old.hasSwapped())
+        assertFalse(new.hasSwapped())
+        assertTrue("the new window is still checked", new.shouldHandOver(2_500, true, true))
+    }
+
+    @Test
     fun nothingBeforeTheFirstDelivery() {
         val watch = OvtSurfaceWatch(true, false)
         assertFalse(watch.stalled(true, true))

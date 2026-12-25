@@ -47,9 +47,13 @@ void reportFirstFrame(QQuickWindow* window) {
   auto connection = std::make_shared<QMetaObject::Connection>();
   *connection = QObject::connect(
       window, &QQuickWindow::frameSwapped, window,
-      [connection] {
+      [connection, window] {
         QObject::disconnect(*connection);
-        QJniObject::callStaticMethod<void>("org/qtproject/qt/android/OvtQtSurface", "qtFrameSwapped");
+        // winId() is the window's Java QtWindow, the key of OvtQtSurface's watches.
+        QJniObject::callStaticMethod<void>(
+            "org/qtproject/qt/android/OvtQtSurface", "qtFrameSwapped", "(Ljava/lang/Object;)V",
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            reinterpret_cast<jobject>(window->winId()));
       },
       Qt::DirectConnection);
 }
