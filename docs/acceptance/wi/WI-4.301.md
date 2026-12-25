@@ -22,7 +22,7 @@ Both are in binary `ovt_tests_metrics` (`[hdr]`), and they pass.
 The pair was made with recipe 58 using this machine's tools (FFmpeg 6.1.1, x265 3.5). Those are not the oracle
 image's pinned versions, so the files differ from the manifest's sha256:
 
-```
+```text
 90ec531d45e1fb32c4ab205c92dfaab31f3f1f818a32b944ecc04f7ef7d0b6b6  syn_metrics_pq_1080p_ref.y4m
 17f6561a4ad46ab154a1604bfebfc885a4390648629835801aa2fc35ce12ce89  syn_metrics_pq_1080p_dist.y4m
 ```
