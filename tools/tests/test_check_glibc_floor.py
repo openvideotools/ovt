@@ -38,6 +38,7 @@ int f(void) { pthread_t t; return pthread_create(&t, 0, run, 0); }
 
 
 def build(tmp_path: Path, name: str, src: str) -> Path:
+    assert CC is not None
     c = tmp_path / f"{name}.c"
     c.write_text(src)
     so = tmp_path / f"{name}.so"
