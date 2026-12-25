@@ -70,6 +70,8 @@ add_executable(
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
   models/test_hdr_metadata_model.cpp
+  models/test_color_override.cpp
+  ../src/color_override.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp
   models/test_histogram_model.cpp
@@ -249,19 +251,34 @@ ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONM
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
 # offscreen platform. Built only where the item is (OVT_STUDIO_PICTURE_HOST, app/CMakeLists.txt).
 if(OVT_STUDIO_PICTURE_HOST)
-  add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
-                                       ../src/picture_overlays.cpp ../src/render_stub.cpp)
+  add_executable(
+    ovt_tests_app_picture
+    picture/test_picture_host.cpp "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp" ../src/picture_host.cpp
+    ../src/picture_host.h ../src/picture_overlays.cpp ../src/render_stub.cpp ../src/color_override.cpp
+    ../../core/src/syntax/common/h273_names.cpp)
   # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
   target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
   target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_HAVE_RENDER=1 OVT_HAVE_PICTURE_HOST=1)
   set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)
-  target_include_directories(ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src")
+  target_include_directories(
+    ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src" "${PROJECT_SOURCE_DIR}/core/src"
+                                  "${PROJECT_SOURCE_DIR}/cli/src")
+  # WI-1.472a AT0 compares the app's export with `ovt dump --range full --png`, i.e. the CLI's PngWriter.
+  set_source_files_properties("${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
+                              PROPERTIES COMPILE_DEFINITIONS OVT_CLI_WITH_RENDER_PROBE=1)
   target_link_libraries(ovt_tests_app_picture PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::Test
                                                       ovt::render ovt::flags ${Catch2_TARGET})
-  target_compile_definitions(ovt_tests_app_picture
-                             PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\"")
+  target_compile_definitions(
+    ovt_tests_app_picture PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\""
+                                  "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+  # WI-1.472a: with the pool-covered decoders in core the colour override's pixel tests must run, never skip.
+  if(OVT_PATENT_CODECS_IN_CORE)
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=1)
+  else()
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=0)
+  endif()
   ovt_set_license(ovt_tests_app_picture "GPL-3.0-or-later")
   _ovt_studio_describe_qt(ovt_tests_app_picture)
   set(_ovt_picture_cmd "$<TARGET_FILE:ovt_tests_app_picture>")

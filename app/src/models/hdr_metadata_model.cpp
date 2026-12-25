@@ -527,6 +527,62 @@ void HdrViewSettings::reset() {
   dither_ = true;
   mac_encoding_ = 0;
   hdr_output_ = false;
+  override_ = {};
+  Q_EMIT changed();
+}
+
+namespace {
+
+// "matrix", "range", "primaries", "transfer"; false for anything else.
+bool color_field(const QString& name, ColorField& field) {
+  if (name == QLatin1String("matrix")) {
+    field = ColorField::Matrix;
+  } else if (name == QLatin1String("range")) {
+    field = ColorField::Range;
+  } else if (name == QLatin1String("primaries")) {
+    field = ColorField::Primaries;
+  } else if (name == QLatin1String("transfer")) {
+    field = ColorField::Transfer;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+void HdrViewSettings::clearColorOverride() {
+  if (!override_.active()) {
+    return;
+  }
+  override_ = {};
+  Q_EMIT changed();
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+QVariantList HdrViewSettings::colorChoices(const QString& field) const {
+  ColorField f{};
+  QVariantList out;
+  if (!color_field(field, f)) {
+    return out;
+  }
+  for (const ColorChoice& c : color_choices(f)) {
+    out.append(QVariantMap{{QStringLiteral("code"), c.code}, {QStringLiteral("label"), QString::fromLatin1(c.label)}});
+  }
+  return out;
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+QString HdrViewSettings::colorLabel(const QString& field, int code) const {
+  ColorField f{};
+  return color_field(field, f) ? color_code_label(f, code) : QString();
+}
+
+void HdrViewSettings::set_override(ColorField field, int& slot, int code) {
+  if (slot == code || !color_choice_valid(field, code)) {
+    return;
+  }
+  slot = code;
   Q_EMIT changed();
 }
 

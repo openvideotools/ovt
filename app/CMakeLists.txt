@@ -143,6 +143,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
+      "${app_dir}/qml/controls/ColorOverrideBadge.qml"
       "${app_dir}/qml/controls/SyncLockRow.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
@@ -317,6 +318,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
     "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/color_override.h"
+    "${app_dir}/src/color_override.cpp"
     "${app_dir}/src/models/hdr_monitor_window.h"
     "${app_dir}/src/models/hdr_monitor_window.cpp"
     "${app_dir}/src/models/histogram_model.h"
