@@ -686,15 +686,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun appendViewTree(v: View, depth: Int, sb: StringBuilder) {
+    private fun appendViewTree(
+        v: View,
+        depth: Int,
+        sb: StringBuilder,
+    ) {
         if (depth > 6) return
-        sb.append("\n  ").append(" ".repeat(depth * 2)).append(v.javaClass.simpleName).append(' ')
-            .append(v.width).append('x').append(v.height).append(" vis=").append(v.visibility)
-        when (v) {
-            is android.view.SurfaceView -> sb.append(" surfaceValid=").append(v.holder.surface.isValid)
-            is android.view.TextureView -> sb.append(" textureAvailable=").append(v.isAvailable)
-        }
-        if (v is android.view.ViewGroup) {
+        val extra =
+            when (v) {
+                is android.view.SurfaceView -> " surfaceValid=${v.holder.surface.isValid}"
+                is android.view.TextureView -> " textureAvailable=${v.isAvailable}"
+                else -> ""
+            }
+        val indent = " ".repeat(depth * 2)
+        sb.append("\n  $indent${v.javaClass.simpleName} ${v.width}x${v.height} vis=${v.visibility}$extra")
+        if (v is ViewGroup) {
             for (i in 0 until v.childCount) appendViewTree(v.getChildAt(i), depth + 1, sb)
         }
     }
