@@ -317,6 +317,13 @@ def modified_cell(patches: list[tuple[str, str]]) -> str:
     return f"**yes** — patches: {listed}"
 
 
+def written_count(report: dict, args: argparse.Namespace) -> int:
+    """The number of components the written file lists (`--gradle-components` narrows the report's)."""
+    comps = components(report, args.gradle)
+    only = getattr(args, "gradle_component_set", None)
+    return len(comps) if only is None else sum(1 for c in comps if c["component"] in only)
+
+
 def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dict]) -> tuple[str, list[str]]:
     comps = components(report, args.gradle)
     missing: list[str] = []
@@ -507,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
             "# Patent notice\n\n" + PATENT_NOTICE + "\n",
         )
     print(
-        f"gen_notices: wrote {args.out} ({len(components(report, args.gradle))} components)",
+        f"gen_notices: wrote {args.out} ({written_count(report, args)} components)",
         file=sys.stderr,
     )
     return 0

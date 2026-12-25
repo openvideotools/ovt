@@ -44,9 +44,17 @@ class ThirdPartyNoticesTest {
                         .substringBefore(" |")
                         .trim()
                         .lowercase()
-                }.toSet()
-        for (component in listOf("ffmpeg", "libaom", "dav1d", "qt")) {
-            assertTrue("no $component row in THIRD_PARTY_NOTICES.md (rows: $rows)", component in rows)
+                }.toList()
+        // A row keeps the manifest's spelling of the component (Qt6::Core, tp::ffmpeg_core_avcodec, tp::aom, ...).
+        val known: Map<String, (String) -> Boolean> =
+            mapOf(
+                "ffmpeg" to { r -> "ffmpeg" in r },
+                "libaom" to { r -> r == "libaom" || r.endsWith("::aom") || "::aom_" in r },
+                "dav1d" to { r -> "dav1d" in r },
+                "qt" to { r -> r == "qt" || Regex("^(qt6?|wrap[a-z0-9]*)::").containsMatchIn(r) },
+            )
+        for ((component, matches) in known) {
+            assertTrue("no $component row in THIRD_PARTY_NOTICES.md (rows: $rows)", rows.any(matches))
         }
         assertTrue("no FFmpeg LGPL statement", "uses libraries from the FFmpeg project under the LGPLv2.1" in text)
     }

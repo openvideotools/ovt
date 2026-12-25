@@ -572,6 +572,20 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
     @get:OutputFile
     abstract val report: RegularFileProperty
 
+    /**
+     * The component key of a THIRD_PARTY_NOTICES.md summary row, as tools/gen_notices.py key_of() derives it for the
+     * components named here: a row keeps the manifest's spelling (Qt6::Core, tp::ffmpeg_core_avcodec, ...).
+     */
+    private fun key(row: String): String {
+        val n = row.trim().lowercase()
+        return when {
+            n == "qt" || Regex("^(qt6?|wrap[a-z0-9]*)::").containsMatchIn(n) -> "qt"
+            "ffmpeg" in n -> "ffmpeg"
+            "dav1d" in n -> "dav1d"
+            else -> n.substringAfterLast("::")
+        }
+    }
+
     @TaskAction
     fun check() {
         val rows =
@@ -580,13 +594,8 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
                 .asFile
                 .readLines()
                 .filter { it.startsWith("| ") && !it.startsWith("| Component") }
-                .map {
-                    it
-                        .removePrefix("| ")
-                        .substringBefore(" |")
-                        .trim()
-                        .lowercase()
-                }.toSet()
+                .map { key(it.removePrefix("| ").substringBefore(" |")) }
+                .toSet()
         val rules = components.get().map { it.substringBefore("\t").toRegex() to it.substringAfter("\t") }
         val artifacts = loader.get().load(apkDir.get()) ?: throw GradleException("$name: no APK in ${apkDir.get()}")
         val lines = mutableListOf<String>()
