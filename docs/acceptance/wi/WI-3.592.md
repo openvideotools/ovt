@@ -38,8 +38,8 @@ the 1080p pair; the 60-frame `syn_align_drop7` pair of the new recipe 24). They 
 
 - `core/tests/metrics/golden/pq10_linear_zscale.json.gz` (40 KB): made by
   `python3 -I tests/oracles/zscale_ref.py pq-linear -o core/tests/metrics/golden/pq10_linear_zscale.json.gz` with the
-  container FFmpeg 6.1.1 and libzimg 3.0.5 (both recorded in the file as `ffmpeg_version`, `zimg_version`). The pinned oracle FFmpeg is built without libzimg, so the golden is
-  a cross-check only (1e-4).
+  container FFmpeg 6.1.1 and libzimg 3.0.5 (both recorded in the file as `ffmpeg_version`, `zimg_version`). The pinned
+  oracle FFmpeg is built without libzimg, so the golden is a cross-check only (1e-4).
 - Recipe 24 (`tests/corpora/synthetic/recipes.json`, spec §14.3.3 row 24) is new; the manifest hashes of
   `syn_align_drop7` are rebuilt in the oracle image (generate.py run twice, same hash), see the PR.
 
@@ -47,9 +47,10 @@ the 1080p pair; the 60-frame `syn_align_drop7` pair of the new recipe 24). They 
 
 `bench_metrics_normalize_1080p_pq` (counter `fps`, budget 120 fps on M1) and `bench_metrics_align` (real time,
 500 ms on M1) are in `tests/perf/metrics/bench_metrics.cpp` and run; the budgets are measured on the Mini. Debug
-build here: `bench_metrics_align` 9.4 ms; the normalisation row is not meaningful in a debug build. Each uses the WI's input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the corpus cache has it and a
-synthetic stand-in otherwise; the benchmark label says which ran. Here `bench_metrics_align` ran on `syn_align_drop7`
-(4.3 ms, debug build) and the normalisation row on the stand-in.
+build here: `bench_metrics_align` 9.4 ms; the normalisation row is not meaningful in a debug build. Each uses the WI's
+input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the corpus cache has it and a synthetic stand-in
+otherwise; the benchmark label says which ran. Here `bench_metrics_align` ran on `syn_align_drop7` (4.3 ms, debug
+build) and the normalisation row on the stand-in.
 
 ## WI-3.304
 
