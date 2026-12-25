@@ -558,7 +558,12 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
       const int display = backwards ? frames - 1 - i : i;
       std::shared_ptr<PictureFrame> picture;
       QString error;
-      if (decoder->decode(display, picture, error) == OVT_OK && picture != nullptr) {
+      const ovt_status status = decoder->decode(display, picture, error);
+      if (status != OVT_OK || picture == nullptr) {
+        std::printf("both-decoders: %s decode of frame %d failed (status %d): %s\n",
+                    backwards ? "decoder 2" : "decoder 1", display, static_cast<int>(status), qPrintable(error));
+      }
+      if (status == OVT_OK && picture != nullptr) {
         out[static_cast<std::size_t>(display)] = visible(*picture);
         const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(decoder);
         hw += core_decoder != nullptr && core_decoder->last_hw_decoded() == 1 ? 1 : 0;
