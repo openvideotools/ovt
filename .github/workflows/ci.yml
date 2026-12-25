@@ -330,6 +330,22 @@ jobs:
       - name: Configure, build, test
         run: cmake --workflow --preset ci-linux-x64
 
+      # The Linux wheels build on glibc 2.28 (manylinux_2_28) and this job on a newer one, and wheels.yml does not run
+      # for core/src changes: #1400's posix_spawn_file_actions_addchdir_np (glibc 2.29) linked here and broke main's
+      # wheels. Fail on any call to a glibc function that 2.28 does not have (a newer version of an old function, such
+      # as pthread_create@GLIBC_2.34, is fine: the wheel image binds the old one). Reviewed exceptions:
+      # tools/ci/glibc-floor-allow.txt.
+      - name: glibc 2.28 floor (manylinux_2_28 wheels)
+        run: |
+          mapfile -t libs < <(find build/linux-x64-release -name third_party -prune -o -type f \
+            \( -name 'libovt_core.so*' -o -path '*/plugins/lib/*.so' -o -name '_core*.so' \) -print | sort)
+          if [ "${#libs[@]}" -eq 0 ]; then
+            echo "::error::no libovt_core or plugin module under build/linux-x64-release"
+            exit 1
+          fi
+          printf '%s\n' "${libs[@]}"
+          python -I tools/ci/check_glibc_floor.py --floor 2.28 --allow tools/ci/glibc-floor-allow.txt "${libs[@]}"
+
       # WI-0.032: the licence gate on the built tree (chapter 13 §13.2.3). A transitive vcpkg dependency can pull in a
       # licence that vcpkg.json does not list, so the gate reads the manifest CMake wrote and the installed SPDX files.
       - name: Licence gate on the built tree
