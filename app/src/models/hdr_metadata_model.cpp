@@ -62,6 +62,7 @@ HdrColor color_from(const ovt_ColorDescription& c) {
   out.mdcv_min_luminance = c.mdcv_min_luminance;
   out.max_cll = c.max_cll;
   out.max_fall = c.max_fall;
+  out.chroma_siting = c.chroma_siting;
   return out;
 }
 
@@ -238,6 +239,21 @@ bool HdrMetadataModel::setFromJson(const QVariantMap& json) {
   return true;
 }
 
+void HdrMetadataModel::setStreamColor(const ovt_ColorDescription& color) {
+  HdrInput in;
+  in.bitstream_only = true;
+  in.color = color_from(color);
+  in.dv_profile = color.dv_profile;
+  in.dv_level = color.dv_level;
+  in.dv_rpu_present = color.has_dolby_vision != 0;
+  in.hdr10plus_present = color.has_hdr10plus != 0;
+  HdrSignalInfo bitstream;
+  bitstream.source = QStringLiteral("bitstream");
+  bitstream.present = true;
+  in.signal_list.push_back(std::move(bitstream));
+  setInput(std::move(in));
+}
+
 void HdrMetadataModel::setInput(HdrInput input) {
   beginResetModel();
   input_ = std::move(input);
@@ -275,6 +291,10 @@ void HdrMetadataModel::on_sessions_changed() {
   shown_session_ = session;
   clear();
   if (session == nullptr) {
+    return;
+  }
+  if (const auto& color = session->streamColor(); color.has_value() && session->hdrMetadata().isEmpty()) {
+    setStreamColor(*color);
     return;
   }
   if (!setHdrMetadata(session->hdrMetadata())) {
@@ -322,6 +342,9 @@ QString HdrMetadataModel::provenance(const HdrSignalInfo& signal) {
   if (s == QLatin1String("sequence_header")) {
     return QStringLiteral("OBU") + unit;
   }
+  if (s == QLatin1String("bitstream")) {  // ovt_stream_color: the merged VUI / SEI / OBU description (WI-1.240b)
+    return QStringLiteral("Bitstream");
+  }
   return QStringLiteral("container ") + s;  // colr, mdcv, clli, dvcC, dvvC, av1C, vpcC
 }
 
@@ -355,7 +378,7 @@ void HdrMetadataModel::rebuild() {
 
   rows_.push_back({QStringLiteral("Classification"), kind_text(), QString(), false, QString()});
   // Boxes win over the bitstream for the colour fields when colr exists (HdrMetadata.color).
-  const QString colour_prov = prov({"colr", "av1C", "vpcC", "sps_vui", "sequence_header"});
+  const QString colour_prov = prov({"colr", "av1C", "vpcC", "sps_vui", "sequence_header", "bitstream"});
   rows_.push_back({QStringLiteral("Colour primaries"),
                    h273(syntax::h273_colour_primaries_name(static_cast<std::uint32_t>(c.primaries)), c.primaries),
                    colour_prov, mismatch, mismatch_code});
@@ -367,6 +390,14 @@ void HdrMetadataModel::rebuild() {
                    colour_prov, mismatch, mismatch_code});
   rows_.push_back({QStringLiteral("Range"), c.full_range != 0 ? QStringLiteral("Full") : QStringLiteral("Limited"),
                    colour_prov, false, QString()});
+  {  // FR-HDR-002: chroma siting (ovt_ColorDescription.chroma_siting); a colr box has none, so it is the bitstream's
+    static const std::array<const char*, 4> kSiting{"Unknown", "Left (MPEG-2)", "Center (MPEG-1 / JPEG)",
+                                                    "Top-left (HEVC / AV1)"};
+    const auto siting = static_cast<std::size_t>(c.chroma_siting);
+    rows_.push_back({QStringLiteral("Chroma siting"),
+                     siting < kSiting.size() ? QString::fromLatin1(kSiting.at(siting)) : QString::number(siting),
+                     prov({"sps_vui", "sequence_header", "av1C", "bitstream"}), false, QString()});
+  }
   // Where the bitstream said something else, show its own signal too (the other side of the ⚠).
   if (mismatch) {
     for (const HdrSignalInfo& s : input_.signal_list) {
@@ -391,7 +422,7 @@ void HdrMetadataModel::rebuild_static_rows() {
     return s != nullptr ? provenance(*s) : QString();
   };
   if (c.mdcv_max_luminance != 0 || c.mdcv_white_point[0] != 0) {
-    const QString p = prov({"mdcv", "sei_137", "obu_metadata_2"});
+    const QString p = prov({"mdcv", "sei_137", "obu_metadata_2", "bitstream"});
     rows_.push_back({QStringLiteral("Mastering display primaries"),
                      QStringLiteral("R %1  G %2  B %3")
                          .arg(xy(c.mdcv_primaries[0]), xy(c.mdcv_primaries[1]), xy(c.mdcv_primaries[2])),
@@ -404,7 +435,7 @@ void HdrMetadataModel::rebuild_static_rows() {
                      p, false, QString()});
   }
   if (c.max_cll != 0 || c.max_fall != 0) {
-    const QString p = prov({"clli", "sei_144", "obu_metadata_1"});
+    const QString p = prov({"clli", "sei_144", "obu_metadata_1", "bitstream"});
     rows_.push_back({QStringLiteral("MaxCLL"), nits(c.max_cll), p, false, QString()});
     rows_.push_back({QStringLiteral("MaxFALL"), nits(c.max_fall), p, false, QString()});
   }
@@ -414,19 +445,31 @@ void HdrMetadataModel::rebuild_static_rows() {
                          .arg(input_.hdr10plus_application_version)
                          .arg(input_.hdr10plus_num_windows),
                      provenance(*s), false, QString()});
+  } else if (input_.hdr10plus_present) {  // ovt_ColorDescription says presence only
+    rows_.push_back(
+        {QStringLiteral("HDR10+ (ST 2094-40)"), QStringLiteral("present"), prov({"bitstream"}), false, QString()});
   }
   if (input_.dv_profile != 0 || input_.kind == 5) {
-    rows_.push_back({QStringLiteral("Dolby Vision"), dolby_label(), prov({"dvvC", "dvcC", "dvwC"}), false, QString()});
+    rows_.push_back(
+        {QStringLiteral("Dolby Vision"), dolby_label(), prov({"dvvC", "dvcC", "dvwC", "bitstream"}), false, QString()});
   }
   if (const HdrSignalInfo* s = first_present({"nal_62_rpu"}); s != nullptr || input_.dv_rpu_present) {
-    rows_.push_back({QStringLiteral("Dolby Vision RPU"), QStringLiteral("present"),
-                     s != nullptr ? provenance(*s) : QStringLiteral("DV RPU"), false, QString()});
+    QString p = QStringLiteral("DV RPU");
+    if (s != nullptr) {
+      p = provenance(*s);
+    } else if (input_.bitstream_only) {
+      p = prov({"bitstream"});
+    }
+    rows_.push_back({QStringLiteral("Dolby Vision RPU"), QStringLiteral("present"), p, false, QString()});
   }
 }
 
 QString HdrMetadataModel::kind_text() const {
   if (!has_) {
     return {};
+  }
+  if (input_.bitstream_only) {
+    return tr("Not classified (bitstream description only)");
   }
   if (input_.kind == 1) {
     const std::string_view name =

@@ -65,6 +65,8 @@ add_executable(
   ../src/compare_feed_b.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
+  models/test_render_error.cpp
+  ../src/render_error.cpp
   models/test_frame_navigation.cpp
   ../src/frame_navigator.cpp
   ../src/models/frame_navigation.cpp
@@ -258,8 +260,14 @@ ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONM
 if(OVT_STUDIO_PICTURE_HOST)
   add_executable(
     ovt_tests_app_picture
-    picture/test_picture_host.cpp "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp" ../src/picture_host.cpp
-    ../src/picture_host.h ../src/picture_overlays.cpp ../src/render_stub.cpp ../src/color_override.cpp
+    picture/test_picture_host.cpp
+    "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
+    ../src/picture_host.cpp
+    ../src/picture_host.h
+    ../src/picture_overlays.cpp
+    ../src/render_stub.cpp
+    ../src/color_override.cpp
+    ../src/render_error.cpp
     ../../core/src/syntax/common/h273_names.cpp)
   # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
   target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
