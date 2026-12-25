@@ -38,6 +38,7 @@ TestCase {
     Component { id: hex; HexPanel { shellActions: fakeActions } }
     Component { id: refGraph; RefGraphPanel {} }
     Component { id: statistics; StatisticsPanel {} }
+    Component { id: streamInfo; StreamInfoPanel {} }
     Component { id: syntax; SyntaxPanel {} }
     Component { id: timeline; TimelinePanel {} }
     Component { id: units; UnitListPanel {} }
@@ -135,6 +136,7 @@ TestCase {
             }},
             {tag: "ref_graph", component: refGraph},
             {tag: "statistics", component: statistics},
+            {tag: "stream_info", component: streamInfo},
             {tag: "syntax", component: syntax},
             {tag: "timeline", component: timeline},
             {tag: "units", component: units},

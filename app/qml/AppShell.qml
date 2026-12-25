@@ -154,6 +154,7 @@ Item {
                                "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
+                               "stream_info": streamInfoComponent,
                                "block_samples": blockSamplesComponent,
                                "buffer": bufferComponent, "container": containerComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
@@ -245,6 +246,13 @@ Item {
         SelectionInfoPanel {
             sampleText: shell.pictureReadout
         }
+    }
+
+    // The Stream Info panel (§11.3.8, WI-1.461): the summary of the open stream and its container.
+    Component {
+        id: streamInfoComponent
+
+        StreamInfoPanel {}
     }
 
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.

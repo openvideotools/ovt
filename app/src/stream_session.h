@@ -37,6 +37,7 @@
 #include "models/selection_model.h"
 #include "models/stream_index_adapter.h"
 #include "models/stream_index_model.h"
+#include "models/stream_summary.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
 #include "ovt/hrd.h"
@@ -89,6 +90,8 @@ class StreamCoreApi {
                              std::vector<std::uint8_t>& out);
   // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
   virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
+  // The Stream Info panel's container facts (WI-1.461): format name, ftyp brands, track count. The default has none.
+  virtual ovt_status container_brief(ovt_Container* container, ContainerBrief& out);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -217,6 +220,10 @@ class StreamSession : public QObject {
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
   [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
   [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // The chosen track's TrackInfo FlatBuffer (empty for an elementary stream) and the container facts, for the Stream
+  // Info panel (WI-1.461); valid while Ready.
+  [[nodiscard]] const QByteArray& trackInfo() const { return track_info_; }
+  [[nodiscard]] const ContainerBrief& containerBrief() const { return brief_; }
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
@@ -262,6 +269,8 @@ class StreamSession : public QObject {
   ByteSpan box_span_;
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
+  QByteArray track_info_;
+  ContainerBrief brief_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
