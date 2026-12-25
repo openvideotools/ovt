@@ -5144,6 +5144,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 65535
+        },
+        "ref_frame": {
+          "$ref": "#/$defs/FrameId"
         }
       },
       "additionalProperties": false
@@ -7003,6 +7006,9 @@
           "items": {
             "$ref": "#/$defs/Diagnostic"
           }
+        },
+        "sequence": {
+          "$ref": "#/$defs/FrameScore"
         }
       },
       "additionalProperties": false
