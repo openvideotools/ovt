@@ -152,6 +152,16 @@ Item {
     }
     readonly property alias compareFeedB: compareFeedB
 
+    // §11.3.2 (playing): B is behind A. Slot B holds B's newest finished frame and says so.
+    Label {
+        objectName: "compareNotInStepB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary && compareFeedB.lagging
+        text: qsTr("B not in step (frame %1)").arg(compareFeedB.heldFrame)
+        color: "#FB8C00"
+        z: 5
+    }
+
     // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
     Label {
         objectName: "compareDecodingB"

@@ -256,6 +256,14 @@ void PictureDecodeFeed::set_file_id(const QString& id) {
   }
 }
 
+void PictureDecodeFeed::set_second_decoder(bool second) {
+  if (second_decoder_ != second) {
+    second_decoder_ = second;
+    update_source();
+    Q_EMIT bindingChanged();
+  }
+}
+
 void PictureDecodeFeed::update_source() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
   StreamSession* session = nullptr;
@@ -265,7 +273,7 @@ void PictureDecodeFeed::update_source() {
   if (session == nullptr) {
     setSource(nullptr, QString());
   } else {
-    setSource(session->decoder(), session->owner(), session->index());
+    setSource(second_decoder_ ? session->second_decoder() : session->decoder(), session->owner(), session->index());
   }
 }
 

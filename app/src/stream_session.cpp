@@ -269,6 +269,7 @@ struct StreamHandles {
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
   std::unique_ptr<FrameDecoder> decoder;    // over `stream` (WI-1.468); closed first
+  std::unique_ptr<FrameDecoder> decoder_b;  // a second, independent one over `stream` for compare slot B (WI-2.486d)
   std::shared_ptr<StreamGuard> guard = std::make_shared<StreamGuard>();
   bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
@@ -281,8 +282,10 @@ struct StreamHandles {
     if (leak) {  // never close under a running job: leaking at out-of-memory is the lesser harm
       [[maybe_unused]] const FrameAnalyzer* leaked = analyzer.release();
       [[maybe_unused]] const FrameDecoder* leaked_decoder = decoder.release();
+      [[maybe_unused]] const FrameDecoder* leaked_decoder_b = decoder_b.release();
       return;
     }
+    decoder_b.reset();
     decoder.reset();
     analyzer.reset();
     if (analysis != nullptr) {
@@ -393,6 +396,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     return OVT_E_CANCELLED;
   }
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
+  handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
@@ -581,6 +585,10 @@ void StreamSession::setBoxes(std::shared_ptr<const std::vector<HexBand>> bands, 
 
 FrameDecoder* StreamSession::decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder.get() : nullptr;
+}
+
+FrameDecoder* StreamSession::second_decoder() const {
+  return state_ == State::Ready && handles_ ? handles_->decoder_b.get() : nullptr;
 }
 
 bool StreamSession::hasAnalysis() const {

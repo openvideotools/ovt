@@ -116,3 +116,18 @@ def test_every_mode_shows_b_and_follows_a_step(two_files: Studio, tmp_path: Path
         assert studio.get("compareFeedB.heldFrame") == studio.get("Selection.frameDisplayIndex")
         studio.key("Left")
         _exact(studio, idle)
+
+
+def test_playing_in_a_compare_mode_ends_on_the_exact_pair(two_files: Studio) -> None:
+    """AT4 (state half): in Side by side, Space plays the clip to its end; A is not held up (no drops are required here,
+    the model test counts them) and when playback stops slot B holds B's exact frame, not a lagging one."""
+    studio = two_files
+    studio.key("C")  # Side by side
+    _exact(studio)
+    studio.key("Space")  # a tap: the key release starts playback
+    deadline = time.monotonic() + 20.0
+    while time.monotonic() < deadline and studio.get("Playback.playing"):
+        time.sleep(0.05)
+    assert studio.get("Playback.playing") is False, "playback did not end"
+    _exact(studio)
+    assert studio.get("compareFeedB.lagging") is False

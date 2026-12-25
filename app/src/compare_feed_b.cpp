@@ -93,10 +93,18 @@ void CompareFeedB::set_host(QObject* host) {
   }
 }
 
-// B is decoded here when it is a file other than A's (a B that shares A's file waits for WI-2.486d's second decoder).
+// B is decoded here when it is a project file; a B that is A's own file uses the session's second decoder (WI-2.486d).
 bool CompareFeedB::serves_file() const {
   return compare_ != nullptr && compare_->b_source() == QLatin1String("file") && !compare_->b_file_id().isEmpty() &&
-         !compare_->b_shares_a() && sessions_ != nullptr;
+         sessions_ != nullptr;
+}
+
+bool CompareFeedB::playing() const {
+  return playback_ != nullptr && playback_->playing();
+}
+
+bool CompareFeedB::lagging() const {
+  return playing() && held_ >= 0 && compare_ != nullptr && held_ != compare_->b_frame_index();
 }
 
 // B is no longer a file this feed serves (it went away or became a memory snapshot): the feed lets go of the slot.
@@ -105,7 +113,9 @@ void CompareFeedB::release() {
     return;
   }
   file_.clear();
+  second_ = false;
   feed_->set_sessions(nullptr);
+  feed_->set_second_decoder(false);
   feed_->set_file_id(QString());
   wanted_ = -1;
   held_ = -1;
@@ -113,19 +123,22 @@ void CompareFeedB::release() {
   error_.clear();
 }
 
-// B's frame `want` is not in the slot: empty it (never shown as if it were the pair's) and ask for it.
+// B's frame `want` is not in the slot. Paused or stepping: empty it (a frame that is not the pair's is never shown as
+// if it were) and ask for the exact one. Playing: B follows best effort and never makes A wait: the slot keeps B's
+// newest finished frame, marked "not in step" while it is not SelectionB's (`lagging`), and B's newest wanted frame is
+// requested (the feed holds one request in flight and one waiting, so older ones are replaced).
+// SPEC-ASSUMPTION(#1493): the lag marker and the exact frame on stop are the ruling's (8049512435).
 void CompareFeedB::request_pair(int want) {
-  put(nullptr, -1);
-  if (playback_ != nullptr && playback_->playing()) {
-    decoding_ = -1;  // SPEC-ASSUMPTION(#1493): no B request while playing; the stop requests the exact frame
-    wanted_ = -1;
-  } else if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
+  if (!playing()) {
+    put(nullptr, -1);
+  }
+  if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
     wanted_ = want;
     error_.clear();
-    decoding_ = want;
+    decoding_ = playing() ? -1 : want;
     feed_->request(-1, want);
   } else {
-    decoding_ = error_.isEmpty() ? want : -1;
+    decoding_ = error_.isEmpty() && !playing() ? want : -1;
   }
 }
 
@@ -136,15 +149,19 @@ void CompareFeedB::refresh() {
   in_refresh_ = true;
   const int old_held = held_;
   const int old_decoding = decoding_;
+  const bool old_lag = lagging();
   if (!serves_file()) {
     release();
   } else {
     const QString file = compare_->b_file_id();
-    if (file != file_) {
+    const bool shares = compare_->b_shares_a();
+    if (file != file_ || shares != second_) {
       file_ = file;  // set before the sessions: the feed's own first request is dropped as not SelectionB's
+      second_ = shares;
       wanted_ = -1;
       held_ = -1;
       error_.clear();
+      feed_->set_second_decoder(shares);  // B is A's file: its own decoder instance, never A's
       feed_->set_file_id(file);
       feed_->set_sessions(sessions_);
     }
@@ -160,7 +177,7 @@ void CompareFeedB::refresh() {
     }
   }
   in_refresh_ = false;
-  if (old_held != held_ || old_decoding != decoding_) {
+  if (old_held != held_ || old_decoding != decoding_ || old_lag != lagging()) {
     Q_EMIT stateChanged();
   }
 }
@@ -171,8 +188,8 @@ void CompareFeedB::on_picture(const std::shared_ptr<const PictureFrame>& frame) 
     return;  // idle (not ours), or the feed's "no source" empty state: the slot is managed by refresh()
   }
   const int display = frame->picture.id.display_index();
-  if (display != compare_->b_frame_index()) {
-    return;  // a late frame of a pair that has moved on
+  if (display != compare_->b_frame_index() && !playing()) {
+    return;  // a late frame of a pair that has moved on (paused: never kept; playing: B may lag)
   }
   put(frame, display);
   decoding_ = -1;

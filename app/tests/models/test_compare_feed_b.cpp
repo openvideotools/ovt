@@ -12,7 +12,9 @@
 #include <QCoreApplication>
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "compare_controller.h"
 #include "compare_feed_b.h"
@@ -52,6 +54,78 @@ class FakeClock final : public PlaybackClock {
   std::int64_t now = 1'000'000'000;
 };
 
+// The library behind StreamCoreApi, with every playback decoder failing at one display index.
+class FailingDecoder final : public FrameDecoder {
+ public:
+  FailingDecoder(std::unique_ptr<FrameDecoder> inner, int fail_at) : inner_(std::move(inner)), fail_at_(fail_at) {}
+  ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override {
+    if (display_index == fail_at_) {
+      out = nullptr;
+      error = QStringLiteral("TEST-0001: decode of frame %1 failed").arg(display_index);
+      return OVT_E_CORRUPT;
+    }
+    return inner_->decode(display_index, out, error);
+  }
+
+ private:
+  std::unique_ptr<FrameDecoder> inner_;
+  int fail_at_;
+};
+
+class FlakyCore final : public StreamCoreApi {
+ public:
+  explicit FlakyCore(int fail_at) : fail_at_(fail_at) {}
+  ovt_status file_open(const QString& path, ovt_File** out) override { return core_->file_open(path, out); }
+  ovt_status container_open(ovt_File* file, ovt_Container** out) override { return core_->container_open(file, out); }
+  int track_count(ovt_Container* container) override { return core_->track_count(container); }
+  ovt_status track_info(ovt_Container* container, int track_index, std::vector<std::uint8_t>& out) override {
+    return core_->track_info(container, track_index, out);
+  }
+  ovt_status stream_open(ovt_Container* container, int track_index, ovt_Stream** out) override {
+    return core_->stream_open(container, track_index, out);
+  }
+  std::uint8_t stream_codec(ovt_Stream* stream) override { return core_->stream_codec(stream); }
+  ovt_status build_index(ovt_Stream* stream, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    return core_->build_index(stream, job, out);
+  }
+  ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) override {
+    return core_->analysis_open(stream, out);
+  }
+  std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) override {
+    return core_->make_analyzer(analysis);
+  }
+  void analysis_close(ovt_Analysis* analysis) override { core_->analysis_close(analysis); }
+  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                             const std::shared_ptr<std::timed_mutex>& stream_lock) override {
+    return std::make_unique<FailingDecoder>(core_->make_decoder(stream, stream_lock), fail_at_);
+  }
+  ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
+    return core_->hrd_trace(stream, sched_sel_idx, nal_hrd, out);
+  }
+  ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                          std::vector<std::uint8_t>& out) override {
+    return core_->hdr_metadata(container, track_index, job, out);
+  }
+  ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out) override {
+    return core_->unit_syntax(stream, unit_index, out);
+  }
+  ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
+                     std::vector<std::uint8_t>& out) override {
+    return core_->extract(stream, units, to_format, out);
+  }
+  ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out) override {
+    return core_->container_tree(container, out);
+  }
+  void stream_close(ovt_Stream* stream) override { core_->stream_close(stream); }
+  void container_close(ovt_Container* container) override { core_->container_close(container); }
+  void file_close(ovt_File* file) override { core_->file_close(file); }
+  QString last_error() override { return core_->last_error(); }
+
+ private:
+  std::shared_ptr<StreamCoreApi> core_ = coreStreamApi();
+  int fail_at_;
+};
+
 struct TwoFiles {
   QTemporaryDir dir;
   Project project{dir.filePath(QStringLiteral("cfg"))};
@@ -69,8 +143,9 @@ struct TwoFiles {
   QString a;
   QString b;
 
-  TwoFiles() {
-    sessions = std::make_unique<StreamSessions>(coreStreamApi());
+  // `second` false: only A is open (B is then A's own file once share() is called).
+  explicit TwoFiles(std::shared_ptr<StreamCoreApi> api = coreStreamApi(), bool second = true) {
+    sessions = std::make_unique<StreamSessions>(std::move(api));
     sessions->bind(&project, &jobs, &host, &selection);
     navigator.bind(sessions.get(), &selection);
     playback.bind(sessions.get(), &selection);
@@ -81,11 +156,17 @@ struct TwoFiles {
     project.openFile(clip("h264.mp4"));
     a = project.activeFile();
     REQUIRE(spin_until([&] { return ready(a); }, 20s));
-    project.openAs(clip("hevc.mp4"), Project::Reference);
-    b = project.files().at(1).id;
-    REQUIRE(spin_until([&] { return ready(b); }, 20s));
-    project.setActiveFile(a);
-    REQUIRE(compare.b_file_id() == b);
+    if (second) {
+      project.openAs(clip("hevc.mp4"), Project::Reference);
+      b = project.files().at(1).id;
+      REQUIRE(spin_until([&] { return ready(b); }, 20s));
+      project.setActiveFile(a);
+      REQUIRE(compare.b_file_id() == b);
+    } else {
+      compare.setFileB(a);  // B is the active file itself
+      b = a;
+      REQUIRE(compare.b_shares_a());
+    }
     feed.setSlot([this](const std::shared_ptr<const PictureFrame>& frame) {
       slot = frame;
       ++slot_writes;
@@ -202,7 +283,7 @@ TEST_CASE("Compare B feed: Set as B from memory is left alone", "[fast][gui][com
   CHECK(f.compare.b_pair_exact());
 }
 
-TEST_CASE("Compare B feed: B is not requested while A plays, and the stop requests B's exact frame",
+TEST_CASE("Compare B feed: while A plays B follows best effort and the stop gives the exact pair",
           "[fast][gui][compare][playback][open]") {
   TwoFiles f;
   f.select(0);
@@ -212,18 +293,97 @@ TEST_CASE("Compare B feed: B is not requested while A plays, and the stop reques
   const std::int64_t start = f.clock->now;
   const PlaybackSchedule& schedule = f.playback.schedule();
   REQUIRE(schedule.size() >= 4);
-  // The first step of playback: SelectionB moved, but B is not decoded for it and the slot holds nothing.
+  // A moves on at once; B is not waited for: the slot keeps B's frame 0 (marked not in step) until a newer one is done.
   f.clock->now = start + schedule.due_ns(1);
   f.playback.tick();
   REQUIRE(f.selection.frame_display_index() == schedule.frame(1).display_index);
-  CHECK(f.slot == nullptr);
+  CHECK(f.slot != nullptr);  // the newest finished frame stays
+  CHECK(f.feed.held_frame() == 0);
+  CHECK(f.feed.lagging());                // "B not in step (frame 0)"
+  CHECK_FALSE(f.compare.b_pair_exact());  // Selection Info B reads "—" while B is not in step
   CHECK(f.feed.decoding_frame() == -1);
-  CHECK_FALSE(f.compare.b_pair_exact());
-  QCoreApplication::processEvents();
-  CHECK(f.slot == nullptr);
+  // B catches up: its newest wanted frame arrives, and the marker goes.
+  REQUIRE(spin_until([&] { return f.feed.held_frame() == f.compare.b_frame_index(); }, 20s));
+  CHECK_FALSE(f.feed.lagging());
+  CHECK(f.compare.b_pair_exact());
 
-  f.playback.pause();  // the stop: B's exact frame is requested once
+  f.clock->now = start + schedule.due_ns(2);
+  f.playback.tick();
+  f.playback.pause();  // the stop: the paused rule, B's exact frame
   REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
   REQUIRE(f.slot != nullptr);
   CHECK(f.slot->picture.id.display_index() == f.selection.frame_display_index());
+  CHECK_FALSE(f.feed.lagging());
+}
+
+TEST_CASE("Compare B feed: B that is A's own file is decoded by a second decoder", "[fast][gui][compare][open]") {
+  TwoFiles f(coreStreamApi(), false);
+  StreamSession* session = f.sessions->session(f.a);
+  REQUIRE(session->second_decoder() != nullptr);
+  CHECK(session->second_decoder() != session->decoder());
+  f.select(3);
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  REQUIRE(f.slot != nullptr);
+  CHECK(f.slot->picture.id.display_index() == 3);
+  REQUIRE(spin_until([&] { return f.jobs.activeCount() == 0; }, 20s));
+  CHECK(luma(*f.slot) == luma(*f.decode(f.a, 3)));
+  f.select(5);  // a step: A's decoder is not touched by B
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  CHECK(f.slot->picture.id.display_index() == 5);
+}
+
+TEST_CASE("Compare B feed: A's presented and dropped frames do not change with B",
+          "[fast][gui][compare][playback][open]") {
+  for (const bool with_b : {false, true}) {
+    CAPTURE(with_b);
+    TwoFiles f;
+    if (!with_b) {
+      f.compare.clearB();
+    }
+    PictureDecodeFeed a_feed;  // slot A's feed, as the Picture panel runs it
+    a_feed.set_jobs(&f.jobs);
+    a_feed.setSink([](const std::shared_ptr<const PictureFrame>&) {});
+    a_feed.setSource(f.sessions->session(f.a)->decoder(), f.sessions->session(f.a)->owner(),
+                     f.sessions->session(f.a)->index());
+    QObject::connect(&f.selection, &SelectionModel::changed, &a_feed,
+                     [&](int) { a_feed.request(f.selection.frame_decode_index(), f.selection.frame_display_index()); });
+    QObject::connect(&a_feed, &PictureDecodeFeed::shown, &f.playback,
+                     [&](int display) { f.playback.framePresented(display); });
+    f.select(0);
+    REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
+    f.playback.play();
+    const std::int64_t start = f.clock->now;
+    const PlaybackSchedule schedule = f.playback.schedule();
+    for (std::size_t k = 1; k < schedule.size(); ++k) {
+      f.clock->now = start + schedule.due_ns(k);
+      f.playback.tick();
+      REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
+    }
+    CHECK_FALSE(f.playback.playing());
+    CHECK(f.playback.dropped_frames() == 0);
+    CHECK(f.playback.presented_frames() == static_cast<int>(schedule.size()) - 1);
+    CHECK(a_feed.maxInFlight() == 1);
+  }
+}
+
+TEST_CASE("Compare B feed: a B that fails at frame N leaves slot B empty with the error, no last picture",
+          "[fast][gui][compare][open]") {
+  TwoFiles f(std::make_shared<FlakyCore>(4));
+  f.select(3);
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  REQUIRE(f.slot != nullptr);
+
+  f.select(4);  // B fails here
+  REQUIRE(spin_until([&] { return !f.feed.error().isEmpty(); }, 20s));
+  CHECK(f.slot == nullptr);  // B's frame 3 is not kept
+  CHECK(f.feed.held_frame() == -1);
+  CHECK(f.feed.error().startsWith(QStringLiteral("TEST-0001")));
+  CHECK(f.feed.decoding_frame() == -1);
+  CHECK_FALSE(f.compare.b_pair_exact());
+  CHECK(f.compare.b_column_text() == QString::fromUtf8("—"));
+
+  f.select(5);  // the next frame decodes again and clears the error
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  CHECK(f.feed.error().isEmpty());
+  REQUIRE(f.slot != nullptr);
 }

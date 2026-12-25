@@ -105,6 +105,9 @@ class PictureDecodeFeed : public QObject {
   // The file whose session to decode (Dual view's slot B, WI-2.489); empty = the active file's, as for the Picture
   // panel.
   Q_PROPERTY(QString fileId READ file_id WRITE set_file_id NOTIFY bindingChanged)
+  // Decode with the session's second decoder instead of its first (compare slot B of the active file itself,
+  // WI-2.486d), so that the feed of slot A and this one never share an ovt_Decoder.
+  Q_PROPERTY(bool secondDecoder READ second_decoder WRITE set_second_decoder NOTIFY bindingChanged)
   // §11.3.2 States "loading": a decode job runs or waits for the picture on screen.
   Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
   // §11.3.2 States "error": the last decode failed ("CODE: message"); cleared by the next picture shown.
@@ -130,6 +133,8 @@ class PictureDecodeFeed : public QObject {
   void set_host(QObject* host);
   [[nodiscard]] QString file_id() const { return file_id_; }
   void set_file_id(const QString& id);
+  [[nodiscard]] bool second_decoder() const { return second_decoder_; }
+  void set_second_decoder(bool second);
 
   // Where the pictures go instead of the host (tests; nullptr returns to the host).
   void setSink(Sink sink) { sink_ = std::move(sink); }
@@ -173,6 +178,7 @@ class PictureDecodeFeed : public QObject {
   QPointer<JobsModel> jobs_;
   QPointer<QObject> host_;
   QString file_id_;
+  bool second_decoder_ = false;
   Sink sink_;
   FrameDecoder* decoder_ = nullptr;
   QString owner_;
