@@ -40,12 +40,15 @@
         <!-- ChromeOS multi-window. -->
         <meta-data android:name="android.allow_multiple_resumed_activities" android:value="true" />
 
+        <!-- configChanges: Qt 6.8.3 keeps the Activity it started with, so recreating this one during a cold start crashes
+             in QtDisplayManager.setApplicationDisplayMetrics (#1416). Every change that can arrive then is handled in
+             MainActivity.onConfigurationChanged instead. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:colorMode="hdr"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale|mcc|mnc|colorMode"
             android:windowSoftInputMode="adjustResize">
             <!-- ChromeOS free-form defaults (§11.5.1): open maximised, in landscape. -->
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="maximize" />

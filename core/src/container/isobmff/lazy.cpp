@@ -190,7 +190,8 @@ size_t IsobmffReader::validate(ValidationLevel level) {
   size_t added = isobmff::validate(tree_.root, level);
   added += check_brands(file_, tree_.root, level);
   jobs::Cancel never;
-  added += check_sample_layout(file_, tree_.root, level, never);
+  // WI-1.224d: the cached tables, fragment part included (§8.4.1 step 6)
+  added += check_sample_layout(file_, tree_.root, level, never, [&](size_t ordinal) { return table(ordinal, never); });
   if (added > 0) {
     ++revision_;
   }

@@ -166,8 +166,8 @@ Eotf make_eotf(const ovt_ColorDescription& c, Conversion& conv) {
 
 // ---- the sample loop ------------------------------------------------------------------------------------------------
 
-// SPEC-ASSUMPTION(#1295): the 64 reported bins are equal in log scale over [0.0001, 10000) cd/m² (8 per decade);
-// samples below the range count in bin 0 and samples at or above 10000 cd/m² in bin 63.
+// The 64 reported bins are equal in log scale over [0.0001, 10000) cd/m² (8 per decade, §12.3.12); samples below
+// the range count in bin 0 and samples at or above 10000 cd/m² in bin 63.
 constexpr std::size_t kFineBins = 65536;  // over log10(nits) ∈ [−4, 4]
 constexpr std::size_t kCoarseBins = 64;
 constexpr std::size_t kFinePerCoarse = kFineBins / kCoarseBins;
@@ -379,8 +379,8 @@ ovt_status measure(const ovt_Picture& pic, float threshold, ovt_HdrMeasurement& 
   out.min_nits = acc.min;
   out.fall_nits = static_cast<float>(acc.sum / static_cast<double>(n));
   out.pct_above_threshold = static_cast<float>(100.0 * static_cast<double>(acc.above) / static_cast<double>(n));
-  // SPEC-ASSUMPTION(#1295): p99 is the nearest-rank 99th percentile of per-pixel max(R,G,B) nits, read from the fine
-  // log histogram as the upper edge of the smallest bin whose cumulative count reaches the rank, never above the
+  // p99 is the nearest-rank 99th percentile of per-pixel max(R,G,B) nits (§12.3.12), read from the fine log
+  // histogram as the upper edge of the smallest bin whose cumulative count reaches the rank, never above the
   // measured maximum (so a flat picture reports its own level).
   const auto rank = static_cast<uint64_t>(std::ceil(0.99 * static_cast<double>(n)));
   uint64_t cumulative = 0;

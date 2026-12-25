@@ -29,6 +29,15 @@ if(TARGET tp::placebo)
   ovt_catch_discover_tests(ovt_tests_placebo_probe ${placebo_env})
 endif()
 
+# WI-3.303c acceptance test 2: core's BT.2390 EETF (metrics/normalize/eetf.cpp) against libplacebo's CPU
+# pl_tone_map_sample(). ovt_core never links libplacebo (ADR-003); this test binary links the core objects and libplacebo.
+if(TARGET tp::placebo)
+  add_executable(ovt_tests_render_eetf test_eetf_oracle.cpp)
+  target_link_libraries(ovt_tests_render_eetf PRIVATE ovt_core_objects tp::placebo ovt::flags ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_render_eetf "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_render_eetf)
+endif()
+
 # libplacebo's GLES backend on a surfaceless Mesa EGL context, as OVT's shared context on Android has (patch 0003 of
 # third_party/patches/libplacebo). Linux builds libplacebo with OpenGL (third_party/libplacebo.cmake); a system
 # libplacebo (OVT_SYSTEM_LIBPLACEBO) lacks the patch, so the test is only built against the patched one.
@@ -174,6 +183,9 @@ target_compile_definitions(ovt_tests_render PRIVATE "OVT_RENDER_FIXTURE_DIR=\"${
 # WI-1.409: view transform, zoom thresholds, sample grid and sample value (§10.2.3, §10.6.2). The transform tests are CPU
 # only; the grid golden is tests/golden/render/grid_zoom8.png (OVT_UPDATE_GOLDEN=1 rewrites it, never on CI).
 target_sources(ovt_tests_render PRIVATE test_view_transform.cpp)
+
+# WI-1.471: the code-value histogram of the visible region (FR-PLN-006); CPU only.
+target_sources(ovt_tests_render PRIVATE test_code_histogram.cpp)
 
 # WI-1.412: PNG export (§10.8): HdrPng16 / SdrPng8 / ViewPng8 and their cICP, mDCV and cLLi chunks. The test decodes the
 # exports with the vendored lodepng (third_party/lodepng), linked statically into the test as well.

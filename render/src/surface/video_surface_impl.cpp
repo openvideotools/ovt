@@ -416,7 +416,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     offscreen_.begin_frame();  // the host hands the texture back (§10.2.2 sync rules)
-    pl_tex_clear_ex(gpu_, tex, background(view));
+    clear_background(texture_frame(tex), view);
     measurer_.begin_render();
     if (slot_a_.valid) {
       struct pl_frame target = {};
@@ -603,15 +603,37 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
  private:
-  // background_rgba is 0xRRGGBBAA in the output encoding (straight alpha).
-  static union pl_clear_color background(const ViewState& view) {
+  // background_rgba is 0xRRGGBBAA, sRGB relative to SDR white with straight alpha, converted to the active output
+  // encoding (§10.2.3, WI-1.472b: on HDR outputs a grey keeps its luminance relative to SDR white).
+  [[nodiscard]] union pl_clear_color background(const ViewState& view) const {
     union pl_clear_color color = {};
     const uint32_t bg = view.background_rgba;
-    color.f[0] = static_cast<float>((bg >> 24U) & 0xFFU) / 255.0F;
-    color.f[1] = static_cast<float>((bg >> 16U) & 0xFFU) / 255.0F;
-    color.f[2] = static_cast<float>((bg >> 8U) & 0xFFU) / 255.0F;
-    color.f[3] = static_cast<float>(bg & 0xFFU) / 255.0F;
+    const std::array<uint32_t, 3> shifts{24U, 16U, 8U};
+    for (size_t i = 0; i < 3; ++i) {
+      const float srgb = static_cast<float>((bg >> shifts.at(i)) & 0xFFU) / 255.0F;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access,cppcoreguidelines-pro-bounds-constant-array-index)
+      color.f[i] = detail::background_in_encoding(srgb, active_, target_.sdr_white_nits);
+    }
+    color.f[3] = static_cast<float>(bg & 0xFFU) / 255.0F;  // NOLINT(cppcoreguidelines-pro-type-union-access)
     return color;
+  }
+
+  // Clears `frame` (one RGBA plane: the offscreen texture, an export texture or a swapchain image) to the
+  // background of `view`: background_rgba, or the FR-GUI-025 checkerboard (WI-1.472b).
+  void clear_background(const struct pl_frame& frame, const ViewState& view) const {
+    if (!view.background_checkerboard) {
+      pl_tex_clear_ex(gpu_, frame.planes[0].texture, background(view));
+      return;
+    }
+    const float dark = detail::background_in_encoding(detail::kCheckerDarkSrgb, active_, target_.sdr_white_nits);
+    const float light = detail::background_in_encoding(detail::kCheckerLightSrgb, active_, target_.sdr_white_nits);
+    const float tiles[2][3] = {{dark, dark, dark}, {light, light, light}};  // NOLINT(modernize-avoid-c-arrays)
+    // libplacebo's tile_size is the period of two squares (renderer.c: fract(xy / tile_size) < 0.5), so one square
+    // of kCheckerTileDp x DPR device pixels needs twice that.
+    const float square = static_cast<float>(detail::kCheckerTileDp) * std::max(1.0F, target_.device_pixel_ratio);
+    const int period = std::max(2, 2 * static_cast<int>(std::lround(square)));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay): the C API takes const float[2][3]
+    pl_frame_clear_tiles(gpu_, &frame, tiles, period);
   }
 
   int64_t now_ms() const {
@@ -964,7 +986,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     const DisplayTarget::OutputEncoding displayed = active_;
     active_ = DisplayTarget::OutputEncoding::Srgb8;  // texture_frame() and draw_*() read it
     offscreen_.begin_frame();  // analysis-view and scope textures held by the host come back for the passes
-    pl_tex_clear_ex(gpu_, tex, background(view));
+    clear_background(texture_frame(tex), view);
     if (slot_a_.valid) {
       struct pl_frame target = texture_frame(tex);
       draw_picture(view, target, true);
@@ -1097,7 +1119,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     pl_frame_from_swapchain(&target, &frame);
     target.color = detail::native_target_color(target_, active_);
     if (frame.fbo->params.blit_dst) {
-      pl_tex_clear_ex(gpu_, frame.fbo, background(view));
+      clear_background(target, view);
     }
     measurer_.begin_render();
     if (slot_a_.valid) {
