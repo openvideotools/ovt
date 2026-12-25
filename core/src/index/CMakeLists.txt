@@ -26,8 +26,15 @@ target_sources(ovt_core_objects PRIVATE stream_index_builder.cpp av1_units.cpp h
 # WI-1.125: lazy header trees and lazy EPB stripping (§7.4.5, §7.4.6), the on-demand re-parse of one unit.
 target_sources(ovt_core_objects PRIVATE lazy_syntax.cpp)
 
+# WI-1.125c: IndexSummary and the standalone FrameInfo buffer of the §12.3.8 frame-level accessors (#1361).
+target_sources(ovt_core_objects PRIVATE index_summary.cpp)
+
 # WI-4.112: HRD buffer model (§7.4.8), the HrdTrace builder behind ovt_index_hrd_trace() (ovt/hrd.h).
 target_sources(ovt_core_objects PRIVATE hrd_model.cpp)
 
 # WI-1.131: container-backed unit sources of ovt_Stream (ISOBMFF SampleTable walk, libavformat packets; #942).
 target_sources(ovt_core_objects PRIVATE unit_source.cpp)
+
+# WI-1.508: the min-CVS unit list and the Annex B / OBU / IVF re-framing behind ovt_stream_min_cvs_units() and
+# ovt_stream_extract() (chapter 12 §12.2.7, §12.3.8).
+target_sources(ovt_core_objects PRIVATE min_cvs.cpp extract.cpp)

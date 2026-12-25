@@ -145,8 +145,10 @@ TEST_CASE("render_test_overlay_cache_key: uniforms are not in the key, mv_scale 
     moved.line_px = 2.0F;
     moved.mv_min_px = 4.0F;
     moved.label_zoom_threshold = 8.0F;
+    moved.highlight_class = 0;  // WI-2.431b: the legend hover is a draw-time uniform (AT3: no rebuild)
     auto set = build(builder, fa, moved);
     REQUIRE(is_hit(*set));
+    CHECK(set->config.highlight_class == 0);
     CHECK(set->config.selected_block == 1);
     CHECK(set->config.hovered_block == 0);
     // The WI-2.436 marks read block_rects / mv_rects through data(): a handle owns none of its own.
@@ -163,6 +165,17 @@ TEST_CASE("render_test_overlay_cache_key: uniforms are not in the key, mv_scale 
     auto set = build(builder, fa, scaled);
     CHECK_FALSE(is_hit(*set));
     CHECK(ovt::render::detail::overlay_config_hash(scaled) != ovt::render::detail::overlay_config_hash(base));
+  }
+  SECTION("cvd_palette (the K toggle, WI-2.481) is in the key, so a palette switch misses and switching back hits") {
+    OverlayConfig cvd = base;
+    cvd.cvd_palette = true;
+    CHECK(ovt::render::detail::overlay_config_hash(cvd) != ovt::render::detail::overlay_config_hash(base));
+    CHECK(ovt::render::detail::gpu_relevant_config(cvd).cvd_palette);
+    auto set = build(builder, fa, cvd);
+    CHECK_FALSE(is_hit(*set));
+    surface->set_overlays(std::move(set));
+    CHECK(is_hit(*build(builder, fa, cvd)));
+    CHECK(is_hit(*build(builder, fa, base)));
   }
   SECTION("toggling a layer off and on again: the second toggle is a hit") {
     OverlayConfig more = base;

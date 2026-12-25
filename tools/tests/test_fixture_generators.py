@@ -278,3 +278,31 @@ def test_make_broken_walk_modes(tmp_path: Path) -> None:
 
 def test_make_broken_walk_modes_are_deterministic(tmp_path: Path) -> None:
     assert broken(tmp_path, "--nest", "5") == broken(tmp_path, "--nest", "5")
+
+
+def test_make_broken_code_modes_match_committed_files(tmp_path: Path) -> None:
+    """WI-1.224c: every code mode rebuilds its committed file byte for byte, and its manifest entry expects the code."""
+    root = Path(__file__).resolve().parents[2]
+    entries = {e["id"]: e for e in json.loads((root / "tests/corpora/manifest.json").read_text())["entries"]}
+    for mode, (code, _) in make_broken.CODE_MODES.items():
+        name = mode.replace("-", "_")
+        assert (
+            broken(tmp_path, f"--{mode}")
+            == (root / "tests/corpora/synthetic/isobmff-broken" / f"{name}.mp4").read_bytes()
+        )
+        assert entries[f"syn_mp4_broken_{name}"]["expected"]["diagnostics"] == [
+            code,
+            *make_broken.ALSO_EXPECTED.get(mode, ()),
+        ]
+
+
+def test_make_broken_fragmented_base_is_consistent() -> None:
+    """WI-1.224c part 2: the default Frag file has two moof+mdat pairs whose trun data offsets land on the mdat payload."""
+    data = make_broken.frag_file(make_broken.Frag())
+    tops = [(k, a, b) for k, a, b in boxes(data)]
+    assert [k for k, _, _ in tops] == [b"ftyp", b"moov", b"moof", b"mdat", b"moof", b"mdat"]
+    for i in (2, 4):
+        _, moof_at, _ = tops[i]
+        a, _ = find(data[moof_at - 8 :], [b"moof", b"traf", b"trun"])
+        data_offset = struct.unpack_from(">i", data, moof_at - 8 + a + 8)[0]
+        assert moof_at - 8 + data_offset == tops[i + 1][1]  # the first sample is the first mdat payload byte

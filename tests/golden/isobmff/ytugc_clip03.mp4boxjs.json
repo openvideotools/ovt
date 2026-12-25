@@ -1,0 +1,292 @@
+[
+ {
+  "fields": {
+   "major_brand": "isom",
+   "minor_version": 512
+  },
+  "header_length": 8,
+  "offset": 0,
+  "path": "ftyp",
+  "size": 32
+ },
+ {
+  "header_length": 8,
+  "offset": 32,
+  "path": "free",
+  "size": 8
+ },
+ {
+  "header_length": 8,
+  "offset": 40,
+  "path": "mdat",
+  "size": 3619917
+ },
+ {
+  "header_length": 8,
+  "offset": 3619957,
+  "path": "moov",
+  "size": 7701
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 20000,
+   "flags": 0,
+   "modification_time": 0,
+   "next_track_ID": 2,
+   "rate": 65536,
+   "timescale": 1000,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3619965,
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "header_length": 8,
+  "offset": 3620073,
+  "path": "moov/trak",
+  "size": 7494
+ },
+ {
+  "fields": {
+   "alternate_group": 0,
+   "creation_time": 0,
+   "duration": 20000,
+   "flags": 3,
+   "height": 23592960,
+   "layer": 0,
+   "modification_time": 0,
+   "track_ID": 1,
+   "version": 0,
+   "width": 41943040
+  },
+  "header_length": 8,
+  "offset": 3620081,
+  "path": "moov/trak/tkhd",
+  "size": 92
+ },
+ {
+  "header_length": 8,
+  "offset": 3620173,
+  "path": "moov/trak/edts",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620181,
+  "path": "moov/trak/edts/elst",
+  "size": 28
+ },
+ {
+  "header_length": 8,
+  "offset": 3620209,
+  "path": "moov/trak/mdia",
+  "size": 7358
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 307200,
+   "flags": 0,
+   "language": "und",
+   "modification_time": 0,
+   "timescale": 15360,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620217,
+  "path": "moov/trak/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "vide",
+   "name": "VideoHandler",
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620249,
+  "path": "moov/trak/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "header_length": 8,
+  "offset": 3620294,
+  "path": "moov/trak/mdia/minf",
+  "size": 7273
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "graphicsmode": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620302,
+  "path": "moov/trak/mdia/minf/vmhd",
+  "size": 20
+ },
+ {
+  "header_length": 8,
+  "offset": 3620322,
+  "path": "moov/trak/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620330,
+  "path": "moov/trak/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620346,
+  "path": "moov/trak/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "header_length": 8,
+  "offset": 3620358,
+  "path": "moov/trak/mdia/minf/stbl",
+  "size": 7209
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620366,
+  "path": "moov/trak/mdia/minf/stbl/stsd",
+  "size": 169
+ },
+ {
+  "header_length": 8,
+  "offset": 3620382,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1",
+  "size": 153
+ },
+ {
+  "header_length": 8,
+  "offset": 3620468,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/avcC",
+  "size": 51
+ },
+ {
+  "header_length": 8,
+  "offset": 3620519,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/pasp",
+  "size": 16
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620535,
+  "path": "moov/trak/mdia/minf/stbl/stts",
+  "size": 24
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620559,
+  "path": "moov/trak/mdia/minf/stbl/stss",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3620587,
+  "path": "moov/trak/mdia/minf/stbl/ctts",
+  "size": 4464
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3625051,
+  "path": "moov/trak/mdia/minf/stbl/stsc",
+  "size": 64
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "sample_count": 600,
+   "sample_size": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3625115,
+  "path": "moov/trak/mdia/minf/stbl/stsz",
+  "size": 2420
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3627535,
+  "path": "moov/trak/mdia/minf/stbl/stco",
+  "size": 32
+ },
+ {
+  "header_length": 8,
+  "offset": 3627567,
+  "path": "moov/udta",
+  "size": 91
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3627575,
+  "path": "moov/udta/meta",
+  "size": 83
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "mdir",
+   "name": "",
+   "version": 0
+  },
+  "header_length": 8,
+  "offset": 3627587,
+  "path": "moov/udta/meta/hdlr",
+  "size": 33
+ },
+ {
+  "header_length": 8,
+  "offset": 3627620,
+  "path": "moov/udta/meta/ilst",
+  "size": 38
+ }
+]

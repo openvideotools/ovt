@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QQuickImageProvider>
 #include <QString>
 #include <QTimer>
@@ -24,9 +25,14 @@
 #include <QVector>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <vector>
 
 namespace ovt::app {
+
+class DualViewController;
+class OverlayModes;
 
 enum class FileRole : std::uint8_t { Single, Reference, Distorted };
 
@@ -48,6 +54,12 @@ struct RawFormat {
   static RawFormat fromJson(const QJsonObject& object);
   friend bool operator==(const RawFormat&, const RawFormat&) = default;
 };
+
+// The name shown for a `content://` document (WI-A.452b): the provider's display name once
+// the Android shell has reported it (setUriDisplayName), else the URI's last path segment, percent-decoded. For any
+// other path, the file name.
+void setUriDisplayName(const QString& uri, const QString& name);
+[[nodiscard]] QString uriDisplayName(const QString& path);
 
 struct ProjectFile {
   QString id;    // "f<number>"
@@ -118,6 +130,8 @@ class Project : public QObject {
   // secondFileRequested (the Open-as dialog) instead. openAs applies the dialog's choice (New window is not a
   // project operation: the caller starts another process). openReference is Ctrl+Shift+O (compare slot B).
   Q_INVOKABLE void openFile(const QString& path_or_url);
+  // Android (WI-A.452b): opens a document the Storage Access Framework handed over, by URI, under its display name.
+  Q_INVOKABLE void openDocument(const QString& uri, const QString& display_name);
   Q_INVOKABLE void openReference(const QString& path_or_url);
   Q_INVOKABLE void openAs(const QString& path_or_url, int choice);
   // Adds a raw YUV file with the format chosen in the Raw format dialog (first file: single; else distorted).
@@ -130,6 +144,26 @@ class Project : public QObject {
   // "metrics_jobs" (arrays). Any other name is kept as an unknown key.
   [[nodiscard]] QJsonValue section(const QString& name) const;
   void setSection(const QString& name, const QJsonValue& value);
+
+  // The `panel_state` registry (§11.2.6, WI-2.491): a panel registers the name of its section and how it writes and
+  // reads it. document() writes every registered section into "panel_state" (sections nobody registered are kept
+  // unchanged); a load hands each registered panel its section, or an empty object (its defaults) when the file has
+  // none, and a panel that registers later gets what the project already holds. Registering again replaces.
+  using PanelStateWriter = std::function<QJsonObject()>;
+  using PanelStateReader = std::function<void(const QJsonObject&)>;
+  // `owner` is the panel behind the section; unregisterPanelState with an owner removes the entry only while that
+  // panel still owns the name (a newer panel that registered the same name stays).
+  void registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read,
+                          const QObject* owner = nullptr);
+  void unregisterPanelState(const QString& name, const QObject* owner = nullptr);
+  // The "panel_state" object as document() writes it (for the QML tests).
+  Q_INVOKABLE [[nodiscard]] QVariantMap panelState() const;
+  // A panel's state changed: the project becomes dirty when its section now differs from the stored one.
+  void notePanelStateChanged(const QString& name);
+  // The sections of §11.3.2 and §11.4.2: `panel_state.overlay_modes` and `panel_state.dual`. The panels outlive the
+  // project's use of them (QML singletons / the Picture panel), which unregister again when destroyed.
+  Q_INVOKABLE void attachOverlayModes(ovt::app::OverlayModes* modes);
+  Q_INVOKABLE void attachDualView(ovt::app::DualViewController* dual);
 
   // The document as it will be written. `base_dir` is the directory paths are made relative to.
   [[nodiscard]] QJsonObject document(const QString& base_dir) const;
@@ -171,6 +205,17 @@ class Project : public QObject {
   [[nodiscard]] bool write(const QString& path, const QString& base_dir) const;
   static QString normalise(const QString& path_or_url);
 
+  struct PanelStateEntry {
+    QString name;
+    PanelStateWriter write;
+    PanelStateReader read;
+    const QObject* owner = nullptr;
+  };
+  [[nodiscard]] QJsonObject panelStateObject() const;
+  void applyPanelState(const PanelStateEntry& entry);
+  bool applying_panel_state_ = false;
+
+  std::vector<PanelStateEntry> panel_states_;
   QString config_dir_;
   QString path_;
   QString active_file_;
@@ -200,6 +245,13 @@ class RecentFiles : public QObject {
   Q_INVOKABLE void remove(const QString& path);
   Q_INVOKABLE void setPinned(const QString& path, bool pinned);
   Q_INVOKABLE void clear();
+  // Feeds the list: every file that enters `project` (Project::fileOpened, which also covers the files of a loaded
+  // .ovtproj and a file given on the command line) is added, except one that is in the error state. A null or
+  // non-Project object does nothing; binding again replaces the previous project. On Android it only unbinds: the
+  // recents there are RecentFiles.kt (WI-A.452b), and recent_files.json is neither read nor written (#1273).
+  Q_INVOKABLE void bind(QObject* project);
+  // Whether bind() treats the platform as Android; Platform::isAndroid() by default, set by the tests.
+  void setAndroid(bool android) { android_ = android; }
 
  Q_SIGNALS:
   void entriesChanged();
@@ -217,6 +269,8 @@ class RecentFiles : public QObject {
 
   QString file_;
   QVector<Entry> entries_;
+  QPointer<Project> project_;
+  bool android_ = false;
 };
 
 // Model of the Raw format dialog (§11.8, WI-1.454 acceptance test 3): width, height, chroma format, bit depth and

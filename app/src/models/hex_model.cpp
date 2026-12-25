@@ -13,7 +13,9 @@
 #include <cstring>
 
 #include "goto_parser.h"
+#include "models/syntax_tree_model.h"
 #include "ovt/status.h"
+#include "stream_session.h"
 
 namespace ovt::app {
 
@@ -262,6 +264,64 @@ void HexModel::set_jobs(JobsModel* jobs) {
     jobs_ = jobs;
     Q_EMIT jobsChanged();
   }
+}
+
+void HexModel::setSessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  if (auto* streams = qobject_cast<StreamSessions*>(sessions_); streams != nullptr) {
+    connect(streams, &StreamSessions::activeChanged, this, &HexModel::on_sessions_changed);
+    connect(streams, &StreamSessions::indexReady, this, &HexModel::on_sessions_changed);
+    // Byte → field lookup (#704): the model reads the unit trees itself, so the Syntax panel need not be open.
+    setFieldProvider([self = QPointer<HexModel>(this)](int unit) {
+      return self != nullptr ? self->session_fields(unit) : std::vector<HexField>{};
+    });
+  }
+  on_sessions_changed();
+  Q_EMIT sessionsChanged();
+}
+
+void HexModel::on_sessions_changed() {
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  // The active file's box bands and current box come from its Container panel (WI-1.460b).
+  if (StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr; session != box_session_) {
+    if (box_session_ != nullptr) {
+      disconnect(box_session_, &StreamSession::boxesChanged, this, nullptr);
+    }
+    box_session_ = session;
+    if (session != nullptr) {
+      connect(session, &StreamSession::boxesChanged, this, &HexModel::on_session_boxes);
+    }
+    on_session_boxes();
+  }
+  session_syntax_ =
+      streams != nullptr ? streams->activeSyntaxSource() : std::function<std::vector<std::uint8_t>(int)>();
+  field_cache_.clear();
+  auto source = streams != nullptr ? streams->activeBytes() : nullptr;
+  if (source == session_source_) {
+    return;
+  }
+  session_source_ = source;
+  setSource(std::move(source));
+}
+
+void HexModel::on_session_boxes() {
+  const auto bands = box_session_ != nullptr ? box_session_->boxBands() : nullptr;
+  setBoxBands(bands ? *bands : std::vector<HexBand>());
+  setBoxSpan(box_session_ != nullptr ? box_session_->boxSpan() : ByteSpan{});
+}
+
+std::vector<HexField> HexModel::session_fields(int unit_index) const {
+  auto tree = SyntaxTree::from_index(handle_, unit_index);
+  if (!tree && session_syntax_) {
+    tree = SyntaxTree::from_bytes(session_syntax_(unit_index));
+  }
+  return tree ? tree->fields() : std::vector<HexField>{};
 }
 
 void HexModel::setSource(std::shared_ptr<const ByteSource> source) {
@@ -575,7 +635,10 @@ QVariant HexModel::data(const QModelIndex& idx, int role) const {
   }
   const auto row_offset = static_cast<std::uint64_t>(offsetOfRow(idx.row()));
   if (idx.column() == ColOffset) {
-    return role == Qt::DisplayRole ? QVariant(offsetText(static_cast<qlonglong>(row_offset))) : QVariant();
+    if (role == Qt::DisplayRole) {
+      return offsetText(static_cast<qlonglong>(row_offset));
+    }
+    return role == LoadedRole ? QVariant(true) : QVariant();  // the offset is computed, never paged in
   }
   if (idx.column() == ColAscii) {
     if (role == Qt::DisplayRole) {
@@ -617,6 +680,9 @@ void HexModel::on_selection_changed(int mask) {
   if ((bits & (SelectionModel::ChangeBytes | SelectionModel::ChangeField | SelectionModel::ChangeUnit)) == 0) {
     return;
   }
+  if (scope_ == ScopeUnit && selection_ != nullptr && selection_->is_container_field()) {
+    set_scope(ScopeFile);  // §11.4.1: a container field is shown at its file offset
+  }
   const bool unit_scope_change = scope_ == ScopeUnit && (bits & SelectionModel::ChangeUnit) != 0;
   recompute_highlight();
   if (unit_scope_change) {
@@ -642,6 +708,16 @@ void HexModel::recompute_highlight() {
       next.is_field = true;
       next.first = SelectionModel::raw_offset_of_bit(*unit, bits.bit_offset);
       next.last = SelectionModel::raw_offset_of_bit(*unit, last_bit);
+      next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
+      next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
+      next.name = selection_->field_path();
+    } else if (selection_->is_container_field()) {
+      // A box field (§11.4.1 Container fields, FR-GUI-015): the bits count from bit 0 of the file, no EPBs.
+      const std::uint64_t last_bit = bits.bit_offset + bits.bit_length - 1;
+      next.active = true;
+      next.is_field = true;
+      next.first = bits.bit_offset / 8U;
+      next.last = last_bit / 8U;
       next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
       next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
       next.name = selection_->field_path();

@@ -10,6 +10,7 @@
 //  - the feature ids (WI-3.309b): acceptance test 5 (`vif` gives the four integer_vif_scale* scores), per-frame
 //    delivery, options, and the `vmaf --feature` values of the same golden.
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -162,8 +163,11 @@ class Instance {
 
   // Scores a frame; appends the FrameScore delivered by this call, if any.
   ovt_status score(const ovt_MetricPlanes& r, const ovt_MetricPlanes& d, int32_t frame, std::vector<Score>& out) {
+    return score(r, d, ovt_FrameId{frame, frame}, out);
+  }
+  ovt_status score(const ovt_MetricPlanes& r, const ovt_MetricPlanes& d, ovt_FrameId id, std::vector<Score>& out) {
     ovt_Buffer b{};
-    const ovt_status st = api_->score(m_, &r, &d, ovt_FrameId{frame, frame}, &b);
+    const ovt_status st = api_->score(m_, &r, &d, id, &b);
     if (st == OVT_OK && b.data != nullptr) {
       out.push_back(decode(b));
     }
@@ -381,15 +385,19 @@ TEST_CASE("vmaf rejects bad options and bad frames", "[metrics][vmaf][fast]") {
     Pic b9(64, 64, 2, 2, 9);
     CHECK(inst.score(b9.planes, b9.planes, 0, got) == OVT_E_INVALID_ARG);  // libvmaf takes 8/10/12/16 bits
     REQUIRE(inst.score(r.planes, d.planes, 5, got) == OVT_OK);
-    CHECK(inst.score(r.planes, d.planes, 5, got) == OVT_E_INVALID_ARG);  // decode_index must increase (rule 2)
+    // Rule 2 (metric_v1.h, SPEC-ASSUMPTION(#1394)): pairs arrive in display order, so a display index below the
+    // previous one is rejected; the decode index follows no order (a B-frame decodes after the frame it precedes).
+    CHECK(inst.score(r.planes, d.planes, ovt_FrameId{9, 4}, got) == OVT_E_INVALID_ARG);  // display index went back
     Pic big(128, 64, 2, 2, 8);
-    CHECK(inst.score(big.planes, big.planes, 6, got) == OVT_E_INVALID_ARG);  // geometry fixed by frame 0
-    REQUIRE(inst.score(r.planes, d.planes, 6, got) == OVT_OK);
+    CHECK(inst.score(big.planes, big.planes, 6, got) == OVT_E_INVALID_ARG);     // geometry fixed by frame 0
+    REQUIRE(inst.score(r.planes, d.planes, ovt_FrameId{4, 6}, got) == OVT_OK);  // decode index 4 < 5 is fine
+    REQUIRE(inst.score(r.planes, d.planes, ovt_FrameId{4, 6}, got) == OVT_OK);  // duplicated (resample_to_reference)
     REQUIRE(inst.finish(got) == OVT_OK);
     CHECK(inst.score(r.planes, d.planes, 7, got) == OVT_E_INVALID_ARG);  // after finish()
-    REQUIRE(got.size() == 2);
+    REQUIRE(got.size() == 3);
     CHECK(got[0].frame == 5);
-    CHECK(got[1].frame == 6);
+    CHECK(got[1].frame == 4);
+    CHECK(got[2].frame == 4);
   }
   {
     Instance inst("vmaf");
@@ -659,7 +667,8 @@ TEST_CASE("vmaf feature ids check their options", "[metrics][vmaf][fast]") {
 }
 
 TEST_CASE("cambi writes its heat maps to heatmaps_path", "[metrics][vmaf][fast]") {
-  const auto dir = std::filesystem::temp_directory_path() / "ovt_test_vmaf_cambi_heatmaps";
+  const auto dir =
+      std::filesystem::temp_directory_path() / ("ovt_test_vmaf_cambi_heatmaps_" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);
   {
     const std::string options = R"({"heatmaps_path":")" + dir.generic_string() + R"("})";

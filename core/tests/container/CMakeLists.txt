@@ -11,6 +11,8 @@ add_executable(
   brands_test.cpp
   byte_service_test.cpp
   c_api_test.cpp
+  cenc_report_test.cpp
+  cenc_test.cpp
   decoders_fragment_boxes_test.cpp
   decoders_heif_test.cpp
   heif_items_test.cpp
@@ -21,24 +23,31 @@ add_executable(
   decoders_movie_test.cpp
   phase4_decoders_test.cpp
   decoders_sample_entries_test.cpp
+  decoders_sample_groups_test.cpp
   decoders_sample_tables_test.cpp
   decoders_udta_test.cpp
   decoders_uuid_qt_test.cpp
+  demux_check_test.cpp
   diag_coverage_test.cpp
+  ebml_schema_test.cpp
+  ebml_walk_test.cpp
   edit_list_test.cpp
   field_builder_test.cpp
   fragments_test.cpp
   hdr_summary_test.cpp
   ivf_test.cpp
   lazy_test.cpp
+  matroska_model_test.cpp
   m3u8_robustness_test.cpp
   m3u8_test.cpp
+  manifest_open_test.cpp
   mpd_test.cpp
   mxf_placeholder_test.cpp
   obu_robustness_test.cpp
   obu_test.cpp
   probe_test.cpp
   psi_test.cpp
+  raw_frames_test.cpp
   rawyuv_test.cpp
   registry_gen_test.cpp
   registry_lookup_test.cpp
@@ -51,10 +60,12 @@ add_executable(
   mpegts_descriptors_sweep_test.cpp
   mpegts_pes_test.cpp
   tr101290_test.cpp
+  test_container_isobmff_views.cpp
   tracks_test.cpp
   ts_packets_robustness_test.cpp
   ts_packets_test.cpp
   validate_test.cpp
+  virtual_file_test.cpp
   y4m_test.cpp)
 target_include_directories(ovt_tests_container PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(
@@ -72,4 +83,8 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME registry_gen_check COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/gen_box_registry.py"
                                            --check)
   set_tests_properties(registry_gen_check PROPERTIES LABELS "registry;tools")
+  # WI-4.200: the committed EBML table matches a fresh generator run. The inputs are committed, so it needs no network.
+  add_test(NAME ebml_schema_gen_check COMMAND "${Python3_EXECUTABLE}" -I
+                                              "${PROJECT_SOURCE_DIR}/tools/gen_ebml_schema.py" --check)
+  set_tests_properties(ebml_schema_gen_check PROPERTIES LABELS "registry;tools;fast")
 endif()

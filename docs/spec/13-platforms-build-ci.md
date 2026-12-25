@@ -52,7 +52,7 @@ A migration of the core, CLI, plugins and tests to Bazel, if ever wanted, is a n
 
 | CMake target | Output | Type | Licence | Directory | Links |
 |---|---|---|---|---|---|
-| `ovt_core` | `libovt_core.so.1` / `libovt_core.1.dylib` (+ static variant `ovt_core_static` for Android codec packs and the Python wheel). Module sources compile once into the OBJECT library `ovt_core_objects` (`core/CMakeLists.txt`; each `core/src/<module>/CMakeLists.txt` adds `target_sources(ovt_core_objects PRIVATE …)`); `ovt_core` links it `PRIVATE $<BUILD_INTERFACE:ovt_core_objects>`, the module unit tests link `ovt_core_objects` directly (hidden visibility, chapter 12 §12.3.2, hides the C++ classes from `ovt::core`), third-party dependencies of the modules are linked `PUBLIC` on `ovt_core_objects` inside `$<BUILD_INTERFACE:…>`, and a future `ovt_core_static` is built from the same objects (issue #62) | SHARED (default) | LGPL-2.1-or-later | `core/` | `fmt`, `spdlog`, `flatbuffers`, `zstd`, `hwy` (Highway), `avformat/avcodec/avutil/swscale` (LGPL FFmpeg "core" flavour §13.3.3), `zimg`, `vmaf`, `onnxruntime` (optional), `Threads` |
+| `ovt_core` | `libovt_core.so.1` / `libovt_core.1.dylib` (+ static variant `ovt_core_static` for Android codec packs; the Python wheel bundles the shared library instead, #1133). Module sources compile once into the OBJECT library `ovt_core_objects` (`core/CMakeLists.txt`; each `core/src/<module>/CMakeLists.txt` adds `target_sources(ovt_core_objects PRIVATE …)`); `ovt_core` links it `PRIVATE $<BUILD_INTERFACE:ovt_core_objects>`, the module unit tests link `ovt_core_objects` directly (hidden visibility, chapter 12 §12.3.2, hides the C++ classes from `ovt::core`), third-party dependencies of the modules are linked `PUBLIC` on `ovt_core_objects` inside `$<BUILD_INTERFACE:…>`, and a future `ovt_core_static` is built from the same objects (issue #62) | SHARED (default) | LGPL-2.1-or-later | `core/` | `fmt`, `spdlog`, `flatbuffers`, `zstd`, `hwy` (Highway), `avformat/avcodec/avutil/swscale` (LGPL FFmpeg "core" flavour §13.3.3), `zimg`, `vmaf`, `onnxruntime` (optional), `Threads` |
 | `ovt_render` | `libovt_render.so.1` | SHARED | LGPL-2.1-or-later | `render/` | `ovt_core`, `libplacebo`, `Vulkan::Headers`, `Vulkan::Loader` (Linux/Android) or MoltenVK (macOS) |
 | `ovt_cli` | `ovt` | EXECUTABLE | GPL-3.0-or-later | `cli/` | `ovt_core`, `CLI11`, optionally `ovt_render` (doctor probe) |
 | `ovt_cli_lib` | static | STATIC | GPL-3.0-or-later | `cli/` | parsing + writers, reused by `ovt_studio` for "Copy as command" and by tests |
@@ -62,7 +62,7 @@ A migration of the core, CLI, plugins and tests to Bazel, if ever wanted, is a n
 | `ovt_plugin_ffmpeg` | `libovt_plugin_ffmpeg.{so,dylib}` | MODULE | LGPL-2.1-or-later (GPL-2.0-or-later if `OVT_FFMPEG_GPL`) | `plugins/ovt-plugin-ffmpeg/` | **private static FFmpeg "plugin" flavour** with h264/hevc decoders, hidden symbols (§13.3.3) |
 | `ovt_plugin_hm` | `libovt_plugin_hm.{so,dylib}` | MODULE | BSD-3-Clause | `plugins/ovt-plugin-hm/` | static HM `TLibDecoder` |
 | `ovt_metric_*` | built into `ovt_core` (psnr, ssim, vmaf host, uvq host, sidecar) | OBJECT | LGPL-2.1-or-later | `core/src/metrics/` | — |
-| `ovt_py` | `ovt/_core.cpython-3<xx>-<platform>.so` (one per supported CPython; pybind11 has no abi3 mode, chapter 12 §12.4.1) | MODULE | GPL-3.0-or-later | `python/` | `ovt_core_static`, `pybind11::module`, `-static-libstdc++` on Linux |
+| `ovt_py` | `ovt/_core.cpython-3<xx>-<platform>.so` (one per supported CPython; pybind11 has no abi3 mode, chapter 12 §12.4.1) | MODULE | GPL-3.0-or-later | `python/` | `ovt::core` (shared; bundled in the wheel with an `$ORIGIN` / `@loader_path` RPATH), `pybind11::module` from the PyPI `pybind11` package (`python -m pybind11 --cmakedir`; no vcpkg port, #1133), `-static-libstdc++ -static-libgcc` on manylinux |
 | `ovt_tests_<module>` | test executables | EXECUTABLE | per directory | `*/tests/` | `Catch2::Catch2WithMain` (ordinary test executables; D24 and the "Catch2 linkage rule" of chapter 14 §14.2.1). Only the golden runner of chapter 14 §14.2 / WI-0.550 links `Catch2::Catch2` with its own `tests/main.cpp` (logger hook, corpus-path option) |
 | `ovt_fuzz_<name>` | libFuzzer binaries, created by `ovt_add_fuzz_target(<name> <source>)` (WI-0.557; source `core/tests/fuzz/fuzz_<name>.cpp`) with `RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz`, i.e. `build/linux-x64-fuzz/fuzz/ovt_fuzz_<name>` | EXECUTABLE | LGPL | `core/tests/fuzz/` | `${OVT_FUZZ_ENGINE}` (default `-fsanitize=fuzzer`) |
 | `ovt_schemas` | generated headers `*_generated.h` and Python/Kotlin readers | INTERFACE | — | `core/schema/` | `flatc` |
@@ -76,7 +76,7 @@ Naming of module libraries follows ADR-015: `libovt_plugin_<id>` where `<id>` is
 |---|---|---|
 | `OVT_BUILD_GUI` | ON (OFF when Qt not found and not Android) | build `ovt_studio` |
 | `OVT_BUILD_CLI` | ON | build `ovt` |
-| `OVT_BUILD_PYTHON` | OFF | build `ovt_py` (needs Python dev + pybind11) |
+| `OVT_BUILD_PYTHON` | OFF | build `ovt_py` (needs Python dev headers and the PyPI `pybind11` package in the build venv, `tools/requirements-test.txt`; #1133) |
 | `OVT_BUILD_RENDER` | ON | build `ovt_render` (OFF for a core-only server build) |
 | `OVT_BUILD_PLUGIN_AOM` | ON | |
 | `OVT_BUILD_PLUGIN_DE265` | ON | HEVC analysis plugin (built; *shipped* in official default downloads per §13.8.3 → NO) |
@@ -109,6 +109,9 @@ Naming of module libraries follows ADR-015: `libovt_plugin_<id>` where `<id>` is
 | `OVT_CORPORA_DIR` | `build/corpora` | path: where `tools/fetch_corpora.py` put the corpora; tests skip (not fail) when a set is missing (WI-0.040, chapter 14 §14.2) |
 | `OVT_PLUGIN_DIR` | `${CMAKE_INSTALL_LIBDIR}/ovt/plugins` | install-time plugin directory, compiled into `ovt_core` as a default search path (chapter 12 §12.3.11) and exported in `ovt-config.cmake` |
 | `OVT_PRODUCT_NAME` / `OVT_CLI_NAME` | `OVT Studio` / `ovt` | branding strings compiled into the GUI/CLI (chapter 15 §15.7.4 name-change clause); every user-visible product-name string derives from them |
+| `OVT_SHORT_NAME` | `OVT` | short brand prefix; stripped from the front of `OVT_PRODUCT_NAME` when the bundle slug is derived (`cmake/OvtBranding.cmake`, WI-0.606; #1047) |
+| `OVT_ORG_DOMAIN` | `openvideotools.org` | organisation domain; reversed it is the default bundle-id prefix |
+| `OVT_BUNDLE_ID_PREFIX` | empty = reversed `OVT_ORG_DOMAIN` (`org.openvideotools`) | bundle-id prefix. **Bundle id** = prefix + `.` + slug, where the slug is `OVT_PRODUCT_NAME` with a leading `OVT_SHORT_NAME` (and following whitespace) removed, lower-cased, non-alphanumerics dropped: `OVT Studio` → `org.openvideotools.studio`, `Foo` + `example.org` → `org.example.foo`. The macOS `CFBundleIdentifier` (§13.5), the Android `applicationId`/`namespace` (§13.4.4) and the F-Droid id are this bundle id; the Flatpak app id (`org.openvideotools.Studio`, §13.6.1) keeps Flathub's capitalised last component and is not derived by this rule |
 | `OVT_BUILD_GUI_PYTHON` | OFF | embedded Python console (chapter 12 §12.5) |
 | `OVT_ANDROID_CODEC_PACK` | OFF | build the split "codec pack" module (§13.4.6) |
 | `OVT_UNIVERSAL` | OFF | macOS: `lipo` arm64+x86_64 artefacts (§13.5.1) |
@@ -341,7 +344,7 @@ CPack components: `core` (libs; analysis decoder plugins excluded), `codecs-pate
 
 | Dependency | Source | Why |
 |---|---|---|
-| fmt, spdlog, flatbuffers (library + `flatc` host tool), zstd, catch2, nlohmann-json, highway (`hwy`), cli11, pybind11, zimg, vulkan-headers, vulkan-loader (Linux desktop only — Android uses the NDK's system `libvulkan.so`, macOS links MoltenVK directly), glslang (libplacebo shader compiler), lcms (libplacebo ICC), libxxhash (cache keys), libpng (test image I/O), xz (`tools/` only) | **vcpkg manifest** (`vcpkg.json`, baseline-pinned); with `OVT_USE_VCPKG=OFF` the same names are resolved by `find_package`/`pkg-config` (Flatpak, distros) | Ports exist, build with CMake, static absorption works on all three platforms. |
+| fmt, spdlog, flatbuffers (library + `flatc` host tool), zstd, catch2, nlohmann-json, highway (`hwy`), cli11, zimg, vulkan-headers, vulkan-loader (Linux desktop only — Android uses the NDK's system `libvulkan.so`, macOS links MoltenVK directly), glslang (libplacebo shader compiler), lcms (libplacebo ICC), libxxhash (cache keys), libpng (test image I/O), xz (`tools/` only) | **vcpkg manifest** (`vcpkg.json`, baseline-pinned); with `OVT_USE_VCPKG=OFF` the same names are resolved by `find_package`/`pkg-config` (Flatpak, distros) | Ports exist, build with CMake, static absorption works on all three platforms. |
 | **lodepng** (PNG export, chapter 10 §10.8) | **Vendored** `third_party/lodepng/` (two unmodified upstream files at a pinned commit, row in `third_party/VERSIONS.md`, zlib licence in `THIRD_PARTY_NOTICES.md`); the vcpkg `lodepng` port is not used (issue #638) | Two files, no build system; the pinned copy is what WI-1.412 is tested against, and a port would add a `vcpkg.json` entry (§13.3.2) for no gain |
 | **onnxruntime** | vcpkg port `onnxruntime` (exists since vcpkg 2024.10; CPU execution provider) for macOS and Linux x64/arm64. If the port fails on a platform in CI, `third_party/onnxruntime.cmake` downloads the official prebuilt release archive (`onnxruntime-osx-arm64-<v>.tgz`, `onnxruntime-linux-x64-<v>.tgz`) pinned by SHA-256. Not built on Android (`OVT_ENABLE_UVQ=OFF`; UVQ on Android is a phase-4+ question, chapter 17). | Port is heavy (30+ min cold) but gives a static lib; prebuilt is the escape hatch. |
 | **FFmpeg** | **Own build** `third_party/ffmpeg.cmake` (ExternalProject running `configure`/`make`), two flavours (§13.3.3). vcpkg's `ffmpeg` port is **not** used: its feature flags cannot express per-decoder enable/disable, hwaccel selection per platform, the `--disable-decoder=h264,hevc` default or two flavours from one source. | Control over GPL/LGPL, patent codecs, hwaccels, reproducible Corresponding Source. |
@@ -350,14 +353,14 @@ CPack components: `core` (libs; analysis decoder plugins excluded), `codecs-pate
 | **libde265** | `third_party/libde265.cmake` (CMake ExternalProject) with **patch application step** applying `plugins/ovt-plugin-de265/patches/0001-de265-internals-api.patch` (chapter 07 spec) and `-DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DBUILD_SHARED_LIBS=OFF` | Patched build must be isolated from any system libde265. `OVT_SYSTEM_DE265=ON` is a pkg-config bypass that yields `tp::de265` from the system library, reported as unpatched and shared; once the plugin needs the internals API (WI-2.162/2.163) its build fails at configure time under `OVT_SYSTEM_DE265=ON` unless `de265_internals.h` is detected, and the `linux-x64-distro` preset turns `OVT_BUILD_PLUGIN_DE265` off (matching the Flatpak codecs extension, §13.6). The plugin's probe tests live in `plugins/ovt-plugin-de265/tests/` (target `ovt_plugin_de265_probe_tests`, LGPL-3.0-or-later, listed in `tools/license_policy.toml` `[targets]`), not in `core/tests/`, because an LGPL-2.1 target may not link LGPL-3 libde265 (chapter 15 §15.4.2; issue #114). |
 | **HM** | `third_party/hm.cmake` (CMake ExternalProject from `vcgit.hhi.fraunhofer.de/jvet/HM`, tag pinned, `TLibCommon`+`TLibDecoder` only) | Oracle; optional. |
 | **libvmaf** | `third_party/libvmaf.cmake` → Meson wrapper, `-Denable_float=true -Denable_avx512=true -Dbuilt_in_models=true -Denable_cuda=false -Ddefault_library=static` | Built-in models give bit-exact `vmaf` CLI parity without model files. |
-| **libplacebo** | `third_party/libplacebo.cmake` → Meson wrapper, `-Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=enabled(Android)/disabled -Dgl-proc-addr=enabled(Android) -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled -Ddemos=false -Dtests=false -Ddefault_library=static -Dvulkan-registry=<vcpkg vk.xml>` (option names verified against libplacebo v7.349 `meson_options.txt`; there is no `vulkan-loader` option — entry points are resolved through `vkGetInstanceProcAddr` of whatever loader the platform provides) | Not in vcpkg with the needed options on Android. |
+| **libplacebo** | `third_party/libplacebo.cmake` → Meson wrapper, `-Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=enabled(Android, Linux)/disabled(macOS) -Dgl-proc-addr=enabled(Android) -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled -Ddemos=false -Dtests=false -Ddefault_library=static -Dvulkan-registry=<vcpkg vk.xml>` (option names verified against libplacebo v7.349 `meson_options.txt`; there is no `vulkan-loader` option — entry points are resolved through `vkGetInstanceProcAddr` of whatever loader the platform provides). OpenGL is on for Linux too (#1164): it backs the FR-LNX-001 GLES fallback and lets `ovt_tests_placebo_gles` host-test the GLES backend on Mesa surfaceless EGL; the caller passes `eglGetProcAddress`, so the built-in loader stays Android-only. The Flatpak module keeps `-Dopengl=disabled` until a Linux GL row exists in chapter 10 §10.2.2. | Not in vcpkg with the needed options on Android. |
 | **MoltenVK** (macOS) | `third_party/moltenvk.cmake` downloads the KhronosGroup/MoltenVK GitHub release archive (`MoltenVK-macos.tar`) pinned by SHA-256; `libMoltenVK.dylib` is bundled in `Contents/Frameworks/` and loaded via the Vulkan loader ICD (`vulkan-loader` from vcpkg) **or** linked directly as the Vulkan implementation (`PL_VK_IMPORT`). Decision: **direct link to MoltenVK** (no loader, no layers) in release; loader + validation layers only in debug presets via `VK_ICD_FILENAMES`. | Fewer moving parts; mpv/VLC do the same. |
-| **Qt 6.8.3** | **Prebuilt** via `aqtinstall` (`tools/install_qt.py`, pinned `6.8.3`; the essential modules `qtbase`, `qtdeclarative`, `qtsvg` come with every kit and MUST NOT be passed to `aqt -m` (it rejects them); add-on modules `-m qtshadertools qtgraphs qtimageformats`; Android kits `android_arm64_v8a android_x86_64` and the host kit). Official Qt installer is accepted for developers; CI uses aqtinstall. Qt is **never** built from source in CI. | 6.8 is the LTS line of ADR-004; aqt is cacheable and scriptable. |
+| **Qt 6.8.3** | **Prebuilt** via `aqtinstall` (`tools/install_qt.py`, pinned `6.8.3`; the essential modules `qtbase`, `qtdeclarative`, `qtsvg` come with every kit and MUST NOT be passed to `aqt -m` (it rejects them); add-on modules `-m qtshadertools qtquick3d qtgraphs qtimageformats` (`qtquick3d` only because the Qt6Graphs CMake package requires it; WI-2.485b, PR #970); Android kits `android_arm64_v8a android_x86_64` and the host kit). Official Qt installer is accepted for developers; CI uses aqtinstall. Qt is **never** built from source in CI. | 6.8 is the LTS line of ADR-004; aqt is cacheable and scriptable. |
 | **Android SDK/NDK** | `sdkmanager` pins in `android/gradle/libs.versions.toml` and `tools/bootstrap_android.sh` | |
 
 ### 13.3.2 `vcpkg.json`
 
-The listing below is the manifest's **end state**, not the content of one work item. WI-0.002 commits only the nine ports its Goal names (with `catch2` keeping its `!android` platform filter) plus the `features` block; every later work item adds its ports in the PR that first links them: `benchmark` with WI-0.550/WI-0.560, `zimg` with the metrics normalisation (chapter 09), `vulkan-headers`, `vulkan-loader`, `glslang` and `lcms` with WI-0.015/WI-1.400, `libpng` with the first image test, `pybind11` with `python/`, and `onnxruntime` with the UVQ host (chapter 09 §9.6). Ports nobody links yet would otherwise build on every first configure (`onnxruntime` alone takes 30+ min cold, §13.3.1). `docs/dev/dependencies.md` states the rule (issue #8).
+The listing below is the manifest's **end state**, not the content of one work item. WI-0.002 commits only the nine ports its Goal names (with `catch2` keeping its `!android` platform filter) plus the `features` block; every later work item adds its ports in the PR that first links them: `benchmark` with WI-0.550/WI-0.560, `zimg` with the metrics normalisation (chapter 09), `vulkan-headers`, `vulkan-loader`, `glslang` and `lcms` with WI-0.015/WI-1.400, `libpng` with the first image test, and `onnxruntime` with the UVQ host (`pybind11` is not a vcpkg port: `python/` takes it from PyPI, #1133) (chapter 09 §9.6). Ports nobody links yet would otherwise build on every first configure (`onnxruntime` alone takes 30+ min cold, §13.3.1). `docs/dev/dependencies.md` states the rule (issue #8).
 
 ```json
 {
@@ -374,13 +377,12 @@ The listing below is the manifest's **end state**, not the content of one work i
     "lcms",
     { "name": "catch2", "platform": "!android" },
     { "name": "benchmark", "platform": "!android" },
-    { "name": "pybind11", "platform": "!android" },
     { "name": "onnxruntime", "platform": "(osx | linux) & !uwp" }
   ],
   "features": {
     "tests": { "description": "unit tests and the bench_* perf harness (chapter 14 §14.9)", "dependencies": [ "catch2", "benchmark" ] },
     "benchmarks": { "description": "Google Benchmark perf harness (chapter 14 §14.9, WI-0.560)", "dependencies": [ "benchmark" ] },
-    "python": { "description": "python bindings", "dependencies": [ "pybind11" ] }
+    "python": { "description": "python bindings (pybind11 comes from PyPI, chapter 12 §12.4.1, #1133)", "dependencies": [ ] }
   },
   "overrides": [ ]
 }
@@ -762,18 +764,23 @@ add-extensions:
 modules:
   # Dependencies that the KDE 6.8 runtime/SDK does not provide are built here from release tarballs (hashes generated from third_party/VERSIONS.md
   # and vcpkg's port versions by tools/gen_flatpak_sources.py). Flathub builds have no network: vcpkg is NOT used (OVT_USE_VCPKG=OFF).
-  - flatpak/modules/fmt.json
-  - flatpak/modules/spdlog.json
-  - flatpak/modules/flatbuffers.json
-  - flatpak/modules/highway.json
-  - flatpak/modules/cli11.json
-  - flatpak/modules/xxhash.json
-  - flatpak/modules/nlohmann-json.json
-  - flatpak/modules/glslang.json
-  - flatpak/modules/libplacebo.json      # Meson module with the options of §13.3.1 (the SDK's libplacebo lacks lcms/glslang settings OVT needs)
-  - flatpak/modules/libaom.json          # CMake module with CONFIG_INSPECTION=1 CONFIG_ACCOUNTING=1
-  - flatpak/modules/libvmaf.json
-  - flatpak/modules/zimg.json
+  # Paths are relative to the manifest (flatpak-builder resolves them that way), so `modules/`, not `flatpak/modules/` (#1033).
+  - modules/fmt.json
+  - modules/spdlog.json
+  - modules/flatbuffers.json
+  - modules/highway.json
+  - modules/cli11.json
+  - modules/xxhash.json
+  - modules/nlohmann-json.json
+  - modules/pugixml.json
+  - modules/json-schema-validator.json
+  - modules/fast-float.json
+  - modules/vulkan-headers.json       # zstd, lcms2 and curl come from the runtime and have no module
+  - modules/glslang.json
+  - modules/libplacebo.json      # Meson module with the options of §13.3.1 (the SDK's libplacebo lacks lcms/glslang settings OVT needs)
+  - modules/libaom.json          # CMake module with CONFIG_INSPECTION=1 CONFIG_ACCOUNTING=1
+  - modules/libvmaf.json
+  - modules/zimg.json
   - name: ovt
     buildsystem: cmake-ninja
     builddir: true
@@ -793,13 +800,11 @@ modules:
       - -DOVT_ENABLE_UVQ=OFF               # ONNX Runtime is not built in the Flatpak (chapter 17 open item)
       - -DOVT_ENABLE_LTO=ON
     sources:
-      - type: git
-        url: https://github.com/openvideotools/ovt.git
-        tag: v1.2.0
-        commit: <sha>
+      - type: dir                        # the in-tree manifest builds the working tree; the Flathub copy swaps in `type: git` with url, `tag: v<version>` and `commit` at release time (WI-0.036, #1033)
+        path: ..
 ```
 
-Notes: the KDE 6.8 runtime provides Qt 6.8 and an FFmpeg with AVC/HEVC enabled; since the runtime, not OVT, ships the decoders, the Flathub build uses system FFmpeg and the patent-codec split is realised through the `Codecs` extension only for `libde265`-based deep analysis. Flathub forbids network during build and requires every source to be declared with a hash, hence the generated per-dependency module files under `flatpak/modules/` (one `sources:` entry each, `type: archive` with `sha256`) and `OVT_USE_VCPKG=OFF`; `tools/gen_flatpak_sources.py` regenerates them from `third_party/VERSIONS.md` and the vcpkg baseline so the Flatpak uses the same pins as every other build. The `Codecs` extension is built from `flatpak/org.openvideotools.Studio.Codecs.yml` with a `libde265` module (patched, §13.3.6) and `-DOVT_BUILD_PLUGIN_DE265=ON` only. `--filesystem=host:ro` is justified in the Flathub submission by the analyzer use-case (same as MediaInfo, Kdenlive).
+Notes: the KDE 6.8 runtime provides Qt 6.8 and an FFmpeg with AVC/HEVC enabled; since the runtime, not OVT, ships the decoders, the Flathub build uses system FFmpeg and the patent-codec split is realised through the `Codecs` extension only for `libde265`-based deep analysis. Flathub forbids network during build and requires every source to be declared with a hash, hence the generated per-dependency module files under `flatpak/modules/` (one `sources:` entry each, `type: archive` with `sha256`) and `OVT_USE_VCPKG=OFF`; `tools/gen_flatpak_sources.py` regenerates them from `third_party/VERSIONS.md` and the vcpkg baseline so the Flatpak uses the same pins as every other build. The `Codecs` extension is built from `flatpak/org.openvideotools.Studio.Codecs.yml` with a `libde265` module (patched, §13.3.6) and `-DOVT_BUILD_PLUGIN_DE265=ON` only. `--filesystem=host:ro` is justified in the Flathub submission by the analyzer use-case (same as MediaInfo, Kdenlive). The module set is every `vcpkg.json` dependency the KDE 6.8 runtime does not provide, which is why `pugixml`, `json-schema-validator`, `fast-float` and `vulkan-headers` have modules while `zstd`, `lcms2` and `curl` do not; `tools/gen_flatpak_sources.py` derives the set from the vcpkg baseline, so a new dependency gets its module there, not by hand. Module paths are relative to the manifest, and the in-tree `sources:` entry is `type: dir` (`path: ..`) because no release tag exists before WI-0.036 (#1033).
 
 ### 13.6.2 AppImage (`tools/linux/appimage.sh`)
 
@@ -839,7 +844,7 @@ Built on the Ubuntu 22.04 CI image for glibc 2.35 compatibility: `cmake --instal
 | `macos-asan` | `macos-15` | nightly | `ci-macos-asan` workflow (`macos-arm64-asan`, `ctest --preset sanitizers-macos`) | no |
 | `tsan` | `ubuntu-22.04` | nightly | `linux-x64-tsan`; `ctest --preset linux-x64-tsan -L "jobs|cache|analysis"` | no |
 | `fuzz-smoke` (gate job over the matrix job `fuzz-smoke-shard`, 4 shards; the gate runs `if: always()` and passes on success or skipped, so the required-check name of §13.7.3 is stable whatever the matrix, #430) | `ubuntu-22.04` | PR, push | build `linux-x64-fuzz`; run **each** `ovt_fuzz_*` target for 60 s with its seed corpus (`core/tests/fuzz/corpus/<target>/`), `-max_len=1048576 -timeout=10 -rss_limit_mb=2048`; any crash is uploaded as artefact and fails the job; a manual run with the `canary` input exercises the inert `ovt_fuzz_canary` target (WI-0.033 AT1) | required |
-| `fuzz-nightly` | `ubuntu-22.04` | nightly | 20 min per target in the same 4 shards, corpus minimisation (`-merge=1`), new corpus entries staged as an artefact; the separate job `fuzz-corpus-pr` (the only job with `contents: write` and `pull-requests: write`) applies them through `tools/fuzz_corpus_pr.py` (64 KiB per file, 2 MiB per target, 100 new files per target per run) and opens the PR (#430) (OSS-Fuzz onboarding is chapter 14 WI-0.569; there is no OSS-Fuzz CMake preset — its `build.sh` configures with `-DOVT_FUZZ_ENGINE=$LIB_FUZZING_ENGINE`) | no |
+| `fuzz-nightly` | `ubuntu-22.04` | nightly | 20 min per target in 6 shards (target i runs in shard i mod 6; the per-PR `fuzz-smoke` keeps its 4, so the two no longer share a shard split: with about 15 targets per shard, 4 shards × 20 min plus the build overran the 350-minute job limit and the runs ended cancelled, #987, PR #988), corpus minimisation (`-merge=1`), new corpus entries staged as an artefact; the separate job `fuzz-corpus-pr` (the only job with `contents: write` and `pull-requests: write`) applies them through `tools/fuzz_corpus_pr.py` (64 KiB per file, 2 MiB per target, 100 new files per target per run) and opens the PR (#430) (OSS-Fuzz onboarding is chapter 14 WI-0.569; there is no OSS-Fuzz CMake preset — its `build.sh` configures with `-DOVT_FUZZ_ENGINE=$LIB_FUZZING_ENGINE`) | no |
 | `clang-tidy` | `ubuntu-22.04` | PR | job of `.github/workflows/static-analysis.yml` (WI-0.559; this table lists it by job name): `clang-tidy-diff.py -p build/linux-x64-debug` on the changed lines of the PR, whole tree nightly; the check list is chapter 14 §14.8.2's `.clang-tidy` (issue #29); warnings as errors | required |
 | `android-build` | `ubuntu-22.04` | PR, push | `tools/bootstrap_android.sh`; `./gradlew :app:assembleFossDebug :app:assembleFossRelease --no-daemon`; `./gradlew :app:bundlePlayRelease` on tags; builds both ABIs; uploads APKs | required |
 | `android-emulator-smoke` | `ubuntu-22.04` (GitHub Linux runners expose KVM) | PR (x86_64 only), nightly | `reactivecircus/android-emulator-runner` API 36 `google_apis` x86_64 image (= `targetSdk`; bumped with it, §13.4.2); `adb install` APK; `adb shell am start` + `uiautomator dump` asserts the main window; `adb push ovt /data/local/tmp && adb shell /data/local/tmp/ovt --version` must exit 0, and `tools/android/smoke.sh` also runs `/data/local/tmp/ovt info /data/local/tmp/mini.mp4` (exit 0) as soon as `ovt --help` lists an `info` subcommand, failing when `OVT_SMOKE_REQUIRE_INFO=1` is set and it is absent — the chapter 12 work item that adds `ovt info` sets that variable in `ci.yml` (#486); `adb logcat -d | grep -c 'OVT-FATAL' == 0`; screenshot artefact | required |
@@ -1117,7 +1122,7 @@ Numbering: WI-0.000–0.009 repository and build skeleton; 0.010–0.029 third_p
 **Steps:** 1. Both scripts through `ovt_tp_meson`; 2. glslang/lcms from vcpkg via `pkg_config_path`; 3. Vulkan registry path from `vulkan-headers`; 4. probe tests incl. lavapipe on Linux CI.
 **Acceptance tests:** 1. Given every preset of §13.2.4, When the tree is built, Then both `tp::vmaf` and `tp::placebo` are produced. 2. Given the built libvmaf, When `vmaf_model_load(..., "vmaf_v0.6.1")` is called, Then the built-in model loads. 3. Given Linux CI with lavapipe (`mesa-vulkan-drivers`), When `render/tests/test_placebo_probe` runs, Then libplacebo creates a Vulkan device.
 **Size:** M.
-**Notes / pitfalls:** libplacebo needs `python3-mako` and `python3-jinja2`; add to `tools/requirements.txt`. Android: `-Dopengl=enabled -Dgl-proc-addr=enabled` for GLES fallback; Vulkan on Android uses `-Dvulkan=enabled -Dvk-proc-addr=enabled` and the NDK's system `libvulkan.so` (no vcpkg `vulkan-loader` on Android; libplacebo has no `vulkan-loader` option — verified against v7.349 `meson_options.txt`).
+**Notes / pitfalls:** libplacebo needs `python3-mako` and `python3-jinja2`; add to `tools/requirements.txt`. Android: `-Dopengl=enabled -Dgl-proc-addr=enabled` for GLES fallback; Linux: `-Dopengl=enabled` without `gl-proc-addr` (#1164, the caller passes `eglGetProcAddress`), so the GLES backend can be host-tested; macOS: `-Dopengl=disabled`; Vulkan on Android uses `-Dvulkan=enabled -Dvk-proc-addr=enabled` and the NDK's system `libvulkan.so` (no vcpkg `vulkan-loader` on Android; libplacebo has no `vulkan-loader` option — verified against v7.349 `meson_options.txt`).
 ### WI-0.016 — HM oracle build script (optional)
 **Goal:** `third_party/hm.cmake` building `TLibCommon`/`TLibDecoder`/`TLibVideoIO` as static libs from the pinned HM tag, decoder only, with the `-fPIC` patch.
 **Overlap:** superseded by WI-4.104 (`third_party/hm.cmake`, scheduled in phase 4); the `-fPIC` note moves to WI-4.104. See chapter 16 §16.3.
@@ -1367,7 +1372,7 @@ Numbering: WI-0.000–0.009 repository and build skeleton; 0.010–0.029 third_p
 **Steps:** 1. Per-dependency module files generated from the pins; 2. main module; 3. `Codecs` extension; 4. metainfo/desktop; 5. offline `flatpak-builder` test.
 **Acceptance tests:** 1. Given sources fetched with `--download-only`, When `flatpak-builder --user --install build-dir flatpak/org.openvideotools.Studio.yml` runs offline, Then it succeeds. 2. Given the installed Flatpak, When `flatpak run org.openvideotools.Studio --self-test` runs, Then it exits 0 and `appstreamcli validate` passes on the metainfo.
 **Size:** M.
-**Notes / pitfalls:** Flathub rejects `extra-data` for libraries and any network use; every tarball needs a `sha256`.
+**Notes / pitfalls:** Flathub rejects `extra-data` for libraries and any network use; every tarball needs a `sha256`. Module paths relative to the manifest, the four extra modules and the `type: dir` in-tree source are §13.6.1 as amended by #1033 (PR #1035).
 ### WI-0.072 — Distro packaging skeletons (Debian, Fedora/RPM Fusion, Arch)
 **Goal:** `packaging/debian/` (control, rules using `linux-x64-distro` preset, binary package split §13.6.3), `packaging/rpm/ovt.spec` + `ovt-codecs-freeworld.spec`, `packaging/arch/PKGBUILD`; documentation `docs/dev/packaging.md`.
 **Depends on:** WI-0.008 (install tree), WI-0.012.

@@ -128,12 +128,12 @@ ovt_status record_current_exception(std::string_view module) noexcept {
 
 extern "C" {
 
-OVT_API ovt_Buffer ovt_last_error(void) {
+OVT_API ovt_Buffer ovt_last_error(void) noexcept {
   const ovt::api::LastError& e = ovt::api::slot();
   return ovt_Buffer{e.diagnostic.empty() ? nullptr : e.diagnostic.data(), e.diagnostic.size()};
 }
 
-OVT_API const char* ovt_last_error_json(void) {
+OVT_API const char* ovt_last_error_json(void) noexcept {
   const ovt::api::LastError& e = ovt::api::slot();
   return e.json.empty() ? "null" : e.json.c_str();
 }

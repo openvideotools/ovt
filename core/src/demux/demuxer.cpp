@@ -141,6 +141,7 @@ void fill_codec_private(StreamInfo& info, const AVCodecParameters* par) {
         info.length_prefixed = true;
       } else {
         info.codec_private_fourcc = "annexb";
+        info.annexb_extradata.assign(extra.begin(), extra.end());
       }
       break;
     case AV_CODEC_ID_HEVC:
@@ -152,6 +153,7 @@ void fill_codec_private(StreamInfo& info, const AVCodecParameters* par) {
         info.length_prefixed = true;
       } else {
         info.codec_private_fourcc = "annexb";
+        info.annexb_extradata.assign(extra.begin(), extra.end());
       }
       break;
     case AV_CODEC_ID_AV1:
@@ -237,7 +239,8 @@ ovt::Result<std::unique_ptr<Demuxer>> Demuxer::open(std::shared_ptr<ovt::io::Ran
   }
   if (hint_format == "raw") {
     // rawvideo needs -video_size/-pixel_format/-framerate from a RawVideoFormat (§8.7.2 rule 5), which open()
-    // does not take yet; the raw YUV work item (WI-1.229) adds that path.
+    // does not take. WI-1.229 and WI-1.228 only deliver the container side; the metrics host reads raw and Y4M
+    // pictures through container/raw_frames.h (WI-3.322, SPEC-ASSUMPTION(#1389)), which bypasses this demuxer.
     return R::error(OVT_E_UNSUPPORTED, "demux: raw input needs a RawVideoFormat");
   }
   const std::optional<std::string_view> lavf_name = libavformat_name(hint_format);
@@ -438,7 +441,11 @@ int64_t find_by_dts(const SampleMap& m, AVRational time_base, int64_t dts) {
   size_t hi = m.dts.size();
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
-    (scaled(mid) < dts ? lo : hi) = scaled(mid) < dts ? mid + 1 : mid;
+    if (scaled(mid) < dts) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
   }
   for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
     if (cand < m.dts.size() && within_one_tick(scaled(cand), dts)) {

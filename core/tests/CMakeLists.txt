@@ -66,10 +66,24 @@ add_test(
     "${CMAKE_CURRENT_SOURCE_DIR}/check_catch_discovery.cmake")
 set_tests_properties(catch_discovery_registers_every_test_case PROPERTIES LABELS "fast;unit")
 
+# The speed-tag guard of the same script (chapter 14 §14.2.5): a test case without [fast], [slow] or [golden] must
+# get a failing lane_label_missing test. ovt_tests_catch_lane_guard holds such a case on purpose, so it is not
+# registered with ovt_catch_discover_tests().
+add_executable(ovt_tests_catch_lane_guard test_catch_lane_guard.cpp)
+target_link_libraries(ovt_tests_catch_lane_guard PRIVATE ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_catch_lane_guard "LGPL-2.1-or-later")
+add_test(
+  NAME catch_discovery_flags_a_case_without_speed_tag
+  COMMAND
+    "${CMAKE_COMMAND}" -D "TEST_EXECUTABLE=$<TARGET_FILE:ovt_tests_catch_lane_guard>" -D
+    "SCRIPT=${PROJECT_SOURCE_DIR}/cmake/OvtCatchAddTests.cmake" -D "WORK=${CMAKE_CURRENT_BINARY_DIR}" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/check_catch_lane_guard.cmake")
+set_tests_properties(catch_discovery_flags_a_case_without_speed_tag PROPERTIES LABELS "fast;unit")
+
 # ---- C API surface (WI-1.511) ---------------------------------------------------------------------
 # The §12.3.15 example as C11 with -Wall -Werror -pedantic (acceptance test 2), linked against libovt_core alone so
-# that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus;
-# the printed count is -1 until WI-1.125 implements ovt_stream_frame_count(), so only the prefix is checked.
+# that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus
+# and checks the frame count ovt_stream_frame_count() reports (WI-1.125c, #1361).
 add_executable(ovt_api_example api_example.c)
 target_link_libraries(ovt_api_example PRIVATE ovt::core ovt::flags)
 set_target_properties(ovt_api_example PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -82,7 +96,7 @@ if(OVT_INSTALL_SANITIZER_LINK_FLAGS)
 endif()
 ovt_set_license(ovt_api_example "LGPL-2.1-or-later")
 add_test(NAME c_api_example COMMAND ovt_api_example "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/ivf/seed_0_av1_gop.ivf")
-set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: ")
+set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: [0-9]+\n")
 
 # ABI facts (rule 7 static asserts, recorded struct sizes, the thread-local last error); includes ovt/ovt.h as C++
 # under ovt::flags (acceptance test 3) and links libovt_core alone.
@@ -103,11 +117,16 @@ endif()
 # ---- Module tests ---------------------------------------------------------------------------------
 add_subdirectory(io)
 add_subdirectory(analysis)
+add_subdirectory(plugins) # WI-2.520: the fake (abi_version 2) plugin
 add_subdirectory(api) # WI-1.130: ovt_stream_unit_bytes
 add_subdirectory(bitreader)
 add_subdirectory(cache)
+add_subdirectory(color) # WI-3.532: ovt_hdr_measure over synthetic pictures
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
+add_subdirectory(decode) # WI-2.171c: the playback host behind ovt/decode.h; WI-4.106a: the D.3.19 picture hashes
+# Before fuzz: fuzz_syntax_stream links ovt_syntax_golden, which the licence manifest must know when fuzz/ ends.
+add_subdirectory(syntax)
 add_subdirectory(fuzz) # WI-0.557: libFuzzer targets and their replay tests
 add_subdirectory(golden) # WI-0.093: hand-built FrameAnalysis fixtures and their generator
 add_subdirectory(index) # WI-1.119: AV1 reference slot model and frame boundaries
@@ -115,10 +134,10 @@ add_subdirectory(jobs)
 add_subdirectory(log)
 add_subdirectory(metrics)
 add_subdirectory(model)
-add_subdirectory(syntax)
 
 # ---- Schema code generation (WI-0.003) ---------------------------------------------------------------
 add_subdirectory(schema)
+add_subdirectory(verify) # WI-4.596: picture hash verification over the corrupt set
 
 # ---- Third-party probes (build scripts of chapter 13 §13.3) ---------------------------------------
 # WI-0.011: tp::dav1d (Meson wrapper) links into a test that calls dav1d_version().
@@ -228,3 +247,16 @@ if(TARGET tp::onnxruntime)
   add_test(NAME ort_probe COMMAND ovt_tests_ort_probe)
   set_tests_properties(ort_probe PROPERTIES LABELS "unit;fast;third_party")
 endif()
+
+# ---- WI-2.520: ovt/plugins.h (§12.3.11) through libovt_core alone, over the mock plugins and the fake plugin -------
+# After the module tests: OVT_MOCK_PLUGIN_ROOT / OVT_FAKE_PLUGIN_DIR and the mock targets come from analysis/ and
+# plugins/. The plugin host is a process singleton, so every test case is its own process under ctest.
+add_executable(ovt_tests_plugin_registry test_plugin_registry.cpp)
+target_link_libraries(ovt_tests_plugin_registry PRIVATE ovt::core ovt::flags ovt_schemas ${flatbuffers_TARGET}
+                                                        ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_plugin_registry PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                                             "OVT_FAKE_PLUGIN_DIR=\"${OVT_FAKE_PLUGIN_DIR}\"")
+get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
+add_dependencies(ovt_tests_plugin_registry ${_ovt_mock_plugins} ovt_plugin_fake)
+ovt_set_license(ovt_tests_plugin_registry "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_plugin_registry)

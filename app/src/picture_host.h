@@ -9,8 +9,10 @@
 //
 //   Vulkan (Linux)  Interop::VulkanSharedDevice: libplacebo imports Qt's VkDevice; Qt wraps the VkImage.
 //   Metal (macOS)   Interop::MetalTexture: the surface exports an id<MTLTexture>; Qt wraps it.
+//   GLES (Android)  Interop::GlTexture: the surface draws on a context shared with Qt's and fences the texture name
+//                   Qt wraps (picture_host_android.h, WI-A.403).
 //   anything else   Interop::None: the surface renders on its own device and the renderer uploads a CPU copy (no
-//                   zero-copy row exists for it in phase 1; Android's GlTexture host is WI-A.403).
+//                   zero-copy row exists for it in phase 1).
 //
 // NATIVE mode (WI-1.463, §10.1.2): with a NativeSurfaceHost attached, the renderer follows the host's target: it calls
 // VideoSurface::retarget() with the host's child-window target (macOS: the CAMetalLayer) and from then on renders and
@@ -32,28 +34,47 @@
 #include <QRect>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
+#include "color_override.h"
 #include "native_surface_host.h"
 #include "picture_frame.h"
+#include "picture_overlays.h"
+#include "render_error.h"
 
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;      // "vulkan-shared-device", "metal-texture", "cpu-copy" or "" before the first frame
-  QString error;        // VideoSurface::last_error() or the renderer's own reason; "" when none
-  bool native = false;  // the surface presents to the NativeSurfaceHost's target (WI-1.463)
-  QString encoding;     // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
+  QString interop;          // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
+                            // first frame
+  QString error;            // VideoSurface::last_error() or the renderer's own reason; "" when none
+  bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
+  bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
+  QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
   std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
   int native_frames = 0;            // NATIVE renders (presents) since the surface was created
   int surface_resizes = 0;          // VideoSurface::resize() calls since the surface was created
   int frames_rendered = 0;          // render() calls that drew the surface's texture
   int surface_width = 0;            // the OffscreenTexture target size in device pixels
   int surface_height = 0;
+};
+
+// One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
+// frame and reported back with `ok` and `error` through a queued pngExported().
+struct PngExportRequest {
+  quint64 id = 0;
+  QString path;
+  int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
+  bool ok = false;
+  QString error;
 };
 
 class PictureHost : public QQuickRhiItem {
@@ -67,6 +88,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int planeMode READ plane_mode WRITE set_plane_mode NOTIFY viewChanged)  // 0 YUV, 1 Y, 2 U, 3 V, 4 gray
   Q_PROPERTY(bool showCropped READ show_cropped WRITE set_show_cropped NOTIFY viewChanged)
   Q_PROPERTY(QColor backgroundColor READ background_color WRITE set_background_color NOTIFY viewChanged)
+  // FR-GUI-025 (WI-1.472b): the renderer's checkerboard instead of backgroundColor (ViewState.background_checkerboard).
+  Q_PROPERTY(
+      bool backgroundCheckerboard READ background_checkerboard WRITE set_background_checkerboard NOTIFY viewChanged)
   // The HDR fields of ViewState (§10.2.3), set from the HDR panel's Display tab (HdrView, WI-1.462). Enum values are
   // the indices of render::ToneMap and render::GamutMap.
   Q_PROPERTY(int toneMap READ tone_map WRITE set_tone_map NOTIFY viewChanged)
@@ -91,13 +115,39 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
   Q_PROPERTY(QRect crop READ crop NOTIFY pictureChanged)
+  // ovt_ColorDescription.transfer of the picture (H.273: 16 PQ, 18 HLG); 0 without one. The Tone-mapped badge
+  // (FR-HDR-007, WI-1.468) shows for PQ and HLG input on an SDR output.
+  Q_PROPERTY(int pictureTransfer READ picture_transfer NOTIFY pictureChanged)
+  // Colour override (FR-HDR-005, WI-1.472a; color_override.h), from the HDR panel's Display tab: H.273 codes, -1 =
+  // from the file (range: 0 limited, 1 full). While any is set the host shows with_color_override() of each picture,
+  // which a following host (the HDR monitor window) shows too. An A/B swap clears it. pictureTransfer above is the
+  // effective transfer; fileColor is the picture's own description ({primaries, transfer, matrix, fullRange,
+  // hasDolbyVision}; {} without a picture) and colorOverridden whether the shown picture carries an override (also
+  // on a following host, whose own override stays unset).
+  Q_PROPERTY(int matrixOverride READ matrix_override WRITE set_matrix_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int rangeOverride READ range_override WRITE set_range_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int primariesOverride READ primaries_override WRITE set_primaries_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int transferOverride READ transfer_override WRITE set_transfer_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(bool colorOverridden READ color_overridden NOTIFY pictureChanged)
+  Q_PROPERTY(QVariantMap fileColor READ file_color NOTIFY pictureChanged)
   // The pinned probe and the selection rectangle (luma samples; (-1, -1) / empty = none), drawn by libplacebo's
   // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
   Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
   Q_PROPERTY(QRect selectionRect READ selection_rect WRITE set_selection_rect NOTIFY viewChanged)
+  // The overlay snapshot source (a PictureOverlayFeed, WI-2.481b): the active mode's OverlayConfig and the on-screen
+  // frame's FrameAnalysis, drawn with the probe and selection above. Null = probe and selection only.
+  Q_PROPERTY(QObject* overlaySource READ overlay_source WRITE set_overlay_source NOTIFY overlaySourceChanged)
   // Renderer state for the status strip and the tests.
   Q_PROPERTY(QString interop READ interop NOTIFY statsChanged)
   Q_PROPERTY(QString lastError READ last_error NOTIFY statsChanged)
+  // Where the panel shows `lastError` (render_error.h, #1501): `errorState` replaces the picture (nothing can be
+  // drawn); `renderError` is the one-line badge beside a picture that still renders. Either way the code, message and
+  // severity make the Diagnostics entry.
+  Q_PROPERTY(QString errorState READ error_state NOTIFY statsChanged)
+  Q_PROPERTY(QString renderError READ render_error NOTIFY statsChanged)
+  Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
+  Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
+  Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
@@ -105,6 +155,10 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
   Q_PROPERTY(bool nativeActive READ native_active NOTIFY statsChanged)
   Q_PROPERTY(QString outputEncoding READ output_encoding NOTIFY statsChanged)
+  // HDR monitor window (WI-1.463b, §11.2.1): the host whose picture this one shows (the main window's Picture). Every
+  // picture the followed host takes (set_picture, the A/B swap) is set here in the same event-loop turn, so this
+  // item's next frame shows it and the frame is decoded once. null = the host is fed on its own.
+  Q_PROPERTY(ovt::app::PictureHost* follow READ follow WRITE set_follow NOTIFY followChanged)
 
  public:
   explicit PictureHost(QQuickItem* parent = nullptr);
@@ -116,7 +170,19 @@ class PictureHost : public QQuickRhiItem {
 
   // The picture to show; nullptr clears it (the item then shows the background). GUI thread.
   void set_picture(std::shared_ptr<const PictureFrame> frame);
+  // The picture shown: the one set, or its colour-override view (with_color_override) while an override is set.
   [[nodiscard]] std::shared_ptr<const PictureFrame> picture() const { return frame_; }
+
+  [[nodiscard]] int matrix_override() const noexcept { return override_.matrix; }
+  void set_matrix_override(int code) { set_override(ColorField::Matrix, override_.matrix, code); }
+  [[nodiscard]] int range_override() const noexcept { return override_.range; }
+  void set_range_override(int code) { set_override(ColorField::Range, override_.range, code); }
+  [[nodiscard]] int primaries_override() const noexcept { return override_.primaries; }
+  void set_primaries_override(int code) { set_override(ColorField::Primaries, override_.primaries, code); }
+  [[nodiscard]] int transfer_override() const noexcept { return override_.transfer; }
+  void set_transfer_override(int code) { set_override(ColorField::Transfer, override_.transfer, code); }
+  [[nodiscard]] bool color_overridden() const noexcept { return frame_ != nullptr && frame_->color_overridden; }
+  [[nodiscard]] QVariantMap file_color() const;
 
   [[nodiscard]] double zoom() const noexcept { return zoom_; }
   void set_zoom(double zoom);
@@ -130,6 +196,8 @@ class PictureHost : public QQuickRhiItem {
   void set_show_cropped(bool on);
   [[nodiscard]] QColor background_color() const { return background_; }
   void set_background_color(const QColor& color);
+  [[nodiscard]] bool background_checkerboard() const noexcept { return background_checkerboard_; }
+  void set_background_checkerboard(bool on) { set_view(background_checkerboard_, on); }
   [[nodiscard]] int tone_map() const noexcept { return tone_map_; }
   void set_tone_map(int value) { set_view(tone_map_, value); }
   [[nodiscard]] int gamut_map() const noexcept { return gamut_map_; }
@@ -151,6 +219,11 @@ class PictureHost : public QQuickRhiItem {
   void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
 
   [[nodiscard]] bool has_picture() const noexcept { return frame_ != nullptr; }
+
+  [[nodiscard]] QObject* overlay_source() const { return overlay_object_; }
+  // `source` must be a QObject that is also an OverlaySnapshotSource and has a snapshotChanged() signal; anything
+  // else clears the source.
+  void set_overlay_source(QObject* source);
 
   // ---- Compare (slot B) ------------------------------------------------------------------------------------------
   [[nodiscard]] int compare_kind() const noexcept { return compare_kind_; }
@@ -178,15 +251,39 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void swapAB();
   Q_INVOKABLE void clearB();
   [[nodiscard]] int picture_width() const noexcept;
+  [[nodiscard]] int picture_transfer() const noexcept {
+    return frame_ != nullptr ? static_cast<int>(frame_->picture.color.transfer) : 0;
+  }
   [[nodiscard]] int picture_height() const noexcept;
   [[nodiscard]] QRect crop() const;
   // The [Y, U, V] code values of the picture at luma sample (x, y) (chroma: the sample covering it), for the Picture
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
+  // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
+  // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
+  Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
+  // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
+  // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
+  // success, else the error ("No picture is shown.", or the core's last-error message).
+  Q_INVOKABLE [[nodiscard]] QString exportPlane(int plane, const QString& format, const QString& path) const;
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
+  [[nodiscard]] QString error_state() const { return render_error_view(stats_.error, stats_.no_picture).state; }
+  [[nodiscard]] QString render_error() const { return render_error_view(stats_.error, stats_.no_picture).badge; }
+  [[nodiscard]] QString render_error_code() const { return render_error_view(stats_.error, stats_.no_picture).code; }
+  [[nodiscard]] QString render_error_message() const {
+    return render_error_view(stats_.error, stats_.no_picture).message;
+  }
+  [[nodiscard]] int render_error_severity() const {
+    return render_error_view(stats_.error, stats_.no_picture).severity;
+  }
+  // Test seam (#1501): replaces the renderer's error and no-picture flag in every later report, and gives the host a
+  // 16 x 16 all-zero picture when it has none, so a QML test can drive the panel's error display without a failing GPU.
+  // An empty `error` with `noPicture` false ends the override.
+  Q_INVOKABLE void setRendererStateForTest(const QString& error, bool noPicture);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
@@ -194,16 +291,26 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] bool native_active() const noexcept { return stats_.native; }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
+  [[nodiscard]] PictureHost* follow() const { return follow_; }
+  void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
-  void report_stats(const PictureHostStats& stats);
+  void report_stats(const PictureHostStats& reported);
+  // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
+  // (pngExported() follows on the GUI thread while `host` lives).
+  [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
+  static void report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done);
 
  Q_SIGNALS:
   void viewChanged();
+  void colorOverrideChanged();
   void compareChanged();
   void pictureChanged();
   void statsChanged();
   void nativeHostChanged();
+  void overlaySourceChanged();
+  void followChanged();
+  void pngExported(quint64 id, bool ok, const QString& error);
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -224,8 +331,13 @@ class PictureHost : public QQuickRhiItem {
 
   void set_compare(int& field, int value);
   void update_flicker_timer();
+  void set_override(ColorField field, int& slot, int code);
+  // frame_ from source_ and override_; a view under a new generation whenever an override is or was applied.
+  void apply_override();
 
-  std::shared_ptr<const PictureFrame> frame_;
+  std::shared_ptr<const PictureFrame> source_;  // the picture set (set_picture, the A/B swap)
+  std::shared_ptr<const PictureFrame> frame_;   // the picture shown: source_ or its colour-override view
+  ColorOverride override_;
   std::shared_ptr<const PictureFrame> frame_b_;
   int compare_kind_ = 0;
   int split_axis_ = 0;
@@ -241,8 +353,9 @@ class PictureHost : public QQuickRhiItem {
   int plane_mode_ = 0;
   bool show_cropped_ = true;
   QColor background_{0x20, 0x20, 0x20};  // ViewState::background_rgba default 0x202020FF
-  int tone_map_ = 0;                     // ToneMap::Auto
-  int gamut_map_ = 0;                    // GamutMap::Perceptual
+  bool background_checkerboard_ = false;
+  int tone_map_ = 0;   // ToneMap::Auto
+  int gamut_map_ = 0;  // GamutMap::Perceptual
   double clip_nits_ = 1000.0;
   double target_peak_override_ = 0.0;
   bool false_color_ = false;
@@ -251,9 +364,19 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
+  PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
+  std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
+  std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
+  quint64 next_png_export_ = 0;
+  QPointer<QObject> overlay_object_;
+  OverlaySnapshotSource* overlay_source_ = nullptr;
+  QMetaObject::Connection overlay_connection_;
   QPointer<NativeSurfaceHost> native_host_;
   QMetaObject::Connection native_target_connection_;
   QMetaObject::Connection native_refresh_connection_;
+  QPointer<PictureHost> follow_;
+  QMetaObject::Connection follow_connection_;
+  QMetaObject::Connection follow_destroyed_connection_;
 };
 
 }  // namespace ovt::app

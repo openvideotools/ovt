@@ -10,8 +10,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -50,6 +53,30 @@ enum class UnitRole : uint8_t {
   ExtensionSlice,  // nal_unit_type 20 / 21 (MVC non-base view, SVC / 3D-AVC layer): belongs to the open access unit
 };
 
+/// The numbers of the §7.3.9 rules that fired, in order: at most ten, held inline so that a slice costs no heap
+/// allocation (chapter 7 §7.4.6, WI-1.125). Compares with, and converts to, a std::vector<uint8_t>.
+class RuleList {
+ public:
+  void push_back(uint8_t rule) { rules_.at(size_++) = rule; }
+  [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
+  [[nodiscard]] size_t size() const noexcept { return size_; }
+  [[nodiscard]] const uint8_t* begin() const noexcept { return rules_.data(); }
+  [[nodiscard]] const uint8_t* end() const noexcept { return std::next(begin(), static_cast<std::ptrdiff_t>(size_)); }
+  [[nodiscard]] std::vector<uint8_t> to_vector() const { return {begin(), end()}; }
+  // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions): the natural view of the list
+  operator std::vector<uint8_t>() const { return to_vector(); }
+  friend bool operator==(const RuleList& a, const RuleList& b) noexcept {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end());
+  }
+  friend bool operator==(const RuleList& a, const std::vector<uint8_t>& b) noexcept {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end());
+  }
+
+ private:
+  std::array<uint8_t, 10> rules_{};
+  size_t size_ = 0;
+};
+
 struct BoundaryDecision {
   UnitRole role = UnitRole::Preceding;
   /// True when this unit starts a new access unit, i.e. the open picture ends before it. Set on the first rule-10
@@ -65,7 +92,7 @@ struct BoundaryDecision {
   int32_t second_field_of = -1;
   /// FirstSlice: the numbers (1..10) of the §7.3.9 rules that started the picture; empty for the first picture and
   /// for the first picture after an end of sequence / stream.
-  std::vector<uint8_t> rules;
+  RuleList rules;
   /// NextSlice: Info SYN-H264-0060 when first_mb_in_slice is 0.
   std::vector<IndexDiagnostic> diagnostics;
 };
@@ -90,7 +117,7 @@ struct PictureKey {
 };
 
 /// The numbers (1..9) of the §7.3.9 rules under which `cur` starts a new picture after `prev`.
-[[nodiscard]] std::vector<uint8_t> picture_rules(const PictureKey& prev, const PictureKey& cur);
+[[nodiscard]] RuleList picture_rules(const PictureKey& prev, const PictureKey& cur);
 
 class FrameBoundary {
  public:
@@ -247,13 +274,36 @@ struct DpbStepResult {
   std::vector<IndexDiagnostic> diagnostics;
 };
 
+/// A list entry during construction: a field (or frame) of Dpb's store `store`; store -1 is "no reference picture".
+struct ListRef {
+  int32_t store = -1;
+  Parity parity = Parity::Frame;
+  friend bool operator==(const ListRef&, const ListRef&) = default;
+};
+
+/// Working vectors of one list construction. The Dpb owns one, so that a step in steady state reuses the capacity of
+/// the previous one and allocates nothing (§7.4.6).
+struct ListScratch {
+  std::vector<int32_t> st;  // the short-term frame stores, ordered
+  std::vector<int32_t> lt;  // the long-term frame stores, ordered
+  std::vector<int32_t> lo;  // B slices: stores before the current picture
+  std::vector<int32_t> hi;  // B slices: stores after it
+  std::vector<int32_t> order0;
+  std::vector<int32_t> order1;
+  std::array<std::vector<ListRef>, 2> lists;
+};
+
 class Dpb {
  public:
   /// Runs the §7.4.4 step for the picture `decode_index` whose first slice header is `sh` (unit header `nal`, active
   /// SPS `sps`, order counts `poc` from PocState). `second_field_of` is the decode index of the first field when the
   /// picture is the second field of a complementary field pair (FrameRec.second_field_of), else -1.
-  DpbStepResult step(int32_t decode_index, const syntax::h264::NalHeader& nal, const syntax::h264::SliceHeader& sh,
-                     const syntax::h264::Sps& sps, const PocResult& poc, int32_t second_field_of);
+  ///
+  /// The result is owned by the Dpb and valid until the next step(): its vectors keep their capacity from step to
+  /// step, so that a step allocates nothing once they have grown (§7.4.6).
+  const DpbStepResult& step(int32_t decode_index, const syntax::h264::NalHeader& nal,
+                            const syntax::h264::SliceHeader& sh, const syntax::h264::Sps& sps, const PocResult& poc,
+                            int32_t second_field_of);
 
   /// Frame stores holding at least one field marked "used for reference" (non-existing frames included).
   [[nodiscard]] size_t reference_frames() const noexcept { return stores_.size(); }
@@ -284,6 +334,8 @@ class Dpb {
                     size_t current, DpbStepResult& out);
   void drop_unused();
 
+  DpbStepResult result_;                  // the last step's result, reused
+  ListScratch scratch_;                   // list-construction working vectors, reused
   std::vector<FrameStore> stores_;        // reference frame stores, in insertion order
   int32_t max_long_term_frame_idx_ = -1;  // MaxLongTermFrameIdx; -1 is "no long-term frame indices"
   bool have_prev_ref_ = false;

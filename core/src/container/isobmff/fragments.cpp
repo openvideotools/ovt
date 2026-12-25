@@ -395,6 +395,7 @@ class Builder {
         styp.reset();
       }
     }
+    check_zero_durations();
     build_duration_prefix();
     min_cts_.assign(out_.timeline.fragments.size(), std::nullopt);
     for (const Hdr& h : top_) {
@@ -409,6 +410,34 @@ class Builder {
   }
 
  private:
+  // CNT-2032 (§8.4.1 fragment part): a fragment sample of a video track that lasts 0 ticks while another sample
+  // follows, so two consecutive DTS are equal. SPEC-ASSUMPTION(#1473): a zero `stts` delta stays CNT-2001 and a `tfdt`
+  // step back stays CNT-4020; this is the case neither covers. One finding per track, with the count.
+  void check_zero_durations() {
+    const FragmentSamples& s = out_.samples;
+    if (!in_.video || s.duration.size() < 2) {
+      return;
+    }
+    uint64_t count = 0;
+    size_t first = 0;
+    for (size_t i = 0; i + 1 < s.duration.size(); ++i) {
+      // A zero duration only matters when the next DTS is the same: a later traf's tfdt may move the clock on.
+      if (s.duration[i] == 0 && s.dts[i + 1] == s.dts[i] && count++ == 0) {
+        first = i;
+      }
+    }
+    if (count == 0) {
+      return;
+    }
+    const auto f = static_cast<size_t>(std::max<int32_t>(0, s.fragment_index[first]));
+    const uint64_t moof = f < out_.timeline.fragments.size() ? out_.timeline.fragments[f]->moof_offset : 0;
+    diag("CNT-2032",
+         std::to_string(count) + " fragment samples of video track " + std::to_string(in_.track_id) +
+             " last 0 ticks before the next sample (DTS not strictly increasing), first at fragment sample " +
+             std::to_string(first),
+         moof);
+  }
+
   void diag(std::string_view code, std::string message, uint64_t box_offset) {
     const DiagInfo* info = ovt::container::diag(code);
     auto d = std::make_unique<fb::DiagnosticT>();
@@ -798,6 +827,17 @@ class Builder {
     return __builtin_add_overflow(first, total, &end) ? UINT64_MAX : end;
   }
 
+  static bool in_mdat(const Hdr* mdat, uint64_t offset, uint32_t size) {
+    return mdat != nullptr && offset >= mdat->payload() && offset <= mdat->end() && size <= mdat->end() - offset;
+  }
+
+  // §8.4.3 step 2.6: a base_data_offset may point into any top-level mdat, not only the one after the moof
+  // (14496-12 §8.8.7; mpegff_10_fragments puts each moof after its mdat), so CNT-4021 means "in no mdat".
+  [[nodiscard]] bool in_any_mdat(uint64_t offset, uint32_t size) const {
+    const auto after = std::ranges::upper_bound(top_, offset, {}, &Hdr::offset);
+    return after != top_.begin() && std::prev(after)->type == "mdat" && in_mdat(&*std::prev(after), offset, size);
+  }
+
   // Appends one sample of this track; false when the expansion stops (bound or overflow).
   bool sample(uint64_t offset, uint32_t size, uint32_t dur, uint32_t flags, int32_t cts, uint32_t sdi,
               const TrafRun& fr, TrunState& st) {
@@ -816,8 +856,7 @@ class Builder {
     if (o.count() % kCancelEvery == 0) {
       cancel_.throw_if_requested();
     }
-    const bool inside = fr.mdat != nullptr && offset >= fr.mdat->payload() && offset <= fr.mdat->end() &&
-                        size <= fr.mdat->end() - offset;
+    const bool inside = in_mdat(fr.mdat, offset, size) || in_any_mdat(offset, size);
     if (!inside && st.out_of_mdat++ == 0) {
       st.first_out = offset;
     }
@@ -837,10 +876,24 @@ class Builder {
     return true;
   }
 
+  // The PIFF 1.3 SampleEncryptionBox: a `uuid` box of usertype a2394f52-5a9b-4f14-a244-6c427c648df4 (WI-4.212).
+  [[nodiscard]] const Hdr* piff_senc(const std::vector<Hdr>& kids) const {
+    static constexpr std::array<uint8_t, 16> kUserType = {0xa2, 0x39, 0x4f, 0x52, 0x5a, 0x9b, 0x4f, 0x14,
+                                                          0xa2, 0x44, 0x6c, 0x42, 0x7c, 0x64, 0x8d, 0xf4};
+    for (const Hdr& k : kids) {
+      std::array<uint8_t, 16> u{};
+      if (k.type == "uuid" && k.header >= 24 && file_.read(k.payload() - 16, 16, u.data()) == 16 && u == kUserType) {
+        return &k;
+      }
+    }
+    return nullptr;
+  }
+
   // §8.4.3 2.7.
   void saio(const std::vector<Hdr>& kids, fb::TrafInfoT& ti) {
     const Hdr* senc = first_of(kids, "senc");
-    ti.senc_offset = senc != nullptr ? senc->offset : 0;
+    const Hdr* piff = senc == nullptr ? piff_senc(kids) : nullptr;
+    ti.senc_offset = senc != nullptr ? senc->offset : (piff != nullptr ? piff->offset : 0);
     const Hdr* saio_box = first_of(kids, "saio");
     if (saio_box == nullptr) {
       return;
@@ -1204,6 +1257,9 @@ FragmentTrackInput fragment_track_input(const io::RandomAccessFile& file, const 
       continue;
     }
     in.timescale = u32_after_times(node_payload(file, path(trak.get(), {"mdia", "mdhd"}))).value_or(0);
+    const std::vector<uint8_t> hdlr = node_payload(file, path(trak.get(), {"mdia", "hdlr"}));
+    constexpr std::string_view kVide = "vide";
+    in.video = hdlr.size() >= 12 && std::equal(kVide.begin(), kVide.end(), hdlr.begin() + 8);
     read_stbl(file, path(trak.get(), {"mdia", "minf", "stbl"}), in);
     break;
   }
@@ -1215,6 +1271,7 @@ FragmentTrackInput fragment_track_input(const io::RandomAccessFile& file, const 
   FragmentTrackInput in;
   in.track_id = track.track_id;
   in.timescale = track.timescale;
+  in.video = track.handler_fourcc == "vide";
   if (const fb::BoxNodeT* moov = find_moov(top_level); moov != nullptr) {
     in.trex = read_trex(file, *moov);
   }
@@ -1296,7 +1353,7 @@ void append_fragment_samples(fb::SampleTableT& table, const fb::FragmentTimeline
   table.composition_to_dts_shift = std::max(table.composition_to_dts_shift, -int64_t{min_cts});
   table.count = have + n;
   for (const auto& d : timeline.diagnostics) {
-    if (d && d->code == "CNT-2031") {
+    if (d && (d->code == "CNT-2031" || d->code == "CNT-2032")) {
       table.diagnostics.push_back(std::make_unique<fb::DiagnosticT>(*d));
     }
   }

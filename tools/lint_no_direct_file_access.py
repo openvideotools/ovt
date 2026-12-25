@@ -25,6 +25,9 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = ("app", "python")
 PATTERN = re.compile(r"mmap|memmap|QFile::map|QFileDevice::map|MapViewOfFile|MappedByteBuffer|FileChannel\.map")
 SKIP_DIRS = {"build", "node_modules", "__pycache__", ".git"}
+# The one file that may map memory: ovt-sidecar's mapping of the host's POSIX shared-memory frame objects, which are
+# not media files and on macOS cannot be read any other way (chapter 9 §9.7.3, #1518). Exact repository path only.
+SHARED_MEMORY_ONLY = {"python/ovt_sidecar/ovt_sidecar/_shm.py"}
 
 
 def scan(root: Path) -> list[str]:
@@ -37,6 +40,8 @@ def scan(root: Path) -> list[str]:
         except (UnicodeDecodeError, OSError):
             continue  # binary or unreadable
         rel = path.relative_to(REPO) if path.is_relative_to(REPO) else path
+        if path.is_relative_to(REPO) and rel.as_posix() in SHARED_MEMORY_ONLY:
+            continue
         for number, line in enumerate(text.splitlines(), 1):
             if PATTERN.search(line):
                 found.append(f"{rel}:{number}: {line.strip()}")

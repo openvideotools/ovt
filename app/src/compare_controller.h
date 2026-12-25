@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -24,6 +25,9 @@
 #include "models/selection_model.h"
 
 namespace ovt::app {
+
+class Project;
+class StreamSessions;
 
 class CompareController : public QObject {
   Q_OBJECT
@@ -46,6 +50,10 @@ class CompareController : public QObject {
   // Slot B: "none", "file" (a role reference/distorted file) or "memory" (a snapshot, "Set as B from memory").
   Q_PROPERTY(QString bSource READ b_source NOTIFY bChanged)
   Q_PROPERTY(bool hasB READ has_b NOTIFY bChanged)
+  // The project file shown in slot B ("" for "none"/"memory" or a bare frame count), WI-2.486b.
+  Q_PROPERTY(QString bFileId READ b_file_id NOTIFY bChanged)
+  // B shows the active file again (a second view of A's stream; §11.3.2: no other file is open).
+  Q_PROPERTY(bool bSharesA READ b_shares_a NOTIFY bChanged)
   Q_PROPERTY(bool swapped READ swapped NOTIFY bChanged)
   // Dual view (WI-2.489) sets it: the mode resets to Single and the combo is disabled (single-surface only).
   Q_PROPERTY(bool dualView READ dual_view WRITE set_dual_view NOTIFY dualViewChanged)
@@ -62,6 +70,10 @@ class CompareController : public QObject {
   Q_PROPERTY(int bFrameIndex READ b_frame_index NOTIFY selectionBChanged)
   Q_PROPERTY(bool bEmpty READ b_empty NOTIFY selectionBChanged)
   Q_PROPERTY(QString bColumnText READ b_column_text NOTIFY selectionBChanged)
+  // WI-2.486c: slot B holds exactly SelectionB's frame (B's display index and the held index agree). Always true while
+  // B is not a project file (a memory snapshot is "exact" for the frame it was taken from, §11.3.2).
+  // While false the compare modes show no B and Selection Info B reads "—".
+  Q_PROPERTY(bool bPairExact READ b_pair_exact NOTIFY selectionBChanged)
 
   // The first-mismatch finder.
   Q_PROPERTY(bool finding READ finding NOTIFY findingChanged)
@@ -120,8 +132,20 @@ class CompareController : public QObject {
   [[nodiscard]] QString b_source() const;
   [[nodiscard]] bool has_b() const noexcept { return b_source_ != BSource::None; }
   [[nodiscard]] bool swapped() const noexcept { return swapped_; }
-  // A file with role reference/distorted is open as B (with its frame count); `frames` <= 0 clears B.
+  // B is a bare stream of `frames` frames (no project file behind it); `frames` <= 0 clears B. aFrameCount is the
+  // caller's too. Prefer setFileB(fileId), which takes both counts from the stream sessions.
   Q_INVOKABLE void setFileB(int frames);
+  // Slot B is the open project file `file_id` (WI-2.486b; a reference/distorted file first, §11.3.2). A file that
+  // is not open, has no stream (raw YUV) or an empty id clears B. The frame counts follow the sessions of
+  // bindSessions(): aFrameCount is the active file's, bFrameCount B's (0 until its index is ready). A new B file
+  // forgets the metrics alignment (it was measured on another pair); the manual offset stays.
+  Q_INVOKABLE void setFileB(const QString& file_id);
+  [[nodiscard]] QString b_file_id() const { return b_file_; }
+  [[nodiscard]] bool b_shares_a() const noexcept { return b_shares_a_; }
+  // Connects the file source and the streams. While bound, A is the active file; when the active file becomes B's
+  // file, or B's file closes, B moves to the first other file (reference/distorted first) or shares A (§11.3.2).
+  Q_INVOKABLE void bindProject(QObject* project);
+  Q_INVOKABLE void bindSessions(QObject* sessions);
   // "Picture ▸ Set as B from memory": PictureHost snapshots the frame it shows into slot B (snapshotRequested), then
   // the host calls snapshotTaken().
   Q_INVOKABLE void setAsBFromMemory();
@@ -147,6 +171,10 @@ class CompareController : public QObject {
   [[nodiscard]] int b_frame_index() const;
   [[nodiscard]] bool b_empty() const { return has_b() && b_frame_index() < 0; }
   [[nodiscard]] QString b_column_text() const;
+  [[nodiscard]] bool b_pair_exact() const;
+  // The B display index slot B holds now (the B feed reports it; -1 = the slot is empty).
+  Q_INVOKABLE void setHeldB(int display_index);
+  [[nodiscard]] int held_b() const noexcept { return held_b_; }
 
   // ---- First mismatch (FR-PLN-009) ----------------------------------------------------------------------------
   void setJobRunner(JobRunner runner);
@@ -190,6 +218,11 @@ class CompareController : public QObject {
  private:
   enum class BSource : int { None, File, Memory };
   void set_b(BSource source);
+  void forget_b_file();
+  void on_files_changed();
+  [[nodiscard]] QString other_file() const;
+  [[nodiscard]] QString opened_file();
+  void refresh_frame_counts();
   void finish_find(const QString& status);
 
   QPointer<SelectionModel> selection_;
@@ -203,12 +236,19 @@ class CompareController : public QObject {
   int flicker_period_ms_ = 500;
   BSource b_source_ = BSource::None;
   bool swapped_ = false;
+  QString b_file_;
+  bool b_shares_a_ = false;
+  bool b_explicit_ = false;  // B was set to the active file by setFileB(fileId), not by the single-file fallback
+  QStringList known_files_;  // the project's file ids at the last change: a new id is a file that opened
+  QPointer<Project> project_;
+  QPointer<StreamSessions> sessions_;
   bool dual_view_ = false;
   int frame_offset_ = 0;
   int a_frames_ = 0;
   int b_frames_ = 0;
   bool has_alignment_ = false;
   int alignment_ = 0;
+  int held_b_ = -1;
   JobRunner runner_;
   bool finding_ = false;
   QString find_status_;

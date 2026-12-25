@@ -9,7 +9,7 @@
 //
 // SPEC-ASSUMPTION(#704): the app has no SyntaxNode reader yet (the Syntax panel is WI-1.457), so the per-unit flattened
 // field spans of §11.3.5 are supplied through setFieldProvider(); without one the reverse lookup stops at the unit.
-// The byte source is likewise given by the caller (ContainerByteSource over the core's byte service).
+// The byte source follows the active StreamSession (`sessions`, #1260); tests may still set one by hand.
 
 #ifndef OVT_APP_MODELS_HEX_MODEL_H
 #define OVT_APP_MODELS_HEX_MODEL_H
@@ -41,6 +41,8 @@
 #include "ovt/container.h"
 
 namespace ovt::app {
+
+class StreamSession;  // stream_session.h
 
 // Random access to the bytes of the open file. read() is thread-safe.
 class ByteSource {
@@ -128,6 +130,8 @@ class HexModel : public QAbstractTableModel {
   Q_PROPERTY(StreamIndexModel* streamIndex READ stream_index WRITE set_stream_index NOTIFY streamIndexChanged)
   Q_PROPERTY(SelectionModel* selection READ selection WRITE set_selection NOTIFY selectionChanged)
   Q_PROPERTY(JobsModel* jobs READ jobs WRITE set_jobs NOTIFY jobsChanged)
+  // The StreamSessions singleton: the model shows the active file's bytes and drops them on switch and close (#1260).
+  Q_PROPERTY(QObject* sessions READ sessions WRITE setSessions NOTIFY sessionsChanged)
   Q_PROPERTY(qulonglong fileSize READ file_size NOTIFY sourceChanged)
   Q_PROPERTY(bool hasSource READ has_source NOTIFY sourceChanged)
   // 0 File, 1 Unit, 2 Box: restricts the rows to the selected unit / box (offsets stay absolute).
@@ -183,6 +187,8 @@ class HexModel : public QAbstractTableModel {
   void set_selection(SelectionModel* selection);
   [[nodiscard]] JobsModel* jobs() const { return jobs_.data(); }
   void set_jobs(JobsModel* jobs);
+  [[nodiscard]] QObject* sessions() const { return sessions_; }
+  void setSessions(QObject* sessions);
   // The open file's bytes (nullptr clears).
   void setSource(std::shared_ptr<const ByteSource> source);
   Q_INVOKABLE void closeFile() { setSource(nullptr); }
@@ -252,6 +258,7 @@ class HexModel : public QAbstractTableModel {
   void streamIndexChanged();
   void selectionChanged();
   void jobsChanged();
+  void sessionsChanged();
   void sourceChanged();
   void scopeChanged();
   void ribbonChanged();
@@ -277,6 +284,10 @@ class HexModel : public QAbstractTableModel {
     QByteArray bytes;
   };
 
+  void on_sessions_changed();
+  void on_session_boxes();
+  // The flattened fields of a unit for the reverse lookup: the index's header tree, else the session's on-demand one.
+  [[nodiscard]] std::vector<HexField> session_fields(int unit_index) const;
   void apply_index(std::shared_ptr<const SelectionIndex> index, std::shared_ptr<const StreamIndexHandle> handle);
   void rebuild_bands();
   void rebuild_view();
@@ -295,6 +306,10 @@ class HexModel : public QAbstractTableModel {
   [[nodiscard]] QVariant byte_cell(std::uint64_t off, int role) const;
 
   QPointer<JobsModel> jobs_;
+  QPointer<QObject> sessions_;
+  std::shared_ptr<const ByteSource> session_source_;              // what `sessions` last gave
+  QPointer<StreamSession> box_session_;                           // whose boxesChanged() feeds the box bands
+  std::function<std::vector<std::uint8_t>(int)> session_syntax_;  // the active session's on-demand unit syntax
   StreamIndexModel* stream_index_ = nullptr;
   SelectionModel* selection_ = nullptr;
   std::shared_ptr<const ByteSource> source_;

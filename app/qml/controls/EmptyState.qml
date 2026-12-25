@@ -23,6 +23,7 @@ Item {
         case "container": return qsTr("This file has no container (elementary stream).")
         case "selection_info": return qsTr("Click a block in the Picture (analysis required: press A).")
         case "block_samples": return qsTr("Select a block.")
+        case "buffer": return qsTr("No HRD parameters in this stream")
         case "ref_graph": return qsTr("Index in progress…")
         case "statistics": return qsTr("No analysed frames in scope — press A.")
         case "metrics": return qsTr("Open a reference (Ctrl+Shift+O) or run a no-reference metric.")
@@ -31,6 +32,13 @@ Item {
         case "bookmarks": return qsTr("Press B to bookmark the current frame.")
         default: return ""
         }
+    }
+
+    // The text of a dock slot whose panel is not built yet: it says the view is unavailable. A §11.8 sentence there
+    // would describe a state the missing panel is not in: "Index in progress…" for ever in the Reference Graph slot
+    // (#1565), or "no container" for an MP4 in the Container slot (#1236).
+    function placeholderTextFor(panelId, panelTitle) {
+        return qsTr("%1 (not available yet)").arg(panelTitle)
     }
 
     Accessible.role: Accessible.StaticText

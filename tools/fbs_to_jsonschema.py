@@ -62,6 +62,7 @@ TABLE_FILES = (
     "FrameAnalysis",
     "FrameInfo",
     "HdrReport",
+    "IndexSummary",
     "MetricsReport",
     "MetricsResult",
     "PluginList",
@@ -112,9 +113,12 @@ COMMANDS: dict[str, tuple[str, Any]] = {
     # §12.2.3 (WI-1.504, #824): the StreamIndex of the selected units or one unit's SyntaxNode; with --hex the units
     # and the single-unit node also carry raw_hex, rbsp_hex and epb_positions. The Syntax* names are defined below.
     "syntax": ("any", ["SyntaxStreamIndex", "SyntaxUnitNode"]),
-    "index": ("table", "StreamIndex"),
+    # §12.2.4 (WI-1.505, #1174): the StreamIndex image plus the CLI-only `summary`, `gops` and `refgraph` of --summary,
+    # --gop and --refgraph. The Index* name is defined below.
+    "index": ("any", ["IndexStreamIndex"]),
     "frames": ("array", "FrameInfo"),
-    "dump": ("table", "DumpManifest"),
+    # §12.2.6 (WI-1.507b, #1199): the DumpManifest of a dump, or the CLI-only DumpDiff of --diff (defined below).
+    "dump": ("any", ["DumpManifest", "DumpDiff"]),
     "render": ("table", "DumpManifest"),
     "extract": ("table", "ExtractManifest"),
     "cache": ("table", "CacheReport"),
@@ -135,6 +139,7 @@ COMMANDS: dict[str, tuple[str, Any]] = {
 # Tables the CLI-local shapes below refer to; they join the envelope's $defs.
 PROBE_ROOTS = ("ContainerRoot", "Diagnostic")
 SYNTAX_ROOTS = ("StreamIndex", "Unit", "SyntaxNode")
+INDEX_ROOTS = ("StreamIndex", "FrameInfo")
 
 
 def probe_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -178,6 +183,25 @@ def probe_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+def dump_defs() -> dict[str, dict[str, Any]]:
+    """The `ovt dump --diff` result, which is not a core/schema table (§12.2.6, #1199)."""
+    text = {"type": "string"}
+    difference = {
+        "type": "object",
+        "properties": {"path": text, "a": text, "b": text},
+        "required": ["path", "a", "b"],
+        "additionalProperties": False,
+    }
+    return {
+        "DumpDiff": {
+            "type": "object",
+            "properties": {"root_type": text, "differences": {"type": "array", "items": difference}},
+            "required": ["root_type", "differences"],
+            "additionalProperties": False,
+        }
+    }
+
+
 def syntax_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The `ovt syntax` shapes that are not a core/schema table (§12.2.3, #824)."""
     base64 = {"type": "string", "pattern": "^[A-Za-z0-9+/]*={0,2}$"}
@@ -194,6 +218,96 @@ def syntax_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         "SyntaxStreamIndex": extend("StreamIndex", {"units": {"type": "array", "items": ref("SyntaxUnit")}}),
         # The single --unit result: the unit's SyntaxNode, with the --hex members on the root node only.
         "SyntaxUnitNode": extend("SyntaxNode", hex_members),
+    }
+
+
+def index_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The `ovt index` shape that is not a core/schema table (§12.2.4, WI-1.505)."""
+    count = {"type": "integer", "minimum": 0}
+    u64 = ref(U64)
+    frame_type = defs["FrameInfo"]["properties"]["type"]
+    summary = {
+        "type": "object",
+        "properties": {
+            "codec": defs["StreamIndex"]["properties"]["codec"],
+            "profile": u64,
+            "level": u64,
+            "width": {"type": "integer"},
+            "height": {"type": "integer"},
+            "frames": count,
+            "shown": count,
+            "raps": count,
+            "gop_length": {
+                "type": "object",
+                "properties": {"min": ref(FLOAT), "avg": ref(FLOAT), "max": ref(FLOAT)},
+                "required": ["min", "avg", "max"],
+                "additionalProperties": False,
+            },
+            "types": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"type": frame_type, "count": count, "bytes": u64},
+                    "required": ["type", "count", "bytes"],
+                    "additionalProperties": False,
+                },
+            },
+            "bytes": u64,
+            "avg_frame_bytes": ref(FLOAT),
+            "bitrate_bps": ref(FLOAT),
+            "temporal_layers": count,
+            "max_temporal_id": count,
+            "fields": {"type": "boolean"},
+            "diagnostics": count,
+        },
+        "required": [
+            "codec",
+            "frames",
+            "shown",
+            "raps",
+            "types",
+            "bytes",
+            "avg_frame_bytes",
+            "temporal_layers",
+            "max_temporal_id",
+            "fields",
+            "diagnostics",
+        ],
+        "additionalProperties": False,
+    }
+    gops = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "start_decode_index": count,
+                "length": count,
+                "bytes": u64,
+                "types": {"type": "object", "additionalProperties": count},
+            },
+            "required": ["start_decode_index", "length", "bytes", "types"],
+            "additionalProperties": False,
+        },
+    }
+    refgraph = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "decode_index": {"type": "integer"},
+                "refs": {"type": "array", "items": {"type": "integer"}},
+            },
+            "required": ["decode_index", "refs"],
+            "additionalProperties": False,
+        },
+    }
+    body = {k: v for k, v in defs["StreamIndex"].items() if k != "properties"}
+    extra = {"summary": summary, "gops": gops, "refgraph": refgraph}
+    return {
+        "IndexStreamIndex": {
+            **body,
+            "properties": {**defs["StreamIndex"]["properties"], **extra},
+        }
     }
 
 
@@ -427,12 +541,12 @@ def result_schema(shape: tuple[str, Any]) -> dict[str, Any]:
 def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
     roots = [arg for kind, arg in COMMANDS.values() if kind in ("table", "array")]
     roots += [t for kind, arg in COMMANDS.values() if kind == "any" for t in arg if t in defs]
-    roots += list(PROBE_ROOTS) + list(SYNTAX_ROOTS)
+    roots += list(PROBE_ROOTS) + list(SYNTAX_ROOTS) + list(INDEX_ROOTS)
     diagnostic = {
         "type": "object",
         "properties": {
             "severity": {"enum": list(SEVERITY_NAMES)},
-            "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]{4}$"},
+            "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]{4}$"},
             "message": {"type": "string"},
             "span": {
                 "type": "object",
@@ -452,7 +566,13 @@ def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
         }
         for cmd, shape in COMMANDS.items()
     ]
-    local = {"EnvelopeDiagnostic": diagnostic, **probe_defs(defs), **syntax_defs(defs)}
+    local = {
+        "EnvelopeDiagnostic": diagnostic,
+        **probe_defs(defs),
+        **syntax_defs(defs),
+        **index_defs(defs),
+        **dump_defs(),
+    }
     return {
         "$schema": DRAFT,
         "$id": ENVELOPE_ID,

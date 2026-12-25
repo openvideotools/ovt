@@ -94,7 +94,7 @@ uint64_t rss_bytes() {
 // A container handle over `file` without a reader: enough for the byte service.
 struct Handle {
   explicit Handle(std::unique_ptr<ovt::io::RandomAccessFile> f) : file{std::move(f)} {
-    container = new ovt_Container{&file, ovt::container::Format::Ivf, nullptr, {}, {}};
+    container = new ovt_Container{&file, ovt::container::Format::Ivf, nullptr, {}, {}, false, {}, nullptr};
   }
   Handle(const Handle&) = delete;
   Handle& operator=(const Handle&) = delete;
@@ -272,7 +272,7 @@ TEST_CASE("byte service: NULL arguments and a handle without a file are OVT_E_IN
   CHECK(ovt_container_bytes(nullptr, 0, 16, &out.b) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_box_at(nullptr, 0, &box_offset, &depth) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_stats_json(nullptr, &out.b) == OVT_E_INVALID_ARG);
-  auto* bare = new ovt_Container{nullptr, ovt::container::Format::Ivf, nullptr, {}, {}};
+  auto* bare = new ovt_Container{nullptr, ovt::container::Format::Ivf, nullptr, {}, {}, false, {}, nullptr};
   CHECK(ovt_container_bytes(bare, 0, 16, &out.b) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_stats_json(bare, &out.b) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_box_at(bare, 0, &box_offset, &depth) == OVT_E_INVALID_ARG);  // no tree

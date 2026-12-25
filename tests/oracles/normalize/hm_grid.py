@@ -12,7 +12,11 @@ tx_log2_w, tx_log2_h, cbf``:
 
 * ``pred`` (``PredKind``): ``getIPCMFlag`` -> PCM 5, ``getSkipFlag`` -> Skip 3, ``MODE_INTRA`` (1) ->
   Intra 1, ``MODE_INTER`` (0) -> Inter 2.
-* ``intra_mode_y/c`` = ``getIntraDir`` (identity) for intra cells, -1 otherwise.
+* ``intra_mode_y`` = ``getIntraDir`` luma (identity) for intra cells, -1 otherwise. ``intra_mode_c`` = ``getIntraDir``
+  chroma likewise, except for 4:2:2 frames (``chroma_format`` 2): chapter 06 §6.2 defines it as ``IntraPredModeC``
+  after the 4:2:2 mode mapping of H.265 Table 8-3, so the value goes through ``TABLE_8_3`` and a derived-mode value
+  (``DM_CHROMA_IDX`` 36, which HM stores raw) is first resolved to the luma mode at the origin of its CU (WI-4.596,
+  #1247). Other chroma formats keep the raw value, 36 included; a consumer resolves it.
 * MVs ×4 (1/4 -> 1/16 luma sample), 0 where the list is unused; ``ref0/ref1`` = HM ``refIdx`` (-1 none).
   The comparer maps OVT's ``ref0`` through ``FrameAnalysis.refs[i].name == "L0[refIdx]"``.
 * ``tx_log2_w = tx_log2_h = log2_ctu_size − getDepth − getTransformIdx`` (square HEVC transforms).
@@ -39,7 +43,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import canon  # noqa: E402
 
 # SPEC-ASSUMPTION(#93): hm_cu_dump prints raw getter values; the HM -> CellGrid mapping lives here.
+# intra_mode_c of a 4:2:2 frame goes through Table 8-3 (chapter 14 §14.4.4, #1247).
 MODE_INTRA = 1
+DM_CHROMA_IDX = 36  # HM's marker for "chroma mode derived from luma", stored raw by getIntraDir
+CHROMA_FORMAT_422 = 2
+# H.265 Table 8-3 (ChromaArrayType = 2): modeIdc -> IntraPredModeC, for modeIdc 0..34. Not taken from HM or from the
+# plugin. Checked against two independent decoders' tables, read from the shipped binaries (FFmpeg 6.1.1 libavcodec
+# `tab_mode_idx`, libde265 1.0.14), which agree with each other, and with the plugin (HM-18's
+# `g_chroma422IntraAngleMappingTable`) on the entries that Sony_2 exercises; the first draft of this table had 11 -> 11 and 14 -> 16 (#1247).
+TABLE_8_3 = (0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31)  # fmt: skip
+
+
+def chroma_mode_422(chroma: int, luma_at_cu_origin: int, index: int) -> int:
+    """IntraPredModeC of one intra cell of a 4:2:2 frame (Table 8-3), resolving DM_CHROMA_IDX through the luma mode."""
+    mode_idc = luma_at_cu_origin if chroma == DM_CHROMA_IDX else chroma
+    if not 0 <= mode_idc < len(TABLE_8_3):
+        raise canon.NormalizeError(f"cell {index}: chroma intra mode {chroma} (luma {luma_at_cu_origin}) is not 0..34")
+    return TABLE_8_3[mode_idc]
 
 
 def convert_frame(index: int, src: dict[str, Any], hm_map: dict[str, Any]) -> dict[str, Any]:
@@ -71,6 +91,17 @@ def convert_frame(index: int, src: dict[str, Any], hm_map: dict[str, Any]) -> di
     fields["pred"] = pred
     for key, out in (("getIntraDir_luma", "intra_mode_y"), ("getIntraDir_chroma", "intra_mode_c")):
         fields[out] = [v if p == 1 else -1 for v, p in zip(col(key), pred)]
+    if src.get("chroma_format") == CHROMA_FORMAT_422:
+        luma, chroma, depth = col("getIntraDir_luma"), col("getIntraDir_chroma"), col("getDepth")
+        out_c = []
+        for i, p in enumerate(pred):
+            if p != 1:
+                out_c.append(-1)
+                continue
+            size4 = 1 << (log2_ctu - 2 - depth[i])  # CU side in 4x4 units; CUs are aligned to their size
+            origin = (i // w4 // size4 * size4) * w4 + i % w4 // size4 * size4
+            out_c.append(chroma_mode_422(chroma[i], luma[origin], i))
+        fields["intra_mode_c"] = out_c
     tx = [log2_ctu - d - t for d, t in zip(col("getDepth"), col("getTransformIdx"))]
     fields["tx_log2_w"] = tx
     fields["tx_log2_h"] = list(tx)

@@ -345,7 +345,8 @@ TEST_CASE("syntax --trace prints the diagnostics of a damaged unit", "[cli][synt
   const Stream t(cut, "h265");
   const Result trace = syntax(t, {"--trace", "--unit", "1"});
   REQUIRE(trace.code == 0);
-  CHECK(trace.out.find("[ovt] !! ERROR BR-0001 ") != std::string::npos);
+  // A BitReader error inside an H.265 SPS is SYN-H265-0003 (table 7.9, #982).
+  CHECK(trace.out.find("[ovt] !! ERROR SYN-H265-0003 ") != std::string::npos);
   for (const std::string& l : lines(trace.out)) {
     CHECK(l.rfind("[ovt]", 0) == 0);
   }

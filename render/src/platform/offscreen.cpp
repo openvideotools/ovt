@@ -11,10 +11,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <libplacebo/gpu.h>
@@ -61,7 +64,97 @@ bool env_is_1(const char* name) {
 // The layout a held image has while the host samples it (§10.2.2 Linux row: Qt wraps {VkImage, layout}).
 constexpr VkImageLayout kHostLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
+// The subset of `wanted` (string literals) that `phys` offers as device extensions.
+std::vector<const char*> supported_device_extensions(VkInstance instance, PFN_vkGetInstanceProcAddr gipa,
+                                                     VkPhysicalDevice phys, std::initializer_list<const char*> wanted) {
+  std::vector<const char*> out;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+  const auto enumerate = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+      gipa != nullptr ? gipa(instance, "vkEnumerateDeviceExtensionProperties") : nullptr);
+  uint32_t n = 0;
+  if (enumerate == nullptr || enumerate(phys, nullptr, &n, nullptr) != VK_SUCCESS) {
+    return out;
+  }
+  std::vector<VkExtensionProperties> props(n);
+  if (enumerate(phys, nullptr, &n, props.data()) != VK_SUCCESS) {
+    return out;
+  }
+  props.resize(n);
+  for (const char* name : wanted) {
+    if (std::any_of(props.begin(), props.end(),
+                    [&](const VkExtensionProperties& p) { return std::strcmp(p.extensionName, name) == 0; })) {
+      out.push_back(name);
+    }
+  }
+  return out;
+}
+
+// The decimal number at `at` in `text` (at least one digit, at most 4), and `at` moved past it; -1 when there is none.
+int read_number(std::string_view text, std::size_t& at) {
+  constexpr std::size_t kMaxDigits = 4;
+  int value = -1;
+  std::size_t digits = 0;
+  while (at < text.size() && text[at] >= '0' && text[at] <= '9' && digits < kMaxDigits) {
+    value = (value < 0 ? 0 : value * 10) + (text[at] - '0');
+    ++at;
+    ++digits;
+  }
+  return value;
+}
+
+// "Mesa 23.2.1-1ubuntu3.1~22.04.4 (LLVM 15.0.7)" -> 23, 2. False when the text does not start that way.
+bool parse_mesa_version(const char* info, int& major, int& minor) {
+  constexpr std::string_view kPrefix = "Mesa ";
+  const std::string_view text = info != nullptr ? std::string_view(info) : std::string_view();
+  if (text.substr(0, kPrefix.size()) != kPrefix) {
+    return false;
+  }
+  std::size_t at = kPrefix.size();
+  major = read_number(text, at);
+  if (major < 0 || at >= text.size() || text[at] != '.') {
+    return false;
+  }
+  ++at;
+  minor = read_number(text, at);
+  return minor >= 0;
+}
+
 }  // namespace
+
+bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info) {
+  if (driver_id != static_cast<uint32_t>(VK_DRIVER_ID_MESA_LLVMPIPE)) {
+    return false;
+  }
+  int major = 0;
+  int minor = 0;
+  if (!parse_mesa_version(driver_info, major, minor)) {
+    return true;  // a lavapipe of unknown version: the wait costs little on a CPU device
+  }
+  constexpr int kFixedMajor = 25;  // Mesa 25.0: sampling functions compiled on demand, old tables kept
+  return major < kFixedMajor;
+}
+
+bool vulkan_device_needs_idle_handoff(const VulkanDeviceInfo& info) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+  const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info.get_instance_proc_addr);
+  if (gipa == nullptr || info.instance == nullptr || info.physical_device == nullptr) {
+    return false;
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+  const auto get_props2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+      gipa(static_cast<VkInstance>(info.instance), "vkGetPhysicalDeviceProperties2"));
+  if (get_props2 == nullptr) {
+    return false;
+  }
+  VkPhysicalDeviceDriverProperties driver = {};
+  driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+  VkPhysicalDeviceProperties2 props = {};
+  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  props.pNext = &driver;
+  get_props2(static_cast<VkPhysicalDevice>(info.physical_device), &props);
+  return host_handoff_needs_idle_gpu(static_cast<uint32_t>(driver.driverID),
+                                     static_cast<const char*>(driver.driverInfo));
+}
 
 const char* offscreen_format_name(DisplayTarget::OffscreenFormat f) {
   switch (f) {
@@ -147,6 +240,19 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
   params.queue_graphics.index = info->queue_family;
   params.queue_graphics.count = 1;
+  // SPEC-ASSUMPTION(#1129): a NATIVE Kind::VulkanSurface target presents from this device (WI-4.450), which needs
+  // libplacebo to load VK_KHR_swapchain. VulkanDeviceInfo does not say which extensions the host enabled, so the host
+  // MUST enable it when the device supports it (Qt RHI does), and likewise VK_EXT_hdr_metadata for the §10.3.6 hint:
+  // every VulkanSharedDevice host MUST enable it when the device offers it (OVT Studio requests it on every platform
+  // through QT_VULKAN_DEVICE_EXTENSIONS, Platform::requestVulkanDeviceExtensions, WI-4.450b; the render tests' host
+  // enables it where offered).
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+  const auto host_gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
+  const std::vector<const char*> present_exts =
+      supported_device_extensions(params.instance, host_gipa, params.phys_device,
+                                  {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_HDR_METADATA_EXTENSION_NAME});
+  params.extensions = present_exts.data();
+  params.num_extensions = static_cast<int>(present_exts.size());
   // SPEC-ASSUMPTION(#477): VulkanDeviceInfo carries neither the enabled device extensions nor features.
   // The host MUST create its device with libplacebo's required features (Vulkan 1.2 timelineSemaphore and
   // hostQueryReset, pl_vulkan_required_features); no optional extension is assumed.
@@ -160,6 +266,7 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   }
   imported_ = true;
   gpu_ = vk_->gpu;
+  idle_handoff_ = vulkan_device_needs_idle_handoff(*info);
   // The semaphore pl_vulkan_hold_ex signals when the image is the host's. The host does not wait on it (same queue,
   // §10.2.2); it exists because a hold needs one.
   struct pl_vulkan_sem_params sem_params = {};
@@ -264,7 +371,15 @@ bool OffscreenGpu::create_host_texture(HostTexture& t, int width, int height, Di
   params.sampleable = true;
   params.renderable = true;
   params.blit_dst = true;
+  // Not on GLES (Interop::GlTexture): the host samples this texture and nothing on Android reads it back, and a GLES
+  // driver may offer no host read of rgba8 at all (GL_IMPLEMENTATION_COLOR_READ_FORMAT), which fails the allocation.
+  // Before libplacebo patch 0003 (#1166) that check also read the wrong framebuffer and failed on every device.
+#if defined(OVT_RENDER_GLES_TEST)
+  // The GLES acceptance tests (render/CMakeLists.txt, test build only) read the output back on Mesa.
   params.host_readable = (fmt->caps & PL_FMT_CAP_HOST_READABLE) != 0;
+#else
+  params.host_readable = (fmt->caps & PL_FMT_CAP_HOST_READABLE) != 0 && interop_ != DisplayTarget::Interop::GlTexture;
+#endif
   if (!pl_tex_recreate(gpu_, &t.tex, &params)) {
     reason = std::string("pl_tex_recreate failed for ") + name;
     return false;
@@ -495,6 +610,11 @@ void OffscreenGpu::end_frame() {
         hold(*t);
       }
       pl_gpu_flush(gpu_);
+      if (idle_handoff_) {
+        // Mesa lavapipe before 25.0 (host_handoff_needs_idle_gpu): nothing of ours may still run on the device when
+        // the host gets it back and creates its samplers.
+        pl_gpu_finish(gpu_);
+      }
       break;
     case DisplayTarget::Interop::GlTexture:
       pl_gpu_flush(gpu_);
@@ -620,6 +740,7 @@ void OffscreenGpu::destroy() {
   gl_finish_ = false;
   gpu_ = nullptr;
   imported_ = false;
+  idle_handoff_ = false;
   interop_ = DisplayTarget::Interop::None;
 }
 

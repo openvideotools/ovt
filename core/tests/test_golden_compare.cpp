@@ -201,6 +201,11 @@ TEST_CASE("golden_compare: family shapes", "[test_support][golden][fast]") {
   using ovt::test::Family;
   CHECK_FALSE(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","offset":0,"size":8,"fields":{}}])")));
   CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a"}])")));
+  CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","size":8}])")));  // OVT rows stay full
+  using ovt::test::ShapeSide;
+  CHECK_FALSE(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","size":8}])"),
+                                 ShapeSide::kGolden));  // -diso: no offset
+  CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a"}])"), ShapeSide::kGolden));
   CHECK(check_family_shape(Family::kBoxTree, json::object()));
   CHECK_FALSE(check_family_shape(Family::kBlockGrid, json::parse(R"({"w4":1,"h4":1,"fields":{}})")));
   CHECK(check_family_shape(Family::kBlockGrid, json::parse(R"({"w4":1})")));
@@ -209,10 +214,13 @@ TEST_CASE("golden_compare: family shapes", "[test_support][golden][fast]") {
   CHECK_FALSE(check_family_shape(Family::kHeaderStruct, json::object()));
   CHECK_FALSE(check_family_shape(Family::kSyntaxElements, json::array()));
   CHECK_FALSE(check_family_shape(Family::kSampleTable, json::array()));
+  CHECK_FALSE(check_family_shape(Family::kNalList, json::parse(R"([{"track":1,"i":-1,"nals":[]}])")));
+  CHECK(check_family_shape(Family::kNalList, json::parse(R"([{"track":1,"nals":[]}])")));
 }
 
 TEST_CASE("golden_compare: family names", "[test_support][golden][fast]") {
-  for (const char* name : {"syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores"}) {
+  for (const char* name :
+       {"syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores", "nal-list"}) {
     const auto family = ovt::test::family_from_name(name);
     REQUIRE(family);
     CHECK(ovt::test::family_name(*family) == name);

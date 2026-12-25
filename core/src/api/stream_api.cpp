@@ -7,8 +7,8 @@
 // stream, or IVF frames (AV1); WI-1.131 adds the samples of an ISOBMFF track and the libavformat packets of the
 // formats without an own reader (index/unit_source.h). WI-1.125 runs the build under its ovt_Job (§7.4.6: cancellation,
 // progress, the partial index of OVT_INDEX_ALLOW_PARTIAL) and adds ovt_stream_unit_syntax() (§7.4.5); WI-1.130 adds
-// ovt_stream_unit_bytes(). The other functions of the block return OVT_E_UNSUPPORTED or -1 until their work items land
-// (the WI-1.121 Produces line of chapter 7, issue #642).
+// ovt_stream_unit_bytes(); WI-1.508 adds ovt_stream_extract() and ovt_stream_min_cvs_units() (index/extract.cpp,
+// index/min_cvs.cpp). WI-1.240a implements ovt_stream_color() (color/stream_color.cpp, #1356).
 
 #include <algorithm>
 #include <array>
@@ -20,18 +20,21 @@
 #include <new>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
 #include "api/stream_internal.hpp"
+#include "color/stream_color.hpp"
 #include "container/byte_service.h"
 #include "container/container.hpp"
 #include "container/format.hpp"
 #include "container/ivf.hpp"
 #include "container/obu.hpp"
 #include "index/hrd_model.h"
+#include "index/index_summary.h"
 #include "index/lazy_syntax.h"
 #include "index/source_hash.h"
 #include "index/unit_source.h"
@@ -56,6 +59,8 @@ constexpr uint32_t kCheckEveryUnits = 256;            // §7.4.6: check_cancel e
 constexpr std::chrono::milliseconds kCheckEvery{50};  // ... or 50 ms
 constexpr uint32_t kClockEveryUnits = 16;             // how often the 50 ms rule looks at the clock
 constexpr uint32_t kKnownIndexFlags = OVT_INDEX_ALLOW_PARTIAL;
+constexpr uint64_t kBytesPerUnitGuess = 4096;         // records reserved per file byte before the build
+constexpr uint64_t kMaxReserve = uint64_t{4} << 20U;  // ... at most 4 Mi records
 
 namespace fb = ovt::fb;
 namespace idx = ovt::index;
@@ -113,6 +118,8 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       return stream.codec == fb::Codec::Unknown ? OVT_E_UNSUPPORTED : OVT_OK;
     case ovt::container::Format::Obu: {
       const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kSniffWindow)));
+      // No FindingSink: this only picks the framing. The container open already put the detection's CNT-OBU-0002 on
+      // the tree, and a second report here would repeat it (#1484).
       const auto detected = ovt::container::obu_detect(head.bytes, file.size());
       if (detected.framing == ovt::container::ObuFraming::NotAv1) {
         return OVT_E_UNSUPPORTED;
@@ -253,7 +260,8 @@ void feed_ivf(const RandomAccessFile& file, Driver& driver) {
 // §7.4.2 S1–S10 over the stream's units, under `cancel`. A cancellation throws ovt::Cancelled unless
 // OVT_INDEX_ALLOW_PARTIAL is set: then the partial index comes back and the builder stays on the stream for the
 // next call to resume from (§7.4.6). A build that runs to the end drops any such state.
-std::vector<uint8_t> build(ovt_Stream& stream, ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink& sink) {
+flatbuffers::DetachedBuffer build(ovt_Stream& stream, ovt::jobs::Cancel& cancel,
+                                  const ovt::jobs::Pool::ProgressSink& sink) {
   const RandomAccessFile& file = *stream.container->file->file;
   std::unique_ptr<ovt::api::ResumeState> resume = std::move(stream.resume);
   if (!resume) {
@@ -261,6 +269,10 @@ std::vector<uint8_t> build(ovt_Stream& stream, ovt::jobs::Cancel& cancel, const 
     idx::BuilderOptions options;
     options.codec = stream.codec;
     options.lazy_after_frames = stream.lazy_after_frames;
+    // §7.4.6 memory: records and index memory are reserved once, for one unit per 4 KiB of file (an untouched
+    // reservation costs no resident memory; a stream of smaller units just grows them).
+    options.expected_units =
+        static_cast<size_t>(std::min<uint64_t>(file.size() / kBytesPerUnitGuess, kMaxReserve)) + 64;
     options.av1_annexb = stream.framing == Framing::ObuAnnexB;
     resume->builder = std::make_unique<idx::StreamIndexBuilder>(options);
   }
@@ -302,7 +314,7 @@ std::vector<uint8_t> build(ovt_Stream& stream, ovt::jobs::Cancel& cancel, const 
     if ((stream.index_flags & OVT_INDEX_ALLOW_PARTIAL) == 0) {
       throw;
     }
-    std::vector<uint8_t> partial = builder.finish_partial(idx::source_hash(file));
+    flatbuffers::DetachedBuffer partial = builder.finish_partial(idx::source_hash(file));
     resume->units_fed = builder.unit_count();
     resume->scan_complete = driver.scan_complete();
     stream.resume = std::move(resume);
@@ -312,14 +324,33 @@ std::vector<uint8_t> build(ovt_Stream& stream, ovt::jobs::Cancel& cancel, const 
 }
 
 // Installs a freshly built index on the stream and hands the caller its copy.
-ovt_status install(ovt_Stream& stream, std::vector<uint8_t> index, ovt_Buffer* out_index) {
+// The inverse of display_order[] (chapter 6 §6.2.5): display index per decode index, -1 for a frame that owns no
+// display slot (a hidden AV1 frame, the second field of a pair). Built once per index so that
+// ovt_stream_decode_to_display (#1361) is O(1) instead of a scan per call.
+std::vector<int32_t> inverse_display_order(const fb::StreamIndex& index) {
+  std::vector<int32_t> display_of(index.frames() == nullptr ? 0 : index.frames()->size(), -1);
+  if (index.display_order() != nullptr) {
+    const auto& order = *index.display_order();
+    for (uint32_t d = 0; d < order.size(); ++d) {
+      const int32_t decode_index = order.Get(d);
+      if (decode_index >= 0 && static_cast<size_t>(decode_index) < display_of.size()) {
+        display_of[static_cast<size_t>(decode_index)] = static_cast<int32_t>(d);
+      }
+    }
+  }
+  return display_of;
+}
+
+ovt_status install(ovt_Stream& stream, flatbuffers::DetachedBuffer index, ovt_Buffer* out_index) {
   const ovt_status st = ovt::api::make_buffer(index.data(), index.size(), out_index);
   if (st != OVT_OK) {
     return st;
   }
-  idx::RapMap raps(*flatbuffers::GetRoot<fb::StreamIndex>(index.data()));
+  const auto& root = *flatbuffers::GetRoot<fb::StreamIndex>(index.data());
+  idx::RapMap raps(root);
   stream.index = std::move(index);
   stream.raps = std::move(raps);
+  stream.display_of = inverse_display_order(root);
   stream.built = true;
   return OVT_OK;
 }
@@ -328,7 +359,8 @@ ovt_status install(ovt_Stream& stream, std::vector<uint8_t> index, ovt_Buffer* o
 
 extern "C" {
 
-OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) {
+OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
@@ -350,11 +382,12 @@ OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ov
   }
 }
 
-OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) {
+OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) noexcept {
   return stream == nullptr ? uint8_t{0} : static_cast<uint8_t>(stream->codec);
 }
 
-OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) {
+OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) noexcept {
+  ovt::api::clear_last_error();
   if (stream == nullptr || (flags & ~kKnownIndexFlags) != 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -362,7 +395,8 @@ OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags
   return OVT_OK;
 }
 
-OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) {
+OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) noexcept {
+  ovt::api::clear_last_error();
   if (out_index != nullptr) {
     *out_index = ovt_Buffer{nullptr, 0};
   }
@@ -382,19 +416,64 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   });
 }
 
-OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) {
+OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) noexcept {
   if (stream == nullptr || !stream->built) {
     return ovt_Buffer{nullptr, 0};
   }
   return ovt_Buffer{stream->index.data(), stream->index.size()};
 }
 
-OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) {
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
+// SPEC-ASSUMPTION(#1361): the §12.3.8 frame-level accessors (WI-1.125c). Before ovt_stream_build_index() the int
+// functions return -1 and the two ovt_status functions OVT_E_INVALID_ARG with the last error "build the index first"
+// (the #1148 rule of ovt_index_hrd_trace); out of range is OVT_E_INVALID_ARG / -1; a hidden frame has
+// decode_to_display -1; the out buffers are canonical (§0.7.5) and deterministic. A partial index
+// (OVT_INDEX_ALLOW_PARTIAL) exposes exactly the frames it holds.
+namespace {
+
+// The verified StreamIndex of a built stream; nullptr with the "build the index first" last error otherwise.
+const fb::StreamIndex* built_index(const ovt_Stream* stream, std::string_view function) noexcept {
+  if (stream == nullptr || !stream->built) {
+    if (stream != nullptr) {
+      ovt::api::set_last_error("", std::string(function) + ": build the index first", "chapter 12 §12.3.8");
+    }
+    return nullptr;
+  }
+  return flatbuffers::GetRoot<fb::StreamIndex>(stream->index.data());
+}
+
+// frames[decode_index] of a built stream, or nullptr when the stream is not built or the index is out of range.
+const fb::FrameInfo* frame_at(const ovt_Stream* stream, int decode_index, std::string_view function) noexcept {
+  const fb::StreamIndex* index = built_index(stream, function);
+  if (index == nullptr) {
+    return nullptr;
+  }
+  if (decode_index < 0 || index->frames() == nullptr ||
+      static_cast<uint32_t>(decode_index) >= index->frames()->size()) {
+    ovt::api::set_last_error("", std::string(function) + ": decode_index out of range", "chapter 12 §12.3.8");
+    return nullptr;
+  }
+  return index->frames()->Get(static_cast<uint32_t>(decode_index));
+}
+
+}  // namespace
+
+OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) noexcept {
+  return ovt::api::guarded("index", [&]() -> ovt_status {
+    if (out != nullptr) {
+      *out = ovt_Buffer{nullptr, 0};
+    }
+    const fb::StreamIndex* index = built_index(stream, "ovt_stream_index_summary");
+    if (index == nullptr || out == nullptr) {
+      return OVT_E_INVALID_ARG;
+    }
+    const std::vector<uint8_t> summary = idx::build_index_summary(*index);
+    return ovt::api::make_buffer(summary.data(), summary.size(), out);
+  });
 }
 
 OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out_raw,
-                                         ovt_Buffer* out_rbsp) {
+                                         ovt_Buffer* out_rbsp) noexcept {
+  ovt::api::clear_last_error();
   if (out_raw != nullptr) {
     *out_raw = ovt_Buffer{nullptr, 0};
   }
@@ -435,7 +514,8 @@ OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index
   }
 }
 
-OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -454,54 +534,75 @@ OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_inde
   }
 }
 
-OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) {
-  (void)decode_index;
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
+OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) noexcept {
+  return ovt::api::guarded("index", [&]() -> ovt_status {
+    if (out != nullptr) {
+      *out = ovt_Buffer{nullptr, 0};
+    }
+    const fb::FrameInfo* frame = frame_at(stream, decode_index, "ovt_stream_frame_info");
+    if (frame == nullptr || out == nullptr) {
+      return OVT_E_INVALID_ARG;
+    }
+    const std::vector<uint8_t> info = idx::frame_info_buffer(*frame);
+    return ovt::api::make_buffer(info.data(), info.size(), out);
+  });
 }
 
-OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) {
-  (void)stream;
-  return -1;  // WI-1.125
+OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) noexcept {
+  return ovt::api::guarded_or("index", -1, [&]() -> int {
+    const fb::StreamIndex* index = built_index(stream, "ovt_stream_frame_count");
+    return index == nullptr ? -1 : index->frames() == nullptr ? 0 : static_cast<int>(index->frames()->size());
+  });
 }
 
-OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) {
-  (void)stream;
-  (void)display_index;
-  return -1;  // WI-1.125
+OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) noexcept {
+  return ovt::api::guarded_or("index", -1, [&]() -> int {
+    const fb::StreamIndex* index = built_index(stream, "ovt_stream_display_to_decode");
+    if (index == nullptr || display_index < 0 || index->display_order() == nullptr ||
+        static_cast<uint32_t>(display_index) >= index->display_order()->size()) {
+      return -1;
+    }
+    return index->display_order()->Get(static_cast<uint32_t>(display_index));
+  });
 }
 
-OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) {
-  (void)stream;
-  (void)decode_index;
-  return -1;  // WI-1.125
+OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) noexcept {
+  return ovt::api::guarded_or("index", -1, [&]() -> int {
+    // display_of is the inverse of display_order[], built once per index in install(); a hidden frame maps to -1.
+    if (built_index(stream, "ovt_stream_decode_to_display") == nullptr || decode_index < 0 ||
+        static_cast<size_t>(decode_index) >= stream->display_of.size()) {
+      return -1;
+    }
+    return stream->display_of[static_cast<size_t>(decode_index)];
+  });
 }
 
-OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) {
-  return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index);
+OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) noexcept {
+  return ovt::api::guarded_or(
+      "index", -1, [&] { return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index); });
 }
 
-OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) {
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // chapter 10
-}
-
-OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,
-                                      const char* to_format, ovt_Buffer* out_bytes) {
-  (void)unit_indices;
-  (void)count;
-  (void)to_format;
-  return stream == nullptr || out_bytes == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
-}
-
-OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei, ovt_Buffer* out) {
-  (void)decode_index;
-  (void)with_sei;
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
+OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) noexcept {
+  ovt::api::clear_last_error();
+  if (stream == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  if (!stream->built) {
+    ovt::api::set_last_error("", "build the index first", "chapter 12 §12.3.8");
+    return OVT_E_INVALID_ARG;
+  }
+  try {
+    return ovt::color::stream_color(*stream, *out);  // WI-1.240a
+  } catch (...) {
+    return status_of_current_exception();
+  }
 }
 
 // ---- ovt/hrd.h (WI-4.112)
 // --------------------------------------------------------------------------------------------
 
-OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) {
+OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -535,7 +636,7 @@ OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions*
   }
 }
 
-OVT_API void ovt_stream_close(ovt_Stream* stream) {
+OVT_API void ovt_stream_close(ovt_Stream* stream) noexcept {
   delete stream;  // NOLINT(cppcoreguidelines-owning-memory): the handle was released to the C caller
 }
 

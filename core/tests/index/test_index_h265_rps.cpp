@@ -1043,7 +1043,8 @@ Bytes index_h265(std::span<const uint8_t> stream) {
     in.sample_index = u.container_sample_index;
     b.add_unit(in);
   });
-  Bytes index = b.finish(std::array<uint8_t, 32>{});
+  const flatbuffers::DetachedBuffer out = b.finish(std::array<uint8_t, 32>{});
+  Bytes index(out.data(), out.data() + out.size());
   for (const auto& v : ovt::model::validate_stream_index(index)) {
     FAIL_CHECK(v.rule << ": " << v.message << " at " << v.path);
   }
@@ -1331,4 +1332,56 @@ TEST_CASE("h265_index_eos: the picture after an end of sequence starts afresh", 
     }
     CHECK(count_diag(si, "SYN-H265-0102", fb::Severity::Error) == 0);
   }
+}
+
+namespace {
+
+size_t count_shown(const fb::StreamIndex& si) {
+  size_t shown = 0;
+  for (const fb::FrameInfo* f : *si.frames()) {
+    shown += f->shown() ? 1U : 0U;
+  }
+  return shown;
+}
+
+// display_order holds exactly the shown frames, and each of them carries its position; the others carry -1.
+void check_display_order_consistent(const fb::StreamIndex& si) {
+  CHECK(si.display_order()->size() == count_shown(si));
+  for (uint32_t d = 0; d < si.frames()->size(); ++d) {
+    const fb::FrameInfo& f = *si.frames()->Get(d);
+    if (!f.shown()) {
+      CHECK(f.id()->display_index() == -1);
+    }
+  }
+}
+
+}  // namespace
+
+// WI-1.123b AT3 (#1066): the CRA after the end of sequence NAL of hevc_eos_cra.hevc has NoRaslOutputFlag = 1, so
+// NoOutputOfPriorPicsFlag is inferred 1 (C.5.2.2) and the two pictures still waiting for output are not shown.
+TEST_CASE("h265_index_no_output_of_prior_pics: hevc_eos_cra.hevc shows 17 of 20 pictures", "[index][h265][fast]") {
+  const Bytes index = index_h265(read_bytes(std::filesystem::path(OVT_TEST_SOURCE_DIR) /
+                                            "core/tests/data/container_stream" / "hevc_eos_cra.hevc"));
+  const fb::StreamIndex& si = root_of(index);
+  CHECK(si.frames()->size() == 20);  // one of them is a RASL picture no decoder outputs
+  CHECK(count_shown(si) == 17);
+  check_display_order_consistent(si);
+  CHECK(count_diag(si, "SYN-H265-0102", fb::Severity::Error) == 0);
+}
+
+// WI-1.123b AT1 (#1066): RAP_B_Bossen_2 shows 80 pictures, not 83.
+TEST_CASE("h265_index_no_output_of_prior_pics: RAP_B_Bossen_2 shows 80 pictures", "[index][h265][fast][needs-corpus]") {
+  const Bytes index = index_h265(read_bytes(ovt::test::corpus_or_skip("jctvc_RAP_B_Bossen_2")));
+  const fb::StreamIndex& si = root_of(index);
+  CHECK(count_shown(si) == 80);
+  check_display_order_consistent(si);
+}
+
+// WI-1.123b AT2 (#1066): NoOutPrior_A_Qualcomm_1 (coded no_output_of_prior_pics_flag = 1) shows 40 pictures, not 43.
+TEST_CASE("h265_index_no_output_of_prior_pics: NoOutPrior_A_Qualcomm_1 shows 40 pictures",
+          "[index][h265][fast][needs-corpus]") {
+  const Bytes index = index_h265(read_bytes(ovt::test::corpus_or_skip("jctvc_NoOutPrior_A_Qualcomm_1")));
+  const fb::StreamIndex& si = root_of(index);
+  CHECK(count_shown(si) == 40);
+  check_display_order_consistent(si);
 }

@@ -54,11 +54,13 @@ jobs:
     # The owner's switch for when GitHub-hosted runners are unavailable (ci.yml header).
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    # A cold ccache needs about 40 minutes for the build plus 7 for the pack (PRs #590, #643, #653 hit 45).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
@@ -82,15 +84,58 @@ jobs:
       # built them, so that a later failure or timeout does not leave the next run (and every PR) cold again.
       # Harmless when the key already exists.
       - name: Save vcpkg binary cache
-        if: always() && steps.configure.outcome == 'success'
+        if: always() && steps.configure.outcome == 'success' && steps.setup.outputs.save-vcpkg == 'true'
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/vcpkg-archives
           key: vcpkg-${{ runner.os }}-x64-linux-ovt-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
 
+      # setup-ovt's ccache entry is saved only after a green job, so a main run that timed out left every pull request
+      # cold (0 hits in 3039 compiles). Keep a fuzz-only entry of our own: main saves it as soon as the build step ends,
+      # pull requests only restore the newest one through the prefix.
+      - name: ccache dir
+        id: ccachedir
+        run: |
+          echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+          # One entry per 3-hour UTC block (see setup-ovt's ccache day step); the cleanup job keeps only the newest.
+          now=$(date -u +%Y%m%d-%H)
+          echo "day=${now%-*}-b$(( 10#${now#*-} / 3 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
+          restore-keys: fuzz-ccache-
+
+      # The third_party ExternalProjects (tp_<dep>) build in their own step, so that the prefix cache below is saved only
+      # from a complete prefix. setup-ovt saves it only after a green job, and any change under third_party/ or
+      # plugins/*/patches/ makes it cold (about 22 minutes): a job that times out in the fuzz build would start cold on
+      # every rerun. Never saved from a half-built prefix (the key is exact and cannot be overwritten).
+      - name: Build third_party
+        id: tp
+        shell: bash
+        run: |
+          set -eo pipefail
+          mapfile -t eps < <(ninja -C "build/$PRESET" -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/$PRESET"; exit 1; }
+          cmake --build --preset "$PRESET" --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: >-
+          steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true' &&
+          (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/${{ env.PRESET }}
+          key: ${{ steps.setup.outputs.tp-key }}
+
       # Only the fuzz executables and their regression-replay twins: the unit tests are other jobs' work.
       - name: Build fuzz targets
+        id: build
         shell: bash
         run: |
           set -eo pipefail
@@ -101,6 +146,14 @@ jobs:
           fi
           echo "building ${#targets[@]} targets: ${targets[*]}"
           cmake --build --preset "$PRESET" --target "${targets[@]}"
+
+      - name: Save fuzz ccache
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
 
       - name: Replay regressions
         run: ctest --test-dir "build/$PRESET" -L fuzz-regress --output-on-failure
@@ -139,7 +192,10 @@ jobs:
           # still name functions. Line numbers come from re-running the uploaded reproducer on a local build.
           find fuzz-stage -type f \( -perm -u+x -o -name '*.so*' \) -print0 \
             | xargs -0 -n1 -P"$(nproc)" strip --strip-debug 2>/dev/null || true
-          tar -C fuzz-stage -cf - . | zstd -T0 -12 -q -o fuzz-binaries.tar.zst
+          # --long=31: the 62 fuzzers each link all of ovt_core_objects, and a 2 GB match window finds the repeats
+          # across them: 1.37 GB instead of 1.86 GB on PR #1242 (2026-12-22), for about 2 minutes more here. The pack is
+          # the largest entry in the 10 GB Actions cache while the shards run. The unpack must pass the same --long.
+          tar -C fuzz-stage -cf - . | zstd -T0 -12 --long=31 -q -o fuzz-binaries.tar.zst
           ls -l fuzz-binaries.tar.zst
 
       # Handed to the shards through the Actions cache, not an artifact: the repository is public and built binaries
@@ -156,9 +212,10 @@ jobs:
     name: fuzz-smoke-shard (${{ matrix.shard }})
     needs: fuzz-build
     runs-on: ubuntu-22.04
-    # Six targets of 60 s each per shard, plus the restore; the fallback build below fits in the same budget as the
-    # build job's.
-    timeout-minutes: 45
+    # About 15 targets of 61 s each per shard (16 minutes) plus the restore. The fallback build below needs the same
+    # budget as the build job's on top of that: from a cold ccache it took 28 minutes on PR #1171's rerun (2026-12-21),
+    # 46 minutes in all, so 45 cancelled the shard in its last targets.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -180,6 +237,21 @@ jobs:
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
+
+      # setup-ovt's own ccache entry for this preset is never saved (no job builds the whole fuzz tree green), so
+      # without this the fallback compiled everything cold. Restore the build job's fuzz-only entry, read-only.
+      - name: ccache dir (fallback build)
+        id: ccachedir
+        if: steps.bins.outputs.cache-hit != 'true'
+        run: echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache (fallback build)
+        if: steps.bins.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-
+          restore-keys: fuzz-ccache-
 
       - name: Clang 16 (fallback build)
         if: steps.bins.outputs.cache-hit != 'true'
@@ -207,7 +279,7 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          zstd -dc fuzz-binaries.tar.zst | tar -C "$GITHUB_WORKSPACE" -xf -
+          zstd -dc --long=31 fuzz-binaries.tar.zst | tar -C "$GITHUB_WORKSPACE" -xf -
           rm fuzz-binaries.tar.zst
           if [ -d runtime ]; then
             echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
@@ -263,7 +335,10 @@ jobs:
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             # pipefail (set above) keeps the fuzzer's exit status through tee.
-            "$bin" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
+            # WI-0.569b: the target's dictionary (chapter 14 §14.6), when it has one.
+            dict=()
+            [ -f "core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict" ] && dict=(-dict="core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict")
+            "$bin" "${dict[@]}" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
               -artifact_prefix=fuzz-artifacts/ "corpus_cache/$t" "core/tests/fuzz/corpus/$t" 2>&1 | tee "fuzz-artifacts/$t.log"
             echo "::endgroup::"
             # A fuzzer without coverage instrumentation runs but finds nothing: fail instead of passing blind.
@@ -297,31 +372,73 @@ jobs:
           path: fuzz-artifacts/
           if-no-files-found: warn
 
-  # Deletes the pack of this commit once the shards are done with it, and sweeps packs older than a day that no run
-  # cleaned up (a cancelled or superseded run never reaches this job). The pack is 100s of MB and the repository's
-  # Actions cache has a 10 GB cap shared by every branch; left to LRU eviction it pushes the ccache and vcpkg
-  # entries out. The only job in this workflow with `actions: write` (needed to delete caches); it checks out
-  # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail
-  # there and only warn; a shard that restores after the delete falls back to building the fuzzers itself.
+  # Deletes the pack of this commit once every shard has passed or the run was cancelled (superseded or closed; this job
+  # still runs then, as long as fuzz-build finished), and sweeps packs older than 12 hours that no run cleaned up.
+  # The pack (1.63 GB on 2026-12-24) is dropped as soon as every shard has restored it, not when the shards finish.
+  # Kept until the end, 3 to 5 packs were live at once on busy afternoons, on top of main's ~8 GB of caches under the
+  # repository's 10 GB cap: on 2026-12-24 the jobs saved 28 GB in 3.7 hours, 16 GB of it fuzz packs, and main's
+  # asan-ubsan ccache and prefix saved at 20:14Z were evicted by 21:36Z, so PR asan-ubsan and Linux builds timed out
+  # cold. This job starts with the shards and polls their steps: once each of the 4 shards has completed its "Restore
+  # fuzz binaries" step (or ended without it), nothing can be mid-restore, and the pack is deleted. If the jobs cannot be
+  # read, or the shards have not all restored within 20 minutes (queued), the pack stays and the 12-hour sweep below
+  # (in a later run) removes it. A shard rerun after the drop builds the fuzzers itself (the fallback in the shard job).
+  # The only job in this workflow with `actions: write` (needed to read the jobs and delete caches); it checks out
+  # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail there
+  # and only warn.
   fuzz-cache-cleanup:
-    needs: [fuzz-build, fuzz-smoke-shard]
+    needs: fuzz-build
     if: always() && needs.fuzz-build.result == 'success'
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # Through env, not expanded into the scripts: this job holds a write token.
+      REF: ${{ github.ref }}
+      PACK: fuzz-binaries-${{ github.sha }}
     steps:
-      - name: Delete this commit's fuzz binaries
+      - name: Delete this commit's fuzz binaries once every shard has restored them
+        env:
+          JOBS_URL: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+          SHARDS: 4 # fuzz-smoke-shard's matrix; any other count keeps the pack
         run: |
-          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=fuzz-binaries-${{ github.sha }}&ref=${{ github.ref }}" \
-            || echo "::warning::could not delete fuzz-binaries-${{ github.sha }} (read-only token or already evicted)"
+          deadline=$((SECONDS + 1200))
+          while :; do
+            # One line per shard job: "<restored or ended: 1|0> <name>".
+            if state=$(gh api "$JOBS_URL" --jq '.jobs[] | select(.name | startswith("fuzz-smoke-shard (")) |
+                "\(if .status == "completed" or ([.steps[]? | select(.name == "Restore fuzz binaries" and
+                .status == "completed")] | length > 0) then 1 else 0 end) \(.name)"'); then
+              total=$(printf '%s\n' "$state" | grep -c . || true)
+              done=$(printf '%s\n' "$state" | grep -c '^1 ' || true)
+              echo "$done of $total shard jobs past their restore"
+              if [ "$total" -eq "$SHARDS" ] && [ "$done" -eq "$SHARDS" ]; then
+                gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=$REF" \
+                  || echo "::warning::could not delete $PACK (read-only token or already evicted)"
+                exit 0
+              fi
+            else
+              echo "::warning::cannot read this run's jobs; keeping $PACK for the 12-hour sweep"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::$done of $total shards restored within 20 minutes; keeping $PACK for the 12-hour sweep"
+              exit 0
+            fi
+            sleep 20
+          done
+
+      # A cancelled run (a newer push superseded it, or the PR closed) cancels its shards too, so none is mid-restore.
+      - name: Delete this commit's fuzz binaries (run cancelled)
+        if: cancelled()
+        run: |
+          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=$REF" \
+            || echo "::warning::could not delete $PACK (read-only token or already evicted)"
 
       - name: Delete stale fuzz binaries
         run: |
-          cutoff=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          cutoff=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           gh api --paginate "repos/$GH_REPO/actions/caches?key=fuzz-binaries-&per_page=100" \
             --jq ".actions_caches[] | select(.created_at < \"$cutoff\") | .id" > stale.txt \
             || { echo "::warning::could not list caches"; exit 0; }
@@ -329,6 +446,40 @@ jobs:
           while read -r id; do
             gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
           done < stale.txt
+
+      # At most one entry per 3-hour block under the 10 GB cap: keep only the newest fuzz-ccache entry (the one pull requests restore).
+      - name: Delete older fuzz ccache entries
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/caches?key=fuzz-ccache-&per_page=100" \
+            --jq ".actions_caches[] | [.created_at, .id] | @tsv" | sort -r | tail -n +2 | cut -f2 > old-ccache.txt \
+            || { echo "::warning::could not list caches"; exit 0; }
+          echo "$(wc -l < old-ccache.txt) older fuzz-ccache caches"
+          while read -r id; do
+            gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
+          done < old-ccache.txt
+
+      # setup-ovt saves at most one `ccache-ccache-<os>-<preset>-<YYYYMMDD>-b<block>-` entry per 3 hours (ccache-action adds
+      # the outer "ccache-" and the trailing "-"). Keep the newest entry of each preset and ref, the one a restore picks,
+      # and delete the older ones once the newest has existed for 30 minutes: a restore picks the newest entry, so only a
+      # restore that started before the newest was saved can be on an older one, and none runs that long. A key that
+      # does not end in the date (and block) is never deleted.
+      - name: Delete older ccache entries of each preset
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/caches?key=ccache-ccache-&per_page=100" \
+            --jq '.actions_caches[] | [.created_at, .id, .key, .ref] | @tsv' > ccache-all.txt \
+            || { echo "::warning::could not list caches"; exit 0; }
+          sort -r ccache-all.txt | awk -F'\t' -v now="$(date -u +%s)" '
+            function epoch(t,  c) { c = "date -u -d " t " +%s"; c | getline e; close(c); return e }
+            { group = $3
+              if (!sub(/-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9](-b[0-7])?-$/, "", group)) next
+              group = group "\t" $4
+              if (!(group in newest)) { newest[group] = epoch($1); next }
+              if (now - newest[group] >= 1800) print $2 "\t" $3 }' > old-preset-ccache.txt
+          echo "$(wc -l < ccache-all.txt) ccache entries, $(wc -l < old-preset-ccache.txt) older ones to delete"
+          while IFS=$'\t' read -r id key; do
+            echo "deleting $key"
+            gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
+          done < old-preset-ccache.txt
 
   # The stable name for the required-check list (chapter 13 §13.7.3): one result for the build and the whole matrix.
   # A failed fuzz-build skips the shards, so its own result is checked too.

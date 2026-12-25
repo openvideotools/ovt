@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -146,8 +148,10 @@ void feed_sample(std::span<const uint8_t> sample, uint64_t file_base, int64_t sa
     diag(SourceDiagnostic{d.severity, d.code,
                           fmt::format("sample {} (file offset {}): {}", sample_index, file_base, d.message)});
   }
-  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own.
-  if (first && config.out_of_band_parameter_sets && !config.parameter_sets.empty() &&
+  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own. An avc3 / hev1
+  // entry may carry them in-band, in the record or in both (14496-15): FFmpeg writes hev1 with the sets only in hvcC.
+  // Fed for those entries too when the first sample carries none (#1195, #1190).
+  if (first && config.codec != fb::Codec::AV1 && !config.parameter_sets.empty() &&
       !carries_parameter_sets(config.codec, sample, split.units)) {
     feed_parameter_sets(config, sample_index, timing, unit);
   }
@@ -175,6 +179,17 @@ class SampleTableSource final : public UnitSource {
 
   [[nodiscard]] fb::Codec codec() const noexcept override { return config_.codec; }
   [[nodiscard]] int track_index() const noexcept override { return track_; }
+
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    demux::StreamInfo stream;
+    stream.codec = config_.codec;
+    const std::vector<uint8_t> info = container_->reader->track_info(track_);
+    if (info.empty()) {
+      return {};
+    }
+    const std::unique_ptr<fb::TrackInfoT> track(flatbuffers::GetRoot<fb::TrackInfo>(info.data())->UnPack());
+    return demux::resolve_codec_private(stream, track.get());
+  }
 
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{
@@ -339,6 +354,26 @@ std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, 
   return from + static_cast<uint64_t>(it - h.bytes.begin());
 }
 
+// Matroska header stripping (ContentCompAlgo 3) leaves a fixed prefix of every frame out of the file, and
+// libavformat puts it back into the packet, so the packet is not found as a whole. When the rest of the packet is
+// found and the stripped bytes lie inside the first unit's length field, every unit's bytes are in the file: the
+// packet is located at the found offset minus the prefix (the first unit's prefix_span is then partly outside the
+// file's bytes). Chapter 7 WI-1.131 step 3 (#992 item 3); stripping deeper than the length field stays unlocated.
+std::optional<uint64_t> locate_stripped(const io::RandomAccessFile& file, uint64_t from,
+                                        std::span<const uint8_t> packet, const SampleEntryConfig& config) {
+  constexpr size_t kMinMatch = 16;  // the part found must be long enough not to match by chance
+  if (config.framing != demux::Framing::LengthPrefixed) {
+    return std::nullopt;
+  }
+  for (size_t k = 1; k <= config.nal_length_size && k + kMinMatch <= packet.size(); ++k) {
+    const std::optional<uint64_t> at = locate(file, from, kPacketSearchWindow, packet.subspan(k));
+    if (at.has_value() && *at >= k) {
+      return *at - k;
+    }
+  }
+  return std::nullopt;
+}
+
 // The timing of a packet in its stream's time base; false when it has none.
 bool packet_timing(const demux::Packet& p, AVRational time_base, SampleTiming& out) {
   const int64_t dts = p.dts != AV_NOPTS_VALUE ? p.dts : p.pts;
@@ -350,13 +385,112 @@ bool packet_timing(const demux::Packet& p, AVRational time_base, SampleTiming& o
   return true;
 }
 
+class FileSpanCursor final : public UnitCursor {
+ public:
+  FileSpanCursor(const fb::StreamIndex& index, const io::RandomAccessFile& file) : index_(&index), file_(&file) {}
+
+  bool next(std::vector<uint8_t>* bytes) override {
+    const auto* units = index_->units();
+    if (units == nullptr || next_ >= units->size()) {
+      return false;
+    }
+    const auto* span = units->Get(next_++)->file_span();
+    bytes->resize(span != nullptr ? span->length() : 0U);
+    if (!bytes->empty()) {
+      bytes->resize(file_->read(span->offset(), bytes->size(), bytes->data()));
+    }
+    return true;
+  }
+
+ private:
+  const fb::StreamIndex* index_;
+  const io::RandomAccessFile* file_;
+  flatbuffers::uoffset_t next_ = 0;
+};
+
+// The pull-style twin of PacketSource::run(): the same packet walk and feed_sample() split, one unit per next().
+class PacketCursor final : public UnitCursor {
+ public:
+  PacketCursor(std::unique_ptr<demux::Demuxer> demuxer, int stream, SampleEntryConfig config)
+      : demuxer_(std::move(demuxer)), stream_(stream), config_(std::move(config)) {
+    demuxer_->select_streams(std::span<const int>(&stream_, 1));
+  }
+
+  bool next(std::vector<uint8_t>* bytes) override {
+    while (queue_.empty()) {
+      if (ended_) {
+        return false;
+      }
+      auto r = demuxer_->read_packet();
+      if (!r) {
+        if (r.status() == OVT_E_IO) {
+          throw io::IoError(OVT_E_IO, 0, r.message());
+        }
+        ended_ = true;  // libavformat stopped: run() reports it as CNT-0001, the index ends here too
+        return false;
+      }
+      const std::optional<demux::Packet>& got = r.value();
+      if (!got.has_value()) {
+        ended_ = true;
+        return false;
+      }
+      const demux::Packet& p = *got;
+      if (p.avstream_index != stream_ || p.data.empty()) {
+        continue;
+      }
+      const int64_t sample = p.sample_index >= 0 ? p.sample_index : ordinal_;
+      const uint64_t base = p.file_pos >= 0 ? static_cast<uint64_t>(p.file_pos) : 0;
+      feed_sample(
+          p.data, base, sample, nullptr, config_, ordinal_ == 0, scratch_,
+          [this](const syntax::ScannedUnit& u, const SampleTiming*) {
+            queue_.emplace_back(u.bytes.begin(), u.bytes.end());
+          },
+          [](const SourceDiagnostic&) {});
+      ++ordinal_;
+    }
+    *bytes = std::move(queue_.front());
+    queue_.pop_front();
+    return true;
+  }
+
+ private:
+  std::unique_ptr<demux::Demuxer> demuxer_;
+  int stream_;
+  SampleEntryConfig config_;
+  std::deque<std::vector<uint8_t>> queue_;
+  std::vector<uint8_t> scratch_;
+  int64_t ordinal_ = 0;
+  bool ended_ = false;
+};
+
 class PacketSource final : public UnitSource {
  public:
   PacketSource(ovt_Container& c, int stream, fb::Codec codec, std::string demuxer_name)
       : container_(&c), stream_(stream), codec_(codec), demuxer_name_(std::move(demuxer_name)) {}
 
+  [[nodiscard]] bool units_at_file_span() const noexcept override { return !unlocated_.load(); }
+
+  [[nodiscard]] std::unique_ptr<UnitCursor> cursor() const override {
+    auto opened = open_demuxer(*container_);
+    if (!opened) {
+      throw io::IoError(opened.status(), 0, opened.message());
+    }
+    const demux::StreamInfo& info = opened.value()->streams().at(static_cast<size_t>(stream_));
+    SampleEntryConfig config = config_of(info, *container_->file->file);
+    return std::make_unique<PacketCursor>(std::move(opened).value(), stream_, std::move(config));
+  }
+
   [[nodiscard]] fb::Codec codec() const noexcept override { return codec_; }
   [[nodiscard]] int track_index() const noexcept override { return stream_; }
+
+  // SPEC-ASSUMPTION(#1358): libavformat's extradata of the stream, the bytes a Matroska CodecPrivate holds.
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    auto opened = open_demuxer(*container_);
+    if (!opened) {
+      throw io::IoError(opened.status(), 0, opened.message());
+    }
+    return demux::resolve_codec_private(opened.value()->streams().at(static_cast<size_t>(stream_)), nullptr);
+  }
 
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
@@ -391,8 +525,14 @@ class PacketSource final : public UnitSource {
       if (p.avstream_index != stream_ || p.data.empty()) {
         continue;
       }
-      const std::optional<uint64_t> at =
-          p.file_pos >= 0 ? locate(file, static_cast<uint64_t>(p.file_pos), kPacketSearchWindow, p.data) : std::nullopt;
+      std::optional<uint64_t> at;
+      if (p.file_pos >= 0) {
+        const auto pos = static_cast<uint64_t>(p.file_pos);
+        at = locate(file, pos, kPacketSearchWindow, p.data);
+        if (!at.has_value()) {
+          at = locate_stripped(file, pos, p.data, config);
+        }
+      }
       if (!at.has_value()) {
         ++unlocated;
       }
@@ -403,9 +543,11 @@ class PacketSource final : public UnitSource {
       feed_sample(p.data, base, sample, timing_or_null(timing, timed), config, ordinal == 0, scratch, unit, diag);
       ++ordinal;
     }
+    unlocated_.store(unlocated > 0);
     if (unlocated > 0) {
       // Spec (#953): §8.7 has no code for a packet whose bytes are not contiguous in the file (Matroska
-      // lacing or header stripping, MPEG-TS PES payloads); its units keep the packet position as file_span.offset.
+      // lacing or header stripping beyond the first length field, MPEG-TS PES payloads); its units keep the packet
+      // position as file_span.offset.
       diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
                             fmt::format("{} of {} packets are not stored contiguously in the file: their units' "
                                         "file_span starts at the packet position, not at the unit bytes",
@@ -444,6 +586,7 @@ class PacketSource final : public UnitSource {
   int stream_;
   fb::Codec codec_;
   std::string demuxer_name_;
+  mutable std::atomic<bool> unlocated_{false};  // set by run(): some packets were not found in the file
 };
 
 // Spec (#953): Role B tracks are libavformat stream indices (no TrackInfo before WI-4.215); a packet's
@@ -477,6 +620,10 @@ ovt::Result<std::unique_ptr<UnitSource>> open_packets(ovt_Container& c, int trac
 }
 
 }  // namespace
+
+std::unique_ptr<UnitCursor> file_span_cursor(const fb::StreamIndex& index, const io::RandomAccessFile& file) {
+  return std::make_unique<FileSpanCursor>(index, file);
+}
 
 std::optional<SampleEntryConfig> parse_sample_entry_config(fb::Codec codec, std::string_view sample_entry,
                                                            std::span<const uint8_t> payload, uint64_t payload_offset) {

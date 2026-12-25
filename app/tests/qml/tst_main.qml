@@ -60,12 +60,45 @@ TestCase {
         verify(window.menuBar.actions.enabledIds.indexOf("view.plane.y") >= 0)
     }
 
-    // Features that do not exist yet are visible but disabled; Quit and the themes work.
+    // #1565: every dock panel is either registered with the shell or named as not built yet, never both, so a built
+    // panel can't sit on the placeholder unnoticed; and the Reference Graph slot holds the real panel.
+    function test_everyDockPanelIsRegisteredOrNamedNotBuilt() {
+        const window = createMain()
+        const shell = findChild(window, "appShell")
+        verify(shell !== null)
+        const panels = DockModel.allPanels()
+        verify(panels.length > 0)
+        for (const id of panels) {
+            const registered = shell.panelComponents[id] !== undefined
+            const notBuilt = shell.panelsNotBuilt[id] !== undefined
+            verify(registered !== notBuilt, id + (registered ? " is registered and also named not built"
+                                                             : " is neither registered nor named not built"))
+        }
+        // A panel named not built must really be missing from the module: its file does not load. The built
+        // RefGraphPanel.qml loads from the same place, so a wrong path cannot pass for a missing panel.
+        const moduleDir = "qrc:/qt/qml/OvtStudio/"
+        compare(Qt.createComponent(moduleDir + "RefGraphPanel.qml").status, Component.Ready)
+        for (const id of Object.keys(shell.panelsNotBuilt)) {
+            verify(panels.indexOf(id) >= 0, id + " is named not built but is no dock panel")
+            const file = shell.panelsNotBuilt[id]
+            verify(Qt.createComponent(moduleDir + file).status !== Component.Ready,
+                   id + " is named not built, but " + file + " is in the module: register it")
+        }
+        const refGraph = shell.dockWorkspace.panelItem("ref_graph")
+        compare(refGraph.objectName, "refGraphPanel")
+        verify(refGraph.index === StreamSessions.activeIndex)
+    }
+
+    // Features that do not exist yet are visible but disabled; Open, Quit and the themes work.
     function test_disabledActions() {
         const window = createMain()
         const file = window.menuBar.menuAt(0)
         compare(file.itemAt(0).text, "Open…")
-        verify(!file.itemAt(0).enabled)
+        verify(file.itemAt(0).enabled)  // File ▸ Open… works since WI-1.454c
+        for (let i = 0; i < file.count; ++i) {
+            if (file.itemAt(i).text === "Close File")
+                verify(!file.itemAt(i).enabled)  // WI-1.454d
+        }
         compare(file.itemAt(file.count - 1).text, "Quit")
         verify(file.itemAt(file.count - 1).enabled)
     }
@@ -95,13 +128,20 @@ TestCase {
         verify(!theme.itemAt(2).checked)
     }
 
-    // The §11.2.3 items without a feature yet are present and disabled.
-    function test_missingItemsPresent() {
+    // The overlay modes F1-F12 (WI-2.481) are in the menu; one the plugin cannot serve is present and disabled.
+    function test_overlayModesMenu() {
         const window = createMain()
         const overlays = window.menuBar.menuAt(3)
         compare(overlays.itemAt(0).subMenu.title, "Modes")
         compare(overlays.itemAt(0).subMenu.count, 12)
-        verify(!overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        verify(overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        OverlayModes.setUnavailableModes(1 << 1)
+        verify(!window.menuBar.actions.isEnabled("overlays.mode.f2"))
+        verify(window.menuBar.actions.isEnabled("overlays.mode.f1"))
+        OverlayModes.setUnavailableModes(0)
+        window.menuBar.actions.trigger("overlays.mode.f5")
+        compare(OverlayModes.mode, 5)
+        OverlayModes.mode = 1
     }
 
     // WI-1.463: View ▸ HDR output (Ctrl+H) and the toolbar toggle request NATIVE mode only on an HDR-capable display;

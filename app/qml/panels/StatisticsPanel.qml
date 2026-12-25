@@ -3,7 +3,7 @@
 //
 // Statistics panel (chapter 11 §11.3.12, WI-2.485): distributions of block sizes, prediction kinds, modes, QP, transform
 // sizes and types, reference usage, partitions and motion vectors over a frame, the Selection rectangle or a range of
-// frames, as the table of class, count and shares (the Qt Graphs 2D charts are WI-2.485b). All numbers
+// frames, as a chart (Qt Graphs 2D, StatisticsCharts.qml, where the module exists) and the table beside it. All numbers
 // come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the core's YUView exporter.
 // Frames without an analysis are analysed first, one job at a time, and the table follows each arrival.
 
@@ -19,6 +19,8 @@ Item {
     // Set by the dock workspace when it creates the panel item (it passes {"panelId": id}).
     property string panelId: "statistics"
     property alias model: stats
+    readonly property bool histogram: stats.chart === StatisticsModel.QpHistogram
+                                      || stats.chart === StatisticsModel.MvMagnitude
 
     objectName: "statisticsPanel"
     implicitWidth: 520
@@ -33,6 +35,14 @@ Item {
         store: AnalysisHost.store
         frame: Selection.frameDecodeIndex
         selectionRect: Selection.selectionRect
+        Component.onCompleted: {
+            bindSessions(StreamSessions)
+            ExportActions.statistics = stats  // File ▸ Export ▸ Statistics CSV writes this scope (WI-2.488)
+        }
+        Component.onDestruction: {
+            if (ExportActions.statistics === stats)
+                ExportActions.statistics = null
+        }
     }
 
     function statusText() {
@@ -64,13 +74,15 @@ Item {
             ComboBox {
                 id: scopeBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "scopeBox"
                 model: [qsTr("Frame"), qsTr("Selection"), qsTr("Range")]
                 currentIndex: stats.scope
                 Accessible.name: "Scope"
                 onActivated: stats.scope = currentIndex
             }
-            SpinBox {
+            OvtSpinBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeFirstBox"
                 visible: stats.scope === StatisticsModel.Range
                 from: 0
@@ -80,7 +92,8 @@ Item {
                 Accessible.name: "First frame of the range"
                 onValueModified: stats.rangeFirst = value
             }
-            SpinBox {
+            OvtSpinBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeLastBox"
                 visible: stats.scope === StatisticsModel.Range
                 from: 0
@@ -93,6 +106,7 @@ Item {
             ComboBox {
                 id: chartBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartBox"
                 model: [qsTr("Block size"), qsTr("Pred kind"), qsTr("Intra mode Y"), qsTr("Intra mode C"),
                         qsTr("QP histogram"), qsTr("TX size"), qsTr("TX type"), qsTr("Ref index usage"),
@@ -104,13 +118,25 @@ Item {
             ComboBox {
                 id: normBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "normBox"
                 model: [qsTr("Count"), qsTr("Area (cells)"), qsTr("Bits")]
                 currentIndex: stats.normalisation
                 Accessible.name: "Normalisation"
                 onActivated: stats.normalisation = currentIndex
             }
+            ComboBox {
+                id: kindBox
+
+                implicitHeight: OvtStyle.hitHeight(this)
+                objectName: "chartKindBox"
+                model: [qsTr("Bar"), qsTr("Pie")]
+                enabled: !panel.histogram && stats.chart !== StatisticsModel.MvScatter
+                Accessible.name: "Chart type"
+            }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "analyseButton"
                 text: qsTr("Analyse")
                 enabled: AnalysisHost.store !== null && !stats.analysing
@@ -118,6 +144,8 @@ Item {
                 onClicked: stats.analyseScope()
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "exportCsvButton"
                 text: qsTr("Export CSV")
                 enabled: stats.framesAnalysed > 0
@@ -136,6 +164,7 @@ Item {
             TextField {
                 id: path
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "exportPathField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("YUView statistics CSV file")
@@ -147,6 +176,8 @@ Item {
             Button {
                 id: go
 
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "exportGo"
                 text: qsTr("Save")
                 onClicked: result.text = stats.exportCsv(path.text) ? qsTr("Saved.") : qsTr("Nothing to export.")
@@ -165,6 +196,21 @@ Item {
             text: panel.statusText()
             color: OvtStyle.textMuted
             elide: Text.ElideRight
+        }
+
+        Loader {
+            id: charts
+
+            objectName: "chartsLoader"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 200
+            active: stats.graphsAvailable && stats.available
+            visible: active
+            source: "StatisticsCharts.qml"
+            onLoaded: {
+                item.model = stats
+                item.pie = Qt.binding(() => kindBox.currentIndex === 1)
+            }
         }
 
         Label {

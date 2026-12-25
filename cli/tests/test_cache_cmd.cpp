@@ -11,10 +11,13 @@
 
 #include <fmt/format.h>
 
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -247,11 +250,83 @@ TEST_CASE("cache formats per subcommand", "[fast][cli][cache]") {
   CHECK(invoke({"cache"}, d.path).code == 2);
 }
 
-TEST_CASE("cache import without the record codecs exits 4", "[fast][cli][cache]") {
+// The source hash the golden tiny16_hevc blob ids name (V-023 checks the record against it).
+constexpr const char* kGoldenHash = "6f1d2c3b4a5968778695a4b3c2d1e0f0123456789abcdef0123456789abcdef0";
+
+std::array<std::uint8_t, 32> hash_bytes(const std::string& hex) {
+  std::array<std::uint8_t, 32> h{};
+  for (std::size_t i = 0; i < h.size(); ++i) {
+    h[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+  }
+  return h;
+}
+
+std::string read_text(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+// The `ovt analyze -f json` envelope around a record's JSON text.
+std::string envelope_around(const std::string& record_json, const std::string& hash) {
+  return R"({"schema_version":1,"command":"analyze","input":{"path":"tiny16.hevc","size_bytes":1,"source_hash":")" +
+         hash + R"("},"result":[)" + record_json + R"(],"diagnostics":[],"status":"OK"})";
+}
+
+TEST_CASE("cache import round-trips tiny16_hevc through the C API, byte-identical (AT3)", "[fast][cli][cache]") {
   const TempDir d;
-  std::ofstream(d.path / "a.json") << "{}";
-  const Result r = invoke({"cache", "import", (d.path / "a.json").string()}, d.path);
-  CHECK(r.code == 4);
+  const fs::path golden = fs::path(OVT_CLI_TEST_CORE_GOLDEN_DIR);
+  const std::string json = read_text(golden / "tiny16_hevc.json");
+  const std::string fa = read_text(golden / "tiny16_hevc.fa");
+  REQUIRE(!json.empty());
+  REQUIRE(!fa.empty());
+  const fs::path in = d.path / "tiny16_hevc.json";
+  std::ofstream(in) << envelope_around(json, kGoldenHash);
+
+  const Result r = invoke({"cache", "import", in.string(), "--json"}, d.path / "cache");  // real C API codecs
+  REQUIRE(r.code == 0);
+  const auto j = nlohmann::json::parse(r.out);
+  CHECK(j["result"]["entries"][0]["kind"] == "analysis");
+  CHECK(j["diagnostics"].empty());
+
+  REQUIRE(ovt_cache_set_dir((d.path / "cache").c_str()) == OVT_OK);
+  ovt_Cache* c = nullptr;
+  REQUIRE(ovt_cache_open(nullptr, nullptr, &c) == OVT_OK);
+  const auto h = hash_bytes(kGoldenHash);
+  ovt_CacheEntry* e = nullptr;
+  REQUIRE(ovt_cache_entry(c, h.data(), &e) == OVT_OK);
+  ovt_Buffer b{};
+  REQUIRE(ovt_cache_get_frame(e, 0, &b) == OVT_OK);
+  const std::span<const std::uint8_t> got(b.data, b.size);
+  CHECK(std::string(got.begin(), got.end()) == fa);
+  ovt_buffer_free(&b);
+  ovt_cache_entry_release(e);
+  ovt_cache_close(c);
+}
+
+TEST_CASE("cache import takes a binary .fa and a StreamIndex JSON through the C API", "[fast][cli][cache]") {
+  const TempDir d;
+  const fs::path golden = fs::path(OVT_CLI_TEST_CORE_GOLDEN_DIR);
+  const fs::path cache = d.path / "cache";
+  // A bare .fa names its entry through its PlaneRef blob ids (#673) ...
+  const Result fa = invoke({"cache", "import", (golden / "tiny16_hevc.fa").string(), "--json"}, cache);
+  REQUIRE(fa.code == 0);
+  CHECK(nlohmann::json::parse(fa.out)["result"]["entries"][0]["key"] == kGoldenHash);
+  // ... and the StreamIndex JSON export carries its own source_hash.
+  const Result idx = invoke({"cache", "import", (golden / "tiny16_hevc.index.json").string(), "--json"}, cache);
+  REQUIRE(idx.code == 0);
+  CHECK(nlohmann::json::parse(idx.out)["result"]["entries"][0]["kind"] == "index");
+}
+
+TEST_CASE("cache import rejects a record the real validator refuses (exit 5, nothing written)", "[fast][cli][cache]") {
+  const TempDir d;
+  const fs::path in = d.path / "bad.json";
+  // schema_version 2 breaks V-001 (a valid-looking but unsupported record).
+  std::ofstream(in) << envelope_around(R"({"schema_version":2,"frame":{"id":{"decode_index":0}}})",
+                                       hash_hex(kHashByte));
+  const Result r = invoke({"cache", "import", in.string(), "--json"}, d.path / "cache");
+  CHECK(r.code == 5);
+  CHECK(!nlohmann::json::parse(r.out)["diagnostics"].empty());
+  CHECK(nlohmann::json::parse(invoke({"cache", "stats", "--json"}, d.path / "cache").out)["result"]["entries"].empty());
 }
 
 TEST_CASE("cache import writes a validated FrameAnalysis (AT3 shape)", "[fast][cli][cache]") {

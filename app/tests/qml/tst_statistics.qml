@@ -36,6 +36,7 @@ TestCase {
         compare(panel.model.framesInScope, 0)
         compare(findChild(panel, "statusLabel").text, "No analysis session: open a file to see statistics.")
         compare(findChild(panel, "statsTable").count, 0)
+        compare(findChild(panel, "chartsLoader").active, false)
         compare(findChild(panel, "analyseButton").enabled, false)
         compare(findChild(panel, "exportCsvButton").enabled, false)
     }
@@ -58,6 +59,8 @@ TestCase {
         chartBox.currentIndex = StatisticsModel.QpHistogram
         chartBox.activated(StatisticsModel.QpHistogram)
         compare(model.chart, StatisticsModel.QpHistogram)
+        // Histograms are bars only.
+        compare(findChild(panel, "chartKindBox").enabled, false)
 
         const normBox = findChild(panel, "normBox")
         normBox.currentIndex = 2

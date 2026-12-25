@@ -112,6 +112,36 @@ TestCase {
         verify(!findChild(again, "privacyBanner").visible)
     }
 
+    // The banner column sits above the dock workspace in one ColumnLayout: it must take only the height of the
+    // banners it shows, so the workspace fills the rest (regression: dismissing the banner squeezed the workspace).
+    function verifyWorkspaceFills(window) {
+        const banners = findChild(window, "firstRunBanners")
+        const workspace = findChild(window, "dockWorkspace")
+        verify(banners !== null && workspace !== null)
+        const column = banners.parent
+        tryVerify(function () { return column.height > 200 && workspace.height > 0 })
+        // A hidden banner column is skipped by the layout (it keeps its last height but takes no room).
+        tryCompare(workspace, "height", column.height - (banners.visible ? banners.height : 0))
+        verify(workspace.height > column.height * 0.8)
+    }
+
+    function test_dockWorkspaceFillsHeightAroundBanner() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(findChild(window, "privacyBanner").visible)
+        verifyWorkspaceFills(window)
+        findChild(window, "privacyBannerDismiss").clicked()
+        verify(!findChild(window, "privacyBanner").visible)
+        // Right after dismissal, without waiting for another relayout: no gap is left.
+        verifyWorkspaceFills(window)
+        verify(!findChild(window, "firstRunBanners").visible)
+        compare(findChild(window, "dockWorkspace").height, findChild(window, "firstRunBanners").parent.height)
+        // A later launch with the flag already set.
+        const again = createTemporaryObject(mainComponent, null)
+        verifyWorkspaceFills(again)
+        verify(!findChild(again, "firstRunBanners").visible)
+        compare(findChild(again, "dockWorkspace").height, findChild(again, "firstRunBanners").parent.height)
+    }
+
     function test_welcomeGoesAwayWhenAFileOpens() {
         const window = createTemporaryObject(mainComponent, null)
         verifyShown(window, "welcomePage")
@@ -160,5 +190,16 @@ TestCase {
         compare(state.textFor("syntax"), "Select a unit in the Unit list or a frame.")
         compare(state.textFor("bookmarks"), "Press B to bookmark the current frame.")
         compare(state.textFor("display_caps"), "")
+    }
+
+    function test_unbuiltContainerSlotIsNotClaimedElementary() {
+        const state = createTemporaryObject(emptyComponent, testCase)
+        // The real Container panel (WI-1.460) owns the "no container" sentence; the placeholder must not say it of an MP4.
+        compare(state.textFor("container"), "This file has no container (elementary stream).")
+        compare(state.placeholderTextFor("container", "Container"), "Container (not available yet)")
+        // #1565: no unbuilt slot borrows a panel's §11.8 sentence ("Index in progress…" stayed up for ever).
+        compare(state.placeholderTextFor("ref_graph", "Reference Graph"), "Reference Graph (not available yet)")
+        compare(state.placeholderTextFor("stream_info", "Stream Info"), "Stream Info (not available yet)")
+        compare(state.placeholderTextFor("display_caps", "Display Capabilities"), "Display Capabilities (not available yet)")
     }
 }

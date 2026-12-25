@@ -14,6 +14,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -269,6 +270,29 @@ TEST_CASE("container stream: hvc1 and av01 MP4s equal their twins (acceptance te
   check_units(a, fixture("av1.mp4"));
 }
 
+// #1190: FFmpeg writes HEVC as hev1 with the sets only in hvcC (libx265's global header). The record's units come
+// before sample 0 as for hvc1 (#1195): without them no slice header of the stream can be parsed.
+TEST_CASE("container stream: an hev1 MP4 with its parameter sets only in hvcC feeds them before sample 0",
+          "[index][container][fast]") {
+  const Indexed x(fixture("hevc_hev1.mp4"), -1);
+  REQUIRE(x.open_status == OVT_OK);
+  check_units(x, fixture("hevc_hev1.mp4"));
+  const auto& units = *x.si().units();
+  REQUIRE(units.size() > 4);
+  for (flatbuffers::uoffset_t i = 0; i < 4; ++i) {  // VPS, SPS, PPS, prefix SEI: the hvcC arrays in record order
+    INFO("unit " << i);
+    CHECK(units.Get(i)->type() == std::array<int, 4>{32, 33, 34, 39}[i]);
+    CHECK(units.Get(i)->sample_index() == 0);
+    CHECK(units.Get(i)->prefix_span()->length() == 2);
+  }
+  CHECK(units.size() == nal_count_sum(fixture("hevc_hev1.mp4"), 0, 4) + 4);
+  REQUIRE(x.si().parameter_sets() != nullptr);
+  CHECK(x.si().parameter_sets()->size() == 3);
+  REQUIRE(x.si().frames() != nullptr);
+  CHECK(x.si().frames()->size() == 12);
+  CHECK(x.si().frames()->Get(0)->is_rap());
+}
+
 TEST_CASE("container stream: a fragmented MP4 walks the fragment samples like the moov ones",
           "[index][container][fast]") {
   check_twins(fixture("h264_frag.mp4"), fixture("h264.264"), fb::Codec::H264);
@@ -346,7 +370,8 @@ TEST_CASE("container stream: a NAL length that overruns its sample is CNT-9001",
   const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(table.data());
   const auto last = static_cast<flatbuffers::uoffset_t>(t.count() - 1);
   bytes.at(t.offset()->Get(last)) = 0x7F;  // the first length prefix of the last sample
-  const auto broken = std::filesystem::temp_directory_path() / "ovt_wi1131_overrun.mp4";
+  const auto broken =
+      std::filesystem::temp_directory_path() / ("ovt_wi1131_overrun_" + std::to_string(::getpid()) + ".mp4");
   {
     std::ofstream o(broken, std::ios::binary | std::ios::trunc);
     o.write(reinterpret_cast<const char*>(bytes.data()),
@@ -375,10 +400,26 @@ TEST_CASE("container stream: Matroska goes through libavformat and equals its tw
 TEST_CASE("container stream: a Matroska H.264 corpus entry equals its Annex B twin (acceptance test 3)",
           "[index][container][fast][needs-corpus]") {
   const auto mkv = ovt::test::corpus_or_skip("mkv_test5");
-  const auto twin = annexb_twin(mkv, std::filesystem::temp_directory_path() / "ovt_wi1131_mkv_test5.264");
+  const auto twin = annexb_twin(
+      mkv, std::filesystem::temp_directory_path() / ("ovt_wi1131_mkv_test5_" + std::to_string(::getpid()) + ".264"));
   check_twins(mkv, twin, fb::Codec::H264);
   const Indexed x(mkv, -1);
   CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
+  std::filesystem::remove(twin);
+}
+
+TEST_CASE("container stream: a header-stripped Matroska corpus entry equals its Annex B twin (WI-1.126c, #992)",
+          "[index][container][fast][needs-corpus]") {
+  // test3.mkv strips the top two bytes of every frame's 4-byte NAL length (ContentCompSettings 00 00): the units
+  // are located after the stripped prefix and read back their own bytes.
+  const auto mkv = ovt::test::corpus_or_skip("mkv_test3");
+  const auto twin = annexb_twin(
+      mkv, std::filesystem::temp_directory_path() / ("ovt_wi1126c_mkv_test3_" + std::to_string(::getpid()) + ".264"));
+  check_twins(mkv, twin, fb::Codec::H264);
+  const Indexed x(mkv, -1);
+  CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
+  CHECK_FALSE(has_diag(x.si(), "CNT-0001", "not stored contiguously"));
+  check_units(x, mkv);
   std::filesystem::remove(twin);
 }
 

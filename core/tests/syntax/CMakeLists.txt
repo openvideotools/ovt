@@ -29,6 +29,14 @@ target_compile_definitions(ovt_tests_syntax_trace
 ovt_set_license(ovt_tests_syntax_trace "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_syntax_trace)
 
+# WI-1.572 part d, acceptance test 2: a half-truncated SPS / sequence header through the C API.
+add_executable(ovt_tests_syntax_corrupt test_syntax_corrupt.cpp)
+target_link_libraries(ovt_tests_syntax_corrupt PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_syntax_corrupt
+                           PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+ovt_set_license(ovt_tests_syntax_corrupt "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_syntax_corrupt)
+
 add_subdirectory(av1)
 # H.265 parameter-set parsers (WI-1.112).
 add_subdirectory(h265)

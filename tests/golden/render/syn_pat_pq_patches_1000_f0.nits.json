@@ -1,0 +1,17 @@
+{
+ "frames": [
+  {
+   "fall_nits": 2553.919582,
+   "i": 0,
+   "max_cll_nits": 10000.0
+  }
+ ],
+ "pooled": {
+  "fall_nits": {
+   "max": 2553.919582
+  },
+  "max_cll_nits": {
+   "max": 10000.0
+  }
+ }
+}

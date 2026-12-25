@@ -15,9 +15,11 @@
 
 #include <libplacebo/gpu.h>
 
+#include "overlay/pass_dialect.h"
+
 namespace ovt::render::detail {
 
-// Push constants of the cell passes (GLSL std430 block `pc`; the order and offsets are those of the prelude).
+// Constants of the cell passes (block `pc`: push constants on Vulkan in std430 order, uniforms on GL; pass_fill.cpp).
 struct CellPassConstants {
   std::array<float, 2> viewport_half{};  // drawable size / 2, device px
   std::array<float, 2> pan{};            // ViewState pan, luma samples
@@ -27,8 +29,10 @@ struct CellPassConstants {
   float dpr = 1.0F;                      // device pixel ratio
   uint32_t layers = 0;                   // OverlayConfig.layers
   std::array<int32_t, 2> cells{};        // cells_w, cells_h
+  uint32_t highlight_class = 0xFFU;      // OverlayConfig.highlight_class (WI-2.431b); 0xFF = none
+  uint32_t reserved = 0;                 // pads the block to 64 bytes, the std430 size of the prelude's block
 };
-static_assert(sizeof(CellPassConstants) == 56, "must match the std430 layout of the shader prelude");
+static_assert(sizeof(CellPassConstants) == 64, "must match the std430 layout of the shader prelude");
 
 // BlockId is the id-only run of pass 3 (§10.5.6, WI-2.435): it writes block_id + 1 into the R32_UINT id buffer,
 // whether or not the fill layer is visible. Deblock is pass 7 (WI-2.436, render/src/shaders/deblock.glsl).
@@ -54,6 +58,7 @@ class CellPasses {
 
  private:
   std::array<pl_pass, 5> passes_{};
+  std::array<PassDialect, 5> dialects_{};  // each pass's constants binding (pass_dialect.h)
 };
 
 }  // namespace ovt::render::detail

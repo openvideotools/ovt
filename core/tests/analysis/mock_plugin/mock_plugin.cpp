@@ -14,22 +14,34 @@
 //    "<decode_index>/<stage>/<plane>" (chapter 6 §6.6.2); OVT_MOCK_BAD_BLOB_ID emits "<stage>-<plane>" instead.
 //    The environment variable OVT_MOCK_PLANE_SIZE=<width>x<height> (WI-2.523, read at every pull) replaces the luma
 //    size, so a test can make the mock emit 4K planes over a tiny stream for the memory-budget checks.
+//    OVT_MOCK_FLIP=<plugin id>:<decode_index>:<plane>:<x>:<y> (WI-2.521d, read at every pull) xors 0x10 into that
+//    sample of the Reconstruction plane when <plugin id> is this variant's id (<decode_index> "*" = every frame): the
+//    WI-4.106 "one flipped sample" hook for the verify-mode acceptance tests (chapter 12 WI-2.521d AT6), so two
+//    variants can disagree on one sample.
+//  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
+//    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
+//    registry's "table ignored, plugin kept" test.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/abi/playback_decoder_v1.h"
 #include "ovt_model_generated.h"
 
 #ifndef OVT_MOCK_ID
@@ -87,9 +99,17 @@ const ovt_AnalysisCaps* mock_caps() noexcept {
   return &kCaps;
 }
 
-// codec_private is valid only during create(); the mock needs none of it.
-ovt_status mock_create(const uint8_t* /*codec_private*/, size_t /*len*/, int /*threads*/,
-                       ovt_AnalysisDecoder** out) noexcept {
+// codec_private is valid only during create(); the mock needs none of it. WI-4.215 AT3: when $OVT_MOCK_CREATE_LOG
+// names a file, the bytes of the latest create() call are written there (an empty file for nullptr, 0).
+ovt_status mock_create(const uint8_t* codec_private, size_t len, int /*threads*/, ovt_AnalysisDecoder** out) noexcept {
+  if (const char* log = std::getenv("OVT_MOCK_CREATE_LOG"); log != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    if (std::FILE* f = std::fopen(log, "wb"); f != nullptr) {
+      if (codec_private != nullptr && len > 0) {
+        std::fwrite(codec_private, 1, len, f);
+      }
+      std::fclose(f);
+    }
+  }
   *out = new (std::nothrow) ovt_AnalysisDecoder();
   return *out != nullptr ? OVT_OK : OVT_E_NOMEM;
 }
@@ -141,11 +161,52 @@ LumaSize luma_size(uint32_t cells_w, uint32_t cells_h) {
   return LumaSize{cells_w * 4, cells_h * 4};
 }
 
+// $OVT_MOCK_FLIP for this variant: the Reconstruction sample to xor with 0x10, or nullopt (WI-2.521d test hook).
+struct Flip {
+  int32_t decode_index = -1;
+  uint32_t plane = 0;
+  uint32_t x = 0;
+  uint32_t y = 0;
+};
+std::optional<Flip> flip_sample() {
+  const char* text = std::getenv("OVT_MOCK_FLIP");  // NOLINT(concurrency-mt-unsafe): tests set it before the call
+  if (text == nullptr) {
+    return std::nullopt;
+  }
+  const std::string_view spec(text);
+  const std::size_t colon = spec.find(':');
+  if (colon == std::string_view::npos || spec.substr(0, colon) != OVT_MOCK_ID) {
+    return std::nullopt;
+  }
+  std::array<unsigned long, 4> v{};  // NOLINT(google-runtime-int): strtoul's type
+  const char* p = text + colon + 1;  // NOLINT(*-pro-bounds-pointer-arithmetic): past the id
+  bool every_frame = false;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    char* end = nullptr;
+    if (i == 0 && *p == '*') {
+      every_frame = true;
+      end = const_cast<char*>(p) + 1;  // NOLINT(*-const-cast,*-pro-bounds-pointer-arithmetic): strtoul's contract
+    } else {
+      v.at(i) = std::strtoul(p, &end, 10);
+    }
+    if (end == p || (i + 1 < v.size() ? *end != ':' : *end != '\0')) {
+      return std::nullopt;
+    }
+    p = end + 1;  // NOLINT(*-pro-bounds-pointer-arithmetic): past ':'
+  }
+  if (v[0] > static_cast<unsigned long>(INT32_MAX) || v[1] > 2) {  // NOLINT(google-runtime-int)
+    return std::nullopt;
+  }
+  return Flip{every_frame ? -1 : static_cast<int32_t>(v[0]), static_cast<uint32_t>(v[1]), static_cast<uint32_t>(v[2]),
+              static_cast<uint32_t>(v[3])};
+}
+
 // Appends the PlaneRefs of the requested stages to `refs` and their sample rows to `out.planes`.
 void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::Frame& f, uint32_t cells_w,
                 uint32_t cells_h, uint32_t stages, ovt_AnalysisDecoder::Out& out,
                 std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>>& refs) {
   const LumaSize luma = luma_size(cells_w, cells_h);
+  const std::optional<Flip> flip = flip_sample();
   for (uint32_t stage = 0; stage < 2; ++stage) {
     if ((stages & (1U << stage)) == 0) {
       continue;
@@ -162,6 +223,10 @@ void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::
         for (uint32_t x = 0; x < w; ++x) {
           row[x] = static_cast<uint8_t>((x + base) & 0xFFU);  // NOLINT(*-pro-bounds-pointer-arithmetic)
         }
+      }
+      if (flip && stage == 0 && (flip->decode_index < 0 || flip->decode_index == f.decode_index) &&
+          flip->plane == plane && flip->x < w && flip->y < h) {
+        rows[static_cast<std::size_t>(flip->y) * stride + flip->x] ^= 0x10U;
       }
 #ifdef OVT_MOCK_BAD_BLOB_ID
       const std::string id = std::string(kStageNames[stage]) + "-" + kPlaneNames[plane];
@@ -234,7 +299,18 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   info.add_pts(f.pts);
   info.add_coded_size(&coded);
   info.add_crop(&coded);
+  info.add_chroma_format(1);  // WI-2.153: a record the validator accepts (V-002, V-023)
+  info.add_bit_depth_luma(8);
+  info.add_bit_depth_chroma(8);
   const auto info_off = info.Finish();
+
+  ovt::fb::BlockBuilder root(*fbb);  // blocks[0], the whole picture (V-004)
+  root.add_id(0);
+  root.add_parent(-1);
+  root.add_kind(ovt::fb::BlockKind::Other);
+  root.add_rect(&coded);
+  const auto root_off = root.Finish();
+  const auto blocks_v = fbb->CreateVector(&root_off, 1);
 
   const auto plugin_id = fbb->CreateString(kCaps.id);
   const auto plugin_version = fbb->CreateString(kCaps.version);
@@ -252,6 +328,7 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   fa.add_plugin_version(plugin_version);
   fa.add_frame(info_off);
   fa.add_grid(grid_off);
+  fa.add_blocks(blocks_v);
 #ifdef OVT_MOCK_PLANES
   fa.add_planes(planes_off);
 #endif
@@ -323,3 +400,70 @@ const ovt_AnalysisDecoderApi kApi = {
 extern "C" OVT_PLUGIN_EXPORT const ovt_AnalysisDecoderApi* ovt_analysis_decoder_v1(void) {
   return &kApi;
 }
+
+#ifdef OVT_MOCK_PLAYBACK
+#ifndef OVT_MOCK_PLAYBACK_ABI_VERSION
+#define OVT_MOCK_PLAYBACK_ABI_VERSION OVT_PLAYBACK_ABI_VERSION
+#endif
+#ifndef OVT_MOCK_PLAYBACK_API_SIZE
+#define OVT_MOCK_PLAYBACK_API_SIZE sizeof(ovt_PlaybackDecoderApi)
+#endif
+struct ovt_PlaybackDecoder {};
+
+namespace {
+
+const char* mock_pb_describe() noexcept {
+  return "mock playback " OVT_MOCK_VERSION;
+}
+int mock_pb_supports(uint8_t /*codec*/) noexcept {
+  return 0;
+}
+ovt_status mock_pb_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noexcept {
+  if (out == nullptr || open == nullptr || open->struct_size < sizeof(ovt_PlaybackOpen)) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = nullptr;
+  return OVT_E_UNSUPPORTED;  // no codec is supported; the host falls back to its builtin table
+}
+void mock_pb_close(ovt_PlaybackDecoder* /*dec*/) noexcept {}
+const char* mock_pb_info(const ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return "mock / none";
+}
+int mock_pb_is_hardware(const ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return 0;
+}
+ovt_status mock_pb_push(ovt_PlaybackDecoder* /*dec*/, const uint8_t* /*data*/, size_t /*size*/, int64_t /*pts*/,
+                        int64_t /*dts*/, int64_t /*opaque*/, uint32_t /*flags*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+ovt_status mock_pb_flush_or_reset(ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+ovt_status mock_pb_next(ovt_PlaybackDecoder* /*dec*/, ovt_PlaybackFrame* /*out*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+void mock_pb_frame_release(void* /*ref*/) noexcept {}
+
+const ovt_PlaybackDecoderApi kPlaybackApi = {
+    static_cast<uint32_t>(OVT_MOCK_PLAYBACK_API_SIZE),
+    OVT_MOCK_PLAYBACK_ABI_VERSION,
+    mock_pb_describe,
+    mock_pb_supports,
+    mock_pb_open,
+    mock_pb_close,
+    mock_pb_info,
+    mock_pb_is_hardware,
+    mock_pb_push,
+    mock_pb_flush_or_reset,
+    mock_pb_flush_or_reset,
+    mock_pb_next,
+    mock_pb_frame_release,
+    0,  // caps: the mock cannot disable film grain (WI-1.507d)
+};
+
+}  // namespace
+
+extern "C" OVT_PLUGIN_EXPORT const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1(void) {
+  return &kPlaybackApi;
+}
+#endif  // OVT_MOCK_PLAYBACK

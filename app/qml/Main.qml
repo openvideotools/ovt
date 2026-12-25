@@ -11,12 +11,15 @@ import QtQuick.Controls
 import OvtStudio
 
 ApplicationWindow {
+    objectName: "mainWindow"
     id: root
 
     // A file path from the command line (main.cpp): opened once the window exists (FR-GUI-027).
     property string initialFile: ""
     // The Open-as dialog, for tests.
     readonly property var openAsDialogItem: shell.openAsDialogItem
+    // The file chooser of File ▸ Open…, for tests.
+    readonly property var fileChooserItem: shell.fileChooserItem
 
     width: 1280
     height: 800
@@ -45,9 +48,16 @@ ApplicationWindow {
     font.pixelSize: OvtStyle.fontSize
 
     Component.onCompleted: {
+        RecentFiles.bind(Project)  // File ▸ Open Recent and the Welcome page's list (WI-1.454c)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
+        Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
+        ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488)
+        HdrMetadataModel.bind(StreamSessions)  // the HDR panel's Metadata tab follows the active file (#1262)
+        Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)
     }
@@ -59,6 +69,8 @@ ApplicationWindow {
 
     header: MainToolBar {
         id: toolBar
+
+        actions: shell.actions
 
         onJobsClicked: shell.toggleJobs()
     }
@@ -72,4 +84,17 @@ ApplicationWindow {
     footer: StatusBar {
         id: statusBar
     }
+
+    // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).
+    readonly property alias hdrMonitorWindow: hdrMonitorLoader.item
+    Loader {
+        id: hdrMonitorLoader
+
+        objectName: "hdrMonitorLoader"
+        active: HdrMonitor.available && HdrMonitor.open
+        source: Qt.resolvedUrl("HdrMonitorWindow.qml")
+        onLoaded: item.mainActions = shell.actions
+    }
+    // The monitor window goes with the main window (it would otherwise keep the application running).
+    onClosing: HdrMonitor.open = false
 }

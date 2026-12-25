@@ -50,6 +50,42 @@ TestCase {
         }
     }
 
+    // The same panel in a 1920 px wide window (a 1080p desktop), where the Dual view header is at its most crowded.
+    Component {
+        id: widePanelComponent
+
+        PicturePanel {
+            property Window stage: Window {
+                width: 1920
+                height: 1080
+                visible: true
+            }
+            parent: stage.contentItem
+            panelId: "picture"
+            shellActions: fakeActions
+            width: 1920
+            height: 1080
+        }
+    }
+
+    // The HDR monitor window's panel (WI-1.463b): it shows the main window's picture and reports nothing itself.
+    Component {
+        id: monitorPanelComponent
+
+        PicturePanel {
+            property Window stage: Window {
+                width: 900
+                height: 760
+                visible: true
+            }
+            parent: stage.contentItem
+            panelId: "picture"
+            monitor: true
+            width: 900
+            height: 760
+        }
+    }
+
     function init() {
         Project.closeAll()
         Selection.clearSelection("test")
@@ -271,6 +307,40 @@ TestCase {
         verify(!findByName(panel, "compareDivider").visible)
     }
 
+    // #1468: in Side by side on a narrow panel (the Pixel Fold) Swap A/B and Find first mismatch ran under the plane
+    // buttons. Now the compare controls take a second header row when the two do not fit, and never overlap them.
+    function test_compareControlsNeverOverlapThePlanes() {
+        const panel = openPanel()
+        panel.compare.setFileB(10)
+        panel.compare.mode = CompareController.SideBySide
+        const header = findByName(panel, "pictureHeader")
+        const strip = findByName(panel, "compareStrip")
+        const planes = findByName(panel, "planeSelector")
+        const find = findByName(panel, "compareFindMismatch")
+        verify(header && strip && planes && find && find.visible)
+        const widths = [900, 520, 300]
+        for (let i = 0; i < widths.length; ++i) {
+            panel.width = widths[i]
+            waitForRendering(panel)
+            const s = strip.mapToItem(header, 0, 0, strip.width, strip.height)
+            const p = planes.mapToItem(header, 0, 0, planes.width, planes.height)
+            const apart = s.x + s.width <= p.x || s.y >= p.y + p.height || s.y + s.height <= p.y
+            verify(apart, "width " + widths[i] + ": compare " + JSON.stringify(s) + " planes " + JSON.stringify(p))
+            verify(s.x >= 0 && s.x + s.width <= header.width, "width " + widths[i] + ": strip " + JSON.stringify(s))
+            verify(s.y + s.height <= header.height && p.y + p.height <= header.height)
+        }
+        verify(header.stacked)
+        // At 300 px the row is wider than the panel: it scrolls sideways to Find first mismatch.
+        verify(strip.interactive)
+        strip.contentX = strip.contentWidth - strip.width
+        const f = find.mapToItem(strip, 0, 0, find.width, find.height)
+        verify(f.x >= 0 && f.x + f.width <= strip.width + 0.5, JSON.stringify(f))
+        // Wide again: one row.
+        panel.width = 900
+        tryVerify(function () { return !header.stacked })
+        verify(!strip.interactive)
+    }
+
     function test_splitDividerTrackMovesTheDivider() {
         const panel = openPanel()
         panel.compare.setFileB(10)
@@ -297,5 +367,182 @@ TestCase {
         }
         keyClick(Qt.Key_X)
         verify(panel.compare.swapped)
+    }
+
+    // ---- WI-2.491: panel_state wiring (the QML calls of PicturePanel.qml and Main.qml) --------------------------
+
+    // #1179: the status text of Dual view sat in the header between the lock row and the overlay combos and had no
+    // width left at 1080p, so `dualStatus.text` was right while nothing showed. Check what is on screen: the label is
+    // visible, has width, is not elided, and sits in the status strip to the right of the probe readout.
+    function test_dualStatusShowsInTheStatusStripAt1920() {
+        const panel = createTemporaryObject(widePanelComponent, testCase)
+        verify(panel !== null)
+        Project.openFile(Qt.resolvedUrl("tst_picture.qml"))
+        compare(Project.fileCount, 1)
+        const strip = findByName(panel, "pictureStatusStrip")
+        const readout = findByName(panel, "pictureReadout")
+        const status = findByName(panel, "dualStatus")
+        verify(strip !== null && readout !== null && status !== null)
+        verify(!status.visible)  // Dual view is off
+        panel.dual.active = true
+        tryVerify(function () { return status.visible })
+        compare(status.text, "")  // every lock on: nothing differs between A and B
+        panel.dual.lockOverlay = false
+        compare(status.text.indexOf("overlay A F"), 0)
+        verify(status.width > 0)
+        verify(status.paintedWidth > 0)
+        verify(!status.truncated)
+        const statusX = status.mapToItem(strip, 0, 0).x
+        const readoutRight = readout.mapToItem(strip, 0, 0).x + readout.width
+        verify(statusX >= readoutRight)
+        verify(statusX + status.width <= strip.width)
+    }
+
+    function test_panelStateDual() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel !== null)
+        Project.closeAll()
+        verify(!Project.dirty)
+        panel.dual.arrangement = 1  // DualViewController.Vertical
+        verify(Project.dirty)
+        compare(Project.panelState().dual.arrangement, "vertical")
+    }
+
+    function test_panelStateOverlayModes() {
+        Project.attachOverlayModes(OverlayModes)  // what Main.qml does once at start-up
+        Project.closeAll()
+        verify(!Project.dirty)
+        OverlayModes.hasAnalysis = true
+        OverlayModes.mode = 3
+        verify(Project.dirty)
+        compare(Project.panelState().overlay_modes.mode, 3)
+        OverlayModes.mode = 1
+    }
+
+    // ---- #1501: renderer errors beside the picture, the §10.2.7 error state, Diagnostics --------------------------
+
+    function errorPanel() {
+        if (!Platform.pictureHostAvailable)
+            skip("this build has no PictureHost")
+        const panel = openPanel()
+        DiagnosticsModel.clear()
+        return panel
+    }
+
+    // (a) An overlay-style error with a picture: the badge, no error state, one Diagnostics row however many reports.
+    function test_1501_overlayErrorIsABadge() {
+        const panel = errorPanel()
+        const message = "RND-0002 renderer init failed: overlays: overlay passes need libplacebo's Vulkan backend"
+        panel.host.setRendererStateForTest(message, false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })  // statsChanged is queued
+        compare(findByName(panel, "pictureRenderErrorText").text, message)
+        verify(!findByName(panel, "pictureEmptyState").visible)
+        tryCompare(DiagnosticsModel, "errorCount", 1)
+        for (let i = 0; i < 3; ++i) {
+            panel.host.update()  // more frames, more statsChanged
+            waitForRendering(panel)
+        }
+        compare(DiagnosticsModel.errorCount, 1)
+        // The badge sits at the bottom left while no decode error is shown.
+        verify(!findByName(panel, "pictureDecodeError").visible)
+        compare(badge.y + badge.height, badge.parent.height - OvtStyle.spacing)
+
+        // (b) the same message again adds no row; (c) a new one adds one.
+        panel.host.setRendererStateForTest("", false)
+        tryVerify(function () { return !badge.visible })
+        panel.host.setRendererStateForTest(message, false)
+        tryVerify(function () { return badge.visible })
+        waitForRendering(panel)
+        compare(DiagnosticsModel.errorCount, 1)
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        tryVerify(function () { return DiagnosticsModel.warningCount === 1 })
+        compare(DiagnosticsModel.errorCount, 1)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The badge sits above the compare mode's centred "B: decoding…" line (#1494), never over it.
+    function test_1501_badgeClearsTheCompareLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const line = findByName(panel, "compareDecodingB")
+        verify(line !== null)
+        line.text = "B: decoding frame 12…"
+        line.visible = true  // a temporary panel: the binding of a pair being decoded is not needed here
+        waitForRendering(panel)
+        const b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        const l = line.mapToItem(panel, 0, 0, line.width, line.height)
+        verify(b.y + b.height <= l.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + l.y)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The badge also clears the "B not in step" line of compare playback (#1531), alone or above the decoding line.
+    function test_1501_badgeClearsTheNotInStepLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const notInStep = findByName(panel, "compareNotInStepB")
+        const decoding = findByName(panel, "compareDecodingB")
+        verify(notInStep !== null && decoding !== null)
+        notInStep.text = "B not in step (frame 12)"
+        notInStep.visible = true  // a temporary panel: the binding of a lagging B is not needed here
+        waitForRendering(panel)
+        let b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        let n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        decoding.text = "B: decoding frame 13…"
+        decoding.visible = true
+        waitForRendering(panel)
+        b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        const d = decoding.mapToItem(panel, 0, 0, decoding.width, decoding.height)
+        verify(n.y + n.height <= d.y, "the not-in-step line overlaps the decoding line")
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        notInStep.visible = false
+        decoding.visible = false
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // (d) Nothing drawn: the error state with the message, no badge, and its Diagnostics row.
+    function test_1501_noPictureShowsTheErrorState() {
+        const panel = errorPanel()
+        const message = "could not create the picture pipeline"
+        panel.host.setRendererStateForTest(message, true)
+        const empty = findByName(panel, "pictureEmptyState")
+        tryVerify(function () { return empty.visible && empty.text === message })
+        verify(!findByName(panel, "pictureRenderError").visible)
+        tryCompare(DiagnosticsModel, "errorCount", 1)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The Details link opens the Diagnostics panel.
+    function test_1501_detailsOpensDiagnostics() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0002 renderer init failed: overlays: x", false)
+        tryVerify(function () { return findByName(panel, "pictureRenderError").visible })
+        DockModel.closePanel("diagnostics")
+        verify(DockModel.openPanels.indexOf("diagnostics") < 0)
+        findByName(panel, "pictureRenderErrorDetails").linkActivated("diagnostics")
+        verify(DockModel.openPanels.indexOf("diagnostics") >= 0)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // (e) The monitor window's view shows the badge but adds no row: the main window's view reports it.
+    function test_1501_monitorAddsNoDiagnostics() {
+        if (!Platform.pictureHostAvailable)
+            skip("this build has no PictureHost")
+        Project.openFile(Qt.resolvedUrl("tst_picture.qml"))
+        const panel = createTemporaryObject(monitorPanelComponent, testCase)
+        verify(panel !== null)
+        tryVerify(function () { return panel.host !== null })
+        DiagnosticsModel.clear()
+        panel.host.setRendererStateForTest("RND-0002 renderer init failed: overlays: x", false)
+        tryVerify(function () { return findByName(panel, "pictureRenderError").visible })
+        waitForRendering(panel)
+        compare(DiagnosticsModel.errorCount, 0)
+        panel.host.setRendererStateForTest("", false)
     }
 }

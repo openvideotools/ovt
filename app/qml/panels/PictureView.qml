@@ -9,6 +9,15 @@
 // NATIVE mode (WI-1.463, §11.2.1): the NativeSurfaceHost below puts a child window over the PictureHost while HDR
 // output is requested (HdrView.hdrOutput: View ▸ HDR output, Ctrl+H, the toolbar and HDR panel toggles) on an
 // HDR-capable display, and hides it while a popup is open over the picture (§11.5.5 item 3). The host follows it.
+//
+// HDR monitor window (WI-1.463b, `monitor`): the PictureHost follows the main window's host (HdrMonitor.source), and
+// the NATIVE host takes the monitor window's own request (HdrMonitor.hdrOutput, its Ctrl+H) and display description
+// (HdrMonitor.caps), so each window switches to NATIVE on its own. A main-window view registers its host as the source.
+//
+// Decode feed (WI-1.468): in the main window a PictureDecodeFeed decodes the frame the controller asks for
+// (frameWanted) from the active file and sets it on the host; meanwhile the §11.3.2 loading state dims the picture
+// under a spinner, and a failed decode keeps the last picture under a red message. The ToneMapBadge (FR-HDR-007) shows
+// while the host outputs SDR for HDR input.
 
 import QtQuick
 import QtQuick.Controls
@@ -22,6 +31,23 @@ Item {
     // The panel's CompareController (WI-2.486); null leaves the host on Single.
     property CompareController compare: null
     readonly property alias host: host
+    // True in the HDR monitor window (set by PicturePanel when loaded).
+    property bool monitor: false
+    readonly property var displayCaps: view.monitor ? HdrMonitor.caps : DisplayCaps
+    // Dual view slot B (see the header): set by DualViewPanel before the first frame.
+    property bool secondary: false
+    property var overlayModes: view.monitor ? null : OverlayModes
+    property var overlayStore: AnalysisHost.store
+    property int overlayFrame: Selection.frameDecodeIndex
+    property string fileId: ""
+    readonly property string background: String((Settings.revision, Settings.value("picture", "background", "black")))
+    readonly property bool ownsOverride: !view.monitor && !view.secondary
+    // An override belongs to the file it was set for: another active file clears it (WI-1.472a).
+    property string activeFile: Project.activeFile
+    onActiveFileChanged: {
+        if (view.ownsOverride)
+            HdrView.clearColorOverride()
+    }
 
     PictureHost {
         id: host
@@ -34,6 +60,10 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
+        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
+        backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
+        backgroundCheckerboard: view.background === "checkerboard"
         // The pinned probe and the selection rectangle (the one being dragged, else the committed one) are drawn by
         // the renderer's overlay passes (chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
         probe: view.controller && view.controller.hasPicture ? view.controller.probe : Qt.point(-1, -1)
@@ -47,7 +77,15 @@ Item {
         falseColor: HdrView.falseColor
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
+        // The colour override (FR-HDR-005, WI-1.472a) applies to the main window's picture only: the HDR monitor
+        // window shows that overridden picture through `follow`, and dual view's slot B keeps its file's colours.
+        matrixOverride: view.ownsOverride ? HdrView.matrixOverride : -1
+        rangeOverride: view.ownsOverride ? HdrView.rangeOverride : -1
+        primariesOverride: view.ownsOverride ? HdrView.primariesOverride : -1
+        transferOverride: view.ownsOverride ? HdrView.transferOverride : -1
         nativeHost: nativeHost
+        // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
+        overlaySource: overlayFeed
 
         compareKind: view.compare ? view.compare.kind : 0
         splitAxis: view.compare ? view.compare.splitAxis : 0
@@ -59,7 +97,90 @@ Item {
 
         onPictureChanged: view.pushPicture()
         // The Display Capabilities panel and the status bar show the encoding in use ("Srgb8" while EMBEDDED).
-        onOutputEncodingChanged: DisplayCaps.outputEncoding = host.outputEncoding
+        onOutputEncodingChanged: {
+            if (!view.secondary)
+                view.displayCaps.outputEncoding = host.outputEncoding
+        }
+    }
+
+    // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
+    PictureOverlayFeed {
+        id: overlayFeed
+
+        modes: view.overlayModes
+        store: view.overlayStore
+        frameDecodeIndex: view.overlayFrame
+    }
+
+    // The monitor's host shows the main window's picture (WI-1.463b).
+    Binding {
+        target: host
+        property: "follow"
+        value: HdrMonitor.source
+        when: view.monitor
+    }
+
+    // The main window's decoded pictures (WI-1.468); the monitor follows them and has no feed of its own.
+    PictureDecodeFeed {
+        id: feed
+
+        objectName: view.secondary ? "pictureDecodeFeedB" : "pictureDecodeFeed"  // Dual view's slot B has its own
+        controller: view.monitor ? null : view.controller
+        sessions: view.monitor || !view.controller ? null : StreamSessions
+        fileId: view.fileId
+        jobs: JobsModel
+        host: host
+        // Playback counts the pictures that reach the main window's panel (WI-1.470).
+        onShown: (displayIndex) => {
+            if (!view.monitor && !view.secondary && view.fileId === "")
+                Playback.framePresented(displayIndex)
+        }
+    }
+    readonly property alias feed: feed
+
+    // Slot B decoded from B's own file (WI-2.486c). The main window only: the monitor and Dual view's slot B have
+    // no compare slot of their own.
+    CompareFeedB {
+        id: compareFeedB
+
+        objectName: "compareFeedB"
+        compare: view.monitor || view.secondary ? null : view.compare
+        sessions: StreamSessions
+        jobs: JobsModel
+        playback: Playback
+        host: host
+    }
+    readonly property alias compareFeedB: compareFeedB
+
+    // §11.3.2 (playing): B is behind A. Slot B holds B's newest finished frame and says so.
+    Label {
+        id: compareNotInStepB
+
+        objectName: "compareNotInStepB"
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            // Above the "B: decoding…" line when both show, so that neither covers the other.
+            bottom: compareDecodingB.visible ? compareDecodingB.top : parent.bottom
+            bottomMargin: OvtStyle.spacing
+        }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary && compareFeedB.lagging
+        text: qsTr("B not in step (frame %1)").arg(compareFeedB.heldFrame)
+        color: "#FB8C00"
+        z: 5
+    }
+
+    // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
+    Label {
+        id: compareDecodingB
+
+        objectName: "compareDecodingB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
+                 (compareFeedB.decodingFrame >= 0 || compareFeedB.error !== "")
+        text: compareFeedB.error !== "" ? qsTr("B: %1").arg(compareFeedB.error)
+                                        : qsTr("B: decoding frame %1…").arg(compareFeedB.decodingFrame)
+        color: "#FB8C00"
+        z: 5
     }
 
     NativeSurfaceHost {
@@ -67,9 +188,9 @@ Item {
 
         item: host
         overlay: view.Overlay.overlay
-        requested: HdrView.hdrOutput
-        hdrCapable: DisplayCaps.hdrCapable
-        headroom: DisplayCaps.headroom
+        requested: view.secondary ? false : (view.monitor ? HdrMonitor.hdrOutput : HdrView.hdrOutput)
+        hdrCapable: view.displayCaps.hdrCapable
+        headroom: view.displayCaps.headroom
         encoding: HdrView.macEncoding
     }
 
@@ -79,7 +200,10 @@ Item {
         ignoreUnknownSignals: true
 
         function onSnapshotRequested() { view.compare.snapshotTaken(host.snapshotAsB()) }
-        function onSwapRequested() { host.swapAB() }
+        function onSwapRequested() {
+            host.swapAB()
+            HdrView.clearColorOverride()  // the new A is another picture (WI-1.472a)
+        }
         function onBChanged() {
             if (view.compare.bSource === "none")
                 host.clearB()
@@ -93,11 +217,184 @@ Item {
 
     onControllerChanged: pushPicture()
 
+    // Main-window hosts are what the HDR monitor window follows. Later than onCompleted: PicturePanel sets `monitor`
+    // in the Loader's onLoaded.
+    // The same host is what File ▸ Export ▸ Frame as PNG exports (WI-2.488).
+    function syncMonitorSource() {
+        if (view.secondary)
+            return
+        if (view.monitor) {
+            HdrMonitor.unregisterSource(host)
+            if (ExportActions.pictureHost === host)
+                ExportActions.pictureHost = null
+        } else {
+            HdrMonitor.registerSource(host)
+            ExportActions.pictureHost = host
+        }
+    }
+    onMonitorChanged: syncMonitorSource()
+    Component.onCompleted: Qt.callLater(view.syncMonitorSource)
+    Component.onDestruction: {
+        HdrMonitor.unregisterSource(host)
+        if (ExportActions.pictureHost === host)
+            ExportActions.pictureHost = null
+    }
+
     EmptyState {
         id: emptyState
 
+        objectName: "pictureEmptyState"
         anchors.fill: parent
-        visible: !host.hasPicture || host.lastError !== ""
-        text: host.lastError !== "" ? host.lastError : emptyState.textFor("picture")
+        // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
+        visible: !host.hasPicture || host.errorState !== ""
+        text: host.errorState !== "" ? host.errorState
+                                     : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+    }
+
+    // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
+    // switch) is the red one-line badge below, never text over the picture. Every renderer error, the error state's
+    // too, makes one Diagnostics entry per message. The monitor window shows the main window's picture, whose view
+    // reports it already.
+    property string reportedRenderError: ""
+    // Text on OvtStyle.error: white on the light theme's #b3261e (6.5:1), black on the dark theme's #ff8a80 (9.2:1;
+    // white would be 2.3:1), for the §11.6 4.5:1 check.
+    readonly property color onErrorText: OvtStyle.dark ? "#000000" : "#ffffff"
+    function reportRenderError() {
+        const shown = host.renderError !== "" ? host.renderError : host.errorState
+        if (shown === "" || shown === view.reportedRenderError || view.monitor)
+            return
+        view.reportedRenderError = shown
+        DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
+    }
+    Connections {
+        target: host
+
+        function onStatsChanged() { view.reportRenderError() }
+    }
+
+    // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through
+    // frames that decode quickly does not flicker.
+    property bool loadingShown: false
+    Timer {
+        interval: 150
+        running: feed.loading
+        onTriggered: view.loadingShown = true
+    }
+    Connections {
+        target: feed
+
+        function onLoadingChanged() {
+            if (!feed.loading)
+                view.loadingShown = false
+        }
+    }
+    Rectangle {
+        objectName: "pictureLoading"
+        anchors.fill: parent
+        visible: view.loadingShown
+        color: Qt.rgba(0, 0, 0, 0.4)
+
+        BusyIndicator {
+            anchors.centerIn: parent
+            running: parent.visible
+        }
+    }
+
+    // §11.3.2 error: the last decoded picture stays; the message says why the frame did not decode.
+    Rectangle {
+        id: decodeError
+
+        objectName: "pictureDecodeError"
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: OvtStyle.spacing
+        visible: feed.error !== "" && host.hasPicture
+        width: Math.min(errorLabel.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: errorLabel.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Label {
+            id: errorLabel
+
+            anchors.fill: parent
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.rightMargin: OvtStyle.spacing
+            verticalAlignment: Text.AlignVCenter
+            text: feed.error
+            color: view.onErrorText
+            elide: Text.ElideRight
+        }
+    }
+
+    Rectangle {
+        objectName: "pictureRenderError"
+        anchors.left: parent.left
+        // Stacked above the decode-error badge and above the compare mode's centred "B: decoding…" and "B not in step"
+        // lines, whichever is shown, so that neither covers the other.
+        anchors.bottom: decodeError.visible ? decodeError.top
+                        : (compareNotInStepB.visible ? compareNotInStepB.top
+                           : (compareDecodingB.visible ? compareDecodingB.top : parent.bottom))
+        anchors.margins: OvtStyle.spacing
+        visible: host.renderError !== "" && host.hasPicture
+        width: Math.min(renderErrorRow.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: renderErrorRow.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Row {
+            id: renderErrorRow
+
+            anchors.left: parent.left
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: OvtStyle.spacing
+
+            Label {
+                objectName: "pictureRenderErrorText"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth,
+                                view.width - OvtStyle.spacing * 5 - detailsLink.implicitWidth - renderErrorRow.spacing)
+                text: host.renderError
+                color: view.onErrorText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            Label {
+                id: detailsLink
+
+                objectName: "pictureRenderErrorDetails"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "<a href=\"diagnostics\">" + qsTr("Details") + "</a>"
+                textFormat: Text.StyledText
+                linkColor: view.onErrorText
+                color: view.onErrorText
+                onLinkActivated: DockModel.openPanel("diagnostics")
+                Accessible.role: Accessible.Link
+                Accessible.name: qsTr("Details")
+            }
+        }
+    }
+
+    // FR-HDR-005: an overridden picture says so, in both windows (WI-1.472a).
+    ColorOverrideBadge {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: OvtStyle.spacing
+        overridden: host.colorOverridden
+        fields: HdrView.colorOverrideText
+        dolbyVision: host.fileColor.hasDolbyVision === true
+    }
+
+    // FR-HDR-007: SDR output of HDR input says so, with the function and the mapping.
+    ToneMapBadge {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: OvtStyle.spacing
+        transfer: host.pictureTransfer
+        encoding: host.outputEncoding
+        toneMap: HdrView.toneMap
+        targetPeakOverride: HdrView.targetPeakOverride
+        clipNits: HdrView.clipNits
     }
 }
