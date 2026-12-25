@@ -131,9 +131,14 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
+      "${app_dir}/qml/panels/HistogramPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/panels/ContainerPanel.qml"
+      "${app_dir}/qml/panels/container/TracksTab.qml"
+      "${app_dir}/qml/panels/container/FragmentsTab.qml"
+      "${app_dir}/qml/panels/container/EncryptionTab.qml"
+      "${app_dir}/qml/panels/container/HdrTab.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
@@ -168,8 +173,16 @@ function(ovt_studio_add_qml_module target)
   set(platform_sources "")
   if(ANDROID)
     set(platform_sources
-        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
-        "${app_dir}/src/platform/shell_bridge_android.cpp")
+        "${app_dir}/src/platform/platform_android.cpp"
+        "${app_dir}/src/platform/shell_bridge_android.h"
+        "${app_dir}/src/platform/shell_bridge_android.cpp"
+        "${app_dir}/src/platform/display_density.h"
+        "${app_dir}/src/platform/display_density.cpp"
+        "${app_dir}/src/platform/qt_android_pin.h"
+        "${app_dir}/src/platform/qt_view_android.h"
+        "${app_dir}/src/platform/qt_view_android.cpp"
+        "${app_dir}/src/platform/key_input.h"
+        "${app_dir}/src/platform/key_input.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -284,6 +297,13 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/overlay_modes.cpp"
     "${app_dir}/src/frame_navigator.h"
     "${app_dir}/src/frame_navigator.cpp"
+    "${app_dir}/src/models/space_tap.h"
+    "${app_dir}/src/space_tap_filter.h"
+    "${app_dir}/src/space_tap_filter.cpp"
+    "${app_dir}/src/playback_controller.h"
+    "${app_dir}/src/playback_controller.cpp"
+    "${app_dir}/src/models/playback_schedule.h"
+    "${app_dir}/src/models/playback_schedule.cpp"
     "${app_dir}/src/models/frame_navigation.h"
     "${app_dir}/src/models/frame_navigation.cpp"
     "${app_dir}/src/platform/android_state.h"
@@ -312,6 +332,10 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/container_tree_model.cpp"
     "${app_dir}/src/models/field_table_model.h"
     "${app_dir}/src/models/field_table_model.cpp"
+    "${app_dir}/src/models/fragment_model.h"
+    "${app_dir}/src/models/fragment_model.cpp"
+    "${app_dir}/src/models/encryption_model.h"
+    "${app_dir}/src/models/encryption_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).

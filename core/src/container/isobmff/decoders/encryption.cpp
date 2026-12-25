@@ -209,6 +209,9 @@ uint64_t decode_tenc(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   }
   const auto kid = fb.bytes("default_KID", 16);
   fb.derived(uuid_text(as_uuid(kid)));
+  if (is_protected == 1 && kid.size() == 16 && std::ranges::all_of(kid, [](uint8_t b) { return b == 0; })) {
+    fb.diag(Severity::Warning, "CNT-6013", "tenc.default_KID is all zero while default_isProtected is 1");
+  }
   if (is_protected == 1 && iv_size == 0) {
     const uint8_t n = fb.u8("default_constant_IV_size");
     fb.bytes("default_constant_IV", n);

@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.system.Os
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.Insets
@@ -27,6 +29,7 @@ import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
+import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
@@ -86,6 +89,40 @@ class MainActivity : AppCompatActivity() {
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
 
+    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
+
+    /**
+     * §11.5.1 Back (WI-A.453d, #1252). While the shell has something Back closes (`backConsumable`), Back goes to the
+     * shell's handleBack(); otherwise this moves the task to the background itself. The callback is always enabled:
+     * the system backgrounds a task root by itself only when the home app launched it (ActivityClientController
+     * shouldMoveTaskToBack: launch source HOME and a MAIN intent), which the Activity cannot see, and finishes it in
+     * every other case (a shortcut or notification of another app, `am start`, a test; Fold run, 2026-12-23). The
+     * price is the predictive back-to-home animation. Back never finishes the Activity (§11.5.7).
+     */
+    private val backCallback =
+        object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (shellBackConsumable) {
+                    backRequests += 1
+                    Log.i(TAG, "OVT: Back goes to the shell")
+                    shell.write(SHELL_BACK_PROPERTY, backRequests)
+                } else {
+                    val moved = moveTaskToBack(true)
+                    Log.i(TAG, "OVT: Back moves the task to the background (moved=$moved)")
+                }
+            }
+        }
+    private var shellBackConsumable = false
+    private var backRequests = 0
+
+    /** Whether Back goes to the shell's handleBack() now (the shell has a popup or the drawer open); for tests. */
+    internal val backGoesToShell: Boolean
+        get() = shellBackConsumable
+
+    /** Whether the Back callback is enabled; always true (#1392), for tests. */
+    internal val backCallbackEnabled: Boolean
+        get() = backCallback.isEnabled
+
     /** True once Qt's start-up actions have run (OvtQtResume.whenStartupActionsRan); [finish] waits for it. */
     internal var qtStarted = false
         private set
@@ -129,6 +166,9 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
+        // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
+        if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
         super.onCreate(savedInstanceState)
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
@@ -137,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
         try {
@@ -401,11 +442,21 @@ class MainActivity : AppCompatActivity() {
             Void::class.java,
             QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
         )
+        qtView.connectSignalListener(
+            SHELL_BACK_SIGNAL,
+            Boolean::class.javaObjectType,
+            QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
+        )
         pushRecentToShell(recentFiles.entries)
         pendingShellDocument?.let {
             pendingShellDocument = null
             shell.write(SHELL_DOCUMENT_PROPERTY, it)
         }
+    }
+
+    private fun onBackConsumable(consumable: Boolean) {
+        if (isDestroyed) return
+        shellBackConsumable = consumable
     }
 
     @VisibleForTesting
@@ -657,16 +708,72 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // Ctrl+O opens the picker (ChromeOS and hardware keyboards) until the Qt shell has its own File menu.
+    // Hardware-keyboard keys go to Qt (#1366): with QtQuickView in our own Activity, Qt 6.8.3 forwards none. Keys
+    // that the focused Qt view does not take reach onKeyDown/onKeyUp, so Qt's text field keeps its input connection.
+    // A key that would go to a native view instead (the debug overlay, or whatever view Android focuses when the
+    // window regains focus in keyboard mode; Android 17 then takes Escape for itself) goes to Qt here, before the
+    // view hierarchy: the whole UI is Qt's. Ctrl+O is the Keymap's file.open (openRequested runs the picker), which
+    // waits while a modal dialog is open (ShortcutLayer.blocked). Back and the other system keys stay with Android.
+    // Debuggable builds log each key the Activity sees and where it goes (#1366: injected and real keys differ): the
+    // key code, meta state and source, never the character it types (Reviewer D).
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val focus = currentFocus
+        val aheadOfNativeView =
+            qtStarted && focus != null && !inQtView(focus) && OvtQtKeys.forQt(event.keyCode, event)
+        if (logKeys) {
+            val key = KeyLog.describe(event.keyCode, event.getUnicodeChar(event.metaState), event.metaState)
+            Log.d(
+                TAG,
+                "OVT: key action=${event.action} $key " +
+                    "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
+                    "focus=${focus?.javaClass?.simpleName} " +
+                    "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",
+            )
+        }
+        if (aheadOfNativeView) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> OvtQtKeys.keyDown(event.keyCode, event)
+                KeyEvent.ACTION_UP -> OvtQtKeys.keyUp(event.keyCode, event)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Whether [view] is the Qt view or inside it. */
+    private fun inQtView(view: View): Boolean {
+        if (!::qtView.isInitialized) return false
+        var v: View? = view
+        while (v != null) {
+            if (v === qtView) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    private val logKeys: Boolean
+        get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_O && event.isCtrlPressed) {
-            filePicker.pick()
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyDown(keyCode, event)
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyUp(keyCode, event)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     // Finishing before Qt's display-metrics action ran crashes Qt 6.8 on null insets (WI-A.452): defer until then.
@@ -692,6 +799,13 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        if (logKeys) {
+            Log.i(
+                TAG,
+                "OVT: onDestroy isFinishing=$isFinishing changingConfigurations=${super.isChangingConfigurations()} " +
+                    "taskRoot=$isTaskRoot",
+            )
+        }
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
@@ -764,6 +878,10 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_OPEN_SIGNAL = "openRequested"
         const val SHELL_RECENT_SIGNAL = "recentOpenRequested"
         const val SHELL_EXPORT_SIGNAL = "exportRequested"
+
+        /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
+        const val SHELL_BACK_SIGNAL = "backConsumableReported"
+        const val SHELL_BACK_PROPERTY = "backRequests"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

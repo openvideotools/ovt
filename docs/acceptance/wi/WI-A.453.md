@@ -67,3 +67,156 @@ drag is mirrored). The Statistics charts and the other scope panels have no whee
 - Emulator pinch run (Timeline, Ref graph drag) and Chromebook mouse right-click (WI-A.453 tests 1 and 2): need real touch
   input and a mouse; not producible in the cloud.
 - Shell-wide 48 dp scan on the device with every panel open and a file loaded (`test_desktop_idioms.py`).
+
+## WI-A.453c touch chrome: Pixel Fold record
+
+Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, inner display
+2208 × 1840 px at density 2.625 = 841 × 701 dp, Android 17, debug APK with the touch chrome as of Fold runs v3 to v11
+(2026-12-23). This PR's final form was not run on the Fold: it is moved onto main after WI-1.469, whose working
+toolbar controls (frame box, Dec/Disp, zoom, compare mode) now sit in the compact row and the "⋯" overflow menu
+(automated in `tst_a11y`, `test_shell_chrome_has_48dip_targets`). The automated ATs (AT1 to AT4) are the QML cases
+named in the PR body; this record adds the device run of AT4 ("File ▸ Open Recent → document reopened").
+
+| Check | Command or action | Result |
+|---|---|---|
+| Layout at 841 dp | cold start, `logcat -s OVT default qml` | `rootWidth=0 641 841`, `layout two widthDp=841`: compact "☰ Menu" and the "⋯" overflow |
+| Portrait and fold/unfold | rotate; fold, unfold | `rootWidth=701`; `411` then `841`, no relaunch |
+| Menus cascade on touch | tap ☰ Menu, then File, View, Help, Compare | each submenu opens beside its parent, inside the system bars (screenshots `fold-v3-1223-5-*.png`) |
+| AT4 on the device | tap ☰ Menu ▸ File ▸ Open Recent, then the first entry | the entry's document reopened (`fd=1 shell_opens=1`; `fold-v7-1223-5-recent.png`, `-5-reopened.png`) |
+| Escape closes the Keyboard map | "?" then Escape on a hardware keyboard | `OVT: Escape closes the Keyboard map` (`fold-v11-1223-r-esc.png`) |
+
+Owed (unchanged): the emulator pinch run, the Chromebook right-click and the shell-wide 48 dp scan listed above.
+
+## WI-A.453c touch chrome: Pixel Fold check of the merged form (#1460)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded (841 × 701 dp),
+Android 17, debug APK of #1460's head 315a9ef. Folded was not checked. 10 of 10 cold starts were clean.
+
+| Step | Action | Result |
+|---|---|---|
+| 1 | cold start | pass: `layout two widthDp=841`, "☰ Menu" and "⋯", the toolbar row fits (`fold-1460-1-start.png`) |
+| 2 | tap ⋯ | pass: every item about 126 px (48 dp); Zoom + took the picture from 34 % to 50 %; Compare mode ▸ lists the seven modes (`fold-1460-2-*.png`) |
+| 3 | ☰ Menu ▸ File, View, Help, Compare | pass: each submenu opens beside its parent (`fold-1460-3-*.png`) |
+| 4 | ☰ Menu ▸ File ▸ Open Recent ▸ first entry | pass: the document reopened |
+| 5 | hardware "?" then Escape | fail on #1460 alone: "?" opened nothing, because the key forwarding (#1366, below) was not in that build |
+| 6 | rotate | pass: portrait and back, same pid (`fold-1460-6-portrait.png`) |
+| 7 | Play/Pause with a file open | pass: the picture moves (`fold-1460-7-playing.png`) |
+
+Step 5 is the hardware-keys part below. The ⋯ menu's Zoom + and compare mode are also automated in
+`tst_navigate.qml::test_overflowMenuRunsZoomAndCompare`. Found during this check and tracked in #1468: in Side by side,
+"Swap A/B" and "Find first mismatch" overlap the Picture header's plane buttons; Escape doesn't close "Open as"; a
+compare mode with one file open changes nothing visible.
+
+## WI-A.453c hardware keys (#1366): Pixel Fold record
+
+Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK with the key forwarding as of Fold runs v10 and v11; started with the display dozing (no wake loop). This
+PR's final form (v13: the Qt 6.8.x pin on `OvtQtKeys.java` and `key_input.cpp`, no typed characters in the log) was
+compiled (Mac Mini assembleFossDebug) but not run on the Fold.
+
+Run on the Mac Mini, not in CI (the emulator job only compiles the instrumented tests):
+`./gradlew -p android :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HardwareKeysTest`:
+1 test, 0 failures (2.78 s). The log shows each injected key with `focus=QtWindow` and the route it took:
+
+```text
+OVT: key action=0 code=76 meta=0x41 ... focus=QtWindow ... aheadOfNativeView=false
+OVT: key action=0 code=111 meta=0x0 ... focus=QtWindow ...
+OVT: Escape closes the Keyboard map
+OVT: shell asks for the document picker
+```
+
+(The run's build also logged the typed character, and every key's code. Both are gone since: a debug APK now logs
+the code only of a key that types nothing (Escape, arrows, Ctrl+O), and "printable key" for one that types a
+character, AltGr and dead keys included, so the "?" line above reads `key action=0 printable key ...`.) "?"
+(Shift+/, and a bare device-0 event) opens the Keyboard map, Escape closes it, Ctrl+O waits under the dialog and
+then starts the document picker. Before the native-view fix (v10, same day) the system's 16 KB dialog left the key
+focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still
+work by touch (Open file… opens `PickActivity`, Details toggles; Export info… does nothing with no file open, as
+designed: it needs `OvtSession.current`).
+
+## WI-A.453c hardware keys: Pixel Fold check of the merged form (#1472)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK of #1472 at 29fce9f, whose Android code is the merged form's (the later commits change only lint, a C++
+test helper on macOS and the record). Screenshot `fold-1472-keyboard-map.png`.
+
+| Check | Result |
+|---|---|
+| "?" after a cold start, and again mid-session | the Keyboard map opens; Escape closes it (`OVT: Escape closes the Keyboard map`) both times |
+| Ctrl+O | starts the document picker; Back returns to the app |
+| debug overlay DETAILS by touch | works |
+| volume keys; Back with nothing open | as on the launcher; Back as before |
+| key log | "a" logs `printable key`, Escape logs its code |
+
+Not checked: AltGr+Q → "@" (adb's virtual keyboard has no AltGr layer; `KeyLogTest` and the display-density case
+cover the rule), and `HardwareKeysTest` on this build. With a panel tab's Detach/Close menu open, "?" goes to that
+popup and opens no map, which is ordinary popup behaviour.
+
+## WI-A.453d Back: Pixel Fold record
+
+Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK with Back as of Fold run v11 (callback always enabled, #1392). This PR's final form, moved onto main after
+the touch chrome (#1460) and the keys (#1472), was not run on the Fold.
+
+Automated: `BackHandlingTest.backClosesTheOpenDialogThenBackgroundsWithoutFinishing` (AT1, AT2; instrumented, run on
+the Mac Mini, not in CI), 1 test, 0 failures (3.35 s), and `tst_android_shell.qml`
+(`test_backClosesTheTopmostPopupThenTheDrawer`, AT1 for the menu and the drawer; `test_popupsCloseOnTheReleaseOutside`:
+the Back gesture's first touch reaches Qt and is then cancelled, so a popup that closed on that press was gone before
+Back arrived). The instrumented run's stages:
+
+```text
+OVT: Back goes to the shell
+OVT: Back closes the topmost popup
+OVT: Back moves the task to the background (moved=true)
+OVT-TEST: PAUSED MainActivity@…
+OVT-TEST: STOPPED MainActivity@…
+OVT-TEST: teardown finishes the Activity
+```
+
+By hand (the system's own Back gesture and `adb shell input keyevent BACK`):
+
+| Launch | Back with | Result |
+|---|---|---|
+| home screen | nothing open | `moved=true`, launcher in focus, MainActivity STOPPED, `finishing=false`, same pid, no `onDestroy` |
+| `am start` | nothing open | the same (before #1392 the system finished this one) |
+| home screen | Keyboard map open (gesture) | the map closes, MainActivity RESUMED (`fold-v11-1223-r-gmap.png`) |
+| home screen | ☰ Menu open (gesture) | the menu closes, MainActivity RESUMED (`fold-v11-1223-r-gmenu.png`) |
+
+Owed:
+
+- AT3 on the device: done on the merged form, see the next section.
+- Chromebook (freeform window): with nothing open, Back minimises the window (`moveTaskToBack(true)`, #1392) rather
+  than closing the app; restoring it from the shelf shows the same file, panels and selection. Record the result here.
+
+## WI-A.453d Back: Pixel Fold check of the merged form (#1491)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK of #1491's head e8097a5 (the native build line names that commit), installed as an update with no data
+cleared. Touch was injected with `adb shell input`, not a finger; the predictive-back preview animation was not
+watched, only the end state.
+
+| Step | Result |
+|---|---|
+| launcher start, Back with nothing open | launcher in focus, same pid, no `onDestroy`; `OVT: Back moves the task to the background (moved=true)` |
+| `am start`, Back with nothing open | the same warm (pid kept) and cold after a force-stop (pid kept), no `onDestroy` |
+| ☰ Menu open, edge-swipe Back | only the menu closes, MainActivity keeps the focus (`fold-1491-b3a.png`, `fold-1491-b3b.png`) |
+| Keyboard map open, edge-swipe Back | only the map closes, the same (`fold-1491-b4a.png`, `fold-1491-b4b.png`) |
+| AT3: predictive back started over the open menu, then cancelled | the menu stays open, no `OVT:` line, focus unchanged |
+
+The two popup steps log `OVT: Back goes to the shell`, then `qml: OVT: Back closes the topmost popup`. As a control for
+AT3, the same injected gesture lifted at x=380 instead of cancelled closes the menu, so the cancelled run is meaningful.
+
+## Touch follow-ups from the Fold checks (#1468)
+
+Three things the Fold checks found, all of which the desktop shows too, so the tests run in CI
+(`ctest --preset pr -R ovt_tests_app_qml`):
+
+| Finding | Fix | Automated |
+|---|---|---|
+| In Side by side, Swap A/B and Find first mismatch ran under the YUV/Y/U/V buttons | the compare controls take a second header row when the two rows do not fit, and scroll sideways when that row is still too narrow | `tst_picture.qml::test_compareControlsNeverOverlapThePlanes` (900, 520 and 300 px) |
+| Escape did not close Open as (also on the desktop) | a window shortcut closes it, as in the Keyboard map | `tst_open.qml::test_escapeClosesOpenAs` |
+| With one file open a compare mode did nothing | the modes other than Single are disabled until a reference is open (menus, C / Shift+C, the toolbar combo with the reason in its tooltip, the "⋯" submenu with the reason in its title) | `tst_navigate.qml::test_toolbarPictureControls`, `test_overflowMenuRunsZoomAndCompare` |
+
+Owed on the Fold: open the Picture panel unfolded in Side by side, and the folded screen, and check that nothing
+overlaps; Escape on a hardware keyboard closes Open as; the compare submenu reads "Compare mode (open a reference
+first)" with one file.

@@ -377,6 +377,8 @@ std::optional<std::string> check_family_shape(Family family, const json& documen
       return array_rows_have(family, document, {"path", "offset", "size", "fields"});
     case Family::kSampleTable:
       return array_rows_have(family, document, {"i", "dts", "cts", "size", "offset", "sync"});
+    case Family::kNalList:  // SPEC-ASSUMPTION(#1456): not in §14.4.0 yet
+      return array_rows_have(family, document, {"track", "i", "nals"});
     case Family::kHeaderStruct:
       return document.is_object() ? std::nullopt : std::optional<std::string>("header-struct must be a JSON object");
     case Family::kBlockGrid: {

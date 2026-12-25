@@ -22,14 +22,23 @@ target_sources(
           align/signature.cpp
           align/spatial.cpp
           align/temporal.cpp
+          host/align_inputs.cpp
           host/c_api.cpp
+          host/chunked_scoring.cpp
+          host/coded_frame_source.cpp
+          host/frame_source.cpp
+          host/job_maps.cpp
           host/metric_job.cpp
           host/plugin_registry.cpp
+          host/scene_feed.cpp
+          host/score_loop.cpp
+          host/sequence_combine.cpp
           jobspec_json.cpp
           kernels/identity.cpp
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
           kernels/psnr_scalar.cpp
+          kernels/si_ti.cpp
           kernels/ssim_hwy.cpp
           kernels/ssim_metric.cpp
           kernels/ssim_scalar.cpp
@@ -39,9 +48,11 @@ target_sources(
           normalize/crop.cpp
           normalize/display_model.cpp
           normalize/domain.cpp
+          normalize/eetf.cpp
           normalize/frame_pairing.cpp
           normalize/ictcp.cpp
           normalize/matrices.cpp
+          normalize/model_rgb.cpp
           normalize/normalization_config.cpp
           normalize/pipeline.cpp
           normalize/pu21.cpp

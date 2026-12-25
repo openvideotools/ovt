@@ -12,7 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Item {
+// A FocusScope, so that panel.activeFocus is true while the table or the search field inside has the focus (Ctrl+F).
+FocusScope {
     id: panel
 
     // The StreamIndexModel of the open file (null: no bands, no EPB marks).
@@ -67,9 +68,12 @@ Item {
             return ""
         if (hex.searching)
             return qsTr("Searching…")
-        if (hex.matchCount > 0)
-            return qsTr("%1 of %2").arg(Math.max(hex.currentMatch + 1, 0)).arg(hex.matchCount)
-                   + (hex.truncated ? "+" : "")
+        if (hex.matchCount > 0) {
+            // Before F3 / the arrows step to one, no match is current: say how many there are, not "0 of N".
+            if (hex.currentMatch < 0)
+                return qsTr("%n match(es)", "", hex.matchCount) + (hex.truncated ? "+" : "")
+            return qsTr("%1 of %2").arg(hex.currentMatch + 1).arg(hex.matchCount) + (hex.truncated ? "+" : "")
+        }
         return findField.text.length > 0 && findField.searched ? qsTr("No match") : ""
     }
 

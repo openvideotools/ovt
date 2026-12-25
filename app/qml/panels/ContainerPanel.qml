@@ -5,11 +5,12 @@
 // size, version/flags, description, ⚠ count), expanded lazily: opening a box that is not decoded yet runs
 // ovt_container_expand for that box (a spinner shows meanwhile) and then opens it; `mdat` is never opened. A box
 // click selects its bytes, a field click (Field table, right; WI-1.460b) its bits: Hex highlights them at file
-// offsets. The derived tabs (Tracks, Samples, Edit list, Fragments, Encryption, HDR) come with WI-1.460c/d.
+// offsets. Tabs: Tracks and Fragments (WI-1.460c), Encryption and HDR (WI-1.460d); Samples and Edit list follow (WI-1.460e).
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import OvtStudio
 
 Item {
@@ -20,6 +21,151 @@ Item {
     readonly property alias boxes: boxes
     readonly property alias boxTree: boxTree
     readonly property alias fieldTree: fieldTree
+    readonly property alias tabs: tabs
+    readonly property alias tracksTab: tracksTab
+    readonly property alias fragmentsTab: fragmentsTab
+    readonly property alias encryptionTab: encryptionTab
+    readonly property alias hdrTab: hdrTab
+    readonly property alias searchField: searchField
+    readonly property alias boxMenu: boxMenu
+    readonly property alias exportPopup: exportPopup
+
+    // The context menu of one box: Copy JSON, Export box bytes…, Show in Hex, Validate (§11.3.7; WI-1.460f).
+    function openBoxMenu(row) {
+        boxTree.activeRow = row
+        const index = boxTree.modelIndex(Qt.point(0, row))
+        boxes.select(index, panelId)
+        boxMenu.index = index
+        boxMenu.popup()
+    }
+
+    Menu {
+        id: boxMenu
+
+        property var index
+
+        objectName: "containerBoxMenu"
+        MenuItem {
+            text: qsTr("Copy JSON")
+            onTriggered: boxes.copyBoxJson(boxMenu.index)
+        }
+        MenuItem {
+            objectName: "containerExportBoxItem"
+            text: qsTr("Export box bytes…")
+            enabled: !boxes.busy
+            onTriggered: exportPopup.openFor(boxMenu.index)
+        }
+        MenuItem {
+            text: qsTr("Show in Hex")
+            onTriggered: boxes.showBoxInHex(panel.panelId)
+        }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "containerValidateItem"
+            text: qsTr("Validate")
+            enabled: !boxes.busy
+            onTriggered: boxes.validate()
+        }
+    }
+
+    // Export box bytes: a path in a field (no QtQuick.Dialogs), and a question before an existing file is replaced.
+    Popup {
+        id: exportPopup
+
+        property var index
+        property alias path: exportPath
+        property alias result: exportResult
+        property alias replaceDialog: replaceDialog
+
+        function openFor(index) {
+            exportPopup.index = index
+            exportResult.text = ""
+            const dir = StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString()
+            const name = boxes.currentPath.replace(/[\/\[\]]+/g, "_")
+            exportPath.text = decodeURIComponent(dir.replace(/^file:\/\//, "")) + "/" + name + ".bin"
+            open()
+        }
+        function submit(replace) {
+            exportResult.text = ""
+            if (!replace && boxes.fileExists(exportPath.text)) {
+                replaceDialog.open()
+                return
+            }
+            if (!boxes.exportBoxBytes(exportPopup.index, exportPath.text, replace))
+                exportResult.text = qsTr("The export could not start.")
+        }
+
+        objectName: "containerExportPopup"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(480, parent.width - 2 * OvtStyle.spacing)
+        modal: true
+        padding: OvtStyle.spacing
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: OvtStyle.spacing
+            Label {
+                text: qsTr("Export the bytes of %1 to").arg(boxes.currentPath)
+                color: OvtStyle.text
+            }
+            TextField {
+                id: exportPath
+
+                objectName: "containerExportPath"
+                implicitHeight: OvtStyle.hitHeight(this)
+                Layout.fillWidth: true
+                Accessible.name: "File path"
+                onAccepted: exportPopup.submit(false)
+            }
+            Label {
+                id: exportResult
+
+                objectName: "containerExportResult"
+                visible: text !== ""
+                color: OvtStyle.textMuted
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button {
+                    objectName: "containerExportGo"
+                    text: qsTr("Export")
+                    enabled: !boxes.busy && exportPath.text !== ""
+                    onClicked: exportPopup.submit(false)
+                }
+                Button {
+                    text: qsTr("Close")
+                    onClicked: exportPopup.close()
+                }
+            }
+        }
+
+        Dialog {
+            id: replaceDialog
+
+            objectName: "containerExportReplace"
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: qsTr("Replace file?")
+            standardButtons: Dialog.Yes | Dialog.No
+            onAccepted: exportPopup.submit(true)
+            Label {
+                width: 420
+                wrapMode: Text.Wrap
+                text: qsTr("%1 already exists. Replace it?").arg(exportPath.text)
+            }
+        }
+    }
+
+    Connections {
+        target: boxes
+        function onExportFinished(ok, path, message) {
+            exportResult.text = ok ? qsTr("Saved %1").arg(path) : qsTr("Not saved: %1").arg(message)
+        }
+    }
 
     objectName: "containerPanel"
     implicitHeight: 300
@@ -36,6 +182,7 @@ Item {
         sessions: StreamSessions
         selection: Selection
         jobs: JobsModel
+        diagnostics: DiagnosticsModel
         // The children of a box that was not decoded have arrived: open it.
         onExpanded: function (index) {
             const row = boxTree.rowAtIndex(index)
@@ -64,13 +211,100 @@ Item {
               : qsTr("Open a file to see its boxes.")
     }
 
-    ColumnLayout {
+    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; Encryption, HDR: WI-1.460d; the rest: WI-1.460e).
+    TabBar {
+        id: tabs
+
+        objectName: "containerTabs"
         anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready"
+        TabButton { text: qsTr("Boxes") }
+        TabButton { text: qsTr("Tracks") }
+        TabButton { text: qsTr("Fragments") }
+        TabButton { text: qsTr("Encryption") }
+        TabButton { text: qsTr("HDR") }
+    }
+
+    TracksTab {
+        id: tracksTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 1
+        boxes: boxes
+        panelId: panel.panelId
+    }
+
+    FragmentsTab {
+        id: fragmentsTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 2
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
+    EncryptionTab {
+        id: encryptionTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 3
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
+    HdrTab {
+        id: hdrTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 4
+        boxes: boxes
+        track: tracksTab.track
+    }
+
+    ColumnLayout {
+        anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: fieldPane.left
-        visible: boxes.state === "ready"
+        visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: 0
+
+        // Box search (§11.3.7): a fourcc or a field name; Enter goes to the next loaded match, wrapping.
+        TextField {
+            id: searchField
+
+            objectName: "containerSearchField"
+            Layout.fillWidth: true
+            Layout.margins: 4
+            placeholderText: qsTr("Find box or field (fourcc or field name)")
+            property bool noMatch: false
+            onTextChanged: noMatch = false
+            onAccepted: noMatch = text.length > 0 && !boxes.findNext(text, panel.panelId)
+            Accessible.name: "Find box or field"
+        }
+        Label {
+            objectName: "containerSearchNoMatch"
+            Layout.leftMargin: 4
+            visible: searchField.noMatch
+            text: qsTr("No loaded box or field matches “%1”.").arg(searchField.text)
+            color: OvtStyle.textMuted
+        }
 
         Row {
             Layout.fillWidth: true
@@ -176,6 +410,15 @@ Item {
                     }
                     onDoubleTapped: panel.openBox(cell.row)
                 }
+                // Right-click (long press on touch): the box's context menu (§11.3.7; WI-1.460f).
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: panel.openBoxMenu(cell.row)
+                }
+                TapHandler {
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onLongPressed: panel.openBoxMenu(cell.row)
+                }
             }
 
             // ← / → collapse and expand the active row (§11.4.3: panel-local keys win while the panel has focus); claimed
@@ -205,11 +448,11 @@ Item {
     ColumnLayout {
         id: fieldPane
 
-        anchors.top: parent.top
+        anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         width: Math.min(420, panel.width / 2)
-        visible: boxes.state === "ready"
+        visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: OvtStyle.spacing
 
         Label {
@@ -237,10 +480,35 @@ Item {
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             model: boxes.fields
+            property int activeRow: -1
             columnWidthProvider: column => panel.fieldColumnWidths[column]
             rowHeightProvider: () => OvtStyle.minHitTarget
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
+
+            // As in the Boxes tree: ← / → collapse and expand the active field and are claimed from the window's Next /
+            // Previous frame shortcut while the table has focus (§11.4.3, WI-1.469).
+            Keys.onShortcutOverride: event => {
+                if (activeRow >= 0 && event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                    event.accepted = true
+            }
+            Keys.onPressed: event => {
+                if (activeRow < 0 || event.modifiers !== Qt.NoModifier)
+                    return
+                if (event.key === Qt.Key_Left) {
+                    collapse(activeRow)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Right) {
+                    expand(activeRow)
+                    event.accepted = true
+                }
+            }
+            onModelChanged: activeRow = -1
+            Connections {
+                target: boxes.fields
+                function onModelReset() { fieldTree.activeRow = -1 }
+            }
 
             delegate: Rectangle {
                 id: fieldCell
@@ -283,7 +551,11 @@ Item {
                     }
                 }
                 TapHandler {
-                    onTapped: boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    onTapped: {
+                        fieldTree.activeRow = fieldCell.row
+                        fieldTree.forceActiveFocus()
+                        boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    }
                     onDoubleTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
                 }
             }

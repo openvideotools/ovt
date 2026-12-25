@@ -34,8 +34,11 @@ add_executable(
   ../src/stream_session.cpp
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
+  models/test_container_info_tabs.cpp
   ../src/models/container_tree_model.cpp
   ../src/models/field_table_model.cpp
+  ../src/models/fragment_model.cpp
+  ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
@@ -59,6 +62,9 @@ add_executable(
   models/test_frame_navigation.cpp
   ../src/frame_navigator.cpp
   ../src/models/frame_navigation.cpp
+  models/test_playback.cpp
+  ../src/playback_controller.cpp
+  ../src/models/playback_schedule.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
@@ -213,6 +219,30 @@ ovt_set_license(ovt_tests_app_native_host "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_native_host)
 ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 
+# ---- Late display density (WI-A.451): applyLogicalDpi on the offscreen platform, whose screen DPI a test can change
+# (its "setConfiguration" native resource); menus, a combo box and a dialog must stay inside the window afterwards --
+add_executable(
+  ovt_tests_app_display_density
+  models/test_display_density.cpp ../src/platform/display_density.cpp ../src/platform/shell_bridge.cpp
+  ../src/platform/display_density.h ../src/platform/key_input.cpp ../src/platform/key_input.h)
+target_include_directories(ovt_tests_app_display_density PRIVATE ../src)
+target_link_libraries(
+  ovt_tests_app_display_density
+  PRIVATE Qt6::Core
+          Qt6::Gui
+          Qt6::GuiPrivate
+          Qt6::Qml
+          Qt6::Quick
+          Qt6::QuickControls2
+          Qt6::Test
+          ovt::flags
+          ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_display_density PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_display_density "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_display_density)
+ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
@@ -258,10 +288,37 @@ if(Python3_Interpreter_FOUND)
   if(_ovt_no_gui_py EQUAL 0)
     add_test(
       NAME gui_scripts_pytest
-      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts"
-              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    # WI-1.471 part b: the Histogram panel script on its own, so its CTest line shows it ran. Where ovt_studio has the
+    # test IPC (the `gui` job), a skip fails it; other builds (no IPC) skip it like the rest of the lane.
+    add_test(
+      NAME gui_histogram_panel_pytest
+      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_histogram_panel_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_histogram_panel_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
+    # Playback at 1x (WI-1.470 part b): its own entry, and a skip is a failure where the test IPC exists, so it cannot pass
+    # by skipping (a missing decoder or IPC) as in #1402.
+    add_test(
+      NAME gui_playback_pytest
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_playback_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")

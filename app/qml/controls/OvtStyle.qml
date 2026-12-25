@@ -44,6 +44,12 @@ QtObject {
     // §11.5.4: 48 dip hit areas on touch, 24 dip with a mouse. `touch` follows the platform; tests set it to run the
     // touch layout on a desktop.
     property bool touch: Qt.platform.os === "android"
+    // The parts of the window under the system bars and display cutout (dp). AndroidShell binds them to its insets;
+    // popups that position themselves against the window (OvtMenu) keep out of them. 0 on the desktop.
+    property real safeLeft: 0
+    property real safeTop: 0
+    property real safeRight: 0
+    property real safeBottom: 0
     readonly property int minHitTarget: touch ? 48 : 24
 
     // The implicit size of a control raised to the hit target (WI-A.453b): `implicitHeight: OvtStyle.hitHeight(this)`.
