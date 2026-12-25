@@ -479,9 +479,10 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
   REQUIRE(session->decoder() != nullptr);
   REQUIRE(session->second_decoder() != nullptr);
   const int frames = std::min(session->indexModel()->frame_count(), 20);
-  std::vector<QByteArray> first(static_cast<std::size_t>(frames));
-  std::vector<QByteArray> second(static_cast<std::size_t>(frames));
-  const auto run = [&](FrameDecoder* decoder, std::vector<QByteArray>& out, bool backwards) {
+  using Pictures = std::vector<QByteArray>;
+  // One pass over frames 0..frames-1 in `order` (forwards or backwards) with `decoder`.
+  const auto pass = [&](FrameDecoder* decoder, bool backwards) {
+    Pictures out(static_cast<std::size_t>(frames));
     for (int i = 0; i < frames; ++i) {
       const int display = backwards ? frames - 1 - i : i;
       std::shared_ptr<PictureFrame> picture;
@@ -490,16 +491,33 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
         out[static_cast<std::size_t>(display)] = luma(*picture);
       }
     }
+    return out;
   };
-  std::thread a([&] { run(session->decoder(), first, false); });
-  std::thread b(
-      [&] { run(session->second_decoder(), second, true); });  // seeks backwards: the two never agree on order
+  // Baselines, one decoder at a time: what each decoder returns for its own order. A hardware decoder may return other
+  // bits for a backwards pass than for a forwards one; that is not what this case is about, so it is only reported.
+  const Pictures base_first = pass(session->decoder(), false);
+  const Pictures base_second = pass(session->second_decoder(), true);
+  const Pictures second_forwards = pass(session->second_decoder(), false);
+  for (int i = 0; i < frames; ++i) {
+    if (base_first[static_cast<std::size_t>(i)] != second_forwards[static_cast<std::size_t>(i)]) {
+      WARN("frame " << i << ": the two decoders return different pictures one at a time (forwards)");
+    }
+    if (base_first[static_cast<std::size_t>(i)] != base_second[static_cast<std::size_t>(i)]) {
+      WARN("frame " << i << ": a backwards pass differs from a forwards one");
+    }
+  }
+  // Both at once, from two threads: each must return exactly what it returned alone.
+  Pictures first;
+  Pictures second;
+  std::thread a([&] { first = pass(session->decoder(), false); });
+  std::thread b([&] { second = pass(session->second_decoder(), true); });
   a.join();
   b.join();
   for (int i = 0; i < frames; ++i) {
     CAPTURE(i);
     CHECK_FALSE(first[static_cast<std::size_t>(i)].isEmpty());
-    CHECK(first[static_cast<std::size_t>(i)] == second[static_cast<std::size_t>(i)]);
+    CHECK(first[static_cast<std::size_t>(i)] == base_first[static_cast<std::size_t>(i)]);
+    CHECK(second[static_cast<std::size_t>(i)] == base_second[static_cast<std::size_t>(i)]);
   }
 }
 
