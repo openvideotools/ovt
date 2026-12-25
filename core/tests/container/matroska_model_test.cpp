@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -672,6 +673,111 @@ TEST_CASE("corpus: the Matroska test files' frames equal the mkvinfo listing",
       compare_frames_with_mkvinfo(ovt::test::corpus_or_skip("mkv_test" + std::to_string(n)));
     }
   }
+}
+
+namespace {
+
+struct GoldenFrame {
+  uint64_t track = 0;
+  uint64_t block_pos = 0;
+  uint64_t offset = 0;
+  uint32_t size = 0;
+};
+
+// tests/golden/ebml/<name>.mkvinfo-frames.txt (tests/oracles/normalize/mkvinfo.py): `B track payload_pos ts frames`
+// then `F offset size` per frame.
+std::vector<GoldenFrame> read_frames_golden(const std::string& name) {
+  std::ifstream in(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/ebml" / (name + ".mkvinfo-frames.txt"));
+  REQUIRE(in.good());
+  std::vector<GoldenFrame> out;
+  GoldenFrame cur;
+  std::string kind;
+  while (in >> kind) {
+    if (kind == "#") {
+      std::string rest;
+      std::getline(in, rest);
+    } else if (kind == "B") {
+      uint64_t ts = 0;
+      uint64_t frames = 0;
+      in >> cur.track >> cur.block_pos >> ts >> frames;
+    } else {
+      in >> cur.offset >> cur.size;
+      out.push_back(cur);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("corpus: the Matroska test files' frames and block positions equal the mkvinfo goldens",
+          "[container][matroska][needs-corpus][slow]") {
+  for (int n = 1; n <= 8; ++n) {
+    DYNAMIC_SECTION("test" << n) {
+      const auto path = ovt::test::corpus_or_skip("mkv_test" + std::to_string(n));
+      const auto golden = read_frames_golden("mkv_test" + std::to_string(n));
+      const auto file = ovt::io::RandomAccessFile::open(path.string());
+      const auto walk = ebml::walk(*file);
+      const ovt::jobs::Cancel cancel;
+      const ebml::MatroskaModel model = ebml::build_matroska_model(*file, walk, cancel);
+      size_t total = 0;
+      for (const auto& track : model.tracks) {
+        std::vector<uint64_t> block_pos;
+        const auto table = ebml::build_sample_table(*file, walk, track->track_id, cancel, &block_pos);
+        REQUIRE(block_pos.size() == table->count);
+        size_t i = 0;
+        bool same = true;
+        for (const GoldenFrame& g : golden) {
+          if (g.track != track->track_id) {
+            continue;
+          }
+          same = same && i < table->count && table->offset[i] == g.offset && table->size[i] == g.size &&
+                 block_pos[i] == g.block_pos;
+          ++i;
+        }
+        INFO("track " << track->track_id);
+        CHECK(same);
+        CHECK(i == table->count);
+        total += i;
+      }
+      // A block of a track number without a TrackEntry has no SampleTable. Only test7 has one: a SimpleBlock of
+      // track 87 at 451417 with one frame (451423, 28 bytes), which mkvinfo lists and no model track owns.
+      std::vector<GoldenFrame> orphans;
+      for (const GoldenFrame& g : golden) {
+        const bool known = std::any_of(model.tracks.begin(), model.tracks.end(),
+                                       [&](const auto& t) { return t->track_id == g.track; });
+        if (!known) {
+          orphans.push_back(g);
+        }
+      }
+      CHECK(total + orphans.size() == golden.size());
+      if (n == 7) {
+        REQUIRE(orphans.size() == 1);
+        CHECK(orphans[0].track == 87);
+        CHECK(orphans[0].offset == 451423);
+        CHECK(orphans[0].size == 28);
+      } else {
+        CHECK(orphans.empty());
+      }
+    }
+  }
+}
+
+TEST_CASE("corpus: lacing_xiph.webm laced frames share the block payload position",
+          "[container][matroska][needs-corpus][fast]") {
+  const auto path = ovt::test::corpus_or_skip("syn_webm_lacing_xiph");
+  const auto file = ovt::io::RandomAccessFile::open(path.string());
+  const auto walk = ebml::walk(*file);
+  std::vector<uint64_t> block_pos;
+  const auto t = ebml::build_sample_table(*file, walk, 1, ovt::jobs::Cancel::never(), &block_pos);
+  REQUIRE(block_pos.size() == t->count);
+  REQUIRE(t->count >= 8);
+  for (size_t i = 0; i < 4; ++i) {
+    CHECK(block_pos[i] == block_pos[0]);
+    CHECK(block_pos[i] < t->offset[0]);  // the payload starts before the first frame (the lace header)
+  }
+  CHECK(block_pos[4] > block_pos[3]);
+  CHECK(block_pos[4] == block_pos[5]);
 }
 
 TEST_CASE("corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo --Output=JSON",
