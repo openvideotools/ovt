@@ -3,6 +3,7 @@
 
 package org.qtproject.qt.android;
 
+import android.content.pm.ApplicationInfo;
 import android.graphics.SurfaceTexture;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,8 +34,9 @@ import java.util.WeakHashMap;
  * is active, it logs one line and passes the surface to QtWindow.onSurfaceChanged() once more, as Qt's own
  * onSurfaceTextureSizeChanged() does on every resize. A start that draws its first frame in time is not touched. When Qt is not active at the check (the lock screen
  * came back during the launch), it logs that and checks again {@link #RECOVERY_DELAY_MS} after Qt is active; when the
- * surface is destroyed before a frame, the new one is checked. One check is pending at a time, and each window is
- * handed its surface again at most once.
+ * surface is not usable (destroyed, or the view detached) before a frame, it logs that and checks the next surface or
+ * attach. Every check writes one line, one check is pending at a time, and each window is handed its surface again at
+ * most once.
  * Re-check on every Qt version change (platform_android.cpp stops the build on another Qt).
  */
 public final class OvtQtSurface {
@@ -100,6 +102,8 @@ public final class OvtQtSurface {
     // QtView adds the root QtWindow, a QtWindow adds child QtWindows and its surface container (createSurface()).
     // Neither Qt class sets a hierarchy listener of its own.
     private static void hook(ViewGroup group, Options options) {
+        diag(group, "OVT: diag watching " + group.getClass().getSimpleName() + " for Qt windows ("
+            + group.getChildCount() + " children)");
         group.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
             @Override
             public void onChildViewAdded(View parent, View child) {
@@ -126,6 +130,8 @@ public final class OvtQtSurface {
         final OvtSurfaceWatch watch = new OvtSurfaceWatch(options.recover, options.dropNext);
         options.dropNext = false;
         s_watches.put(window, watch);
+        diag(view, "OVT: diag watching a Qt window's surface (" + view.getWidth() + "x" + view.getHeight()
+            + ", attached=" + view.isAttachedToWindow() + ", Qt state " + QtNative.getStateDetails().state + ")");
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable[] check = new Runnable[1];
         // Qt calls its state listeners with its listener list locked: take this one out on the UI thread instead.
@@ -142,14 +148,20 @@ public final class OvtQtSurface {
                 });
             }
         };
+        // Every outcome but DREW (whose line is the first-frame line) writes exactly one line.
         check[0] = () -> {
-            if (watch.hasSwapped())
-                return; // drawn; its line is on its way to the UI thread
             // The current surface: a new one if a pause destroyed the first.
             SurfaceTexture texture = view.getSurfaceTexture();
             boolean active = QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationActive;
             boolean usable = texture != null && view.isAvailable() && view.isAttachedToWindow();
-            if (watch.waitForActive(active)) {
+            String size = view.getWidth() + "x" + view.getHeight();
+            switch (watch.check(SystemClock.uptimeMillis(), active, usable)) {
+            case DREW:
+                return;
+            case NOTHING:
+                Log.i(TAG, "OVT: Qt surface check: nothing to do (#1386)");
+                return;
+            case WAIT_FOR_ACTIVE:
                 Log.i(TAG, "OVT: Qt not active " + RECOVERY_DELAY_MS + " ms after its surface, no frame yet; checking"
                     + " again " + RECOVERY_DELAY_MS + " ms after Qt is active (#1386)");
                 QtNative.registerAppStateListener(resumed);
@@ -158,15 +170,21 @@ public final class OvtQtSurface {
                 if (now.state == QtNative.ApplicationState.ApplicationActive)
                     resumed.onAppStateDetailsChanged(now);
                 return;
-            }
-            if (!watch.stalled(active, usable))
+            case WAIT_FOR_SURFACE:
+                Log.i(TAG, "OVT: Qt active " + RECOVERY_DELAY_MS + " ms after its surface, no frame yet, but the surface"
+                    + " is not usable (" + size + ", texture=" + (texture != null) + ", available=" + view.isAvailable()
+                    + ", attached=" + view.isAttachedToWindow() + "); checking again at the next surface (#1386)");
                 return;
-            boolean handOver = watch.shouldHandOver(SystemClock.uptimeMillis(), active, usable);
-            Log.w(TAG, "OVT: no Qt frame " + RECOVERY_DELAY_MS + " ms after Qt's surface (" + view.getWidth() + "x"
-                + view.getHeight() + "), Qt active; "
-                + (handOver ? "handing the surface to Qt again" : "recovery off") + " (#1386)");
-            if (handOver)
+            case RECOVERY_OFF:
+                Log.w(TAG, "OVT: no Qt frame " + RECOVERY_DELAY_MS + " ms after Qt's surface (" + size
+                    + "), Qt active; recovery off (#1386)");
+                return;
+            case HAND_OVER:
+                Log.w(TAG, "OVT: no Qt frame " + RECOVERY_DELAY_MS + " ms after Qt's surface (" + size
+                    + "), Qt active; handing the surface to Qt again (#1386)");
                 window.onSurfaceChanged(new Surface(texture));
+                return;
+            }
         };
         view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
@@ -183,7 +201,7 @@ public final class OvtQtSurface {
 
             @Override
             public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-                watch.surfaceDestroyed();
+                watch.surfaceLost();
                 return view.onSurfaceTextureDestroyed(texture);
             }
 
@@ -204,10 +222,32 @@ public final class OvtQtSurface {
                 return true;
             }
         });
+        // #1582: a detached view (its Activity finishing, or the view removed) must not stay referenced from Qt's
+        // static listener list, nor keep a check pending; attached again, it is checked again.
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (watch.attached())
+                    schedule(handler, check[0]);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                QtNative.unregisterAppStateListener(resumed);
+                handler.removeCallbacks(check[0]);
+                watch.surfaceLost();
+            }
+        });
         // Not reached in practice (the listener goes in when Qt adds the view, before its first layout); a view that
         // was already laid out has delivered its surface, so start the clock now.
         if (view.getWidth() > 0 && watch.delivered(SystemClock.uptimeMillis()) != OvtSurfaceWatch.Delivery.FORWARD)
             schedule(handler, check[0]);
+    }
+
+    // Debuggable builds only: how the watch was set up, so that a start that logged nothing else can be read.
+    private static void diag(View view, String line) {
+        if ((view.getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            Log.i(TAG, line);
     }
 
     // One check pending per window, however often the surface comes and goes or the app pauses and resumes.
