@@ -18,6 +18,10 @@
 #include <jni.h>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QEvent>
+#include <QExposeEvent>
+#include <QGuiApplication>
+#include <QObject>
 #include <QRect>
 #include <QWindow>
 #include <QtGlobal>
@@ -42,14 +46,60 @@ void logGeometry(const char* what, const QWindow* window, const QRect& pixels) {
         window->devicePixelRatio(), window->width(), window->height());
 }
 
+// Issue #1561 diagnostics: log the first Show, Hide and Expose events of Qt's windows and every application state
+// change, to see whether the embedded window is exposed after a screen off and on.
+class WindowEventLogger final : public QObject {
+ public:
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    const auto* window = qobject_cast<QWindow*>(watched);
+    if (window == nullptr || count_ >= 60) {
+      return false;
+    }
+    switch (event->type()) {
+      case QEvent::Show:
+      case QEvent::Hide:
+      case QEvent::Expose:
+        ++count_;
+        qInfo("OVT: QtWindow event %d window %p visible=%d exposed=%d size=%dx%d", static_cast<int>(event->type()),
+              static_cast<const void*>(window), window->isVisible() ? 1 : 0, window->isExposed() ? 1 : 0,
+              window->width(), window->height());
+        break;
+      default:
+        break;
+    }
+    return false;
+  }
+
+ private:
+  int count_ = 0;
+};
+
+void installWindowEventLogger() {
+  static WindowEventLogger* logger = nullptr;
+  if (logger != nullptr || qGuiApp == nullptr) {
+    return;
+  }
+  logger = new WindowEventLogger();
+  qGuiApp->installEventFilter(logger);
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, qGuiApp,
+                   [](Qt::ApplicationState state) { qInfo("OVT: QtApp applicationState=%d", static_cast<int>(state)); });
+}
+
 void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view, jint x, jint y, jint width,
                             jint height) {
   const QJniObject view(root_view);
   const QRect pixels(x, y, width, height);
+  // Issue #1561: one line when the call arrives and one when the Qt thread runs it, to see a root window that is
+  // asked for but never made (a relaunch with two MainActivities in one process).
+  qInfo("OVT: QtView createRootWindow called for view %p, %dx%d px", static_cast<const void*>(root_view), width,
+        height);
   shell_bridge::runOnQtThread([view, pixels] {
+    installWindowEventLogger();
+    qInfo("OVT: QtView createRootWindow runs on the Qt thread");
     QWindow* parent = QWindow::fromWinId(reinterpret_cast<WId>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         view.object()));
     if (parent == nullptr) {
+      qWarning("OVT: QtView createRootWindow: no QWindow for the view, no root window");
       return;
     }
     setGeometryFromPixels(parent, pixels);

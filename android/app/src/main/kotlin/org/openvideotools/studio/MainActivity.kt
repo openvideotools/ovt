@@ -362,6 +362,20 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        if (logKeys) {
+            view.addOnAttachStateChangeListener(
+                object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        Log.i(TAG, "OVT: diag Qt view attached id=$diagId ${v.width}x${v.height}")
+                        dumpQtTreeLater("attached")
+                    }
+
+                    override fun onViewDetachedFromWindow(v: View) {
+                        Log.i(TAG, "OVT: diag Qt view detached id=$diagId ${OvtQtResume.describe()}")
+                    }
+                },
+            )
+        }
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
@@ -649,7 +663,40 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumedInstance = java.lang.ref.WeakReference(this)
-        if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
+        if (logKeys) {
+            Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
+            dumpQtTreeLater("onResume")
+        }
+    }
+
+    /**
+     * Issue #1561 diagnostics: the Qt view's children (class, size, visibility, and whether a SurfaceView or
+     * TextureView has a surface) a few times after [why], to see if Qt's window ever got the surface view that
+     * QtWindow.createSurface adds, and whether it has a surface.
+     */
+    private fun dumpQtTreeLater(why: String) {
+        if (!::qtView.isInitialized) return
+        for (delayMs in longArrayOf(0L, 600L, 2500L, 8000L)) {
+            qtView.postDelayed({
+                if (isDestroyed) return@postDelayed
+                val sb = StringBuilder()
+                appendViewTree(qtView, 0, sb)
+                Log.i(TAG, "OVT: diag Qt tree $why+${delayMs}ms id=$diagId ${OvtQtResume.describe()} $sb")
+            }, delayMs)
+        }
+    }
+
+    private fun appendViewTree(v: View, depth: Int, sb: StringBuilder) {
+        if (depth > 6) return
+        sb.append("\n  ").append(" ".repeat(depth * 2)).append(v.javaClass.simpleName).append(' ')
+            .append(v.width).append('x').append(v.height).append(" vis=").append(v.visibility)
+        when (v) {
+            is android.view.SurfaceView -> sb.append(" surfaceValid=").append(v.holder.surface.isValid)
+            is android.view.TextureView -> sb.append(" textureAvailable=").append(v.isAvailable)
+        }
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) appendViewTree(v.getChildAt(i), depth + 1, sb)
+        }
     }
 
     /**
@@ -669,7 +716,10 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
-        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
+        if (logKeys) {
+            Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
+            dumpQtTreeLater("onPause")
+        }
         super.onPause()
     }
 
