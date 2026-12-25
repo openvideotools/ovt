@@ -10,8 +10,8 @@
 // Diagnostics.
 #ifndef OVT_HM_QUIET_STDIO_H
 #define OVT_HM_QUIET_STDIO_H
-#include <cstdio>
 #include <stdio.h>
+#include <cstdio>
 #undef printf
 #define printf(...) ((void)0)
 #endif

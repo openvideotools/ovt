@@ -903,7 +903,9 @@ TEST_CASE("A6: a plugin-resolved RefSlot.frame gets its display_index from the i
   const auto* refs = as_fa(out)->refs();
   REQUIRE((refs != nullptr && refs->size() == 4));
   const auto* index = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
-  const auto display_of = [index](int d) { return index->frames()->Get(static_cast<uint32_t>(d))->id()->display_index(); };
+  const auto display_of = [index](int d) {
+    return index->frames()->Get(static_cast<uint32_t>(d))->id()->display_index();
+  };
   CHECK((refs->Get(0)->frame()->decode_index() == 2 && refs->Get(0)->frame()->display_index() == display_of(2)));
   CHECK((refs->Get(1)->frame()->decode_index() == -1 && refs->Get(1)->frame()->display_index() == -1));
   CHECK((refs->Get(2)->frame()->decode_index() == 0 && refs->Get(2)->frame()->display_index() == display_of(0)));
