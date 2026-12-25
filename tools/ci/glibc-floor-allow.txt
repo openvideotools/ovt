@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
 # Reviewed exceptions for tools/ci/check_glibc_floor.py: glibc functions newer than 2.28 (the manylinux_2_28 wheel
 # image) that build-linux-x64's binaries may import. One symbol per line, with the reason and the issue or PR that
 # reviewed it. A symbol belongs here only when the wheel build provably does not call it (for example a dependency
