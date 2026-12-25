@@ -15,7 +15,7 @@
 #
 # Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
 # The output directory receives race-<n>-<delay>.logcat.txt and race-<n>-<delay>.xml per run (n counts the runs).
-# The delays sweep 200 to 360 ms (the first Activity has not attached its Qt view yet) and 600 to 1400 ms (it has; the
+# The delays sweep 200 to 380 ms (the first Activity has not attached its Qt view yet) and 600 to 1400 ms (it has; the
 # Pixel Fold relaunch of #1561 came 0.12 s after "Qt started, attaching"). Every run counts: the unfixed build failed only at 300 ms on the emulator (#1478), and SystemUI
 # relaunched after about 280 ms on a Pixel Fold. For every run the script prints whether the fix's log lines
 # ("not creating the Qt view", "destroyed before Qt started") appeared, i.e. whether the race really fired, and
@@ -28,7 +28,7 @@ set -euo pipefail
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="200 260 300 360 600 800 1000 1200 1400"
+delays="200 260 300 340 360 380 600 800 1000 1200 1400"
 nofix_delays="300 360"
 out=""
 
@@ -84,7 +84,7 @@ run_race() {
     grep -E "Window #|mHasSurface|isReadyForDisplay" "$out/race-$tag.windows.txt" | grep -A2 "$PKG" | head -n 12 || true
   fi
   local fix_lines
-  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
+  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|pausing before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
   if [ -n "$fix_lines" ]; then
     echo "race fired in run $tag: $fix_lines"
     if [ "$counts" = 1 ]; then fired=$((fired + 1)); fi
@@ -101,7 +101,7 @@ run_race() {
   if [ -n "$bad" ]; then
     echo "FAIL ($label) after $d ms:$bad"
     # The mechanism lines (#1464): lifecycle and Qt state per Activity, status callbacks with their receiver.
-    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|QtView|not creating|destroyed before|finish)|OVT: .*(Welcome page|layout )|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
+    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|QtView|not creating|destroyed before|pausing before|finish)|OVT: .*(Welcome page|layout )|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
       cut -c1-230 | tail -n 90 || true
     if [ "$counts" = 1 ]; then failures=$((failures + 1)); fi
   else

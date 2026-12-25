@@ -667,7 +667,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
-        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId ${OvtQtResume.describe()}")
+        // Issue #1525: an Activity that is being finished or recreated will be destroyed within ms. When Qt's native
+        // plugin becomes ready after this point its delegate would queue setApplicationDisplayMetrics on the dying
+        // Activity, and the action can run after onDestroy: null insets, NPE (seen on main's emulator smoke, 11 ms
+        // after nativeReady). Drop the delegate's start-up action now, not only in onDestroy.
+        if (::qtView.isInitialized && !qtStarted && (isFinishing || isChangingConfigurations) && !raceFixOff) {
+            Log.i(TAG, "OVT: pausing before Qt started and going away, finishing=$isFinishing")
+            OvtQtResume.dropStartupActionsOf(this)
+        }
+        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
 
