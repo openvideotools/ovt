@@ -124,7 +124,7 @@ Item {
     PictureDecodeFeed {
         id: feed
 
-        objectName: "pictureDecodeFeed"
+        objectName: view.secondary ? "pictureDecodeFeedB" : "pictureDecodeFeed"  // Dual view's slot B has its own
         controller: view.monitor ? null : view.controller
         sessions: view.monitor || !view.controller ? null : StreamSessions
         fileId: view.fileId

@@ -106,3 +106,14 @@ def test_overlay_combos_pick_a_mode_per_surface(dual_studio: Studio) -> None:
     assert studio.get("dualViewController.modesA.mode") == 3
     assert studio.get("dualViewController.modesB.mode") == 5
     assert "overlay A F3 / B F5" in studio.get("dualStatus.text")
+
+
+def test_dual_view_with_one_file_decodes_slot_b_with_the_second_decoder(dual_studio: Studio) -> None:
+    """With one file open B is A's own file. The main window's feed drives the session's decoder, and a decoder is used by
+    one thread at a time (FR-API-005), so Dual view's slot B decodes with the session's second decoder and still gets
+    its picture."""
+    studio = dual_studio
+    assert studio.get("dualViewController.bSharesA") is True
+    assert studio.get("pictureDecodeFeed.secondDecoder") is False
+    assert studio.get("pictureDecodeFeedB.secondDecoder") is True
+    assert studio.get("pictureDecodeFeedB.error") == ""
