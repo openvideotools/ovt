@@ -134,6 +134,11 @@ pl_rect2df target_rect(const pl_rect2df& source, const ViewState& view, int widt
 }
 
 float background_in_encoding(float srgb, DisplayTarget::OutputEncoding encoding, float sdr_white_nits) {
+  // SDR white as the picture's mapping has it (PL_COLOR_SDR_WHITE, 203 cd/m²) when the target gives none: a NaN or
+  // non-positive DisplayTarget::sdr_white_nits (e.g. DisplayCaps' "relative") must not make the clear colour NaN.
+  if (!std::isfinite(sdr_white_nits) || sdr_white_nits <= 0.0F) {
+    sdr_white_nits = 203.0F;
+  }
   const double c = std::clamp(static_cast<double>(srgb), 0.0, 1.0);
   const double linear = c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);  // IEC 61966-2-1
   switch (encoding) {

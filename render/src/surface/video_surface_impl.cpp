@@ -628,9 +628,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     const float dark = detail::background_in_encoding(detail::kCheckerDarkSrgb, active_, target_.sdr_white_nits);
     const float light = detail::background_in_encoding(detail::kCheckerLightSrgb, active_, target_.sdr_white_nits);
     const float tiles[2][3] = {{dark, dark, dark}, {light, light, light}};  // NOLINT(modernize-avoid-c-arrays)
-    const int size = std::max(1, static_cast<int>(std::lround(static_cast<float>(detail::kCheckerTileDp) *
-                                                              std::max(1.0F, target_.device_pixel_ratio))));
-    pl_frame_clear_tiles(gpu_, &frame, tiles, size);
+    // libplacebo's tile_size is the period of two squares (renderer.c: fract(xy / tile_size) < 0.5), so one square
+    // of kCheckerTileDp x DPR device pixels needs twice that.
+    const float square = static_cast<float>(detail::kCheckerTileDp) * std::max(1.0F, target_.device_pixel_ratio);
+    const int period = std::max(2, 2 * static_cast<int>(std::lround(square)));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay): the C API takes const float[2][3]
+    pl_frame_clear_tiles(gpu_, &frame, tiles, period);
   }
 
   int64_t now_ms() const {

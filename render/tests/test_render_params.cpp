@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -463,6 +464,10 @@ TEST_CASE("render_test_render_params: WI-1.472b background_in_encoding keeps a g
   // BT.2408: HDR reference white (203 cd/m²) is 75 % HLG on a 1000 cd/m² display.
   CHECK(std::fabs(background_in_encoding(1.0F, Encoding::Hlg10, 203.0F) - 0.75F) < 0.005F);
   CHECK(background_in_encoding(0.0F, Encoding::Hlg10, 203.0F) == 0.0F);
+  // No usable SDR white from the target: the picture's 203 cd/m².
+  const float pq203 = background_in_encoding(kGrey18Srgb, Encoding::Pq10, 203.0F);
+  CHECK(background_in_encoding(kGrey18Srgb, Encoding::Pq10, std::numeric_limits<float>::quiet_NaN()) == pq203);
+  CHECK(background_in_encoding(kGrey18Srgb, Encoding::Pq10, 0.0F) == pq203);
 }
 
 // b-AT2: 18 % grey on HDR targets is 0.18 x SDR white (sdr_white_nits = 203 by default) in the target's encoding.
