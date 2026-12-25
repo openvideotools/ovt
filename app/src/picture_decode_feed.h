@@ -55,9 +55,9 @@ class FrameDecoder {
   virtual ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) = 0;
 
   // The same, from a job: `abandoned()` says the request is no longer wanted (its job was cancelled, or a newer request
-  // replaced it). A decoder that makes the caller wait for another decode gives up with OVT_E_CANCELLED once it is true,
-  // rather than decoding a picture that is thrown away (#1576). A decode that has begun is not interrupted. The default
-  // never waits, so it just decodes.
+  // replaced it). A decoder that makes the caller wait for another decode gives up with OVT_E_CANCELLED once it is
+  // true, rather than decoding a picture that is thrown away (#1576). A decode that has begun is not interrupted. The
+  // default never waits, so it just decodes.
   virtual ovt_status decode_wanted(int display_index, std::shared_ptr<PictureFrame>& out, QString& error,
                                    const std::function<bool()>& /*abandoned*/) {
     return decode(display_index, out, error);
