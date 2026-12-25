@@ -402,3 +402,26 @@ def test_gradle_copies_jar_notice_files_verbatim(gradle_tree: dict, tmp_path: Pa
 def test_spdx_ids() -> None:
     assert gn.spdx_ids("(MIT OR Apache-2.0) AND BSD-3-Clause") == ["MIT", "Apache-2.0", "BSD-3-Clause"]
     assert gn.spdx_ids("Apache-2.0 WITH LLVM-exception") == ["Apache-2.0", "LLVM-exception"]
+
+
+def test_gradle_components_narrow_to_one_variant(gradle_tree: dict, tmp_path: Path) -> None:
+    ids = tmp_path / "ids.txt"
+    ids.write_text("org.jetbrains.kotlin:kotlin-stdlib\n\n")
+    out = tmp_path / "J.md"
+    code, err = run_gradle(gradle_tree, out, "--gradle-components", str(ids))
+    assert code == 0, err
+    text = out.read_text()
+    rows = [ln.split(" | ")[0] for ln in text.splitlines() if ln.startswith("| ") and not ln.startswith("| Component")]
+    assert rows == ["| org.jetbrains.kotlin:kotlin-stdlib"]
+    assert "androidx.core:core" not in text and "MIT text" not in text
+
+
+def test_gradle_component_missing_from_the_report_fails(gradle_tree: dict, tmp_path: Path) -> None:
+    # A library of the variant's classpath that the licence report never saw has not been through the gate.
+    ids = tmp_path / "ids.txt"
+    ids.write_text("androidx.core:core\ncom.squareup.leakcanary:leakcanary-android\n")
+    out = tmp_path / "J.md"
+    code, err = run_gradle(gradle_tree, out, "--gradle-components", str(ids))
+    assert code == 1
+    assert "E-NOTICE-MISSING com.squareup.leakcanary:leakcanary-android (not in the Gradle licence report)" in err
+    assert not out.exists()

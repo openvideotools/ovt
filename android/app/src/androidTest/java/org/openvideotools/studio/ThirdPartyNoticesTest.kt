@@ -12,8 +12,8 @@ import org.junit.runner.RunWith
 /**
  * #1628 (§15.6, WI-0.603): the APK carries the third-party notices, as assets under licenses/. The native libraries'
  * THIRD_PARTY_NOTICES.md comes from the CMake target ovt_notices, which the Android build runs; the Java and Kotlin
- * libraries' THIRD_PARTY_NOTICES_JVM.md from the Gradle task ovtJvmNotices (the jk1 report through the licence gate
- * and tools/gen_notices.py --gradle). Showing them in the app is the About view's work, not this test's. Run with
+ * libraries' THIRD_PARTY_NOTICES_JVM.md from the Gradle task ovt<Variant>JvmNotices (the variant's runtime classpath,
+ * the jk1 report through the licence gate, tools/gen_notices.py --gradle). Showing them in the app is the About view's work, not this test's. Run with
  * `./gradlew -p android :app:connectedFossDebugAndroidTest`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -33,6 +33,22 @@ class ThirdPartyNoticesTest {
         assertTrue("no (android) heading", text.lineSequence().first().endsWith("(android)"))
         assertTrue("no required statements", "## Required statements" in text)
         assertTrue("no licence texts", "## Licence texts" in text)
+        // The components the APK is known to carry, by their summary rows, so an empty manifest cannot pass.
+        val rows =
+            text
+                .lineSequence()
+                .filter { it.startsWith("| ") }
+                .map {
+                    it
+                        .removePrefix("| ")
+                        .substringBefore(" |")
+                        .trim()
+                        .lowercase()
+                }.toSet()
+        for (component in listOf("ffmpeg", "libaom", "dav1d", "qt")) {
+            assertTrue("no $component row in THIRD_PARTY_NOTICES.md (rows: $rows)", component in rows)
+        }
+        assertTrue("no FFmpeg LGPL statement", "uses libraries from the FFmpeg project under the LGPLv2.1" in text)
     }
 
     @Test

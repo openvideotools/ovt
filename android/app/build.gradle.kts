@@ -12,6 +12,8 @@
 // Outputs: `assembleFossDebug` writes one APK per ABI (splits below); `bundlePlayRelease` writes the AAB, unsigned
 // until WI-0.056 adds the release signing configuration.
 
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.BuiltArtifactsLoader
 import com.android.build.api.variant.FilterConfiguration
 import com.github.jk1.license.render.JsonReportRenderer
 import com.github.jk1.license.render.ReportRenderer
@@ -353,7 +355,14 @@ dependencies {
 
 // Input of the licence gate (chapter 15 §15.4.2: --gradle android/app/build/reports/dependency-license/index.json).
 licenseReport {
-    configurations = arrayOf("fossReleaseRuntimeClasspath", "playReleaseRuntimeClasspath")
+    // Debug too (#1628): the CI and Mini APKs are debug builds, and debug-only libraries ship in them.
+    configurations =
+        arrayOf(
+            "fossReleaseRuntimeClasspath",
+            "playReleaseRuntimeClasspath",
+            "fossDebugRuntimeClasspath",
+            "playDebugRuntimeClasspath",
+        )
     renderers = arrayOf<ReportRenderer>(JsonReportRenderer("index.json"))
 }
 
@@ -361,13 +370,14 @@ licenseReport {
 // native ones are THIRD_PARTY_NOTICES.md, from the CMake target ovt_notices). The jk1 report above goes through the
 // licence gate (tools/license_policy.toml maps its licence names to SPDX ids and fails on one it does not allow), and
 // gen_notices.py --gradle writes each library with the full text of its licence from LICENSES/, failing with
-// E-NOTICE-MISSING when a text is missing. Apache-2.0 §4(d) also asks for a library's own NOTICE file: the task opens
-// every jar and AAR of the same release runtime classpaths (an AAR's classes.jar and libs/*.jar too), copies each
-// NOTICE file it finds into the notices verbatim, and fails when one of them is not in the written file. The APK's own
-// META-INF/NOTICE* may be dropped by AGP's packaging, so the notices file is where they live.
-// Python >= 3.11 (tomllib): ovt.python, else python3 on PATH.
+// E-NOTICE-MISSING when a text is missing. There is one task per variant, over that variant's runtime classpath, so
+// each APK lists exactly the libraries it carries (debug-only ones included); a library the report lacks fails too.
+// Apache-2.0 §4(d) also asks for a library's own NOTICE file: the task opens every jar and AAR of the classpath (an
+// AAR's classes.jar and libs/*.jar too) and copies each NOTICE file it finds into the notices verbatim. The APK's own
+// META-INF/NOTICE* may be dropped by AGP's packaging, so the notices file is where they live. The closing check that
+// each NOTICE file found is in the written file only checks gen_notices.py against its input: it cannot see a NOTICE
+// file in a place the scan does not look. Python >= 3.11 (tomllib): ovt.python, else python3 on PATH.
 val ovtPython = setting("ovt.python", "OVT_PYTHON") ?: "python3"
-val ovtNoticeClasspaths = listOf("fossReleaseRuntimeClasspath", "playReleaseRuntimeClasspath")
 
 abstract class OvtJvmNotices : DefaultTask() {
     @get:InputFile
@@ -467,10 +477,12 @@ abstract class OvtJvmNotices : DefaultTask() {
         )
         val count = byLibrary.values.sumOf { it.size }
         logger.lifecycle(
-            "ovtJvmNotices: $count NOTICE file(s) in ${libraryIds.get().size} library artefacts" +
+            "$name: $count NOTICE file(s) in ${libraryIds.get().size} library artefacts" +
                 byLibrary.entries.joinToString("") { (id, list) -> "\n  $id: " + list.joinToString(", ") { it.first } },
         )
 
+        val ids = reports.resolve("gradle_components.txt")
+        ids.writeText(libraryIds.get().toSortedSet().joinToString("") { "$it\n" })
         val gateReport = reports.resolve("gradle_license_gate_report.json")
         exec.exec {
             commandLine(
@@ -499,6 +511,8 @@ abstract class OvtJvmNotices : DefaultTask() {
                 root.resolve("third_party/VERSIONS.md").path,
                 "--spdx-texts",
                 root.resolve("LICENSES").path,
+                "--gradle-components",
+                ids.path,
                 "--jar-notices",
                 noticesJson.path,
                 "--artifact",
@@ -521,39 +535,136 @@ abstract class OvtJvmNotices : DefaultTask() {
     }
 }
 
-val ovtJvmNotices by tasks.registering(OvtJvmNotices::class) {
-    dependsOn("generateLicenseReport")
-    licenseReport.set(layout.buildDirectory.file("reports/dependency-license/index.json"))
-    toolInputs.from(
-        ovtRoot.resolve("tools/license_gate.py"),
-        ovtRoot.resolve("tools/gen_notices.py"),
-        ovtRoot.resolve("tools/versions_to_cmake.py"),
-        ovtRoot.resolve("tools/license_policy.toml"),
-        ovtRoot.resolve("third_party/VERSIONS.md"),
-        ovtRoot.resolve("LICENSES"),
+// #1628: every native library in the APK must be accounted for: OVT's own (libovt*), or one whose component has a row
+// in the native THIRD_PARTY_NOTICES.md. Libraries named in ovtNativeOpenItems are known gaps with an issue: logged,
+// not fatal, so they stay visible. Anything else fails assemble<Variant>.
+val ovtNativeComponents =
+    listOf(
+        "^libovt.*\\.so$" to "",
+        "^lib(Qt6\\w+|plugins_.+|qml_.+)\\.so$" to "qt",
+        "^lib(avcodec|avformat|avutil|swscale|swresample)(_ovt)?\\.so$" to "ffmpeg",
+        "^libdav1d\\.so$" to "dav1d",
     )
-    // The libraries of both release classpaths (our own modules aside), as the jk1 report lists them.
-    val libraries =
-        ovtNoticeClasspaths
-            .map { name -> configurations.named(name).flatMap { it.incoming.artifacts.resolvedArtifacts } }
-            .reduce { a, b -> a.zip(b) { x, y -> x + y } }
-            .map { all ->
+val ovtNativeOpenItems = mapOf("libc++_shared.so" to "#1645: NDK C++ runtime, Apache-2.0 WITH LLVM-exception")
+
+abstract class OvtCheckApkNativeLibs : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDir: DirectoryProperty
+
+    @get:Internal
+    abstract val loader: Property<BuiltArtifactsLoader>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val nativeNotices: RegularFileProperty
+
+    /** File-name regex -> component of THIRD_PARTY_NOTICES.md ("" = OVT's own code). */
+    @get:Input
+    abstract val components: ListProperty<String>
+
+    @get:Input
+    abstract val openItems: MapProperty<String, String>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val rows =
+            nativeNotices
+                .get()
+                .asFile
+                .readLines()
+                .filter { it.startsWith("| ") && !it.startsWith("| Component") }
+                .map {
+                    it
+                        .removePrefix("| ")
+                        .substringBefore(" |")
+                        .trim()
+                        .lowercase()
+                }.toSet()
+        val rules = components.get().map { it.substringBefore("\t").toRegex() to it.substringAfter("\t") }
+        val artifacts = loader.get().load(apkDir.get()) ?: throw GradleException("$name: no APK in ${apkDir.get()}")
+        val lines = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        val open = sortedSetOf<String>()
+        artifacts.elements.forEach { element ->
+            val apk = File(element.outputFile)
+            val libs =
+                java.util.zip.ZipFile(apk).use { zip ->
+                    zip
+                        .entries()
+                        .asSequence()
+                        .map { it.name }
+                        .mapNotNull { Regex("^lib/([^/]+)/([^/]+\\.so)$").matchEntire(it)?.destructured }
+                        .map { (abi, file) -> file.replace("_$abi.so", ".so") }
+                        .toSortedSet()
+                }
+            libs.forEach { lib ->
+                val item = openItems.get()[lib]
+                val rule = rules.firstOrNull { it.first.matches(lib) }
+                val verdict =
+                    when {
+                        item != null -> "open item ($item)".also { open += "$lib: $item" }
+                        rule == null -> "NOT ACCOUNTED FOR".also { failures += "${apk.name}: $lib is not accounted for" }
+                        rule.second.isEmpty() -> "OVT"
+                        rule.second in rows -> rule.second
+                        else -> "NO NOTICE".also { failures += "${apk.name}: $lib needs the ${rule.second} row" }
+                    }
+                lines += "${apk.name}\t$lib\t$verdict"
+            }
+        }
+        report.get().asFile.writeText(lines.joinToString("") { "$it\n" })
+        logger.lifecycle("$name: ${lines.size} native libraries checked" + open.joinToString("") { "\n  open: $it" })
+        if (failures.isNotEmpty()) {
+            throw GradleException("#1628: native libraries without a notice:\n  " + failures.joinToString("\n  "))
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val cap = variant.name.replaceFirstChar { it.uppercase() }
+        // The libraries of this variant's runtime classpath (our own modules aside), as the jk1 report lists them.
+        val libraries =
+            variant.runtimeConfiguration.incoming.artifacts.resolvedArtifacts.map { all ->
                 all
                     .mapNotNull { a ->
                         (a.id.componentIdentifier as? ModuleComponentIdentifier)?.let { "${it.group}:${it.module}" to a.file }
                     }.distinctBy { it.second }
             }
-    libraryIds.set(libraries.map { list -> list.map { it.first } })
-    libraryFiles.set(libraries.map { list -> list.map { layout.projectDirectory.file(it.second.path) } })
-    python.set(ovtPython)
-    version.set(ovtVersion)
-    repositoryRoot.set(ovtRoot)
-    reportDir.set(layout.buildDirectory.dir("reports/ovt"))
-    outputDir.set(layout.buildDirectory.dir("generated/ovt/jvmNotices"))
-}
+        val jvmNotices =
+            tasks.register<OvtJvmNotices>("ovt${cap}JvmNotices") {
+                dependsOn("generateLicenseReport")
+                licenseReport.set(layout.buildDirectory.file("reports/dependency-license/index.json"))
+                toolInputs.from(
+                    ovtRoot.resolve("tools/license_gate.py"),
+                    ovtRoot.resolve("tools/gen_notices.py"),
+                    ovtRoot.resolve("tools/versions_to_cmake.py"),
+                    ovtRoot.resolve("tools/license_policy.toml"),
+                    ovtRoot.resolve("third_party/VERSIONS.md"),
+                    ovtRoot.resolve("LICENSES"),
+                )
+                libraryIds.set(libraries.map { list -> list.map { it.first } })
+                libraryFiles.set(libraries.map { list -> list.map { layout.projectDirectory.file(it.second.path) } })
+                python.set(ovtPython)
+                version.set(ovtVersion)
+                repositoryRoot.set(ovtRoot)
+                reportDir.set(layout.buildDirectory.dir("reports/ovt/${variant.name}"))
+                outputDir.set(layout.buildDirectory.dir("generated/ovt/jvmNotices/${variant.name}"))
+            }
+        variant.sources.assets?.addGeneratedSourceDirectory(jvmNotices) { it.outputDir }
 
-androidComponents {
-    onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(ovtJvmNotices) { it.outputDir }
+        val nativeCheck =
+            tasks.register<OvtCheckApkNativeLibs>("ovtCheck${cap}NativeLibs") {
+                apkDir.set(variant.artifacts.get(SingleArtifact.APK))
+                loader.set(variant.artifacts.getBuiltArtifactsLoader())
+                nativeNotices.set(file("src/main/assets/licenses/THIRD_PARTY_NOTICES.md"))
+                components.set(ovtNativeComponents.map { (re, c) -> "$re\t$c" })
+                openItems.set(ovtNativeOpenItems)
+                report.set(layout.buildDirectory.file("reports/ovt/${variant.name}/native_libraries.tsv"))
+            }
+        tasks.matching { it.name == "assemble$cap" }.configureEach { dependsOn(nativeCheck) }
     }
 }

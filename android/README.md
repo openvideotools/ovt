@@ -18,11 +18,16 @@ The native code is built by the Qt Gradle plugin, which configures the repositor
 
 ## Third-party notices (#1628)
 
-The APK carries its notices under `assets/licenses/`: `THIRD_PARTY_NOTICES.md` for the native libraries (the CMake
-target `ovt_notices`, which the native build runs), `THIRD_PARTY_NOTICES_JVM.md` for the Java and Kotlin libraries (the
-Gradle task `ovtJvmNotices`: the jk1 report through `tools/license_gate.py --gradle`, the licence texts from
-`LICENSES/`, and every NOTICE file the libraries' jars and AARs ship), and `libaom/` for the AV1 plugin. The build
-fails when a licence text or a NOTICE file is missing. `ThirdPartyNoticesTest` checks the files on the emulator.
+The APK carries its notices under `assets/licenses/`:
+- `THIRD_PARTY_NOTICES.md` for the native libraries (the CMake target `ovt_notices`, which the native build runs);
+- `THIRD_PARTY_NOTICES_JVM.md` for the Java and Kotlin libraries of that variant's runtime classpath, debug-only ones
+  included (the Gradle task `ovt<Variant>JvmNotices`: the jk1 report through `tools/license_gate.py --gradle`, the
+  licence texts from `LICENSES/`, and every NOTICE file the libraries' jars and AARs ship);
+- `libaom/` for the AV1 plugin.
+
+The build fails when a licence text is missing. `ovtCheck<Variant>NativeLibs` (run by `assemble<Variant>`) lists every
+`.so` in the APKs and fails on one that is neither OVT's own nor covered by a row of `THIRD_PARTY_NOTICES.md`; the NDK's
+`libc++_shared.so` is a known open item (#1645). `ThirdPartyNoticesTest` checks the files on the emulator.
 
 ## Plugins and the codec pack (WI-0.053)
 

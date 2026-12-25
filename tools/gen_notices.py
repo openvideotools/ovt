@@ -14,14 +14,16 @@ next to `--out`. The output is a pure function of the inputs: sorted, no timesta
 builds of one tag are byte-identical.
 
     gen_notices.py --gradle --report <gradle gate report.json> --versions third_party/VERSIONS.md
-        --spdx-texts LICENSES [--jar-notices <jar_notices.json>] --artifact <id> --out THIRD_PARTY_NOTICES_JVM.md
+        --spdx-texts LICENSES [--gradle-components <ids.txt>] [--jar-notices <jar_notices.json>] --artifact <id>
+        --out THIRD_PARTY_NOTICES_JVM.md
 
 `--gradle` (#1628) writes the notices of an Android package's Java/Kotlin libraries instead: the `gradle` rows of a
-gate report made by `license_gate.py --gradle` (the jk1 report of the release runtime classpaths, which link no
+gate report made by `license_gate.py --gradle` (the jk1 report of the runtime classpaths, which link no
 CMake target), each with the licences its chosen expression names; every text, `<spdx-texts>/<SPDX id>.txt`, is
 written once with the libraries it applies to. `--jar-notices` adds the NOTICE files that the libraries' jars and
 AARs ship (Apache-2.0 §4(d)), verbatim: `{"<group:module>": [{"path": ..., "text": ...}]}`, as the Gradle task
-ovtJvmNotices finds them. The native statements (AV1, FFmpeg) belong to the native notices file and are left out.
+ovtJvmNotices finds them. `--gradle-components` narrows the list to one variant's libraries (`group:module` per
+line); one that the report lacks is E-NOTICE-MISSING. The native statements (AV1, FFmpeg) belong to the native notices file and are left out.
 
 Licence texts are looked up, in this order, and never fetched from the network:
   1. `<licenses-dir>/<key>/*`            (ovt_tp_declare LICENSE_FILES, installed per dependency; also
@@ -313,6 +315,12 @@ def modified_cell(patches: list[tuple[str, str]]) -> str:
 def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dict]) -> tuple[str, list[str]]:
     comps = components(report, args.gradle)
     missing: list[str] = []
+    only = getattr(args, "gradle_component_set", None)
+    if only is not None:
+        # One variant's libraries: the report covers every runtime classpath, the file lists only this APK's.
+        listed = {c["component"] for c in comps}
+        missing += [f"{name} (not in the Gradle licence report)" for name in sorted(only - listed)]
+        comps = [c for c in comps if c["component"] in only]
     texts: dict[str, list[tuple[str, str]]] = {}
     for c in comps:
         found = find_spdx_texts(c, args) if args.gradle else find_texts(c["component"], args)
@@ -435,6 +443,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--spdx-texts", type=Path, help="directory of <SPDX id>.txt licence texts (LICENSES/)")
     ap.add_argument(
+        "--gradle-components",
+        type=Path,
+        help="with --gradle: file of the group:module ids to list, one per line (one variant's runtime classpath)",
+    )
+    ap.add_argument(
         "--jar-notices",
         type=Path,
         help="with --gradle: JSON of the NOTICE files in the libraries' jars and AARs",
@@ -465,8 +478,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.gradle and (args.spdx_texts is None or args.patent_notice):
             raise UsageError("--gradle needs --spdx-texts and takes no --patent-notice")
         args.jar_notice_map = read_jar_notices(args.jar_notices) if args.gradle else {}
-        if args.jar_notices is not None and not args.gradle:
-            raise UsageError("--jar-notices needs --gradle")
+        if (args.jar_notices is not None or args.gradle_components is not None) and not args.gradle:
+            raise UsageError("--jar-notices and --gradle-components need --gradle")
+        args.gradle_component_set = None
+        if args.gradle_components is not None:
+            try:
+                lines = args.gradle_components.read_text(encoding="utf-8").splitlines()
+            except OSError as e:
+                raise UsageError(f"cannot read {args.gradle_components}: {e}") from e
+            args.gradle_component_set = {ln.strip() for ln in lines if ln.strip()}
     except UsageError as e:
         print(f"gen_notices: {e}", file=sys.stderr)
         return 2
