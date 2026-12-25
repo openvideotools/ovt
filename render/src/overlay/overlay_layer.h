@@ -85,7 +85,8 @@ class OverlayLayerGpu {
   void draw_ids(const CellPassConstants& pc, int w, int h);
   bool ensure_static(std::string& err);
   bool ensure_layer(int w, int h, std::string& err);
-  bool update_lines(const ViewState& view, int w, int h);  // WI-2.432: true when there are lines to draw
+  bool upload_heatmap(const OverlaySet& set, std::string& err);  // heat_ and heat_valid_, or neither
+  bool update_lines(const ViewState& view, int w, int h);        // WI-2.432: true when there are lines to draw
   bool run_lines(const CellPassConstants& pc, std::string& err);
   [[nodiscard]] bool deblock_visible(const CellPassConstants& pc) const;  // WI-2.436
   MarkView update_marks(const CellPassConstants& pc);                     // WI-2.436

@@ -200,6 +200,25 @@ constexpr std::array<OverlayPass, 5> kLayerPasses = {OverlayPass::Fill, OverlayP
 
 }  // namespace
 
+bool OverlayLayerGpu::upload_heatmap(const OverlaySet& set, std::string& err) {
+  const auto w = static_cast<int>(set.cells_w);
+  const auto h = static_cast<int>(set.cells_h);
+  const size_t cells = static_cast<size_t>(set.cells_w) * set.cells_h;
+  // R16UI on GL (pass_fill.cpp, SPEC-ASSUMPTION(#1530)).
+  heat_ =
+      make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set.heatmap.data(), size_t{set.cells_w} * 2, err);
+  std::vector<uint8_t> valid(cells);
+  for (size_t i = 0; i < cells; ++i) {
+    valid[i] = set.heat_valid[i] != 0 ? 0xFF : 0x00;
+  }
+  heat_valid_ = heat_ != nullptr ? make_texture(gpu_, "r8", w, h, valid.data(), size_t{set.cells_w}, err) : nullptr;
+  if (heat_valid_ == nullptr) {
+    pl_tex_destroy(gpu_, &heat_);
+    return false;
+  }
+  return true;
+}
+
 void OverlayLayerGpu::upload(const OverlaySet* handle) {
   // WI-2.437: a handle sharing the arrays already uploaded (the caller keeps the previous set alive meanwhile) changes
   // only uniforms: keep the textures, the arrow upload and the culled grid lines.
@@ -239,21 +258,7 @@ void OverlayLayerGpu::upload(const OverlaySet* handle) {
     return cell_texture(gpu_, deblock_, "rg8u", w, h, set->deblock_edges.data(), set->deblock_edges.size(), 2, e);
   });
   if (set->heatmap.size() == cells && set->heat_valid.size() == cells) {
-    run(OverlayPass::Fill, [&](std::string& e) {
-      // R16UI on GL (pass_fill.cpp, SPEC-ASSUMPTION(#1530)).
-      heat_ = make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set->heatmap.data(),
-                           size_t{set->cells_w} * 2, e);
-      std::vector<uint8_t> valid(cells);
-      for (size_t i = 0; i < cells; ++i) {
-        valid[i] = set->heat_valid[i] != 0 ? 0xFF : 0x00;
-      }
-      heat_valid_ = heat_ != nullptr ? make_texture(gpu_, "r8", w, h, valid.data(), size_t{set->cells_w}, e) : nullptr;
-      if (heat_valid_ == nullptr) {
-        pl_tex_destroy(gpu_, &heat_);
-        return false;
-      }
-      return true;
-    });
+    run(OverlayPass::Fill, [&](std::string& e) { return upload_heatmap(*set, e); });
   }
   // WI-2.434: arrow and stroke instances; above the R-8K-1 cell count only the viewport's share is uploaded (draw()).
   const bool culled = cells > kCulledBuildCells;

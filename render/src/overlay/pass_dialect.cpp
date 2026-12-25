@@ -36,8 +36,9 @@ const char* vector_prefix(enum pl_var_type type) {
 }  // namespace
 
 std::string constant_decl(const ConstantField& field) {
-  std::string type = field.components == 1 ? std::string(scalar_type(field.type))
-                                           : std::string(vector_prefix(field.type)) + std::to_string(field.components);
+  const std::string type = field.components == 1
+                               ? std::string(scalar_type(field.type))
+                               : std::string(vector_prefix(field.type)) + std::to_string(field.components);
   return type + " " + field.name;
 }
 

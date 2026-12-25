@@ -241,6 +241,7 @@ TEST_CASE("render_test_overlay_heatmap_qp_viridis golden (§10.5.5)", "[fast][re
   const std::optional<RgbImage> golden =
       ovt::render::test::read_png(std::string(OVT_RENDER_GOLDEN_DIR) + "/heatmap_qp_viridis.png");
   REQUIRE(golden.has_value());
+  const RgbImage& want = golden.value();  // NOLINT(bugprone-unchecked-optional-access): REQUIRE above
   int edge_cells = 0;
   for (uint32_t cy = 0; cy < 64; ++cy) {
     for (uint32_t cx = 0; cx < 80; ++cx) {
@@ -251,10 +252,10 @@ TEST_CASE("render_test_overlay_heatmap_qp_viridis golden (§10.5.5)", "[fast][re
       const int x = (static_cast<int>(cx) * 4) + 2;
       const int y = (static_cast<int>(cy) * 4) + 2;
       const auto got = rgb_at(first, x, y);
-      const size_t g = ((static_cast<size_t>(y) * static_cast<size_t>(golden->width)) + static_cast<size_t>(x)) * 3;
+      const size_t g = ((static_cast<size_t>(y) * static_cast<size_t>(want.width)) + static_cast<size_t>(x)) * 3;
       for (size_t c = 0; c < 3; ++c) {
         INFO("cell (" << cx << ", " << cy << ") QP " << qp << " channel " << c);
-        CHECK(std::abs(got.at(c) - int{golden->rgb.at(g + c)}) <= 2);
+        CHECK(std::abs(got.at(c) - int{want.rgb.at(g + c)}) <= 2);
       }
       ++edge_cells;
     }

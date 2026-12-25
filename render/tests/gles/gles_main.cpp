@@ -5,7 +5,7 @@
 
 #include <catch2/catch_session.hpp>
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) {  // NOLINT(bugprone-exception-escape): Catch2 reports and exits
   Catch::Session session;
   const int rc = session.applyCommandLine(argc, argv);
   if (rc != 0) {

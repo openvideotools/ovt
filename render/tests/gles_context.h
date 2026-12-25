@@ -9,6 +9,9 @@
 #ifndef OVT_RENDER_TESTS_GLES_CONTEXT_H
 #define OVT_RENDER_TESTS_GLES_CONTEXT_H
 
+// Linux only (Mesa's surfaceless EGL), like test_placebo_gles.cpp; ovt_tests_render_gles is built only there.
+#if defined(__linux__) && !defined(__ANDROID__)
+
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -65,5 +68,7 @@ inline const std::string& make_gles_current() {
 }
 
 }  // namespace ovt::render::test
+
+#endif  // defined(__linux__) && !defined(__ANDROID__)
 
 #endif  // OVT_RENDER_TESTS_GLES_CONTEXT_H
