@@ -6,6 +6,7 @@ package org.openvideotools.studio
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.util.Log
 import org.qtproject.qt.android.OvtQtResume
 import java.lang.ref.WeakReference
 
@@ -21,6 +22,10 @@ import java.lang.ref.WeakReference
  * are dropped by OvtQtResume.releaseDestroyed.
  */
 class OvtApplication : Application() {
+    private companion object {
+        const val TAG = "OVT"
+    }
+
     /** Qt's callbacks and their wrappers; the registration and every dispatch run on the UI thread. */
     private val qtCallbacks = HashMap<ActivityLifecycleCallbacks, ActivityLifecycleCallbacks>()
 
@@ -29,8 +34,17 @@ class OvtApplication : Application() {
             super.registerActivityLifecycleCallbacks(callback)
             return
         }
-        // Qt registers it in the delegate's constructor, after QtNative.setActivity(the delegate's Activity).
-        val wrapper = OwnedCallback(callback, OvtQtResume.qtActivity())
+        // Qt 6.8.3 registers it in the delegate's constructor, after QtNative.setActivity(the delegate's Activity), so
+        // that Activity is its owner. If a later Qt registered first, the Activity found here would be an older one,
+        // finishing, destroyed or none, and dropping the callback at its destroy would take the new delegate's
+        // resume handling with it (a Suspended Qt, as in #547). Then the callback is kept unwrapped: it leaks, no more.
+        val owner = OvtQtResume.qtActivity()
+        if (owner == null || owner.isFinishing || owner.isDestroyed) {
+            Log.w(TAG, "OVT: Qt's lifecycle callback has no live owner ($owner); kept registered (#1646)")
+            super.registerActivityLifecycleCallbacks(callback) // nor is Qt's native Activity reference moved to it
+            return
+        }
+        val wrapper = OwnedCallback(callback, owner)
         synchronized(qtCallbacks) { qtCallbacks[callback] = wrapper }
         super.registerActivityLifecycleCallbacks(wrapper)
         OvtQtResume.qtDelegateCreated()
