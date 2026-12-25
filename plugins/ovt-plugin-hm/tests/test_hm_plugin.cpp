@@ -437,6 +437,7 @@ struct StreamResult {
   int tu422_parent_two_entry = 0;  // ... of which 8x8 nodes split into 4x4 luma TUs
   int tu422_parent_differ = 0;     // ... of those, with differing halves
   std::vector<std::string> tu422_errors;  // first few mismatches
+  int zero_cbf_trees = 0;  // #1609: inter CUs with a transform tree whose leaves all have cbf 0 (count_zero_cbf_trees)
 };
 
 // Checks the chroma cbf entries of every HevcTu of a 4:2:2 picture: their count per 7.3.8.8 (none at a 4x4 luma
@@ -505,6 +506,42 @@ void check_tu_node(const ovt::fb::FrameAnalysis& fa, const ovt::fb::Block& b, co
     r->tu422_halves_differ += differ ? 1 : 0;
     r->tu422_parent_two_entry += split ? 1 : 0;
     r->tu422_parent_differ += split && differ ? 1 : 0;
+  }
+}
+
+// True when a transform-tree node of `fa` or any TU below it has a cbf set.
+// NOLINTNEXTLINE(misc-no-recursion): depth bounded by the transform tree (at most 5 levels)
+bool subtree_has_cbf(const ovt::fb::FrameAnalysis& fa, const ovt::fb::Block& b) {
+  if (const auto* tu = ovt::model::ext_as<ovt::fb::HevcTu>(b)) {
+    const auto any = [](const flatbuffers::Vector<uint8_t>* v) {
+      return v != nullptr && std::any_of(v->begin(), v->end(), [](uint8_t f) { return f != 0; });
+    };
+    if (tu->cbf_luma() == 1 || any(tu->cbf_cb()) || any(tu->cbf_cr())) {
+      return true;
+    }
+  }
+  if (b.children() == nullptr) {
+    return false;
+  }
+  return std::any_of(b.children()->begin(), b.children()->end(),
+                     [&fa](uint32_t id) { return subtree_has_cbf(fa, *fa.blocks()->Get(id)); });
+}
+
+// #1609: inter CUs that keep a transform tree although every leaf has cbf 0 (a coded tree whose root is split
+// into zero leaves). HevcCu.rqt_root_cbf and the TU children come from the same plugin decision, so only the count
+// of such trees on a stream known to code them can show the fix.
+void count_zero_cbf_trees(const ovt::fb::FrameAnalysis& fa, StreamResult* r) {
+  for (const ovt::fb::Block* b : *fa.blocks()) {
+    const auto* cu = ovt::model::ext_as<ovt::fb::HevcCu>(*b);
+    if (cu == nullptr || cu->CuPredMode() != ovt::fb::HevcPredMode::MODE_INTER || b->children() == nullptr) {
+      continue;
+    }
+    const bool tus = std::any_of(b->children()->begin(), b->children()->end(), [&fa](uint32_t id) {
+      return ovt::model::ext_as<ovt::fb::HevcTu>(*fa.blocks()->Get(id)) != nullptr;
+    });
+    if (tus && !subtree_has_cbf(fa, *b)) {
+      ++r->zero_cbf_trees;
+    }
   }
 }
 
@@ -775,6 +812,7 @@ void drain(Instance& in, StreamResult* r) {
     if (r->coefficients) {
       check_coefficients(in, *fa, r);
     }
+    count_zero_cbf_trees(*fa, r);
     if (out.chroma_format == 2) {
       check_tu_cbf_422(*fa, r);
     }
@@ -1423,6 +1461,18 @@ TEST_CASE("hm plugin: Coefficients planes match the TUs' levels", "[fast][third_
   CHECK(r.coeff_errors.empty());
   CHECK(r.coeff_pictures == static_cast<int>(r.actual.size()));
   CHECK(r.coeff_nonzero_nodes > 0);
+}
+
+// NUT_A_ericsson_5 (16x16 largest transform, inter TU depth 1) codes inter CUs with rqt_root_cbf 1 whose root is
+// split into four 8x8 TUs that all have cbf 0; HM's getQtRootCbf() is 0 for them, so the plugin used to emit no
+// tree and tx_log2 = CU size, which the de265 plugin's output contradicted (#1609).
+TEST_CASE("hm plugin: an inter CU keeps its transform tree when every leaf has cbf 0 (#1609)",
+          "[fast][third_party][needs-corpus]") {
+  const std::vector<uint8_t> bytes = read_file(ovt::test::corpus_or_skip("jctvc_NUT_A_ericsson_5"));
+  const StreamResult r = run_stream(bytes);
+  check_stream(r, false);
+  INFO(r.zero_cbf_trees << " inter CUs with a transform tree whose leaves all have cbf 0");
+  CHECK(r.zero_cbf_trees > 0);  // frame 1 alone has 23 of them; 0 without the fix (Mini, #1609)
 }
 
 TEST_CASE("hm plugin: Coefficients planes only on request", "[fast][third_party][needs-corpus]") {
