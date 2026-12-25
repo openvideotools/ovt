@@ -18,6 +18,7 @@
 #include <libplacebo/gpu.h>
 
 #include "overlay/overlay_set_impl.h"
+#include "overlay/pass_dialect.h"
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/render_api.h"
 
@@ -60,6 +61,7 @@ class MarkPass {
 
  private:
   pl_pass pass_ = nullptr;
+  PassDialect dialect_;  // the constants binding (pass_dialect.h)
   std::vector<float> vertices_;
 };
 

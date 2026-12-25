@@ -41,6 +41,7 @@ add_executable(
   ../src/models/field_table_model.cpp
   ../src/models/fragment_model.cpp
   ../src/models/sample_table_model.cpp
+  ../src/models/edit_list_model.cpp
   ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
@@ -60,8 +61,12 @@ add_executable(
   models/test_picture_controller.cpp
   picture/test_picture_decode_feed.cpp
   ../src/picture_decode_feed.cpp
+  models/test_compare_feed_b.cpp
+  ../src/compare_feed_b.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
+  models/test_render_error.cpp
+  ../src/render_error.cpp
   models/test_frame_navigation.cpp
   ../src/frame_navigator.cpp
   ../src/models/frame_navigation.cpp
@@ -273,8 +278,14 @@ ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONM
 if(OVT_STUDIO_PICTURE_HOST)
   add_executable(
     ovt_tests_app_picture
-    picture/test_picture_host.cpp "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp" ../src/picture_host.cpp
-    ../src/picture_host.h ../src/picture_overlays.cpp ../src/render_stub.cpp ../src/color_override.cpp
+    picture/test_picture_host.cpp
+    "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
+    ../src/picture_host.cpp
+    ../src/picture_host.h
+    ../src/picture_overlays.cpp
+    ../src/render_stub.cpp
+    ../src/color_override.cpp
+    ../src/render_error.cpp
     ../../core/src/syntax/common/h273_names.cpp)
   # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
   target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
@@ -329,7 +340,8 @@ if(Python3_Interpreter_FOUND)
       COMMAND
         "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ignore
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
@@ -356,6 +368,18 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_playback_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
+    # Compare slot B from a second file (WI-2.486c): its own entry; a skip fails it where the test IPC exists.
+    add_test(
+      NAME gui_compare_two_files_pytest
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_compare_two_files_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "

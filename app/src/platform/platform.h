@@ -23,6 +23,11 @@ class Platform : public QObject {
   Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
   Q_PROPERTY(bool isMacOS READ isMacOS CONSTANT)
   Q_PROPERTY(bool isLinux READ isLinux CONSTANT)
+  // A debug build: a debuggable APK on Android (its native code is RelWithDebInfo, so NDEBUG cannot tell), a build
+  // without NDEBUG elsewhere. The device test markers ("OVT: idiom …", test_desktop_idioms.py) are written only then.
+  Q_PROPERTY(bool isDebugBuild READ isDebugBuild CONSTANT)
+  // kFontPixelSize, for the test that keeps it equal to OvtStyle.fontSize.
+  Q_PROPERTY(int fontPixelSize READ fontPixelSize CONSTANT)
   // Touch devices have no hover (§11.4.4); on Android a mouse or stylus (InputDevice sources) turns it on (§11.5.3).
   Q_PROPERTY(bool hasHover READ hasHover NOTIFY hasHoverChanged)
   // Width of the window in dp (Configuration.screenWidthDp on Android, §11.5.2): the input of the breakpoint table.
@@ -46,6 +51,8 @@ class Platform : public QObject {
   static bool isAndroid();
   static bool isMacOS();
   static bool isLinux();
+  static bool isDebugBuild();
+  static int fontPixelSize() { return kFontPixelSize; }
   [[nodiscard]] bool hasHover() const { return has_hover_; }
   [[nodiscard]] double widthDp() const { return width_dp_; }
   [[nodiscard]] QString windowingMode() const { return windowing_mode_; }
@@ -114,6 +121,14 @@ class Platform : public QObject {
   // before the first window. Order of precedence: QSG_RHI_BACKEND / QT_QUICK_BACKEND (Qt's own, left alone),
   // OVT_RHI, the software scene graph on the offscreen platform, the per-platform default.
   static void selectGraphicsApi();
+
+  // The text size of every control, OvtStyle.fontSize (13 px). Main.qml's ApplicationWindow sets it for its own
+  // popups, but on Android the shell is an Item in a plain QQuickWindow (QtQuickView), and a Popup there takes its
+  // font from the Qt Quick Controls theme, which is the platform's default font: on an emulator phone image, menu
+  // text came out about three times too large (#1524). Making it the application font sets that default. Call after
+  // the QGuiApplication exists and before the QML engine loads.
+  static constexpr int kFontPixelSize = 13;
+  static void applyAppFont();
 
   // Adds VK_EXT_hdr_metadata to QT_VULKAN_DEVICE_EXTENSIONS, on every platform, so that a Vulkan Qt Quick device
   // enables it wherever the GPU offers it (Qt enables only the supported subset). The renderer imports Qt's device

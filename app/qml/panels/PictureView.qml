@@ -40,6 +40,7 @@ Item {
     property var overlayStore: AnalysisHost.store
     property int overlayFrame: Selection.frameDecodeIndex
     property string fileId: ""
+    readonly property string background: String((Settings.revision, Settings.value("picture", "background", "black")))
     readonly property bool ownsOverride: !view.monitor && !view.secondary
     // An override belongs to the file it was set for: another active file clears it (WI-1.472a).
     property string activeFile: Project.activeFile
@@ -59,6 +60,10 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
+        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
+        backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
+        backgroundCheckerboard: view.background === "checkerboard"
         // The pinned probe and the selection rectangle (the one being dragged, else the committed one) are drawn by
         // the renderer's overlay passes (chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
         probe: view.controller && view.controller.hasPicture ? view.controller.probe : Qt.point(-1, -1)
@@ -119,7 +124,7 @@ Item {
     PictureDecodeFeed {
         id: feed
 
-        objectName: "pictureDecodeFeed"
+        objectName: view.secondary ? "pictureDecodeFeedB" : "pictureDecodeFeed"  // Dual view's slot B has its own
         controller: view.monitor ? null : view.controller
         sessions: view.monitor || !view.controller ? null : StreamSessions
         fileId: view.fileId
@@ -132,6 +137,51 @@ Item {
         }
     }
     readonly property alias feed: feed
+
+    // Slot B decoded from B's own file (WI-2.486c). The main window only: the monitor and Dual view's slot B have
+    // no compare slot of their own.
+    CompareFeedB {
+        id: compareFeedB
+
+        objectName: "compareFeedB"
+        compare: view.monitor || view.secondary ? null : view.compare
+        sessions: StreamSessions
+        jobs: JobsModel
+        playback: Playback
+        host: host
+    }
+    readonly property alias compareFeedB: compareFeedB
+
+    // §11.3.2 (playing): B is behind A. Slot B holds B's newest finished frame and says so.
+    Label {
+        id: compareNotInStepB
+
+        objectName: "compareNotInStepB"
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            // Above the "B: decoding…" line when both show, so that neither covers the other.
+            bottom: compareDecodingB.visible ? compareDecodingB.top : parent.bottom
+            bottomMargin: OvtStyle.spacing
+        }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary && compareFeedB.lagging
+        text: qsTr("B not in step (frame %1)").arg(compareFeedB.heldFrame)
+        color: "#FB8C00"
+        z: 5
+    }
+
+    // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
+    Label {
+        id: compareDecodingB
+
+        objectName: "compareDecodingB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
+                 (compareFeedB.decodingFrame >= 0 || compareFeedB.error !== "")
+        text: compareFeedB.error !== "" ? qsTr("B: %1").arg(compareFeedB.error)
+                                        : qsTr("B: decoding frame %1…").arg(compareFeedB.decodingFrame)
+        color: "#FB8C00"
+        z: 5
+    }
 
     NativeSurfaceHost {
         id: nativeHost
@@ -193,9 +243,33 @@ Item {
     EmptyState {
         id: emptyState
 
+        objectName: "pictureEmptyState"
         anchors.fill: parent
-        visible: !host.hasPicture || host.lastError !== ""
-        text: host.lastError !== "" ? host.lastError : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+        // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
+        visible: !host.hasPicture || host.errorState !== ""
+        text: host.errorState !== "" ? host.errorState
+                                     : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+    }
+
+    // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
+    // switch) is the red one-line badge below, never text over the picture. Every renderer error, the error state's
+    // too, makes one Diagnostics entry per message. The monitor window shows the main window's picture, whose view
+    // reports it already.
+    property string reportedRenderError: ""
+    // Text on OvtStyle.error: white on the light theme's #b3261e (6.5:1), black on the dark theme's #ff8a80 (9.2:1;
+    // white would be 2.3:1), for the §11.6 4.5:1 check.
+    readonly property color onErrorText: OvtStyle.dark ? "#000000" : "#ffffff"
+    function reportRenderError() {
+        const shown = host.renderError !== "" ? host.renderError : host.errorState
+        if (shown === "" || shown === view.reportedRenderError || view.monitor)
+            return
+        view.reportedRenderError = shown
+        DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
+    }
+    Connections {
+        target: host
+
+        function onStatsChanged() { view.reportRenderError() }
     }
 
     // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through
@@ -228,6 +302,8 @@ Item {
 
     // §11.3.2 error: the last decoded picture stays; the message says why the frame did not decode.
     Rectangle {
+        id: decodeError
+
         objectName: "pictureDecodeError"
         anchors.left: parent.left
         anchors.bottom: parent.bottom
@@ -246,8 +322,57 @@ Item {
             anchors.rightMargin: OvtStyle.spacing
             verticalAlignment: Text.AlignVCenter
             text: feed.error
-            color: "#ffffff"
+            color: view.onErrorText
             elide: Text.ElideRight
+        }
+    }
+
+    Rectangle {
+        objectName: "pictureRenderError"
+        anchors.left: parent.left
+        // Stacked above the decode-error badge and above the compare mode's centred "B: decoding…" and "B not in step"
+        // lines, whichever is shown, so that neither covers the other.
+        anchors.bottom: decodeError.visible ? decodeError.top
+                        : (compareNotInStepB.visible ? compareNotInStepB.top
+                           : (compareDecodingB.visible ? compareDecodingB.top : parent.bottom))
+        anchors.margins: OvtStyle.spacing
+        visible: host.renderError !== "" && host.hasPicture
+        width: Math.min(renderErrorRow.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: renderErrorRow.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Row {
+            id: renderErrorRow
+
+            anchors.left: parent.left
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: OvtStyle.spacing
+
+            Label {
+                objectName: "pictureRenderErrorText"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth,
+                                view.width - OvtStyle.spacing * 5 - detailsLink.implicitWidth - renderErrorRow.spacing)
+                text: host.renderError
+                color: view.onErrorText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            Label {
+                id: detailsLink
+
+                objectName: "pictureRenderErrorDetails"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "<a href=\"diagnostics\">" + qsTr("Details") + "</a>"
+                textFormat: Text.StyledText
+                linkColor: view.onErrorText
+                color: view.onErrorText
+                onLinkActivated: DockModel.openPanel("diagnostics")
+                Accessible.role: Accessible.Link
+                Accessible.name: qsTr("Details")
+            }
         }
     }
 

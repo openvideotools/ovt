@@ -5,7 +5,7 @@
 // test 1). CMake registers one CTest `decode_md5_<id>` per corpus manifest entry whose "tests" list "md5".
 //
 //   ovt_decode_md5_run (--corpus <id> | --input <file>) [--yuv-md5-member <name> | --frame-md5 <file>]
-//                      [--list <file>]
+//                      [--list <file>] [--expect-refusal <code>]
 //
 // Decodes the stream with OVT's playback software path (ovt_decoder_open, OVT_PLAYBACK_SOFTWARE) and compares the
 // cropped output pictures (§14.5.3 byte layout) with the stream's reference:
@@ -17,6 +17,9 @@
 //                            reference for H.264 and H.265 streams whose package hash is not fetched (#1086).
 // On a mismatch it names the first differing picture (per-frame references directly; for a whole-file hash through
 // the FFmpeg decode) and the plane, position and values of its first differing sample against FFmpeg's picture.
+// --expect-refusal <code> (#1538): the stream uses a tool the playback decoder does not support, and the result is
+// ovt_decoder_open's OVT_E_UNSUPPORTED with that diagnostic (DEC-PLAY-0004) instead of pictures; any picture, or any
+// other result, fails. Without it such a refusal fails too: only "no decoder for this codec" (DEC-PLUGIN-0001) skips.
 // --list writes OVT's per-frame `<md5>  <decode_index>` lines and the sequence MD5 (the `ovt dump --md5` text layout).
 // The reference order is §14.5.2's (#1086); the analysis plugins' Reconstruction hashes are WI-2.581..2.583, and
 // `ovt dump --md5` (cli/tests/test_dump_md5.py) is WI-1.574b.
@@ -63,12 +66,13 @@ struct Args {
   std::string yuv_md5_member;
   std::string frame_md5;
   std::string list;
+  std::string expect_refusal;
 };
 
 int usage(std::string_view why) {
   std::cerr << "ovt_decode_md5_run: " << why
             << "\nusage: ovt_decode_md5_run (--corpus <id> | --input <file>) [--yuv-md5-member <name> | --frame-md5 "
-               "<file>] [--list <file>]\n";
+               "<file>] [--list <file>] [--expect-refusal <code>]\n";
   return 2;
 }
 
@@ -87,12 +91,15 @@ std::optional<Args> parse_args(std::span<char*> argv) {
       a.frame_md5 = std::move(value);
     } else if (arg == "--list") {
       a.list = std::move(value);
+    } else if (arg == "--expect-refusal") {
+      a.expect_refusal = std::move(value);
     } else {
       return std::nullopt;
     }
   }
   if (argv.size() % 2 == 0 || a.corpus.empty() == a.input.empty() ||
-      (!a.yuv_md5_member.empty() && !a.frame_md5.empty())) {
+      (!a.yuv_md5_member.empty() && !a.frame_md5.empty()) ||
+      (!a.expect_refusal.empty() && (!a.yuv_md5_member.empty() || !a.frame_md5.empty() || !a.list.empty()))) {
     return std::nullopt;
   }
   return a;
@@ -132,6 +139,7 @@ struct OvtRun {
   std::string sequence_md5;
   std::string decoder_id;
   std::string corrupt;  // ovt_decoder_next's OVT_E_CORRUPT error (DEC-PLAY-0001), empty when the stream played out
+  std::string refused;  // ovt_decoder_open's OVT_E_UNSUPPORTED error other than DEC-PLUGIN-0001 (#1538), or empty
 };
 
 struct ReleasePicture {
@@ -153,6 +161,9 @@ class OvtDecode {
     if (status_ != OVT_OK && status_ != OVT_E_UNSUPPORTED) {
       check(status_, "ovt_decoder_open");
     }
+    if (status_ == OVT_E_UNSUPPORTED) {
+      open_error_ = ovt_last_error_json();
+    }
   }
   ~OvtDecode() {
     ovt_decoder_close(decoder_);
@@ -166,7 +177,11 @@ class OvtDecode {
   OvtDecode& operator=(OvtDecode&&) = delete;
 
   /// False when no decoder of this build handles the stream's codec (OVT_E_UNSUPPORTED, DEC-PLUGIN-0001).
-  [[nodiscard]] bool supported() const { return decoder_ != nullptr; }
+  [[nodiscard]] bool supported() const {
+    return decoder_ != nullptr || open_error_.find("DEC-PLUGIN-0001") == std::string::npos;
+  }
+  /// ovt_decoder_open's OVT_E_UNSUPPORTED error, or empty when the decoder opened.
+  [[nodiscard]] const std::string& open_error() const { return open_error_; }
   [[nodiscard]] std::string id() const { return ovt_decoder_id(decoder_); }
 
   /// The next output picture, or nullptr at the end of the stream. With `corrupt`, OVT_E_CORRUPT (the decoder output
@@ -193,6 +208,7 @@ class OvtDecode {
   ovt_Stream* stream_ = nullptr;
   ovt_Decoder* decoder_ = nullptr;
   ovt_status status_ = OVT_OK;
+  std::string open_error_;
 };
 
 // The OVT side: every output picture's MD5 and FrameId, and the sequence MD5. nullopt when the codec is unsupported.
@@ -202,6 +218,10 @@ std::optional<OvtRun> run_ovt(const std::filesystem::path& path) {
     return std::nullopt;
   }
   OvtRun run;
+  if (!dec.open_error().empty()) {
+    run.refused = dec.open_error();
+    return run;
+  }
   run.decoder_id = dec.id();
   dt::SequenceMd5 sequence;
   while (const PicturePtr pic = dec.next(&run.corrupt)) {
@@ -319,6 +339,21 @@ void write_list(const std::string& file, const OvtRun& run) {
   }
 }
 
+// #1538: a tool the playback decoder does not support. Karl approved the expected refusal for FMO
+// (decode/CMakeLists.txt); a refusal no entry expects fails like any other wrong result. nullopt: neither applies.
+std::optional<int> refusal_result(const Args& args, const std::string& name, const OvtRun& ovt) {
+  if (args.expect_refusal.empty() && ovt.refused.empty()) {
+    return std::nullopt;
+  }
+  if (!args.expect_refusal.empty() && ovt.refused.find(args.expect_refusal) != std::string::npos) {
+    std::cout << name << ": refused as expected with " << args.expect_refusal << ": " << ovt.refused << "\n";
+    return 0;
+  }
+  std::cout << name << ": expected " << (args.expect_refusal.empty() ? "pictures" : args.expect_refusal) << ", got "
+            << (ovt.refused.empty() ? fmt::format("{} pictures", ovt.pictures.size()) : ovt.refused) << "\n";
+  return 1;
+}
+
 int run(const Args& args) {
   std::filesystem::path path(args.input);
   if (!args.corpus.empty()) {
@@ -351,6 +386,9 @@ int run(const Args& args) {
   if (!ovt) {
     std::cout << name << ": skipped: no playback decoder for this codec in this build\n" << ovt_last_error_json();
     return kSkip;
+  }
+  if (const std::optional<int> exit = refusal_result(args, name, *ovt)) {
+    return *exit;
   }
   if (!args.list.empty()) {
     write_list(args.list, *ovt);

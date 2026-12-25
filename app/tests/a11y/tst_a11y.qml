@@ -89,6 +89,20 @@ TestCase {
         return text
     }
 
+    // A control and, for a SpinBox, its two step buttons: the style draws them as separate small arrows inside the
+    // box, so a 48 dp box alone said nothing about them (24 x 12 dp each on the Pixel Fold, WI-A.453b).
+    function checkTarget(control, name) {
+        const label = name + " " + control + " " + control.objectName + " " + control.text
+        verify(control.height >= 48, label + " height " + control.height)
+        verify(control.width >= 48, label + " width " + control.width)
+        for (const part of [control.up, control.down]) {
+            if (part === undefined || part === null || !part.indicator || !part.indicator.visible)
+                continue
+            verify(part.indicator.height >= 48, label + " step button height " + part.indicator.height)
+            verify(part.indicator.width >= 48, label + " step button width " + part.indicator.width)
+        }
+    }
+
     function scan(component, name, prepare) {
         const stage = createTemporaryObject(stageComponent, null)
         verify(stage !== null)
@@ -101,12 +115,8 @@ TestCase {
         const found = []
         collectControls(panel, found)
         verify(found.length > 0, name + " has no controls; " + describe(panel, 0))
-        for (const control of found) {
-            verify(control.height >= 48, name + " " + control + " " + control.objectName + " " + control.text + " height "
-                   + control.height)
-            verify(control.width >= 48, name + " " + control + " " + control.objectName + " " + control.text + " width "
-                   + control.width)
-        }
+        for (const control of found)
+            checkTarget(control, name)
         stage.destroy()
     }
 
@@ -136,6 +146,30 @@ TestCase {
         scan(data.component, data.tag, data.prepare)
     }
 
+    // The first-run banners sit above the dock workspace, outside every panel and the three bars, so neither scan
+    // saw their Dismiss buttons (25 dp tall on the Pixel Fold, WI-A.453b).
+    Component {
+        id: banners
+
+        FirstRunBanner {
+            forceShow: true
+        }
+    }
+
+    function test_first_run_banners_have_48dip_targets() {
+        compare(OvtStyle.minHitTarget, 48)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        const stage = createTemporaryObject(stageComponent, null)
+        verify(stage !== null)
+        const item = banners.createObject(stage.contentItem, {width: 900})
+        verify(item !== null, banners.errorString())
+        tryVerify(function () { return item.privacyShown })
+        waitForRendering(item)
+        const found = scanItems([item], "first-run banners")
+        verify(found.some(function (c) { return c.objectName === "privacyBannerDismiss" }), "no Dismiss button")
+        stage.destroy()
+    }
+
     // WI-A.453c acceptance tests 1-3: the shell chrome on touch. At 900 and 840 dp (two-pane) the menu bar gives
     // way to the compact bar's "☰ Menu" button and the toolbar keeps its priority controls plus the "⋯" overflow;
     // every visible control of the toolbar, compact bar and status bar is >= 48 dp, and so are the items of both
@@ -151,12 +185,8 @@ TestCase {
         for (const item of items)
             collectControls(item, found)
         verify(found.length > 0, name + " has no controls")
-        for (const control of found) {
-            verify(control.height >= 48, name + " " + control + " " + control.objectName + " " + control.text
-                   + " height " + control.height)
-            verify(control.width >= 48, name + " " + control + " " + control.objectName + " " + control.text
-                   + " width " + control.width)
-        }
+        for (const control of found)
+            checkTarget(control, name)
         return found
     }
 

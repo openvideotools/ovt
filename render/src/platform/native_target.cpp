@@ -29,7 +29,8 @@ const NativeProvider& native_platform_provider() {
 #endif
 
 namespace {
-const NativeProvider* g_test_provider = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+const NativeProvider* g_test_provider = nullptr;    // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+std::vector<double>* g_present_wait_log = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 using Encoding = DisplayTarget::OutputEncoding;
 
@@ -80,6 +81,14 @@ const NativeProvider& native_provider() {
 
 void set_native_provider_for_tests(const NativeProvider* provider) {
   g_test_provider = provider;
+}
+
+void set_present_wait_log_for_tests(std::vector<double>* sink) {
+  g_present_wait_log = sink;
+}
+
+std::vector<double>* present_wait_log() {
+  return g_present_wait_log;
 }
 
 NativeChoice choose_native_encoding(const DisplayTarget& target, const std::vector<VkSurfaceFormatKHR>& formats) {

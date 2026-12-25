@@ -37,12 +37,18 @@
 #include <string_view>
 #include <vector>
 
+#include "container/format.hpp"
 #include "container/ivf.hpp"
+#include "container/obu.hpp"
+#include "container/split_types.hpp"
 #include "index/rap_map.h"
 #include "io/memory_file.hpp"
+#include "io/ovt_file.hpp"
+#include "ovt/container.h"
 #include "ovt/cxx/index/stream_index_builder.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
+#include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "test_support/corpus.h"
 
@@ -125,6 +131,77 @@ Bytes ivf_prefix(const std::filesystem::path& path, size_t max_tus) {
   return out;
 }
 
+// The first `max_tus` temporal units of a raw AV1 OBU file (§8.6.4) as one Section 5 stream: a Section 5 OBU is copied
+// as it is; an Annex B OBU without obu_has_size_field gets the flag and an obu_size. Empty when the file is no OBU
+// stream.
+Bytes obu_prefix(const Bytes& data, size_t max_tus) {
+  const auto detected = ovt::container::obu_detect(data, data.size());
+  if (detected.framing == ovt::container::ObuFraming::NotAv1) {
+    return {};
+  }
+  Bytes out;
+  ovt::container::ObuVisitor visitor;
+  visitor.on_obu = [&](const ovt::container::ObuNode& n) {
+    if (n.temporal_unit_index >= max_tus) {
+      return;
+    }
+    const auto* obu = data.data() + n.file_span.offset;
+    if (n.header.has_size_field) {
+      out.insert(out.end(), obu, obu + n.file_span.length);
+      return;
+    }
+    const size_t header = n.header.header_bytes;
+    out.push_back(static_cast<uint8_t>(obu[0] | 0x02U));  // obu_has_size_field
+    out.insert(out.end(), obu + 1, obu + header);
+    ovt::container::append_leb128(out, n.obu_size);
+    out.insert(out.end(), obu + header, obu + header + n.obu_size);
+  };
+  std::vector<ovt::container::Finding> findings;
+  static_cast<void>(ovt::container::obu_walk(data, 0, detected.framing, visitor,
+                                             [&](const ovt::container::Finding& f) { findings.push_back(f); }));
+  CHECK(findings.empty());
+  return out;
+}
+
+// The first `max_tus` samples of the first track of an ISOBMFF file, one temporal unit each (AV1-in-ISOBMFF §2.4),
+// as one Section 5 stream.
+Bytes isobmff_prefix(const Bytes& data, size_t max_tus) {
+  ovt_File handle{std::make_unique<ovt::io::MemoryFile>(data)};
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open(&handle, &c) == OVT_OK);
+  const std::unique_ptr<ovt_Container, decltype(&ovt_container_close)> owner(c, &ovt_container_close);
+  ovt_Buffer b{nullptr, 0};
+  REQUIRE(ovt_container_sample_table(c, 0, 0, static_cast<uint32_t>(max_tus), &b) == OVT_OK);
+  const std::unique_ptr<const uint8_t[]> table(b.data);  // NOLINT(*-avoid-c-arrays): a new[] buffer (rule 3a)
+  const auto* t = flatbuffers::GetRoot<fb::SampleTable>(b.data);
+  Bytes out;
+  REQUIRE(t->offset() != nullptr);
+  REQUIRE(t->size() != nullptr);
+  for (flatbuffers::uoffset_t i = 0; i < t->offset()->size() && i < max_tus; ++i) {
+    const uint64_t at = t->offset()->Get(i);
+    const uint64_t n = t->size()->Get(i);
+    REQUIRE(at + n <= data.size());
+    out.insert(out.end(), data.begin() + static_cast<std::ptrdiff_t>(at),
+               data.begin() + static_cast<std::ptrdiff_t>(at + n));
+  }
+  return out;
+}
+
+// The containers the manifest lists for `id` (tests/corpora/manifest.json `containers`).
+std::vector<std::string> manifest_containers(std::string_view id) {
+  static const json manifest = [] {
+    std::ifstream in(std::filesystem::path(OVT_GOLDEN_AV1_DIR) / ".." / ".." / "corpora" / "manifest.json");
+    REQUIRE(in.good());
+    return json::parse(in);
+  }();
+  for (const json& e : manifest.at("entries")) {
+    if (e.at("id") == id) {
+      return e.value("containers", std::vector<std::string>{});
+    }
+  }
+  return {};
+}
+
 Bytes index_section5(const Bytes& stream) {
   idx::StreamIndexBuilder b(idx::BuilderOptions{fb::Codec::AV1});
   ovt::syntax::scan_obu_low_overhead(
@@ -175,7 +252,7 @@ void check_hidden_and_show_existing(const fb::StreamIndex& si) {
   }
 }
 
-enum class Compared : uint8_t { Done, Absent, NotIvf };
+enum class Compared : uint8_t { Done, Absent, NotRead };
 
 // Compares the index of the first temporal units of `id` with its inspect golden.
 Compared compare_with_inspect(std::string_view id, const json& entry) {
@@ -188,10 +265,26 @@ Compared compare_with_inspect(std::string_view id, const json& entry) {
   }
   const json& golden_entry = entry.at("goldens").at("aom-inspect");
   const size_t tus = golden_entry.at("temporal_units").get<size_t>();
-  const Bytes stream = ivf_prefix(*path, tus);
-  if (stream.empty()) {
-    return Compared::NotIvf;
+  // The fetched file may be IVF, a raw OBU stream (Annex B or Section 5) or ISOBMFF: the format sniffer picks the way
+  // to its first temporal units. Matroska is the one container this test reads no units from (the container-backed
+  // index is container_stream_test.cpp's, WI-1.131), so it is NotRead.
+  const Bytes data = read_file(*path);
+  const ovt::io::MemoryFile file(data, path->filename().string());
+  Bytes stream;
+  switch (ovt::container::sniff(file)) {
+    case ovt::container::Format::Ivf:
+      stream = ivf_prefix(*path, tus);
+      break;
+    case ovt::container::Format::Obu:
+      stream = obu_prefix(data, tus);
+      break;
+    case ovt::container::Format::Isobmff:
+      stream = isobmff_prefix(data, tus);
+      break;
+    default:
+      return Compared::NotRead;
   }
+  REQUIRE_FALSE(stream.empty());
   const json golden =
       json::parse(read_gz(std::filesystem::path(OVT_GOLDEN_AV1_DIR) / (std::string(id) + ".aom-inspect.json.gz")));
   const Bytes index = index_section5(stream);
@@ -269,9 +362,10 @@ TEST_CASE("index_golden_av1: frames equal the libaom inspect golden", "[index][a
     }
     const Compared result = compare_with_inspect(id, entry);
     CAPTURE(id);
-    // A fetched stream that is not IVF would otherwise go unchecked: only the two Matroska vectors may be skipped
-    // (the container-backed index is covered by container_stream_test.cpp, WI-1.131).
-    CHECK((result != Compared::NotIvf || id == "aom_av1_1_b8_03_sizedown" || id == "aom_av1_1_b8_03_sizeup"));
+    // A fetched file the test cannot read would otherwise go unchecked: only an entry the manifest lists as Matroska
+    // may be (the container-backed index is covered by container_stream_test.cpp, WI-1.131).
+    const std::vector<std::string> containers = manifest_containers(id);
+    CHECK((result != Compared::NotRead || std::ranges::find(containers, std::string("matroska")) != containers.end()));
     compared += result == Compared::Done ? 1U : 0U;
   }
   WARN("compared " << compared << " AV1 streams with their inspect goldens");

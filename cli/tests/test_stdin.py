@@ -284,11 +284,17 @@ class StdinTests(unittest.TestCase):
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
             resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
 
+        # Under the 1 KiB limit a coverage build's ovt cuts its .profraw files short, which fails the coverage job's
+        # merge ("file header is corrupt"): send this run's profiles to the test's own directory instead.
+        env = dict(os.environ)
+        if "LLVM_PROFILE_FILE" in env:
+            env["LLVM_PROFILE_FILE"] = str(self.tmp / "full-disk-%p-%m.profraw")
         r = self.run_ovt(
             ["probe", "-"],
             stdin=self.files["isobmff_h264"],
             cache=cache,
             preexec_fn=limit,
+            env=env,
         )
         self.assertEqual(r.returncode, 3, r.stderr)
         self.assertIn(b"CLI-0004", r.stderr)

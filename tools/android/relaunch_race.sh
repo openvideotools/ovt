@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Relaunch race on a cold start (issue #1464). `adb install -r` makes SystemUI relaunch the app with a CLEAR_TASK
+# intent a few hundred ms after our own start, so MainActivity is finished and recreated in the same process while
+# Qt is still starting. This script reproduces that: for each delay it force-stops the app, starts MainActivity,
+# waits <delay> ms, starts it again with --activity-clear-task, and then checks (within a 40 s wait for the UI node and
+# the app's "QML root ready" line; a slow emulator is not a failure) that
+#   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
+#   2. exactly one `OVT: QML root ready` line was logged;
+#   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
+#      HDR test pattern behind it).
+# When the wait runs out it prints what was missing and the last OVT lines.
+#
+#   tools/android/relaunch_race.sh --out <dir> [--delays "ms ..."] [--nofix-delays "ms ..."]
+#
+# Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
+# The output directory receives race-<n>-<label>-<delay>.logcat.txt and .xml per run (n counts the runs).
+# The delays sweep 200 to 380 ms: the unfixed build failed at 300 ms on the emulator (#1478) and SystemUI relaunched
+# after about 280 ms on a Pixel Fold. For every run the script prints whether the second start made a second
+# Activity (if not: "no race", the run is no evidence either way) and whether the fix's log lines appeared (the fix
+# window was reached). The end line gives how many fix runs reached it, with a warning, not a failure, when it is 0.
+# A second pass (--nofix-delays) starts the app with `--ez ovt_no_race_fix true`, which switches the fix off in
+# debuggable builds, to show what it changes. Its results are printed as information and never fail the script.
+
+set -euo pipefail
+
+PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
+ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
+APP_TEXT="OVT Studio"
+delays="200 260 300 340 360 380"
+nofix_delays="300 360"
+out=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    --delays) delays="$2"; shift 2 ;;
+    --nofix-delays) nofix_delays="$2"; shift 2 ;;
+    *) echo "relaunch_race.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$out" ] || { echo "usage: relaunch_race.sh --out <dir> [--delays \"ms ms ...\"]" >&2; exit 2; }
+mkdir -p "$out"
+
+failures=0
+n=0
+fix_runs=0
+fired=0
+
+# run_race <delay ms> <label: fix|nofix> [extra am start args...]
+# A "fix" run counts: any failure fails the script. A "nofix" run (the fix switched off, debuggable builds) only
+# prints what happened, as information.
+run_race() {
+  local d="$1" label="$2"
+  shift 2
+  n=$((n + 1))
+  if [ "$label" = fix ]; then fix_runs=$((fix_runs + 1)); fi
+  local tag="$n-$label-$d"
+  local log="$out/race-$tag.logcat.txt"
+  echo "== relaunch race ($label), second start after $d ms"
+  adb shell am force-stop "$PKG"
+  adb logcat -c
+  adb shell am start "$@" -n "$ACTIVITY" > /dev/null
+  sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
+  adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null
+
+  # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
+  # after the UI is visible, most of all on a slow emulator): reading the log once was a false alarm (#1525).
+  local found=0 ready=0 deadline=$((SECONDS + 40))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 1
+    adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
+    adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || true
+    if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
+       grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
+      found=1
+    fi
+    ready="$(adb logcat -d 2> /dev/null | grep -c 'OVT: QML root ready' || true)"
+    if [ "$found" = 1 ] && [ "$ready" -ge 1 ]; then
+      break
+    fi
+  done
+  sleep 3 # a second root, if there is one, announces itself in this time
+  adb logcat -d > "$log" 2>&1 || true
+
+  local bad=""
+  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
+  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
+  ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
+  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+
+  # Did the second start make a second Activity, and did the fix's code run?
+  local activities fix_lines
+  activities="$(grep -c 'OVT: lifecycle onCreate' "$log" || true)"
+  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|(pausing|stopping) before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
+  if [ "$activities" -lt 2 ]; then
+    echo "no race in run $tag: only $activities Activity was created (the second start merged into the first)"
+  elif [ -n "$fix_lines" ]; then
+    echo "fix window reached in run $tag: $fix_lines"
+    if [ "$label" = fix ]; then fired=$((fired + 1)); fi
+  else
+    echo "fix window not reached in run $tag (two Activities, none of the fix log lines)"
+  fi
+
+  if [ -n "$bad" ]; then
+    if [ "$found" != 1 ]; then
+      # A picture and the window list, to tell a blank UI from a missing accessibility tree.
+      adb exec-out screencap -p > "$out/race-$tag.png" 2> /dev/null || true
+      adb shell dumpsys window windows > "$out/race-$tag.windows.txt" 2> /dev/null || true
+      echo "---- windows of $PKG ----"
+      grep -E "Window #|mHasSurface|isReadyForDisplay" "$out/race-$tag.windows.txt" | grep -A2 "$PKG" | head -n 12 || true
+    fi
+    if [ "$label" = fix ]; then
+      echo "FAIL ($label) after $d ms:$bad"
+      failures=$((failures + 1))
+    else
+      echo "info: fix off, after $d ms:$bad (expected on a build without the fix; never fails the job)"
+    fi
+    # What was missing and the last app lines: tells a slow emulator from a hang (#1525). Lifecycle and Qt state per
+    # Activity, status callbacks with their receiver.
+    echo "---- missing: UI node found=$found, QML root ready lines=$ready, Activities created=$activities ----"
+    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|not creating|destroyed before|(pausing|stopping) before|finish)|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
+      cut -c1-230 | tail -n 90 || true
+  else
+    echo "ok ($label) after $d ms (one QML root, UI found)"
+  fi
+}
+
+for d in $delays; do run_race "$d" fix; done
+for d in $nofix_delays; do run_race "$d" nofix --ez ovt_no_race_fix true; done
+
+echo "relaunch race: the fix window was reached in $fired of $fix_runs fix runs (a run that did not reach it passes the checks but proves nothing about the race)"
+if [ "$fired" = 0 ]; then
+  echo "::warning::relaunch_race.sh: no fix run reached the fix window, so this run says nothing about the relaunch race (slow runner or no second Activity)"
+fi
+[ "$failures" = 0 ] || { echo "relaunch race: $failures fix run(s) failed" >&2; exit 1; }
+echo "relaunch race: all fix runs ok"
