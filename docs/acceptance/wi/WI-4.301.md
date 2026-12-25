@@ -14,10 +14,16 @@ Spec question: #1542 (every assumption below).
 | 1. `syn_metrics_pq_1080p_pair`: `pu21_psnr/y` within 1e-3 dB and `pu21_ssim` within 1e-4 of the Octave run | automated on a synthetic pair: `WI-4.301 AT1: pu21_psnr and pu21_ssim equal the Octave run of gfxdisp/pu21`; on the corpus pair: this record, below |
 | 2. (part b) ref == dist: `de_itp.mean == 0` | `WI-4.301 AT2: de_itp of identical pictures is 0` |
 | 3. (part b) BT.2020 PQ pair with a +1 luma code offset: `de_itp.mean` within 1e-3 of `de_itp_ref.py` | `WI-4.301 AT3: de_itp of a +1 luma code offset equals de_itp_ref.py` |
-| Interface: `VQ-HDR-0001` when the transfer is unknown and no preset is given | `WI-4.301: a job without a display model for an untagged transfer fails with VQ-HDR-0001` |
+| Interface: `VQ-HDR-0001` when the transfer is unknown and no preset is given | `WI-4.301: a job without a display model for an untagged transfer fails with VQ-HDR-0001` (also: unselected channels pool to NaN) |
+| #1542 point 1 (part b): primaries other than 1 and 9, or ref ≠ dist primaries, refuse with `VQ-HDR-0004` naming both | `pu21 metrics: identical pictures, defaults, options and inputs`, section "primaries without luminance weights …" |
+| Review check (part b): a PSNR map block equals `pu21_psnr` of that window | `pu21 metrics: per-block maps of the y channel` |
 
 All are in binary `ovt_tests_metrics` (`[hdr]`), and they pass. Against the double-precision reference, AT3
 measured |Δ| = 2.4e-4 (mean), 1.7e-4 (p95) and 7.7e-3 (max) (#1542 point 9).
+
+The libplacebo ICtCp cross-check (#1542 point 8) is not run: libplacebo has no CPU path, and `domain_ref.py` already
+checks the ICtCp domain to 1e-4 in double precision. Dropping it replaces a planned test, so it waits for the owner's
+answer; part b does not merge before it.
 
 ## AT1 on the corpus pair
 
