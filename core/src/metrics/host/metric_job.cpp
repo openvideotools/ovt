@@ -36,6 +36,7 @@
 #include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
@@ -257,7 +258,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
       for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
-        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+        t->pts_seconds[i] = static_cast<double>(i) / ovt::model::kAssumedFrameRate.fps();
       }
     }
   }
