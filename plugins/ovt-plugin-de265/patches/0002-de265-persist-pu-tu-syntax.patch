@@ -41,18 +41,47 @@ Rationale: merge/AMVP choices, motion vector differences, per-component cbf, tra
   coefficient counts and bit positions exist only transiently inside slice.cc (chapter 07
   section 7.6.2, patch 0002).
 ---
- libde265/de265_internals.cc       | 255 +++++++++++++++++++++++++++++++++++++-
- libde265/de265_internals.h        |  93 +++++++++++++-
- libde265/de265_internals_syntax.h |  74 +++++++++++
- libde265/decctx.cc                |  13 ++
- libde265/decctx.h                 |  19 +++
- libde265/image.cc                 |  14 +++
- libde265/image.h                  |   9 ++
- libde265/slice.cc                 | 188 ++++++++++++++++++++++++++++
- 8 files changed, 663 insertions(+), 2 deletions(-)
+ libde265/cabac.h                  |  10 +++
+ libde265/de265_internals.cc       | 255 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ libde265/de265_internals.h        |  94 +++++++++++++++++++++-
+ libde265/de265_internals_syntax.h |  74 +++++++++++++++++
+ libde265/decctx.cc                |  10 +++
+ libde265/decctx.h                 |  19 +++++
+ libde265/image.cc                 |  11 +++
+ libde265/image.h                  |   9 +++
+ libde265/slice.cc                 | 189 +++++++++++++++++++++++++++++++++++++++++++
+ 9 files changed, 669 insertions(+), 2 deletions(-)
 
+diff --git a/libde265/cabac.h b/libde265/cabac.h
+index f98a372a..8581a24e 100644
+--- a/libde265/cabac.h
++++ b/libde265/cabac.h
+@@ -16,6 +16,10 @@
+  *
+  * You should have received a copy of the GNU Lesser General Public License
+  * along with libde265.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * Modified 2026-12-25 by The Open Video Tools contributors (OVT patch 0002,
++ * PU/TU syntax): adds read-only accessors of the arithmetic decoder state, only
++ * when DE265_INTERNALS is defined.
+  */
+ 
+ #ifndef DE265_CABAC_H
+@@ -44,6 +48,12 @@ public:
+   uint8_t* bitstream_curr = nullptr;
+   uint8_t* bitstream_end = nullptr;
+ 
++#ifdef DE265_INTERNALS
++  // OVT patch 0002: read-only access for de265_internals_cabac_tell_x8()
++  uint32_t internals_range() const { return range; }
++  int16_t  internals_bits_needed() const { return bits_needed; }
++#endif
++
+ private:
+   uint32_t range = 0;
+   uint32_t value = 0;
 diff --git a/libde265/de265_internals.cc b/libde265/de265_internals.cc
-index bf14e73..7c7d617 100644
+index 484669ea..a7e5aec7 100644
 --- a/libde265/de265_internals.cc
 +++ b/libde265/de265_internals.cc
 @@ -20,9 +20,14 @@
@@ -308,8 +337,8 @@ index bf14e73..7c7d617 100644
 +  /* Bits the arithmetic decoder has read in the sense of H.265 9.3.4.3 (9 at initialisation,
 +     one per renormalisation shift): bytes fetched, less the bits buffered beyond the 9-bit
 +     offset register (libde265 keeps -bits_needed-1 of them). */
-+  const int64_t bits_read = (int64_t)(d->bitstream_curr - d->bitstream_start) * 8 + d->bits_needed + 1;
-+  const int r = (int)d->range - 256;
++  const int64_t bits_read = (int64_t)(d->bitstream_curr - d->bitstream_start) * 8 + d->internals_bits_needed() + 1;
++  const int r = (int)d->internals_range() - 256;
 +  const int frac = range_frac_x8[r < 0 ? 0 : (r > 255 ? 255 : r)];
 +  /* The information decoded so far is bits_read - log2(range) up to a constant; the constant
 +     makes the value 64 x p right after initialisation at byte p (9 bits read, range 510). */
@@ -331,7 +360,7 @@ index bf14e73..7c7d617 100644
 +  return ((int64_t)(p - 1 - d->bitstream_start) * 8 + (7 - stop)) * 8;
 +}
 diff --git a/libde265/de265_internals.h b/libde265/de265_internals.h
-index 073dbc2..05d8e94 100644
+index 073dbc22..05d8e947 100644
 --- a/libde265/de265_internals.h
 +++ b/libde265/de265_internals.h
 @@ -18,7 +18,8 @@
@@ -444,7 +473,7 @@ index 073dbc2..05d8e94 100644
  #endif
 diff --git a/libde265/de265_internals_syntax.h b/libde265/de265_internals_syntax.h
 new file mode 100644
-index 0000000..6d38ebf
+index 00000000..6d38ebf6
 --- /dev/null
 +++ b/libde265/de265_internals_syntax.h
 @@ -0,0 +1,74 @@
@@ -523,7 +552,7 @@ index 0000000..6d38ebf
 +
 +#endif
 diff --git a/libde265/decctx.cc b/libde265/decctx.cc
-index 2e5fca5..6f9cfe8 100644
+index 424b59c7..a656de2e 100644
 --- a/libde265/decctx.cc
 +++ b/libde265/decctx.cc
 @@ -16,6 +16,10 @@
@@ -545,19 +574,9 @@ index 2e5fca5..6f9cfe8 100644
 +#include "de265_internals_syntax.h"
 +#endif
  
- #include <string.h>
- #include <assert.h>
-@@ -214,6 +221,9 @@ decoder_context::decoder_context()
- 
-   param_disable_deblocking = false;
-   param_disable_sao = false;
-+#ifdef DE265_INTERNALS
-+  internals_keep_syntax = false;
-+#endif
-   //param_disable_mc_residual_idct = false;
-   //param_disable_intra_residual_idct = false;
- 
-@@ -2052,6 +2062,9 @@ bool decoder_context::process_slice_segment_header(slice_segment_header* hdr,
+ #include <algorithm>
+ #include <utility>
+@@ -2026,6 +2033,9 @@ bool decoder_context::process_slice_segment_header(slice_segment_header* hdr,
      img->decctx = this;
  
      img->clear_metadata();
@@ -568,7 +587,7 @@ index 2e5fca5..6f9cfe8 100644
  
      if (isIRAP(nal_unit_type)) {
 diff --git a/libde265/decctx.h b/libde265/decctx.h
-index 8170b60..9ce9143 100644
+index 80bc9d4e..ed3b9af8 100644
 --- a/libde265/decctx.h
 +++ b/libde265/decctx.h
 @@ -16,6 +16,10 @@
@@ -592,7 +611,7 @@ index 8170b60..9ce9143 100644
  #include "libde265/threads.h"
  #include "libde265/acceleration.h"
  #include "libde265/nal-parser.h"
-@@ -106,6 +113,13 @@ public:
+@@ -108,6 +115,13 @@ public:
  
    CABAC_decoder cabac_decoder;
  
@@ -606,20 +625,20 @@ index 8170b60..9ce9143 100644
    context_model_table ctx_model;
    uint8_t StatCoeff[4];
  
-@@ -352,6 +366,11 @@ class decoder_context : public base_context {
+@@ -367,6 +381,11 @@ class decoder_context : public base_context {
  
-   bool param_disable_deblocking;
-   bool param_disable_sao;
+   bool param_disable_deblocking = false;
+   bool param_disable_sao = false;
 +#ifdef DE265_INTERNALS
 +  // PU/TU syntax (OVT patch 0002): pictures started while this is set keep their PU/TU syntax
 +  // and bit positions (de265_internals.h, DE265_INTERNALS_PARAM_KEEP_SYNTAX).
-+  bool internals_keep_syntax;
++  bool internals_keep_syntax = false;
 +#endif
    //bool param_disable_mc_residual_idct;  // not implemented yet
    //bool param_disable_intra_residual_idct;  // not implemented yet
  
 diff --git a/libde265/image.cc b/libde265/image.cc
-index fe45010..d3fe464 100644
+index a1c5ee4c..d69f610d 100644
 --- a/libde265/image.cc
 +++ b/libde265/image.cc
 @@ -20,9 +20,16 @@
@@ -637,19 +656,9 @@ index fe45010..d3fe464 100644
 +#include "de265_internals_syntax.h"
 +#endif
  #include "decctx.h"
- #include "en265.h"
  
-@@ -232,6 +239,9 @@ de265_image::de265_image()
- 
-   de265_mutex_init(&mutex);
-   de265_cond_init(&finished_cond);
-+#ifdef DE265_INTERNALS
-+  internals_syntax = NULL;
-+#endif
- }
- 
- 
-@@ -501,6 +511,10 @@ de265_image::~de265_image()
+ #include <atomic>
+@@ -469,6 +476,10 @@ de265_image::~de265_image()
  
  void de265_image::release()
  {
@@ -661,7 +670,7 @@ index fe45010..d3fe464 100644
  
    if (pixels[0])
 diff --git a/libde265/image.h b/libde265/image.h
-index de401ae..039f4ee 100644
+index 9a4bce59..13b544a6 100644
 --- a/libde265/image.h
 +++ b/libde265/image.h
 @@ -20,6 +20,10 @@
@@ -675,7 +684,7 @@ index de401ae..039f4ee 100644
   */
  
  #ifndef DE265_IMAGE_H
-@@ -85,6 +89,7 @@ enum PictureState {
+@@ -87,6 +91,7 @@ constexpr int CTB_PROGRESS_SAO       = 4;
  class decoder_context;
  #ifdef DE265_INTERNALS
  struct de265_internals_access;  // de265_internals.cc reads the metadata arrays
@@ -690,12 +699,12 @@ index de401ae..039f4ee 100644
 +
 +  // PU/TU syntax and bit positions of this picture (OVT patch 0002), NULL unless the decoder
 +  // context keeps syntax. Owned here; freed by release().
-+  de265_internals_syntax*    internals_syntax;
++  de265_internals_syntax*    internals_syntax = nullptr;
  #endif
  
  public:
 diff --git a/libde265/slice.cc b/libde265/slice.cc
-index 3a8a8de..01e7a11 100644
+index e65bdbcf..fa1c108c 100644
 --- a/libde265/slice.cc
 +++ b/libde265/slice.cc
 @@ -19,6 +19,11 @@
@@ -720,11 +729,10 @@ index 3a8a8de..01e7a11 100644
  
  #include <assert.h>
  #include <string.h>
-@@ -48,6 +56,46 @@ extern bool read_short_term_ref_pic_set(error_queue* errqueue,
- 
+@@ -49,6 +57,45 @@ extern bool read_short_term_ref_pic_set(error_queue* errqueue,
  
  void read_coding_tree_unit(thread_context* tctx);
-+
+ 
 +
 +#ifdef DE265_INTERNALS
 +/* OVT patch 0002: bit positions. A substream starts at a CABAC (re)initialisation; each CTB
@@ -767,30 +775,32 @@ index 3a8a8de..01e7a11 100644
  void read_coding_quadtree(thread_context* tctx,
                            int xCtb, int yCtb,
                            int Log2CtbSizeY,
-@@ -2941,6 +2989,9 @@ int residual_coding(thread_context* tctx,
-       (log2TrafoSize <= pps.Log2MaxTransformSkipSize))
-     {
-       tctx->transform_skip_flag[cIdx] = decode_transform_skip_flag(tctx,cIdx);
+@@ -2964,6 +3011,9 @@ int residual_coding(thread_context* tctx,
+       !tctx->cu_transquant_bypass_flag &&
+       (log2TrafoSize <= pps.Log2MaxTransformSkipSize)) {
+     tctx->transform_skip_flag[cIdx] = decode_transform_skip_flag(tctx, cIdx);
 +#ifdef DE265_INTERNALS
-+      tctx->internals_tu.transform_skip_flag[cIdx] = tctx->transform_skip_flag[cIdx];
++    tctx->internals_tu.transform_skip_flag[cIdx] = tctx->transform_skip_flag[cIdx];
++#endif
+   }
+   else {
+     tctx->transform_skip_flag[cIdx] = 0;
+@@ -2975,8 +3025,14 @@ int residual_coding(thread_context* tctx,
+   if (PredMode == MODE_INTER && sps.range_extension.explicit_rdpcm_enabled_flag &&
+       (tctx->transform_skip_flag[cIdx] || tctx->cu_transquant_bypass_flag)) {
+     tctx->explicit_rdpcm_flag = decode_explicit_rdpcm_flag(tctx, cIdx);
++#ifdef DE265_INTERNALS
++    tctx->internals_tu.explicit_rdpcm_flag[cIdx] = tctx->explicit_rdpcm_flag;
++#endif
+     if (tctx->explicit_rdpcm_flag) {
+       tctx->explicit_rdpcm_dir = decode_explicit_rdpcm_dir(tctx, cIdx);
++#ifdef DE265_INTERNALS
++      tctx->internals_tu.explicit_rdpcm_dir_flag[cIdx] = tctx->explicit_rdpcm_dir;
 +#endif
      }
-   else
-     {
-@@ -2957,6 +3008,12 @@ int residual_coding(thread_context* tctx,
-       if (tctx->explicit_rdpcm_flag) {
-         tctx->explicit_rdpcm_dir = decode_explicit_rdpcm_dir(tctx,cIdx);
-       }
-+#ifdef DE265_INTERNALS
-+      tctx->internals_tu.explicit_rdpcm_flag[cIdx] = tctx->explicit_rdpcm_flag;
-+      if (tctx->explicit_rdpcm_flag) {
-+        tctx->internals_tu.explicit_rdpcm_dir_flag[cIdx] = tctx->explicit_rdpcm_dir;
-+      }
-+#endif
  
-       //printf("EXPLICIT RDPCM %d;%d\n",x0,y0);
-     }
-@@ -3037,6 +3094,13 @@ int residual_coding(thread_context* tctx,
+     //printf("EXPLICIT RDPCM %d;%d\n",x0,y0);
+@@ -3055,6 +3111,13 @@ int residual_coding(thread_context* tctx,
      std::swap(LastSignificantCoeffX, LastSignificantCoeffY);
    }
  
@@ -801,12 +811,12 @@ index 3a8a8de..01e7a11 100644
 +  }
 +#endif
 +
-   logtrace(LogSlice,"LastSignificantCoeff: x=%d;y=%d\n",LastSignificantCoeffX,LastSignificantCoeffY);
+   logtrace(LogSlice, "LastSignificantCoeff: x=%d;y=%d\n", LastSignificantCoeffX, LastSignificantCoeffY);
  
-   const position* ScanOrderSub = get_scan_order(log2TrafoSize-2, scanIdx);
-@@ -3431,6 +3495,10 @@ int residual_coding(thread_context* tctx,
-     }  // if nonZero
-   }  // next sub-block
+   const position* ScanOrderSub = get_scan_order(log2TrafoSize - 2, scanIdx);
+@@ -3479,6 +3542,10 @@ int residual_coding(thread_context* tctx,
+     } // if nonZero
+   } // next sub-block
  
 +#ifdef DE265_INTERNALS
 +  tctx->internals_tu.nnz[cIdx] += tctx->nCoeff[cIdx];
@@ -815,7 +825,7 @@ index 3a8a8de..01e7a11 100644
    return DE265_OK;
  }
  
-@@ -3592,6 +3660,13 @@ int read_transform_unit(thread_context* tctx,
+@@ -3639,6 +3706,13 @@ int read_transform_unit(thread_context* tctx,
  
    tctx->explicit_rdpcm_flag = false;
  
@@ -827,31 +837,31 @@ index 3a8a8de..01e7a11 100644
 +#endif
 +
  
-   enum PredMode cuPredMode = tctx->img->get_pred_mode(x0,y0);
+   enum PredMode cuPredMode = tctx->img->get_pred_mode(x0, y0);
  
-@@ -3610,6 +3685,10 @@ int read_transform_unit(thread_context* tctx,
- 
-         tctx->IsCuQpDeltaCoded = 1;
-         tctx->CuQpDelta = cu_qp_delta_abs*(1-2*cu_qp_delta_sign);
+@@ -3665,6 +3739,10 @@ int read_transform_unit(thread_context* tctx,
+         tctx->decctx->add_warning(DE265_ERROR_CODED_PARAMETER_OUT_OF_RANGE, false);
+         return DE265_ERROR_CODED_PARAMETER_OUT_OF_RANGE;
+       }
 +#ifdef DE265_INTERNALS
-+        tctx->internals_tu.cu_qp_delta_abs = (uint8_t)(cu_qp_delta_abs > 255 ? 255 : cu_qp_delta_abs);
-+        tctx->internals_tu.cu_qp_delta_sign_flag = (uint8_t)cu_qp_delta_sign;
++      tctx->internals_tu.cu_qp_delta_abs = cu_qp_delta_abs;
++      tctx->internals_tu.cu_qp_delta_sign_flag = (uint8_t)cu_qp_delta_sign;
 +#endif
  
-         //printf("read cu_qp_delta (%d;%d) = %d\n",x0,y0,tctx->CuQpDelta);
- 
-@@ -3638,6 +3717,10 @@ int read_transform_unit(thread_context* tctx,
-         }
- 
-         tctx->IsCuChromaQpOffsetCoded = 1;
+       tctx->IsCuQpDeltaCoded = 1;
+       tctx->CuQpDelta = cu_qp_delta_abs * (1 - 2 * cu_qp_delta_sign);
+@@ -3694,6 +3772,10 @@ int read_transform_unit(thread_context* tctx,
+         cu_chroma_qp_offset_idx = tctx->cabac_decoder.decode_bit(
+                                                    &tctx->ctx_model[CONTEXT_MODEL_CU_CHROMA_QP_OFFSET_IDX]);
+       }
 +#ifdef DE265_INTERNALS
-+        tctx->internals_tu.cu_chroma_qp_offset_flag = (uint8_t)cu_chroma_qp_offset_flag;
-+        tctx->internals_tu.cu_chroma_qp_offset_idx  = (uint8_t)cu_chroma_qp_offset_idx;
++      tctx->internals_tu.cu_chroma_qp_offset_flag = (uint8_t)cu_chroma_qp_offset_flag;
++      tctx->internals_tu.cu_chroma_qp_offset_idx  = (uint8_t)cu_chroma_qp_offset_idx;
 +#endif
  
-         if (cu_chroma_qp_offset_flag) {
-           tctx->CuQpOffsetCb = pps.range_extension.cb_qp_offset_list[ cu_chroma_qp_offset_idx ];
-@@ -3813,6 +3896,9 @@ int read_transform_unit(thread_context* tctx,
+       tctx->IsCuChromaQpOffsetCoded = 1;
+ 
+@@ -3873,6 +3955,9 @@ int read_transform_unit(thread_context* tctx,
      }
    }
  
@@ -861,7 +871,7 @@ index 3a8a8de..01e7a11 100644
  
    return DE265_OK;
  }
-@@ -4064,6 +4150,15 @@ void read_prediction_unit_SKIP(thread_context* tctx,
+@@ -4137,6 +4222,15 @@ void read_prediction_unit_SKIP(thread_context* tctx,
    tctx->motion.merge_idx = merge_idx;
    tctx->motion.merge_flag = true;
  
@@ -874,13 +884,14 @@ index 3a8a8de..01e7a11 100644
 +  }
 +#endif
 +
-   logtrace(LogSlice,"prediction skip 2Nx2N, merge_idx: %d\n",merge_idx);
+   logtrace(LogSlice, "prediction skip 2Nx2N, merge_idx: %d\n", merge_idx);
  }
  
-@@ -4147,6 +4242,29 @@ void read_prediction_unit(thread_context* tctx,
+@@ -4230,6 +4324,30 @@ void read_prediction_unit(thread_context* tctx,
+   }
  
  
- 
++
 +#ifdef DE265_INTERNALS
 +  if (de265_internals_syntax_on(tctx->img)) {
 +    const PBMotionCoding& m = tctx->motion;
@@ -905,10 +916,10 @@ index 3a8a8de..01e7a11 100644
 +#endif
 +
    decode_prediction_unit(tctx->decctx, tctx->shdr, tctx->img, tctx->motion,
-                          xC,yC,xB,yB, nCS, nPbW,nPbH, partIdx);
+                          xC, yC, xB, yB, nCS, nPbW, nPbH, partIdx);
  }
-@@ -4381,6 +4499,10 @@ void read_coding_unit(thread_context* tctx,
-         logtrace(LogSlice,"nCbS:%d pbOffset:%d\n",nCbS,pbOffset);
+@@ -4459,6 +4577,10 @@ void read_coding_unit(thread_context* tctx,
+         logtrace(LogSlice, "nCbS:%d pbOffset:%d\n", nCbS, pbOffset);
  
          int prev_intra_luma_pred_flag[4];
 +#ifdef DE265_INTERNALS
@@ -916,41 +927,41 @@ index 3a8a8de..01e7a11 100644
 +        int internals_chroma_mode[4] = { 255,255,255,255 };
 +#endif
  
-         int idx=0;
-         for (int j=0;j<nCbS;j+=pbOffset)
-@@ -4404,6 +4526,10 @@ void read_coding_unit(thread_context* tctx,
-               else {
-                 rem_intra_luma_pred_mode[idx] = decode_rem_intra_luma_pred_mode(tctx);
-               }
+         int idx = 0;
+         for (int j = 0; j < nCbS; j += pbOffset)
+@@ -4480,6 +4602,10 @@ void read_coding_unit(thread_context* tctx,
+             else {
+               rem_intra_luma_pred_mode[idx] = decode_rem_intra_luma_pred_mode(tctx);
+             }
 +#ifdef DE265_INTERNALS
-+              internals_mpm_idx[idx]  = prev_intra_luma_pred_flag[idx] ? mpm_idx[idx] : 255;
-+              internals_rem_mode[idx] = prev_intra_luma_pred_flag[idx] ? 255 : rem_intra_luma_pred_mode[idx];
++            internals_mpm_idx[idx]  = prev_intra_luma_pred_flag[idx] ? mpm_idx[idx] : 255;
++            internals_rem_mode[idx] = prev_intra_luma_pred_flag[idx] ? 255 : rem_intra_luma_pred_mode[idx];
 +#endif
  
  
-               int x = x0+i;
-@@ -4474,6 +4600,9 @@ void read_coding_unit(thread_context* tctx,
+             int x = x0 + i;
+@@ -4549,6 +4675,9 @@ void read_coding_unit(thread_context* tctx,
  
                int intra_chroma_pred_mode = decode_intra_chroma_pred_mode(tctx);
-               int IntraPredMode = img->get_IntraPredMode(x,y);
+               int IntraPredMode = img->get_IntraPredMode(x, y);
 +#ifdef DE265_INTERNALS
 +              internals_chroma_mode[idx] = intra_chroma_pred_mode;
 +#endif
  
                int IntraPredModeC = map_chroma_pred_mode(intra_chroma_pred_mode, IntraPredMode);
  
-@@ -4492,6 +4621,9 @@ void read_coding_unit(thread_context* tctx,
+@@ -4567,6 +4696,9 @@ void read_coding_unit(thread_context* tctx,
            int intra_chroma_pred_mode = decode_intra_chroma_pred_mode(tctx);
-           int IntraPredMode = img->get_IntraPredMode(x0,y0);
-           logtrace(LogSlice,"IntraPredMode: %d\n",IntraPredMode);
+           int IntraPredMode = img->get_IntraPredMode(x0, y0);
+           logtrace(LogSlice, "IntraPredMode: %d\n", IntraPredMode);
 +#ifdef DE265_INTERNALS
 +          for (int k = 0; k < 4; k++) internals_chroma_mode[k] = intra_chroma_pred_mode;
 +#endif
            int IntraPredModeC = map_chroma_pred_mode(intra_chroma_pred_mode, IntraPredMode);
  
            if (sps.ChromaArrayType == CHROMA_422) {
-@@ -4502,6 +4634,22 @@ void read_coding_unit(thread_context* tctx,
-                                   (enum IntraPredMode)IntraPredModeC,
+@@ -4577,6 +4709,22 @@ void read_coding_unit(thread_context* tctx,
+                                   (enum IntraPredMode) IntraPredModeC,
                                    intra_chroma_pred_mode == 4);
          }
 +
@@ -971,17 +982,17 @@ index 3a8a8de..01e7a11 100644
 +#endif
        }
      }
-     else { // INTER
-@@ -4663,7 +4811,19 @@ void read_coding_quadtree(thread_context* tctx,
+     else {
+@@ -4738,7 +4886,19 @@ void read_coding_quadtree(thread_context* tctx,
  
-     img->set_ctDepth(x0,y0, log2CbSize, ctDepth);
+     img->set_ctDepth(x0, y0, log2CbSize, ctDepth);
  
 +#ifdef DE265_INTERNALS
 +    const bool internals_on = de265_internals_syntax_on(img);
 +    const int64_t internals_cu_start = internals_on ? de265_internals_cabac_tell_x8(&tctx->cabac_decoder) : 0;
 +#endif
 +
-     read_coding_unit(tctx, x0,y0, log2CbSize, ctDepth);
+     read_coding_unit(tctx, x0, y0, log2CbSize, ctDepth);
 +
 +#ifdef DE265_INTERNALS
 +    if (internals_on) {
@@ -991,9 +1002,9 @@ index 3a8a8de..01e7a11 100644
 +#endif
    }
  
-   logtrace(LogSlice,"-\n");
-@@ -4776,6 +4936,13 @@ enum DecodeResult decode_substream(thread_context* tctx,
-     int end_of_slice_segment_flag = decode_CABAC_term_bit(&tctx->cabac_decoder);
+   logtrace(LogSlice, "-\n");
+@@ -4870,6 +5030,13 @@ enum DecodeResult decode_substream(thread_context* tctx,
+     int end_of_slice_segment_flag = tctx->cabac_decoder.decode_term_bit();
      //printf("end-of-slice flag: %d\n", end_of_slice_segment_flag);
  
 +#ifdef DE265_INTERNALS
@@ -1006,7 +1017,7 @@ index 3a8a8de..01e7a11 100644
      if (end_of_slice_segment_flag) {
        // at the end of the slice segment, we store the CABAC model if we need it
        // because a dependent slice may follow
-@@ -4840,11 +5007,23 @@ enum DecodeResult decode_substream(thread_context* tctx,
+@@ -4938,10 +5105,23 @@ enum DecodeResult decode_substream(thread_context* tctx,
            return Decode_Error;
          }
  
@@ -1015,14 +1026,14 @@ index 3a8a8de..01e7a11 100644
 +        internals_ctb_end(tctx, ctbx,ctby, de265_internals_cabac_byte_pos_x8(&tctx->cabac_decoder));
 +#endif
 +
-         init_CABAC_decoder_2(&tctx->cabac_decoder); // byte alignment
+         tctx->cabac_decoder.init_CABAC(); // byte alignment
 +#ifdef DE265_INTERNALS
 +        internals_substream_start(tctx);
 +#endif
          return Decode_EndOfSubstream;
        }
      }
- 
++
 +#ifdef DE265_INTERNALS
 +    internals_ctb_end(tctx, ctbx,ctby, de265_internals_cabac_tell_x8(&tctx->cabac_decoder));
 +#endif
@@ -1030,30 +1041,30 @@ index 3a8a8de..01e7a11 100644
    } while (true);
  }
  
-@@ -4950,6 +5129,9 @@ void thread_task_slice_segment::work()
+@@ -5053,6 +5233,9 @@ void thread_task_slice_segment::work()
    }
  
-   init_CABAC_decoder_2(&tctx->cabac_decoder);
+   tctx->cabac_decoder.init_CABAC();
 +#ifdef DE265_INTERNALS
 +  internals_substream_start(tctx);
 +#endif
  
-   /*enum DecodeResult result =*/ decode_substream(tctx, false, data->firstSliceSubstream);
- 
-@@ -4997,6 +5179,9 @@ void thread_task_ctb_row::work()
+   /*enum DecodeResult result =*/
+   decode_substream(tctx, false, data->firstSliceSubstream);
+@@ -5101,6 +5284,9 @@ void thread_task_ctb_row::work()
    }
  
-   init_CABAC_decoder_2(&tctx->cabac_decoder);
+   tctx->cabac_decoder.init_CABAC();
 +#ifdef DE265_INTERNALS
 +  internals_substream_start(tctx);
 +#endif
  
    bool firstIndependentSubstream =
-     data->firstSliceSubstream && !tctx->shdr->dependent_slice_segment_flag;
-@@ -5040,6 +5225,9 @@ de265_error read_slice_segment_data(thread_context* tctx)
+       data->firstSliceSubstream && !tctx->shdr->dependent_slice_segment_flag;
+@@ -5143,6 +5329,9 @@ de265_error read_slice_segment_data(thread_context* tctx)
    }
  
-   init_CABAC_decoder_2(&tctx->cabac_decoder);
+   tctx->cabac_decoder.init_CABAC();
 +#ifdef DE265_INTERNALS
 +  internals_substream_start(tctx);
 +#endif

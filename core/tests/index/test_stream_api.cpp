@@ -295,10 +295,10 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(ovt_stream_index(o.stream).data == nullptr);  // before build_index
   CHECK(ovt_stream_rap_before(o.stream, 0) == -1);
   ovt_ColorDescription color{};
-  CHECK(ovt_stream_index_summary(o.stream, &buf) == OVT_E_INVALID_ARG);   // before build_index (WI-1.125c)
-  CHECK(ovt_stream_unit_syntax(o.stream, 0, &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.125)
-  CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_INVALID_ARG);   // before build_index (WI-1.125c)
-  CHECK(ovt_stream_color(o.stream, &color) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_stream_index_summary(o.stream, &buf) == OVT_E_INVALID_ARG);               // before build_index (WI-1.125c)
+  CHECK(ovt_stream_unit_syntax(o.stream, 0, &buf) == OVT_E_INVALID_ARG);              // before build_index (WI-1.125)
+  CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_INVALID_ARG);               // before build_index (WI-1.125c)
+  CHECK(ovt_stream_color(o.stream, &color) == OVT_E_INVALID_ARG);                     // before build_index (WI-1.240a)
   CHECK(ovt_stream_extract(o.stream, nullptr, 0, "obu", &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.508)
   CHECK(ovt_stream_min_cvs_units(o.stream, 0, 0, &buf) == OVT_E_INVALID_ARG);
   CHECK(ovt_stream_frame_count(o.stream) == -1);

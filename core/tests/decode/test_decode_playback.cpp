@@ -29,6 +29,7 @@ extern "C" {
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -318,6 +319,25 @@ TEST_CASE("ovt_decoder: AT1 + AT3 on container fixtures: Role A, contiguous Role
   // and since WI-1.123b the index does not show them either.
   CHECK(stream.frames == static_cast<int>(want.size()));
   check_seeks(stream, want, check_sequential(stream, want), 1);
+}
+
+// #1521: H.264 without a VUI bitstream_restriction (gen_h264_reorder.py). libavcodec at its default reorder depth of 0
+// dropped the pictures that arrived out of order, and the host skipped B pictures shown before an IDR as if they were
+// open-GOP leading pictures. Every shown picture must come out once, in display order, matching the framemd5 oracle.
+TEST_CASE("ovt_decoder: H.264 pictures that arrive out of order without a bitstream_restriction (#1521)",
+          "[decode][fast][third_party]") {
+  const char* name = GENERATE("h264_reorder2_novui.264", "h264_paff_idr_leading.264");
+  CAPTURE(name);
+  const std::filesystem::path path =
+      std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream" / name;
+  const std::vector<std::string> want = oracle(read_file(path));
+  Stream stream(path);
+  REQUIRE(stream.frames == static_cast<int>(want.size()));  // 9 frames / 4 field pairs, every one shown
+  const std::vector<int> shown = check_sequential(stream, want);
+  std::vector<int> every(static_cast<size_t>(stream.frames));
+  std::iota(every.begin(), every.end(), 0);
+  CHECK(shown == every);
+  check_seeks(stream, want, shown, 1);
 }
 
 TEST_CASE("ovt_decoder: argument checks and decoder ids", "[decode][fast][third_party]") {

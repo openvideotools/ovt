@@ -48,6 +48,7 @@ struct ovt_Stream {
   uint32_t lazy_after_frames = ovt::api::kDefaultLazyAfterFrames;  // BuilderOptions.lazy_after_frames
   std::unique_ptr<ovt::api::ResumeState> resume;                   // set after a partial index
   std::unique_ptr<ovt::index::UnitSource> source;                  // Framing::Container only
+  bool color_conflict_logged = false;                              // ovt_stream_color logs a conflict once (WI-1.240a)
 };
 
 #endif  // OVT_SRC_API_STREAM_INTERNAL_HPP

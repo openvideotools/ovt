@@ -8,8 +8,7 @@
 // formats without an own reader (index/unit_source.h). WI-1.125 runs the build under its ovt_Job (§7.4.6: cancellation,
 // progress, the partial index of OVT_INDEX_ALLOW_PARTIAL) and adds ovt_stream_unit_syntax() (§7.4.5); WI-1.130 adds
 // ovt_stream_unit_bytes(); WI-1.508 adds ovt_stream_extract() and ovt_stream_min_cvs_units() (index/extract.cpp,
-// index/min_cvs.cpp). ovt_stream_color() returns OVT_E_UNSUPPORTED until its work item lands (the WI-1.121 Produces
-// line of chapter 7, issue #642).
+// index/min_cvs.cpp). WI-1.240a implements ovt_stream_color() (color/stream_color.cpp, #1356).
 
 #include <algorithm>
 #include <array>
@@ -28,6 +27,7 @@
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
 #include "api/stream_internal.hpp"
+#include "color/stream_color.hpp"
 #include "container/byte_service.h"
 #include "container/container.hpp"
 #include "container/format.hpp"
@@ -584,7 +584,18 @@ OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) no
 
 OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) noexcept {
   ovt::api::clear_last_error();
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // chapter 10
+  if (stream == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  if (!stream->built) {
+    ovt::api::set_last_error("", "build the index first", "chapter 12 §12.3.8");
+    return OVT_E_INVALID_ARG;
+  }
+  try {
+    return ovt::color::stream_color(*stream, *out);  // WI-1.240a
+  } catch (...) {
+    return status_of_current_exception();
+  }
 }
 
 // ---- ovt/hrd.h (WI-4.112)
