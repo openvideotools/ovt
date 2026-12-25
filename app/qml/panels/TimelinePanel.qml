@@ -130,6 +130,16 @@ Item {
 
                 // A second finger turns the first finger's press into part of a pinch or a two-finger drag: no range (#1523).
                 multiTouch: touchGestures.multiTouch
+                // The gesture log of the device runs (debug builds): every fit by double-click, and every double-click
+                // that a two-finger gesture made and the chart ignored.
+                onFitted: reason => {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: timeline fit (" + reason + ")")
+                }
+                onDoubleClickIgnored: {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: timeline double-click after a two-finger gesture ignored")
+                }
                 onFrameClicked: (decodeIndex, displayIndex) => Selection.selectFrame(decodeIndex, displayIndex,
                                                                                        panel.panelId)
                 // ← / → while the chart has the focus (§11.3.1): the Navigate action, so display order skips hidden

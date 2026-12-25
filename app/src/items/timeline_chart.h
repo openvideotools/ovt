@@ -11,6 +11,7 @@
 #define OVT_APP_ITEMS_TIMELINE_CHART_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickItem>
 #include <QString>
@@ -98,6 +99,10 @@ class TimelineChart : public QQuickItem {
   void selectedFrameChanged();
   void viewChanged();
   void multiTouchChanged();
+  // A double-click fitted the view (the reason is "double-click"), or one was ignored because it came from the first
+  // finger of a two-finger gesture (for the debug-build gesture log of the device runs).
+  void fitted(const QString& reason);
+  void doubleClickIgnored();
   // A click on a bar: the frame's decode and display indices.
   void frameClicked(int decodeIndex, int displayIndex);
   // The arrow keys: -1 / +1 positions in the current order.
@@ -151,6 +156,9 @@ class TimelineChart : public QQuickItem {
   // The range when the press began (positions, inclusive), restored by cancel_press(); empty: there was none.
   std::optional<std::pair<int, int>> range_at_press_;
   bool multi_touch_ = false;
+  // Started when the last finger of a two-finger gesture lifts: a press within the double-click interval after it
+  // pairs with that gesture's press into a synthesized double-click, which must not fit the view.
+  QElapsedTimer multi_touch_ended_;
 };
 
 }  // namespace ovt::app

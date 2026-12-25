@@ -296,13 +296,62 @@ TestCase {
             twoFingers(chart, cx, cy, 20, 60, 0)  // pinch out
             const first = chart.viewFirst
             const count = chart.viewCount
-            // As on the device, where a screenshot came between: not so soon that the first finger's press makes a
-            // double-click with the pinch's (a double-click fits the chart).
-            wait(Qt.styleHints.mouseDoubleClickInterval + 50)
-            twoFingers(chart, cx + 20, cy, 30, 30, -40)
+            // Straight after the pinch, with the first finger where the pinch's first finger went down: the two presses
+            // make a synthesized double-click, which used to fit the chart (reviewer R1).
+            twoFingers(chart, cx, cy, 20, 20, -40)
             verify(chart.viewFirst > first, "viewFirst " + chart.viewFirst + " from " + first)
             fuzzyCompare(chart.viewCount, count, 1e-6)
             verify(!testIndex.hasRange)
+        }
+    }
+
+    // Reviewer R1: a deliberate one-finger double-tap, away from any two-finger gesture, still fits the chart
+    // (§11.3.1 "double-click → fit"; SPEC-ASSUMPTION(#1572): §11.4.4's table says "Navigate" for the Timeline).
+    function test_doubleTapStillFits() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        mouseWheel(chart, chart.width / 2, cy, 0, 120 * 4)
+        verify(chart.viewCount < 300)
+        const t = touchEvent(chart)
+        t.press(0, chart, 200, cy).commit()
+        t.release(0, chart, 200, cy).commit()
+        wait(50)
+        t.press(0, chart, 200, cy).commit()
+        t.release(0, chart, 200, cy).commit()
+        tryCompare(chart, "viewCount", 300)
+    }
+
+    // Reviewer R1, the rule itself (Qt 6.8.3 offscreen synthesizes no double-click in the flow above; Qt 6.4 does): a
+    // double-click during a two-finger gesture or within a double-click interval after it doesn't fit; later it does.
+    function test_doubleClickRightAfterATwoFingerGestureDoesNotFit() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        let fits = 0
+        let ignored = 0
+        const onFitted = function () { fits += 1 }
+        const onIgnored = function () { ignored += 1 }
+        chart.fitted.connect(onFitted)
+        chart.doubleClickIgnored.connect(onIgnored)
+        try {
+            mouseWheel(chart, chart.width / 2, cy, 0, 120 * 4)
+            const count = chart.viewCount
+            chart.multiTouch = true
+            mouseDoubleClickSequence(chart, 200, cy)
+            chart.multiTouch = false
+            mouseDoubleClickSequence(chart, 200, cy)
+            fuzzyCompare(chart.viewCount, count, 1e-9)
+            compare(ignored, 2)
+            compare(fits, 0)
+            wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+            mouseDoubleClickSequence(chart, 200, cy)
+            compare(chart.viewCount, 300)
+            compare(fits, 1)
+        } finally {
+            chart.fitted.disconnect(onFitted)
+            chart.doubleClickIgnored.disconnect(onIgnored)
         }
     }
 }
