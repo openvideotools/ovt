@@ -17,6 +17,7 @@
 #   OVT_THIRD_PARTY_PREFIX    prefix of the third_party builds (default build/third_party/<preset>, as cmake/OvtOptions.cmake)
 #   OVT_BUNDLE_ADHOC_SIGN     1 (default) signs ad hoc at the end, because an arm64 Mach-O must carry a signature to
 #                             run at all. Real signing, entitlements and notarisation are WI-0.061.
+#   OVT_BUNDLE_REQUIRE_GPU    1 makes a failed `ovt doctor --strict` (the GPU/MoltenVK probe) of the finished bundle fatal
 #   PYTHON                    interpreter for fix_rpaths.py (default python3)
 #
 # Steps: (1) copy the built .app skeleton; (2) build the notices and `cmake --install` into Contents/; (3) move the
@@ -29,7 +30,7 @@
 set -euo pipefail
 
 die() { echo "bundle.sh: $*" >&2; exit 1; }
-usage() { sed -n "5,25p" "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n "5,26p" "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 preset=""
 out=""
@@ -156,7 +157,13 @@ else
 fi
 
 # ---- (6) rpaths ---------------------------------------------------------------------------------------------------
-"$py" -I "$repo/tools/mac/fix_rpaths.py" "$app" --fix
+# macdeployqt leaves out frameworks that Qt's own frameworks need in some cases (QtGraphs needs QtQuick3D, which the
+# Mini run of 2026-12-25 did not get): --qt-lib copies what the bundle refers to as @rpath/X.framework and lacks, from
+# Qt's lib directory next to macdeployqt. The notices name Qt as one component, whichever of its modules ship.
+qt_lib=$(cd "$(dirname "$macdeployqt")/../lib" 2>/dev/null && pwd) || qt_lib=""
+fix_args=(--fix)
+if [ -n "$qt_lib" ] && [ -d "$qt_lib" ]; then fix_args+=(--qt-lib "$qt_lib"); fi
+"$py" -I "$repo/tools/mac/fix_rpaths.py" "$app" "${fix_args[@]}"
 
 # ---- (7) strip with dSYM archive (release only) ------------------------------------------------------------------
 case "$preset" in
@@ -198,5 +205,16 @@ fi
 # ---- (10) smoke test ----------------------------------------------------------------------------------------------
 "$contents/MacOS/ovt" --version
 "$contents/MacOS/OVT Studio" --version
+# Vulkan from the finished bundle: `ovt doctor` probes MoltenVK and libplacebo in a child process (chapter 12 §12.2.16).
+# A machine without a usable GPU (a hosted VM) must not fail the bundle, so a failed probe is only reported, unless
+# OVT_BUNDLE_REQUIRE_GPU=1 (the Mini sets it) makes it fatal.
+if [ -e "$contents/Frameworks/libMoltenVK.dylib" ]; then
+  doctor_args=(doctor)
+  [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" = 1 ] && doctor_args+=(--strict)
+  if ! "$contents/MacOS/ovt" "${doctor_args[@]}"; then
+    [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" != 1 ] || die "ovt doctor failed in the finished bundle (MoltenVK/GPU probe)"
+    echo "bundle.sh: WARNING: ovt doctor failed: Vulkan is not verified on this machine" >&2
+  fi
+fi
 
 echo "bundle.sh: $app ($arch, $version)"

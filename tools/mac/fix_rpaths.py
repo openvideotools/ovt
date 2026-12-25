@@ -4,10 +4,17 @@
 """Verify (and optionally repair) the dynamic-library references of a macOS .app bundle.
 
 Chapter 13 §13.5.2, WI-0.060. Every Mach-O file inside the bundle may reference only `@rpath/` and `@executable_path/`
-paths, `/usr/lib/` and `/System/` (`@loader_path` is allowed in LC_RPATH entries, which are checked separately); every `@rpath/` reference must resolve through the file's own
-LC_RPATH entries to a file that exists inside the bundle.
+paths, `/usr/lib/` and `/System/`, and an `@loader_path/` path that names an existing file inside the bundle (Qt's
+plugins are written that way: `@loader_path/../../Frameworks/QtGui.framework/...`; one that leaves the bundle or names
+nothing is forbidden). `@loader_path` is allowed in LC_RPATH entries too, which are checked separately. Every `@rpath/`
+reference must resolve through the file's own LC_RPATH entries to a file that exists inside the bundle.
 
-    fix_rpaths.py <OVT Studio.app> [--fix] [--otool P] [--install-name-tool P]
+    fix_rpaths.py <OVT Studio.app> [--fix] [--qt-lib DIR] [--otool P] [--install-name-tool P]
+
+--qt-lib DIR (with --fix) first copies into Contents/Frameworks every `X.framework` that a file of the bundle needs
+through `@rpath/X.framework/...` and that is missing there, from DIR (Qt's lib directory), then repeats for the copied
+frameworks. macdeployqt leaves such frameworks out in some cases (QtGraphs needs QtQuick3D, QtQuick3DRuntimeRender and
+QtQuick3DUtils; the Mini run of 2026-12-25), and the check below would otherwise fail on them.
 
 Without --fix the script only reports. Exit status: 0 clean, 1 violations remain, 2 usage or tool error.
 
@@ -26,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -170,11 +178,21 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     return problems
 
 
+def loader_path_inside_bundle(dep: str, file: Path, app: Path) -> bool:
+    """`@loader_path/...` that names an existing file inside Contents/ once `..` is resolved."""
+    if not dep.startswith("@loader_path/"):
+        return False
+    target = Path(os.path.normpath(expand(dep, file, app)))
+    return (app / "Contents") in target.parents and target.exists()
+
+
 def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str]) -> list[str]:
     problems = []
     rel = file.relative_to(app)
     is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     for n, dep in enumerate(deps):
+        if loader_path_inside_bundle(dep, file, app):
+            continue
         if not dep.startswith(ALLOWED_PREFIXES):
             problems.append(f"{rel}: forbidden reference {dep}")
         elif is_lib and n == 0:
@@ -220,6 +238,45 @@ def framework_tail(path: str) -> str | None:
         if part.endswith(".framework"):
             return "/".join(parts[i:])
     return None
+
+
+FRAMEWORK_SKIP = ("Headers", "*_debug", "*_debug.*", "*.prl", "*.dSYM")
+
+
+def missing_frameworks(app: Path, machos: list[Path], otool: str) -> list[str]:
+    """Names (`QtQuick3D`) of the frameworks that a file refers to as `@rpath/X.framework/...` and Frameworks lacks."""
+    fw = app / "Contents" / "Frameworks"
+    names: list[str] = []
+    for f in machos:
+        for _, deps in deps_by_arch(otool, f):
+            for dep in deps:
+                tail = framework_tail(dep) if dep.startswith("@rpath/") else None
+                if tail:
+                    name = tail.split("/", 1)[0]
+                    if not (fw / name).exists() and name not in names:
+                        names.append(name)
+    return names
+
+
+def complete_frameworks(app: Path, qt_lib: Path, otool: str) -> list[str]:
+    """Copy the frameworks the bundle needs and lacks from `qt_lib`; repeat until nothing new is missing.
+
+    A framework that `qt_lib` does not hold stays missing, and the verification then names the reference."""
+    fw = app / "Contents" / "Frameworks"
+    copied: list[str] = []
+    while True:
+        wanted = [n for n in missing_frameworks(app, find_machos(app), otool) if (qt_lib / n).is_dir()]
+        if not wanted:
+            return copied
+        fw.mkdir(parents=True, exist_ok=True)
+        for name in wanted:
+            shutil.copytree(
+                qt_lib / name,
+                fw / name,
+                symlinks=True,
+                ignore=shutil.ignore_patterns(*FRAMEWORK_SKIP),
+            )
+            copied.append(name)
 
 
 def rpath_for(app: Path, file: Path) -> str:
@@ -289,7 +346,16 @@ def drop_duplicate_rpaths(file: Path, want: str, otool: str, int_tool: str, boun
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fix_rpaths.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("app", type=Path, help="path of 'OVT Studio.app'")
-    ap.add_argument("--fix", action="store_true", help="repair install names, references and rpaths first")
+    ap.add_argument(
+        "--fix",
+        action="store_true",
+        help="repair install names, references and rpaths first",
+    )
+    ap.add_argument(
+        "--qt-lib",
+        type=Path,
+        help="with --fix: copy missing Qt frameworks into the bundle from here",
+    )
     ap.add_argument("--otool", default="otool")
     ap.add_argument("--install-name-tool", default="install_name_tool")
     args = ap.parse_args(argv)
@@ -303,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"fix_rpaths.py: no Mach-O file under {app}", file=sys.stderr)
             return 2
         if args.fix:
+            if args.qt_lib:
+                for name in complete_frameworks(app, args.qt_lib, args.otool):
+                    print(f"fix_rpaths.py: copied {name} from {args.qt_lib}")
+                machos = find_machos(app)
             index = frameworks_index(app)
             for f in machos:
                 fix_file(app, f, args.otool, args.install_name_tool, index)

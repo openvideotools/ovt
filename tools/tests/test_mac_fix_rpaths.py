@@ -337,6 +337,90 @@ def test_loader_path_reference_is_not_allowed_but_loader_path_rpath_is(tmp_path)
     assert "LC_RPATH" not in r.stderr
 
 
+def test_loader_path_reference_inside_the_bundle_is_allowed_one_that_leaves_it_is_not(
+    tmp_path,
+):
+    e = clean_entries()
+    e["Frameworks/QtGui.framework/Versions/A/QtGui"] = {
+        "deps": [
+            "@rpath/QtGui.framework/Versions/A/QtGui",
+            "/usr/lib/libSystem.B.dylib",
+        ],
+        "rpaths": ["@loader_path/../../.."],
+    }
+    # macdeployqt writes a Qt plugin's reference this way; it names a file inside Contents/Frameworks.
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "deps": [
+            "@rpath/libqgif.dylib",
+            "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui",
+        ],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    assert run(tmp_path, dbp, app).returncode == 0
+    db = json.loads(dbp.read_text())
+    plugin = str(app / "Contents/PlugIns/imageformats/libqgif.dylib")
+    for bad in (
+        "@loader_path/../../../../QtGui.framework/Versions/A/QtGui",  # leaves the bundle
+        "@loader_path/../../Frameworks/QtNope.framework/Versions/A/QtNope",  # names nothing
+    ):
+        db[plugin]["deps"][1] = bad
+        dbp.write_text(json.dumps(db))
+        r = run(tmp_path, dbp, app)
+        assert r.returncode == 1
+        assert f"forbidden reference {bad}" in r.stderr
+
+
+def test_qt_lib_copies_the_frameworks_the_bundle_lacks_and_their_dependencies(tmp_path):
+    e = clean_entries()
+    e["Frameworks/QtGraphs.framework/Versions/A/QtGraphs"] = {
+        "deps": [
+            "@rpath/QtGraphs.framework/Versions/A/QtGraphs",
+            "@rpath/QtQuick3D.framework/Versions/A/QtQuick3D",
+            "@rpath/QtNowhere.framework/Versions/A/QtNowhere",
+        ],
+        "rpaths": ["/Users/qt/lib"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    qt_lib = tmp_path / "qtlib"
+    for name, deps in (
+        (
+            "QtQuick3D",
+            [
+                "@rpath/QtQuick3D.framework/Versions/A/QtQuick3D",
+                "@rpath/QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils",
+            ],
+        ),
+        (
+            "QtQuick3DUtils",
+            ["@rpath/QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils"],
+        ),
+    ):
+        ver = qt_lib / f"{name}.framework/Versions/A"
+        ver.mkdir(parents=True)
+        (ver / name).write_bytes(MACHO)
+        (ver / f"{name}_debug").write_bytes(MACHO)
+        (qt_lib / f"{name}.framework/Versions/A/Headers").mkdir()
+        (qt_lib / f"{name}.framework/Versions/A/Headers/h.h").write_text("x")
+        (qt_lib / f"{name}.framework/{name}").symlink_to(f"Versions/A/{name}")
+        db = json.loads(dbp.read_text())
+        db[str(app / f"Contents/Frameworks/{name}.framework/Versions/A/{name}")] = {
+            "deps": deps,
+            "rpaths": ["/Users/qt/lib"],
+        }
+        dbp.write_text(json.dumps(db))
+    r = run(tmp_path, dbp, app, "--fix", "--qt-lib", str(qt_lib))
+    fw = app / "Contents/Frameworks"
+    assert "copied QtQuick3D.framework " in r.stdout and "copied QtQuick3DUtils.framework " in r.stdout
+    assert (fw / "QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils").is_file()
+    assert (fw / "QtQuick3D.framework/QtQuick3D").is_symlink()
+    assert not (fw / "QtQuick3D.framework/Versions/A/Headers").exists()
+    assert not (fw / "QtQuick3D.framework/Versions/A/QtQuick3D_debug").exists()
+    # QtNowhere is not in Qt's lib directory either: the verification still names it.
+    assert r.returncode == 1
+    assert "QtNowhere" in r.stderr and "1 problem(s)" in r.stdout
+
+
 def test_fix_rewrites_an_absolute_reference_to_a_symlinked_library(tmp_path):
     e = clean_entries()
     e["MacOS/ovt"] = {"deps": ["/Users/x/build/lib/libovt_core.1.dylib"], "rpaths": []}
