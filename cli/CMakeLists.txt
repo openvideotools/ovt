@@ -26,9 +26,10 @@ unset(_ovt_zstd_targets)
 # `ovt probe` (WI-1.503) compiles two self-contained core sources: the CNT-* registry of --list-diagnostics (until
 # ovt_container_list_diagnostics returns the DiagnosticRegistry table, #772, #829) and the hex layout of --bytes.
 # `ovt index` (WI-1.505) compiles the §6.2.8 source-hash recipe to find its cache entry before it indexes; `ovt dump`
-# (WI-1.507) the RFC 1321 MD5 of picture_hash.cpp; `ovt hdr` (WI-3.532) the H.273 code-point names of h273_names.cpp for
-# its text output; `ovt analyze` (WI-2.521b) the chapter 06 YUView CSV and aom-inspect writers (#1288, #1289). They
-# read no core state; the shared library keeps its own hidden copies.
+# (WI-1.507) the RFC 1321 MD5 of picture_hash.cpp and the Y4M header / plane-bytes builder of y4m_header.cpp that
+# ovt_picture_export_plane() uses too (WI-2.488b, #1238); `ovt hdr` (WI-3.532) the H.273 code-point names of
+# h273_names.cpp for its text output; `ovt analyze` (WI-2.521b) the chapter 06 YUView CSV and aom-inspect writers
+# (#1288, #1289). They read no core state; the shared library keeps its own hidden copies.
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
@@ -59,12 +60,12 @@ add_library(
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
-  src/output/y4m_writer.cpp
   "${PROJECT_SOURCE_DIR}/core/src/container/diagnostics.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/decode/hw_probe.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/decode/picture_hash.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/index/source_hash.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/io/y4m_header.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp")
