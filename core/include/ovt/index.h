@@ -78,7 +78,10 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
 /** The last built StreamIndex. Owned by the handle (rule 3b), valid until the next ovt_stream_build_index() or
  *  ovt_stream_close(); .data == NULL before ovt_stream_build_index(). */
 OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) OVT_NOEXCEPT;
-/** IndexSummary of the built index in *@p out (caller-owned). */
+/** IndexSummary (ovt_model.fbs; frames, units, raps, hidden_frames, gop_len_max and one FrameTypeStat per
+ *  FrameType that occurs, in enum order) of the built index in *@p out (caller-owned, root ovt.fb.IndexSummary, no
+ *  file identifier, canonical and deterministic). A partial index (OVT_INDEX_ALLOW_PARTIAL) is summarised as it
+ *  stands. OVT_E_INVALID_ARG before ovt_stream_build_index() (ovt_last_error(): "build the index first"). */
 OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) OVT_NOEXCEPT;
 /** The bytes of unit @p unit_index as stored (@p out_raw) and without emulation prevention (@p out_rbsp); either
  *  may be NULL. */
@@ -92,13 +95,21 @@ OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index
  * OVT_E_INVALID_ARG before ovt_stream_build_index() or for an index at or beyond the unit count.
  */
 OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) OVT_NOEXCEPT;
-/** FrameInfo of frame @p decode_index in *@p out. */
+/** FrameInfo of frame @p decode_index in *@p out (caller-owned, root ovt.fb.FrameInfo, no file identifier):
+ *  index.frames[decode_index] serialised alone with the canonical builder (§0.7.5), so equal frames give equal
+ *  bytes. OVT_E_INVALID_ARG before ovt_stream_build_index() ("build the index first") and for a decode index
+ *  outside 0..ovt_stream_frame_count()-1. */
 OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) OVT_NOEXCEPT;
-/** Number of frames of the built index; -1 before ovt_stream_build_index(). */
+/** Number of frames of the built index (every frame the partial index holds under OVT_INDEX_ALLOW_PARTIAL);
+ *  -1 before ovt_stream_build_index(). */
 OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) OVT_NOEXCEPT;
-/** Decode index of the frame shown at @p display_index; -1 if invalid. */
+/** Decode index of the frame shown at @p display_index (StreamIndex.display_order, chapter 6 §6.2.5); -1 before
+ *  ovt_stream_build_index() or for a display index outside the display order. */
 OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) OVT_NOEXCEPT;
-/** Display index of frame @p decode_index; -1 if hidden. */
+/** Display index of frame @p decode_index; -1 if the frame is hidden (an AV1 frame with shown == false, which keeps
+ *  no slot even when a later show_existing_frame shows it, or the second field of a pair), before
+ *  ovt_stream_build_index(), or for a decode index out of range. For every shown frame d,
+ *  ovt_stream_display_to_decode(ovt_stream_decode_to_display(d)) == d. */
 OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) OVT_NOEXCEPT;
 /** Decode index of the nearest random access point at or before @p decode_index; -1 when there is none, the index
  *  is not built or @p decode_index is out of range. */
