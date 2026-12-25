@@ -46,7 +46,8 @@ TEST_CASE("Keymap: the defaults are the §11.4.3 table and do not conflict", "[f
   // Every key is valid portable text, and no two actions of one scope share one.
   QSet<QString> seen;
   for (const auto& action : actionRegistry()) {
-    CHECK_FALSE(action.keys.isEmpty());
+    // Only the context-menu actions are unbound by default (WI-1.467).
+    CHECK((!action.keys.isEmpty() || action.id == QStringLiteral("action.help.spec_ref")));
     for (const QString& key : action.keys) {
       INFO(action.id.toStdString() << " " << key.toStdString());
       CHECK(Keymap::normalise(key) == key);

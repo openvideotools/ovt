@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+#include "api/cache_internal.hpp"
+#include "api/last_error.hpp"
 #include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/cache/error.hpp"
 #include "ovt/cxx/log.hpp"
@@ -44,22 +47,10 @@ struct ovt_CacheEntry {
 
 namespace {
 
-// Runs `fn` and turns any exception into an ovt_status.
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class Fn>
 ovt_status guarded(Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const ovt::cache::CacheError& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "cache", "{}", e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded("cache", std::forward<Fn>(fn));
 }
 
 void zero(ovt_Buffer* out) noexcept {
@@ -133,9 +124,36 @@ ovt::model::SampleFormat format_of(const ovt_PlaneView& v) {
 
 }  // namespace
 
+namespace ovt::api {
+
+std::shared_ptr<ovt::cache::Cache> open_default_cache() noexcept {
+  {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    if (!d.enabled) {
+      return nullptr;
+    }
+  }
+  try {
+    return ovt::cache::Cache::open(std::nullopt, default_options());
+  } catch (const std::exception& e) {
+    static std::mutex mu;
+    static std::string last;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): once-per-text log
+    const std::lock_guard<std::mutex> lock(mu);
+    if (last != e.what()) {
+      last = e.what();
+      ovt::log::write(ovt::log::Level::Warn, "cache", "",
+                      std::string("default cache not opened, caching off: ") + last);
+    }
+    return nullptr;
+  }
+}
+
+}  // namespace ovt::api
+
 extern "C" {
 
-OVT_API ovt_status ovt_cache_set_dir(const char* dir) {
+OVT_API ovt_status ovt_cache_set_dir(const char* dir) noexcept {
   return guarded([&] {
     if (dir == nullptr) {
       ovt::cache::set_default_root(std::nullopt);
@@ -146,45 +164,52 @@ OVT_API ovt_status ovt_cache_set_dir(const char* dir) {
   });
 }
 
-OVT_API const char* ovt_cache_dir(void) {
-  Defaults& d = defaults();
-  const std::lock_guard<std::mutex> lock(d.mu);
-  try {
+OVT_API const char* ovt_cache_dir(void) noexcept {
+  return ovt::api::guarded_or("cache", "", [] {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
     d.dir_text = ovt::cache::default_root().string();
-  } catch (...) {
-    d.dir_text.clear();
-  }
-  return d.dir_text.c_str();
+    return d.dir_text.c_str();
+  });
 }
 
-OVT_API ovt_status ovt_cache_set_enabled(int enabled) {
-  Defaults& d = defaults();
-  const std::lock_guard<std::mutex> lock(d.mu);
-  d.enabled = enabled != 0;
-  return OVT_OK;
+OVT_API ovt_status ovt_cache_set_enabled(int enabled) noexcept {
+  return guarded([&] {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    d.enabled = enabled != 0;
+    return OVT_OK;
+  });
 }
 
-OVT_API int ovt_cache_enabled(void) {
-  Defaults& d = defaults();
-  const std::lock_guard<std::mutex> lock(d.mu);
-  return d.enabled ? 1 : 0;
+OVT_API int ovt_cache_enabled(void) noexcept {
+  return ovt::api::guarded_or("cache", 0, [] {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    return d.enabled ? 1 : 0;
+  });
 }
 
-OVT_API ovt_status ovt_cache_set_max_bytes(uint64_t max_bytes) {
-  Defaults& d = defaults();
-  const std::lock_guard<std::mutex> lock(d.mu);
-  d.max_bytes = max_bytes == 0 ? ovt::cache::kDefaultMaxBytes : max_bytes;
-  d.max_bytes_set = max_bytes != 0;
-  return OVT_OK;
+OVT_API ovt_status ovt_cache_set_max_bytes(uint64_t max_bytes) noexcept {
+  return guarded([&] {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    d.max_bytes = max_bytes == 0 ? ovt::cache::kDefaultMaxBytes : max_bytes;
+    d.max_bytes_set = max_bytes != 0;
+    return OVT_OK;
+  });
 }
 
-OVT_API uint64_t ovt_cache_max_bytes(void) {
-  Defaults& d = defaults();
-  const std::lock_guard<std::mutex> lock(d.mu);
-  return d.max_bytes;
+OVT_API uint64_t ovt_cache_max_bytes(void) noexcept {
+  return ovt::api::guarded_or("cache", uint64_t{0}, [] {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    return d.max_bytes;
+  });
 }
 
-OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_Cache** out) {
+OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_Cache** out) noexcept {
+  ovt::api::clear_last_error();
   if (out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -207,7 +232,8 @@ OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_C
   });
 }
 
-OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[32], ovt_CacheEntry** out) {
+OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[32], ovt_CacheEntry** out) noexcept {
+  ovt::api::clear_last_error();
   if (out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -225,7 +251,8 @@ OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[3
   });
 }
 
-OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* stream_index_fb, size_t len) {
+OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* stream_index_fb, size_t len) noexcept {
+  ovt::api::clear_last_error();
   if (entry == nullptr || stream_index_fb == nullptr || len == 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -235,7 +262,8 @@ OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* str
   });
 }
 
-OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out) {
+OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (entry == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -244,7 +272,8 @@ OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out) {
 }
 
 OVT_API ovt_status ovt_cache_put_frame(ovt_CacheEntry* entry, uint32_t decode_index, const uint8_t* frame_analysis_fb,
-                                       size_t len) {
+                                       size_t len) noexcept {
+  ovt::api::clear_last_error();
   if (entry == nullptr || frame_analysis_fb == nullptr || len == 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -254,7 +283,8 @@ OVT_API ovt_status ovt_cache_put_frame(ovt_CacheEntry* entry, uint32_t decode_in
   });
 }
 
-OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (entry == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -263,7 +293,8 @@ OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_in
 }
 
 OVT_API ovt_status ovt_cache_put_plane(ovt_CacheEntry* entry, uint32_t decode_index, uint8_t stage, uint8_t plane,
-                                       const ovt_PlaneView* view) {
+                                       const ovt_PlaneView* view) noexcept {
+  ovt::api::clear_last_error();
   if (entry == nullptr || view == nullptr || view->struct_size != sizeof(ovt_PlaneView) ||
       !plane_in_range(stage, plane)) {
     return OVT_E_INVALID_ARG;
@@ -285,7 +316,8 @@ OVT_API ovt_status ovt_cache_put_plane(ovt_CacheEntry* entry, uint32_t decode_in
 }
 
 OVT_API ovt_status ovt_cache_get_plane(ovt_CacheEntry* entry, uint32_t decode_index, uint8_t stage, uint8_t plane,
-                                       ovt_Buffer* out_storage, ovt_PlaneView* out_view) {
+                                       ovt_Buffer* out_storage, ovt_PlaneView* out_view) noexcept {
+  ovt::api::clear_last_error();
   zero(out_storage);
   if (out_view != nullptr) {
     *out_view = ovt_PlaneView{};
@@ -319,7 +351,9 @@ OVT_API ovt_status ovt_cache_get_plane(ovt_CacheEntry* entry, uint32_t decode_in
   });
 }
 
-OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind, const uint8_t* fb, size_t len) {
+OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind, const uint8_t* fb,
+                                        size_t len) noexcept {
+  ovt::api::clear_last_error();
   if (entry == nullptr || kind == nullptr || fb == nullptr || len == 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -329,7 +363,8 @@ OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind,
   });
 }
 
-OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind, ovt_Buffer* out) {
+OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (entry == nullptr || kind == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -337,7 +372,8 @@ OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind,
   return guarded([&] { return give_optional(entry->entry->get_report(kind), out); });
 }
 
-OVT_API ovt_status ovt_cache_report(ovt_Buffer* out) {
+OVT_API ovt_status ovt_cache_report(ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -371,7 +407,8 @@ OVT_API ovt_status ovt_cache_report(ovt_Buffer* out) {
   });
 }
 
-OVT_API ovt_status ovt_cache_clear(const char* kind, const char* source_path, int older_than_days) {
+OVT_API ovt_status ovt_cache_clear(const char* kind, const char* source_path, int older_than_days) noexcept {
+  ovt::api::clear_last_error();
   if (older_than_days < 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -402,7 +439,8 @@ OVT_API ovt_status ovt_cache_clear(const char* kind, const char* source_path, in
   });
 }
 
-OVT_API void ovt_cache_entry_release(ovt_CacheEntry* entry) {
+OVT_API void ovt_cache_entry_release(ovt_CacheEntry* entry) noexcept {
+  ovt::api::clear_last_error();
   if (entry == nullptr) {
     return;
   }
@@ -413,7 +451,8 @@ OVT_API void ovt_cache_entry_release(ovt_CacheEntry* entry) {
   delete entry;  // NOLINT(cppcoreguidelines-owning-memory): C handle
 }
 
-OVT_API void ovt_cache_close(ovt_Cache* cache) {
+OVT_API void ovt_cache_close(ovt_Cache* cache) noexcept {
+  ovt::api::clear_last_error();
   if (cache == nullptr) {
     return;
   }

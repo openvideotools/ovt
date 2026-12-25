@@ -1,6 +1,6 @@
 # WI-0.060 acceptance record
 
-Spec version: 1.0-rc25. Written 2026-11-09 in a Linux cloud container (no macOS, no `otool`, no Qt), so the
+Spec version: 1.0-rc17. Written 2026-11-09 in a Linux cloud container (no macOS, no `otool`, no Qt), so the
 macOS-only steps are **pending**: they run on the Mac Mini and the output is pasted into this file before the PR is
 approved. Nothing below has been run on a Mac yet.
 
@@ -44,13 +44,15 @@ ls "build/macos-arm64-release/bundle/OVT Studio.app/Contents/Resources" | head -
 
 Record: command output, date, machine (to fill in).
 
-First Mini run (f5ba822, macOS 15.8.2 arm64, Qt 6.8.3, 2026-11-08): configure and build exit 0, then `bundle.sh`
-stopped in the `ovt_notices` target with `license gate: FAIL (135 findings, 83 components)` (log: the coordinator's
-copy of the run, `/mnt/project-files/w060-step1-bundle.log`). Causes found in its `license_manifest.json`: the gate
-checked every target of the build tree, including tests and fixtures that are not in the policy `[targets]` table,
-and the shipping targets linked items with no licence description (CMake's `::@(0x...)` list markers, the in-tree
-`ovt_schemas` and `tp::aom_inspection`, the macOS SDK's `OpenGL.framework`, and libplacebo's glslang and lcms2
-static libraries linked by file name). Fixed in the follow-up PR; the steps above are re-run on that head.
+Mini run on main 9e32d98 (2026-12-25, macOS 15.8.2 arm64, Apple M4, Qt 6.8.3; the Mini's report is
+`/mnt/project-files/wi-0.060-bundle-result.md`): `tools/mac/bundle.sh macos-arm64-release` exit 1 in the `ovt_notices`
+target. The licence gate passed (0 findings, 85 components); `gen_notices.py` stopped with `E-NOTICE-MISSING` for
+`CURL::libcurl`, `OpenSSL::Crypto` and `OpenSSL::SSL`. Cause: vcpkg's `curl[ssl]` is the `openssl` feature on every
+platform that is not Windows or UWP (the port at the pinned vcpkg commit), so the macOS bundle carries a vcpkg-built,
+statically linked libcurl and OpenSSL, and their texts are in the vcpkg port's `share/curl/copyright` and
+`share/openssl/copyright`. `gen_notices.py` looked for `libcurl` and `ssl`/`crypto` there. It now maps the CMake names to
+the port names (`tools/tests/test_gen_notices.py`). No bundle was built; the re-run on the head of the PR that fixes this
+is pending, and AT1 and AT2 stay open until then.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

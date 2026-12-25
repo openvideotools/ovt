@@ -39,7 +39,7 @@ cmake_path(GET OVT_DE265_PATCH_SERIES PARENT_PATH _ovt_de265_patch_dir)
 file(GLOB _ovt_de265_patch_files CONFIGURE_DEPENDS "${_ovt_de265_patch_dir}/*.patch")
 
 # UBSan: libde265 left-shifts negative coefficients on purpose (for example transform_skip_residual_fallback() in
-# fallback-dct.cc, still so in 1.0.16), which -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20
+# fallback-dct.cc, last checked in 1.0.16), which -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20
 # defines it as the arithmetic shift every supported compiler emits). Suppression files cannot silence it under
 # -fno-sanitize-recover=all, so this one check is turned off for libde265 only; every other check stays on and OVT's
 # own code keeps shift-base. The flags repeat OVT_TP_SANITIZER_C_FLAGS, because this later -D replaces the one in
@@ -51,6 +51,32 @@ if(OVT_TP_SANITIZER_C_FLAGS MATCHES "-fsanitize=[^ ]*undefined")
   set(_ovt_de265_flag_args "-DCMAKE_C_FLAGS=${_ovt_de265_cflags}" "-DCMAKE_CXX_FLAGS=${_ovt_de265_cflags}")
   unset(_ovt_de265_cflags)
 endif()
+
+# Optimisation (chapter 07 §7.6.2 mitigation 4, WI-2.168). the pinned libde265 has no arm64 kernels (its NEON code is
+# 32-bit ARM assembly, built only for 32-bit ARM), so on Apple silicon and Android it runs its scalar C++
+# fallbacks and the compiler flags are the only lever. The release presets are RelWithDebInfo, which CMake builds at
+# -O2, and debug presets build third-party code as RelWithDebInfo too (OvtThirdPartyCommon); libde265 is always built
+# with OVT_DE265_OPT_FLAGS instead (-O3, plus -mcpu=apple-m1 on macOS arm64 and -march=armv8-a on Android arm64;
+# measurements in the "Performance" section of plugins/ovt-plugin-de265/README.md). The flags go into
+# CMAKE_<LANG>_FLAGS_<CONFIG>, never CMAKE_<LANG>_FLAGS, so the sanitizer flags below are untouched. -DNDEBUG stays:
+# libde265's assert()s are debug checks. Override the cache value to sweep flags.
+# SPEC-ASSUMPTION(#597): §7.6.2 mitigation 4 reads "-O3 -ffast-math=off -march=armv8-a"; -ffast-math=off is not a
+# compiler flag (no fast-math is the default), so it is left out.
+set(_ovt_de265_opt_default "-O3")
+if(APPLE AND (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR
+                                                                                           STREQUAL "arm64")))
+  string(APPEND _ovt_de265_opt_default " -mcpu=apple-m1") # every Apple silicon Mac; about 3 % less CPU on an M4
+elseif(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+  string(APPEND _ovt_de265_opt_default " -march=armv8-a") # the Android arm64 baseline; no FP16/dot-product
+endif()
+set(OVT_DE265_OPT_FLAGS "${_ovt_de265_opt_default}"
+    CACHE STRING "Optimisation flags of the libde265 build (chapter 07 §7.6.2 mitigation 4, WI-2.168)")
+unset(_ovt_de265_opt_default)
+foreach(_lang C CXX)
+  list(APPEND _ovt_de265_flag_args "-DCMAKE_${_lang}_FLAGS_RELEASE=${OVT_DE265_OPT_FLAGS} -DNDEBUG"
+       "-DCMAKE_${_lang}_FLAGS_RELWITHDEBINFO=${OVT_DE265_OPT_FLAGS} -g -DNDEBUG")
+endforeach()
+unset(_lang)
 
 externalproject_add(
   tp_libde265
@@ -64,7 +90,7 @@ externalproject_add(
   CMAKE_ARGS ${OVT_TP_CMAKE_TOOLCHAIN_ARGS}
              ${_ovt_de265_flag_args}
              -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
-             # The pinned libde265 asks for CMake 3.3.2; CMake 4 refuses anything below 3.5 without this.
+             # Harmless since 1.1.x (it asks for CMake 3.16.3); kept for a pin that asks for less than 3.5.
              -DCMAKE_POLICY_VERSION_MINIMUM=3.5
              -DCMAKE_INSTALL_LIBDIR=lib
              -DCMAKE_INSTALL_INCLUDEDIR=include

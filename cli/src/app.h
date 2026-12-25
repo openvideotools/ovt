@@ -21,6 +21,18 @@
 #include <string_view>
 #include <vector>
 
+#include "cmd/analyze.h"
+#include "cmd/cache.h"
+#include "cmd/doctor.h"
+#include "cmd/dump.h"
+#include "cmd/extract.h"
+#include "cmd/frames.h"
+#include "cmd/hdr.h"
+#include "cmd/index.h"
+#include "cmd/info.h"
+#include "cmd/plugins.h"
+#include "cmd/probe.h"
+#include "cmd/syntax.h"
 #include "exit_codes.h"
 
 namespace ovt::cli {
@@ -41,8 +53,9 @@ struct Globals {
   std::string cache_dir;
   bool no_cache = false;
   std::vector<std::string> plugin_dirs;
-  unsigned threads = 0;  // 0 = hardware concurrency capped at 16 (effective_threads)
-  int log_level = 3;     // OVT_LOG_WARN; 6 = off
+  bool plugin_dirs_from_flag = false;  // --plugin-dir given: plugin_dirs replace $OVT_PLUGIN_PATH (§12.1.2)
+  unsigned threads = 0;                // 0 = hardware concurrency capped at 16 (effective_threads)
+  int log_level = 3;                   // OVT_LOG_WARN; 6 = off
   std::string log_file;
   bool partial_ok = false;
   bool progress = false;
@@ -52,6 +65,12 @@ struct Globals {
 };
 
 [[nodiscard]] unsigned effective_threads(const Globals& g) noexcept;
+
+// Hands the resolved --plugin-dir / $OVT_PLUGIN_PATH directories of `g` to the plugin host (ovt/plugins.h) before a
+// command's first use of plugins (WI-2.520): each directory goes to ovt_plugins_add_search_path(), and when they
+// came from --plugin-dir the OVT_PLUGIN_PATH variable is removed from the process environment so that the host's
+// own §12.3.11 order (added directories, $OVT_PLUGIN_PATH, platform defaults) is the §12.1.2 one. Idempotent.
+void apply_plugin_search_path(const Globals& g);
 
 struct CompletionScripts {
   std::string_view bash;
@@ -67,6 +86,10 @@ struct Context {
   // Environment lookup; empty = the process environment.
   std::function<std::optional<std::string>(const std::string&)> getenv;
   CompletionScripts completions;
+  // `ovt cache` (WI-1.509): the answer source of the confirmation prompt, and the record codecs of `import`.
+  std::FILE* in = stdin;
+  bool stdin_tty = false;
+  const cmd::RecordIo* record_io = nullptr;  // null = the C API (tests inject fakes)
 };
 
 // The CLI11 tree with its bound variables. gen_completions (cli/tools/) walks app() at build time.
@@ -108,19 +131,48 @@ class Cli {
   [[nodiscard]] const Raw& raw() const noexcept { return raw_; }
   [[nodiscard]] bool given(std::string_view long_name) const;  // the option appeared on the command line
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
+  [[nodiscard]] const cmd::AnalyzeArgs& analyze() const noexcept { return analyze_; }
+  [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
+  [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
+  [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
+  [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
+  [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
+  [[nodiscard]] const cmd::HdrArgs& hdr() const noexcept { return hdr_; }
+  [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
+  [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
+  [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
+  [[nodiscard]] const cmd::ProbeArgs& probe() const noexcept { return probe_; }
+  [[nodiscard]] const cmd::SyntaxArgs& syntax() const noexcept { return syntax_; }
 
- private:
+  // An option restricted to `canonical` (plus the accepted `extra` spellings); completion offers `canonical`.
   CLI::Option* add_choice(CLI::App& app, const std::string& name, std::string& var, const std::string& help,
                           std::vector<std::string> canonical, std::vector<std::string> extra = {});
 
+ private:
   CLI::App app_;
   Raw raw_;
   CLI::App* completion_ = nullptr;
+  cmd::AnalyzeArgs analyze_;
+  cmd::CacheArgs cache_;
+  cmd::DoctorArgs doctor_;
+  cmd::DumpArgs dump_;
+  cmd::ExtractArgs extract_;
+  cmd::FramesArgs frames_;
+  cmd::HdrArgs hdr_;
+  cmd::IndexArgs index_;
+  cmd::InfoArgs info_;
+  cmd::PluginsArgs plugins_;
+  cmd::ProbeArgs probe_;
+  cmd::SyntaxArgs syntax_;
   std::map<const CLI::Option*, std::vector<std::string>> choices_;
 };
 
 // Runs one invocation; `args` excludes argv[0]. Returns the process exit code.
 int run(const std::vector<std::string>& args, Context& ctx);
+
+// A log line of the command layer, written like the library's (stderr or --log-file, the --log-level threshold, JSON
+// Lines with --format json). Dropped outside run().
+void log_message(int level, std::string_view module, std::string_view msg) noexcept;
 
 // #100 (accepted): commands register ovt_job_cancel through set_cancel_hook once ovt_Job exists.
 // SIGINT/SIGTERM (§12.1.3): the first signal sets a flag and calls the cancel hook (a function that only

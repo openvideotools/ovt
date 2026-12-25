@@ -1,0 +1,28 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DCLI11_BUILD_EXAMPLES=OFF",
+    "-DCLI11_BUILD_DOCS=OFF",
+    "-DCLI11_BUILD_TESTS=OFF"
+  ],
+  "name": "cli11",
+  "sources": [
+    {
+      "sha512": "437cd9d704c1b0de0516bdc8cb115befb2e7170417375a64845a2bc2385fa07948c4af724ec615d27fbc102dbe13a7117f33873d6776fe9b17f293d42fe64dd9",
+      "type": "archive",
+      "url": "https://github.com/CLIUtils/CLI11/archive/v2.7.2.tar.gz"
+    }
+  ]
+}

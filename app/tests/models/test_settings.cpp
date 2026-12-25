@@ -14,8 +14,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSGRendererInterface>
+#include <QSignalSpy>
 #include <QString>
 #include <QTemporaryDir>
+
+#include <utility>
 
 #include "platform/platform.h"
 #include "settings.h"
@@ -68,6 +71,23 @@ TEST_CASE("Settings: the theme change survives a restart and the file validates"
   CHECK(second.diagnosticCode().isEmpty());
   // No temp file is left behind by the atomic write.
   CHECK(QDir(dir.path()).entryList(QDir::Files) == QStringList{QStringLiteral("settings.json")});
+}
+
+// WI-1.472b AT1 (settings half): the picture background choice is stored and read back.
+TEST_CASE("Settings: the picture background survives a restart", "[fast][gui][settings]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  {
+    Settings first(dir.path());
+    CHECK(first.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+          QStringLiteral("black"));
+    REQUIRE(first.setValue(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("checkerboard")));
+  }
+  QString reason;
+  CHECK(Settings::validate(read_json(dir.path() + QStringLiteral("/settings.json")), &reason));
+  const Settings second(dir.path());
+  CHECK(second.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+        QStringLiteral("checkerboard"));
 }
 
 TEST_CASE("Settings: a corrupt file loads the defaults and raises GUI-SET-0001", "[fast][gui][settings]") {
@@ -154,4 +174,43 @@ TEST_CASE("Platform: RHI backend names", "[fast][gui][platform]") {
 #else
   CHECK(Platform::defaultGraphicsApi() == QSGRendererInterface::Vulkan);
 #endif
+}
+
+// WI-4.450b: the renderer imports Qt Quick's Vulkan device with VK_EXT_hdr_metadata wherever the device offers it, so
+// OVT Studio asks Qt to enable it on every platform, keeping what was already listed and adding it once.
+TEST_CASE("Platform: VK_EXT_hdr_metadata is requested for Qt Quick's Vulkan device", "[fast][gui][platform]") {
+  const QByteArray saved = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const bool was_set = qEnvironmentVariableIsSet("QT_VULKAN_DEVICE_EXTENSIONS");
+  qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_EXT_hdr_metadata"));
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", QByteArray("VK_KHR_foo"));
+  Platform::requestVulkanDeviceExtensions();
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_KHR_foo;VK_EXT_hdr_metadata"));
+  if (was_set) {
+    qputenv("QT_VULKAN_DEVICE_EXTENSIONS", saved);
+  } else {
+    qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  }
+}
+
+// WI-A.451: after start-up the window width arrives as Configuration.screenWidthDp pushed through refresh() (from
+// MainActivity.onConfigurationChanged via AndroidShell.qml); each pushed width that differs notifies once and selects
+// the class of §11.5.2, and a refresh without a width keeps the last one on the desktop.
+TEST_CASE("Platform: a pushed width change switches the layout class", "[fast][gui][platform]") {
+  Platform platform;
+  const QSignalSpy changed(&platform, &Platform::widthDpChanged);
+  for (const auto& [width, layout] :
+       {std::pair{1300.0, "three"}, {900.0, "two"}, {900.0, "two"}, {700.0, "vertical"}, {1300.0, "three"}}) {
+    platform.refresh(width);
+    CHECK(platform.widthDp() == width);
+    CHECK(Platform::layoutClassForWidth(platform.widthDp()) == QString::fromLatin1(layout));
+  }
+  CHECK(changed.count() == 4);  // 1280 (the default) -> 1300 -> 900 -> 700 -> 1300; the repeated 900 is silent
+  if (!Platform::isAndroid()) {
+    platform.refresh(0);
+    CHECK(platform.widthDp() == 1300);
+    CHECK(changed.count() == 4);
+  }
 }

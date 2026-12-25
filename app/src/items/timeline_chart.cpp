@@ -3,11 +3,13 @@
 
 #include "items/timeline_chart.h"
 
+#include <QGuiApplication>
 #include <QHoverEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QSGGeometryNode>
 #include <QSGVertexColorMaterial>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -159,6 +161,18 @@ QVariantList TimelineChart::gop_markers() const {
     out.append(marker);
   }
   return out;
+}
+
+double TimelineChart::xOfFrame(int decode_index) const {
+  if (model_.isNull() || width() <= 0.0) {
+    return -1.0;
+  }
+  const int position = model_->positionOf(decode_index);
+  if (position < 0 || static_cast<std::size_t>(position) < view_.first_frame() ||
+      static_cast<std::size_t>(position) >= view_.end_frame()) {
+    return -1.0;
+  }
+  return view_.x_of(static_cast<double>(position) + 0.5, width());
 }
 
 void TimelineChart::set_selected_frame(int decode_index) {
@@ -333,17 +347,49 @@ std::vector<ColorVertex> TimelineChart::arc_vertices(float w, float h) const {
   return build_ref_arcs(refs, h - kTickHeight, h / 2.0F);
 }
 
+void TimelineChart::set_multi_touch(bool on) {
+  if (multi_touch_ == on) {
+    return;
+  }
+  multi_touch_ = on;
+  if (on) {
+    cancel_press();  // the second finger landed: the first finger's press is part of a pinch or a two-finger drag
+  } else {
+    multi_touch_ended_.start();
+  }
+  Q_EMIT multiTouchChanged();
+}
+
+void TimelineChart::cancel_press() {
+  if (pressed_ && dragging_ && model_ != nullptr) {
+    if (range_at_press_) {
+      model_->setRange(range_at_press_->first, range_at_press_->second);
+    } else {
+      model_->clearRange();
+    }
+  }
+  pressed_ = false;
+  dragging_ = false;
+}
+
 void TimelineChart::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus();
+  event->accept();
+  if (multi_touch_) {
+    return;  // a second finger's press, or the first one's arriving after the second: no click, no range
+  }
   pressed_ = true;
   dragging_ = false;
   press_x_ = event->position().x();
   press_position_ = positionAt(press_x_);
-  event->accept();
+  range_at_press_.reset();
+  if (model_ != nullptr && model_->has_range()) {
+    range_at_press_ = std::make_pair(model_->range_first(), model_->range_last());
+  }
 }
 
 void TimelineChart::mouseMoveEvent(QMouseEvent* event) {
-  if (!pressed_ || model_ == nullptr) {
+  if (!pressed_ || model_ == nullptr || multi_touch_) {
     return;
   }
   if (!dragging_ && std::abs(event->position().x() - press_x_) >= kDragThreshold) {
@@ -368,9 +414,27 @@ void TimelineChart::mouseReleaseEvent(QMouseEvent* event) {
   event->accept();
 }
 
+// A pinch takes the touch point from the chart: the press ends without a click. The range is taken back only through
+// set_multi_touch, so that a mouse grab lost for another reason keeps what the user dragged.
+void TimelineChart::mouseUngrabEvent() {
+  pressed_ = false;
+  dragging_ = false;
+}
+
 void TimelineChart::mouseDoubleClickEvent(QMouseEvent* event) {
-  fit();
   event->accept();
+  // A two-finger gesture's first finger, then a new press soon after (a drag straight after a pinch), arrive as a
+  // synthesized double-click. That is no double-tap: fitting there threw the zoom away (WI-A.453b, reviewer R1).
+  const bool after_gesture =
+      multi_touch_ || (multi_touch_ended_.isValid() &&
+                       multi_touch_ended_.elapsed() <= QGuiApplication::styleHints()->mouseDoubleClickInterval());
+  if (after_gesture) {
+    Q_EMIT doubleClickIgnored();
+    return;
+  }
+  // SPEC-ASSUMPTION(#1572): a double-click fits, as §11.3.1 says (§11.4.4's table says "Navigate" for the Timeline).
+  fit();
+  Q_EMIT fitted(QStringLiteral("double-click"));
 }
 
 void TimelineChart::wheelEvent(QWheelEvent* event) {

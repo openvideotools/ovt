@@ -323,6 +323,28 @@ def fake_tool(path: Path, body: str) -> Path:
     return path
 
 
+def test_video_stream_ignores_side_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ffprobe lists mastering display / content light side data with the stream (recipe 10 since #1026)."""
+    probe = {
+        "streams": [
+            {"index": 0, "codec_name": "aac"},
+            {
+                "index": 1,
+                "codec_name": "hevc",
+                "side_data_list": [
+                    {"side_data_type": "Mastering display metadata", "red_x": "34000/50000"},
+                    {"side_data_type": "Content light level metadata", "max_content": 1000, "max_average": 400},
+                ],
+            },
+        ]
+    }
+    (tmp_path / "probe.json").write_text(json.dumps(probe), encoding="utf-8")
+    monkeypatch.setenv("OVT_ORACLE_FFPROBE", str(fake_tool(tmp_path / "ffprobe", f"cat '{tmp_path / 'probe.json'}'\n")))
+    assert gen.video_stream(tmp_path / "x.mp4", "h265", tmp_path) == 1
+    with pytest.raises(gen.NoStream):
+        gen.video_stream(tmp_path / "x.mp4", "h264", tmp_path)
+
+
 @pytest.fixture
 def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     corpora = tmp_path / "corpora"
@@ -392,3 +414,13 @@ def test_script_runs_in_isolated_mode() -> None:
     res = subprocess.run([sys.executable, "-I", str(GOLDENS / "gen_h26x.py"), "--help"], capture_output=True, text=True,
                          check=False, env={**os.environ})  # fmt: skip
     assert res.returncode == 0 and "--manifest" in res.stdout
+
+
+def test_hm_goldens_are_limited_by_their_gzip_size_not_their_text_size() -> None:
+    # WI-4.596 (#1241): a repetitive 3.8 MB CU grid compresses to a few KB and fits; a header golden is still measured
+    # by its text.
+    repetitive = '{"cells": [' + ",".join(["0"] * 2_000_000) + "]}"
+    assert len(repetitive.encode()) > 3_000_000
+    assert gen.fits(repetitive, "hm", gen.MAX_BYTES)
+    assert not gen.fits(repetitive, "trace_headers", gen.MAX_BYTES)
+    assert gen.compressed_size(repetitive) < 20_000

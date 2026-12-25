@@ -10,7 +10,7 @@
 // a node. Nothing is allocated while SyntaxBuilder::set_recording(false) is in effect, unless a diagnostic is
 // raised.
 //
-// SPEC-ASSUMPTION(#97): the root is a synthetic container node named "unit" (kind None) that holds the
+// The root is a synthetic container node named "unit" (kind None) that holds the
 // top-level structs and the diagnostics raised outside any struct; its span runs from the reader position at
 // SyntaxBuilder construction to the position at finish(). The caller that knows the codec renames it with
 // set_root_name() (e.g. "nal_unit", "open_bitstream_unit").
@@ -120,6 +120,12 @@ struct SyntaxBufferState {
   SyntaxNodeData root;
   size_t node_count = 0;  // nodes below the root
 };
+
+/// Writes a copy of `node` (a SyntaxNode table in any FlatBuffer, finished or under construction) into `fbb`, in
+/// the same order and with the same string sharing as to_flatbuffer(fbb) uses, so that a copy of a tree serialises
+/// like the tree itself: the partial index and the replayed tree of chapter 7 §7.4.6 (WI-1.125) copy the trees
+/// the index builder already holds in its own buffer.
+flatbuffers::Offset<fb::SyntaxNode> copy_syntax_node(flatbuffers::FlatBufferBuilder& fbb, const fb::SyntaxNode& node);
 
 class SyntaxNodeBuffer {
  public:

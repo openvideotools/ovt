@@ -1,0 +1,30 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DENABLE_GLSLANG_BINARIES=OFF",
+    "-DENABLE_CTEST=OFF",
+    "-DENABLE_OPT=OFF",
+    "-DALLOW_EXTERNAL_SPIRV_TOOLS=OFF",
+    "-DENABLE_RTTI=ON"
+  ],
+  "name": "glslang",
+  "sources": [
+    {
+      "sha512": "ef01dc652e5e6c4406cadf7de4b225c983fa9e3f0b74716844b8107b8ee87d1b80c1a039c47679302ce2244d4c44718e00b23429482bd1b51a3b29a6059358ca",
+      "type": "archive",
+      "url": "https://github.com/KhronosGroup/glslang/archive/16.4.0.tar.gz"
+    }
+  ]
+}

@@ -105,6 +105,8 @@ android {
         versionCode = ovtVersionCodeBase // AAB: abiIndex 0; the per-ABI APKs get theirs in androidComponents below
         versionName = ovtVersion
         resValue("string", "app_name", ovtProductName)
+        // Instrumentation tests (src/androidTest, WI-A.450 on): ./gradlew :app:connectedFossDebugAndroidTest.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // No ndk.abiFilters: AGP rejects them next to splits.abi, and the Qt build produces only ovt.abis anyway.
     }
 
@@ -126,6 +128,11 @@ android {
         create("play") { dimension = "distribution" }
     }
 
+    // WI-0.053: the on-demand codec pack (Play Feature Delivery); present only when settings.gradle.kts included it.
+    if (rootProject.findProject(":codecpack") != null) {
+        dynamicFeatures += setOf(":codecpack")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -140,8 +147,12 @@ android {
 
     packaging {
         jniLibs {
-            // Uncompressed, page-aligned .so files that load straight from the APK (extractNativeLibs=false).
-            useLegacyPackaging = false
+            // Compressed .so files that the installer extracts to ApplicationInfo.nativeLibraryDir
+            // (extractNativeLibs=true). Qt 6.8's QtLoader looks for its libraries only in that directory and stops
+            // with "The native libraries directory is null or empty" when they stay inside the APK; loading straight
+            // from the APK needs Qt >= 6.9 (QtLoader.isUncompressedNativeLibs). SPEC-ASSUMPTION(#547): §13.4.2 says
+            // useLegacyPackaging = false.
+            useLegacyPackaging = true
             keepDebugSymbols += "**/libovt_plugin_*.so"
         }
     }
@@ -185,17 +196,17 @@ val qtCMakeArguments =
         "-DQT_ANDROID_ABIS=${ovtAbis.joinToString(";")}",
         // The QML root is loaded by URL in MainActivity, so no generated QtQuickViewContent classes are needed.
         "-DQT_ANDROID_GENERATE_JAVA_QTQUICKVIEW_CONTENTS=OFF",
-        // Toolchain chain of every ABI build: Qt's qt.toolchain.cmake -> vcpkg (the -ovt triplet is derived from
-        // ANDROID_ABI in the top-level CMakeLists.txt) -> the pinned NDK's android.toolchain.cmake.
-        "-DQT_CHAINLOAD_TOOLCHAIN_FILE=$ovtRoot/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        // Toolchain chain of every ABI build: Qt's qt.toolchain.cmake -> cmake/toolchains/android-vcpkg.cmake (the
+        // -ovt triplet from ANDROID_ABI) -> vcpkg -> the pinned NDK's android.toolchain.cmake.
+        "-DQT_CHAINLOAD_TOOLCHAIN_FILE=$ovtRoot/cmake/toolchains/android-vcpkg.cmake",
         "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$ndkDir/build/cmake/android.toolchain.cmake",
-        // §13.4.2: GUI shell on, CLI off. The renderer (WI-A.401), the aom plugin and the codec-pack plugins
-        // (WI-0.053) join with the work items that put them in the APK; WI-0.050 ships the empty window only.
+        // §13.4.2: GUI shell on, CLI off. The renderer is in the APK since WI-A.403 (the Picture panel's EMBEDDED
+        // mode); the aom plugin and the codec-pack plugins (WI-0.053) join with the work items that put them in it.
         "-DOVT_BUILD_GUI=ON",
         "-DOVT_BUILD_CLI=OFF",
         "-DOVT_BUILD_TESTS=OFF",
         "-DOVT_BUILD_PYTHON=OFF",
-        "-DOVT_BUILD_RENDER=OFF",
+        "-DOVT_BUILD_RENDER=ON",
         "-DOVT_BUILD_PLUGIN_AOM=OFF",
         "-DOVT_BUILD_PLUGIN_DE265=OFF",
         "-DOVT_BUILD_PLUGIN_FFMPEG=OFF",
@@ -232,9 +243,12 @@ QtBuild {
     sdkDir?.let { "$it/cmake/${libs.versions.cmake.get()}/bin" }?.takeIf { file("$it/ninja").exists() }?.let {
         ninjaPath = it
     }
-    extraCMakeArguments =
-        (qtCMakeArguments + "-DQT_ANDROID_MULTI_ABI_FORWARD_VARS=${qtForwardedVariables.joinToString(";")}")
-            .toTypedArray()
+    // Groovy compiles the String[] property's setter as varargs (setExtraCMakeArguments(String...)), which Kotlin does
+    // not treat as a property setter: call it with the spread operator.
+    setExtraCMakeArguments(
+        *(qtCMakeArguments + "-DQT_ANDROID_MULTI_ABI_FORWARD_VARS=${qtForwardedVariables.joinToString(";")}")
+            .toTypedArray(),
+    )
 }
 
 // Fails early, with the fix, when the machine is not set up (otherwise the plugin stops with a bare null path).
@@ -265,6 +279,12 @@ val ovtCheckAndroidSetup by tasks.registering {
 // the foss/play flavours none of those exist, so every variant's preBuild waits for the Qt build instead.
 tasks.named("QtBuildTask") { dependsOn(ovtCheckAndroidSetup) }
 tasks.named("preBuild") { dependsOn("QtBuildTask") }
+// QtBuildTask declares projectPath (the repository root) as an @InputDirectory, and that tree holds this project's
+// build/ directory, so every task writing under build/ counts as a producer of its input. Gradle accepts that as long
+// as the two are ordered (MissingTaskDependencyDetector: any order in either direction), so the native build goes
+// first. Tasks that do not hang off preBuild, such as buildKotlinToolingMetadata, otherwise fail validation.
+val ovtNativeBuildDeps = setOf("QtBuildTask", ovtCheckAndroidSetup.name)
+tasks.matching { it.name !in ovtNativeBuildDeps }.configureEach { mustRunAfter("QtBuildTask") }
 
 // ---- Dependencies ------------------------------------------------------------------------------------------------
 
@@ -272,6 +292,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     // The AAR of the Qt build. Qt writes it next to the ovt_studio target, in app/android-build-ovt_studio/ of the
     // build tree, not at the top where the plugin's own dependency looks (SPEC-ASSUMPTION(#355)). A
     // fileTree is resolved when the classpath is, after preBuild -> QtBuildTask has produced the file.

@@ -95,10 +95,16 @@ def step_argvs(step: dict[str, Any]) -> list[list[str]]:
 
 # SPEC-ASSUMPTION(#119): recipe commands that cannot run verbatim (no shell, missing arguments, random seeds or
 # IVs) carry the proposed fixes of the issue; each affected recipe has a "note".
-def wrap_step(es_file: str) -> dict[str, Any]:
-    """The §14.3.3 MP4 wrapping step; raw Annex B input gets -framerate 30 (every source is 30 fps)."""
-    rate = ["-framerate", "30"] if Path(es_file).suffix in (".264", ".265") else []
+def wrap_step(es_file: str, muxer: str = "ffmpeg") -> dict[str, Any]:
+    """The §14.3.3 MP4 wrapping step; raw Annex B input gets -framerate 30 (every source is 30 fps).
+
+    ``muxer`` "MP4Box" reorders by POC and writes ctts plus an elst that removes the B-frame delay; ffmpeg has no PTS
+    for a raw elementary stream, so its remux keeps pts == dts and writes no ctts (WI-1.220 AT1).
+    SPEC-ASSUMPTION(#806): §14.3.3 names only ffmpeg; the "mp4_muxer" recipe key is the proposed exception."""
     out = Path(es_file).with_suffix(".mp4").name
+    if muxer == "MP4Box":
+        return {"cmd": ["MP4Box", "-for-test", "-add", f"{es_file}:fps=30", "-new", out]}
+    rate = ["-framerate", "30"] if Path(es_file).suffix in (".264", ".265") else []
     return {"cmd": ["ffmpeg", *rate, "-i", es_file, "-c", "copy", "-movflags", "+faststart", out]}
 
 
@@ -152,7 +158,8 @@ def av1_scale_problem(argv: list[str]) -> str | None:
 def determinism_problem(argv: list[str]) -> str | None:
     """Why ``argv`` would give different bytes on another machine or run, or None.
 
-    The x264/x265/libaom output depends on the thread count, which defaults to the CPU count; MP4Box and
+    The x264/x265/libaom output depends on the thread count, which defaults to the CPU count, and x265's info SEI
+    embeds the encoding CPU's cpuid (#780); MP4Box and
     mkvmerge stamp the wall-clock time and random UIDs unless told not to; lavfi ``life``/``cellauto`` start
     from a random grid and ``mp4encrypt --key …:random`` draws a random IV (#119, §14.3.3 rules 1-2).
     """
@@ -167,8 +174,13 @@ def determinism_problem(argv: list[str]) -> str | None:
         return "x264 needs --threads N"
     if tool == "x265" and not {"--frame-threads", "--pools"} <= set(args):
         return "x265 needs --frame-threads N --pools N"
+    if tool == "x265" and "--no-info" not in args:  # the version-info SEI embeds the encoding CPU's cpuid (#780)
+        return "x265 needs --no-info (its info SEI embeds the host CPU id)"
     if tool == "aomenc" and not any(a.startswith("--threads=") for a in args):
         return "aomenc needs --threads=N"
+    if tool == "aomenc" and args[-1:] == ["-"] and "--passes=1" not in args:
+        # aomenc defaults to two passes; pass 2 cannot re-read a pipe, so it writes an IVF with no frames and exits 0
+        return "aomenc reading stdin needs --passes=1 (a second pass cannot re-read a pipe and writes an empty file)"
     if tool == "MP4Box" and "-for-test" not in args:
         return "MP4Box needs -for-test (no dates, no version string)"
     if tool == "mkvmerge" and not {"--no-date", "--deterministic"} <= set(args):
@@ -182,6 +194,8 @@ def determinism_problem(argv: list[str]) -> str | None:
             params = args[args.index("-x265-params") + 1] if "-x265-params" in args else ""
             if "frame-threads=" not in params or "pools=" not in params:
                 return "ffmpeg libx265 needs -x265-params ...:frame-threads=N:pools=N"
+            if not re.search(r"(^|:)info=0(:|$)", params):
+                return "ffmpeg libx265 needs -x265-params ...:info=0 (the info SEI embeds the host CPU id)"
     return None
 
 
@@ -299,7 +313,7 @@ def tools_of(items: list[dict[str, Any]]) -> list[str]:
         for step in item["steps"]:
             tools.update(argv[0] for argv in step_argvs(step))
         if item.get("mp4"):
-            tools.add("ffmpeg")
+            tools.add(item.get("mp4_muxer", "ffmpeg"))
     return sorted(tools - UNPINNED)
 
 
@@ -380,7 +394,7 @@ class Runner:
         name = item.get("id", item.get("file"))
         steps = list(item["steps"])
         if item.get("mp4"):
-            steps.append(wrap_step(item["mp4"]))
+            steps.append(wrap_step(item["mp4"], item.get("mp4_muxer", "ffmpeg")))
         (self.work / "logs").mkdir(exist_ok=True)
         with (self.work / "logs" / f"{name}.log").open("wb") as logf:
             for step in steps:
@@ -405,6 +419,9 @@ class Runner:
             src = self.work / name
             if not src.is_file():
                 raise GenError(EXIT_STEP, f"{rec['id']}: expected output {name} was not produced")
+            empty = empty_output_problem(src)
+            if empty:
+                raise GenError(EXIT_STEP, f"{rec['id']}: {empty}")
             shutil.copyfile(src, dest / name)
             files[name] = sha256_file(dest / name)
         primary = rec.get("primary", names[0])
@@ -419,6 +436,19 @@ class Runner:
 
 
 CORPUS_REF = re.compile(r"\{corpus:([A-Za-z0-9_]+)(?::([A-Za-z0-9_][A-Za-z0-9_.-]*))?\}")
+
+
+IVF_HEADER_BYTES = 32
+
+
+def empty_output_problem(path: Path) -> str | None:
+    """Why a generated file is unusable, or None: an IVF file that holds only its 32-byte header has no frames.
+
+    A failed encoder can still exit 0 (aomenc's second pass on a pipe does), so the exit status alone is not trusted.
+    """
+    if path.suffix == ".ivf" and path.stat().st_size <= IVF_HEADER_BYTES:
+        return f"{path.name} holds no frames ({path.stat().st_size} bytes)"
+    return None
 
 
 def corpus_file(out: Path, cid: str, name: str | None = None) -> Path:

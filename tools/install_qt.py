@@ -9,9 +9,11 @@
   --target android   `android_arm64_v8a` and `android_x86_64`, plus the host kit (Qt needs it as QT_HOST_PATH).
   --dest DIR         install root; default ~/Qt/ovt.
 
-One `aqt install-qt` runs per kit, with `-m qtshadertools qtgraphs qtimageformats` (add-on modules only:
+One `aqt install-qt` runs per kit, with `-m qtshadertools qtquick3d qtgraphs qtimageformats` (add-on modules only:
 qtbase, qtdeclarative and qtsvg are implicit and aqt rejects them). A kit whose
-`<dest>/6.8.3/<kit>/bin/qmake -query QT_VERSION` already prints 6.8.3 is skipped, so a re-run is fast.
+`<dest>/6.8.3/<kit>/bin/qmake -query QT_VERSION` already prints 6.8.3 and that holds the completion marker
+`<kit>/.ovt-install-complete` is skipped, so a re-run is fast. The marker is written last, only after aqt returned 0
+and qmake answered, so a kit left by an install that stopped partway is installed again rather than taken as complete.
 The last stdout line is `QT_ROOT_DIR=<dest>/6.8.3`; CMakePresets.json appends `/<kit>` to it.
 Everything else goes to stderr. Run with `python -I`; needs aqtinstall (tools/requirements.txt).
 """
@@ -19,7 +21,9 @@ Everything else goes to stderr. Run with `python -I`; needs aqtinstall (tools/re
 from __future__ import annotations
 
 import argparse
+import os
 import platform
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -28,11 +32,47 @@ from pathlib import Path
 QT_VERSION = "6.8.3"
 MODULES = (
     "qtshadertools",
+    "qtquick3d",  # Qt6Graphs' CMake package needs Qt6Quick3D; without it find_package(Qt6 Graphs) fails (WI-2.485b)
     "qtgraphs",
     "qtimageformats",
 )  # add-on modules only (§13.3.1)
 ANDROID_KITS = ("android_arm64_v8a", "android_x86_64")
 DEFAULT_DEST = Path.home() / "Qt" / "ovt"
+MARKER = ".ovt-install-complete"
+
+
+def run_aqt(cmd: list[str]) -> int:
+    """Run one aqt command and leave none of its processes behind.
+
+    aqt installs through a multiprocessing pool of 4 spawned workers (aqtinstall 3.1, Settings.concurrency). The
+    workers ignore SIGINT, and the pool starts a replacement as soon as one dies, so when aqt itself is killed (a
+    cancelled CI job), the workers can outlive it: the Mac Mini runners had 12 such orphans on 2026-12-24, 4 per
+    runner, the oldest 33 hours old. On POSIX, aqt runs in its own process group, and the whole group is killed at
+    once (no replacement can start) when this script gets SIGINT, SIGTERM or SIGHUP, and again after aqt exits, for
+    any worker it left.
+    """
+    if os.name != "posix":
+        return subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
+    proc = subprocess.Popen(cmd, stdout=sys.stderr, start_new_session=True)
+
+    def kill_group() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # the group is already gone
+
+    def on_signal(signum: int, _frame: object) -> None:
+        kill_group()
+        raise SystemExit(128 + signum)
+
+    previous = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        return proc.wait()
+    finally:
+        kill_group()
+        proc.wait()
+        for s, handler in previous.items():
+            signal.signal(s, handler)
 
 
 class UnsupportedHost(Exception):
@@ -61,7 +101,27 @@ def plan(targets: list[str]) -> list[tuple[str, str, str, str]]:
     return kits
 
 
-def installed(qt_root: Path, kit_dir: str) -> bool:
+def marker_text() -> str:
+    # What the kit was installed with; a kit whose marker says anything else is installed again.
+    return f"qt {QT_VERSION}\nmodules {' '.join(MODULES)}\n"
+
+
+def marker_ok(qt_root: Path, kit_dir: str) -> bool:
+    try:
+        return (qt_root / kit_dir / MARKER).read_text() == marker_text()
+    except OSError:
+        return False
+
+
+def write_marker(qt_root: Path, kit_dir: str) -> None:
+    # Written to a temporary name and renamed, so a stop in the middle leaves no marker rather than half of one.
+    path = qt_root / kit_dir / MARKER
+    tmp = path.with_name(MARKER + ".tmp")
+    tmp.write_text(marker_text())
+    os.replace(tmp, path)
+
+
+def qmake_ok(qt_root: Path, kit_dir: str) -> bool:
     qmake = qt_root / kit_dir / "bin" / "qmake"
     if not qmake.exists():
         return False
@@ -76,6 +136,10 @@ def installed(qt_root: Path, kit_dir: str) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return out.returncode == 0 and out.stdout.strip() == QT_VERSION
+
+
+def installed(qt_root: Path, kit_dir: str) -> bool:
+    return marker_ok(qt_root, kit_dir) and qmake_ok(qt_root, kit_dir)
 
 
 def aqt_command(dest: Path, host: str, target: str, arch: str) -> list[str]:
@@ -106,20 +170,27 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             continue
+        if (qt_root / kit_dir).exists():
+            print(
+                f"install_qt: {qt_root / kit_dir} has no completion marker ({MARKER}) for this Qt and module set,"
+                " because an earlier install stopped partway or predates the marker; installing it again (download)",
+                file=sys.stderr,
+            )
         cmd = aqt_command(dest, host, target, arch)
         print("install_qt: " + " ".join(cmd), file=sys.stderr)
         sys.stderr.flush()
-        rc = subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
+        rc = run_aqt(cmd)
         if rc != 0:
             print(f"install_qt: aqt failed for {kit_dir} (exit {rc}); is aqtinstall installed (tools/bootstrap.sh)?",
                   file=sys.stderr)  # fmt: skip
             return rc
-        if not installed(qt_root, kit_dir):
+        if not qmake_ok(qt_root, kit_dir):
             print(
                 f"install_qt: {kit_dir}: qmake -query QT_VERSION did not print {QT_VERSION}",
                 file=sys.stderr,
             )
             return 1
+        write_marker(qt_root, kit_dir)
     print(f"QT_ROOT_DIR={qt_root}")
     return 0
 

@@ -51,9 +51,10 @@ inline constexpr std::chrono::milliseconds kProgressCallbackInterval{100};
 
 // Runs `fn` for a blocking C entry point under `job` (nullable): on Pool::global(), waiting for it, or inline
 // when the caller already is a pool worker. Maps ovt::Cancelled to OVT_E_CANCELLED, std::bad_alloc to
-// OVT_E_NOMEM and every other exception to OVT_E_INTERNAL; nothing escapes (§12.3.1 rule 8). Returns
-// OVT_E_CANCELLED without running `fn` when the job is already cancelled, and OVT_E_INVALID_ARG when the
-// job is in use by another call.
+// OVT_E_NOMEM and every other exception to OVT_E_INTERNAL; nothing escapes (§12.3.1 rule 8). The exception is also
+// recorded as the calling thread's last error (API-0002 for std::bad_alloc, otherwise API-0001; none for a
+// cancellation). Returns OVT_E_CANCELLED without running `fn` when the job is already cancelled, and
+// OVT_E_INVALID_ARG when the job is in use by another call.
 ovt_status run(ovt_Job* job, std::string_view name, const Pool::JobFn& fn) noexcept;
 
 // Records a progress report on `job` and invokes its callback, throttled to kProgressCallbackInterval.

@@ -11,12 +11,15 @@
 #define OVT_APP_ITEMS_TIMELINE_CHART_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickItem>
 #include <QString>
 #include <QVariantList>
 
 #include <array>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "models/series_aggregator.h"
@@ -47,6 +50,10 @@ class TimelineChart : public QQuickItem {
   Q_PROPERTY(double viewCount READ view_count NOTIFY viewChanged)
   // Top of the y axis (the largest bar value in view), for the axis labels.
   Q_PROPERTY(double maxValue READ max_value NOTIFY viewChanged)
+  // True while two or more fingers are down (the panel binds it to TouchHandlers.multiTouch, WI-A.453b). The first
+  // finger's synthesized mouse press and drag then select nothing: a range the drag already made is taken back, so a
+  // pinch or a two-finger drag leaves the range as it was (§11.4.4, #1523).
+  Q_PROPERTY(bool multiTouch READ multi_touch WRITE set_multi_touch NOTIFY multiTouchChanged)
 
  public:
   explicit TimelineChart(QQuickItem* parent = nullptr);
@@ -70,12 +77,16 @@ class TimelineChart : public QQuickItem {
   [[nodiscard]] double view_first() const noexcept { return view_.first(); }
   [[nodiscard]] double view_count() const noexcept { return view_.count(); }
   [[nodiscard]] double max_value() const noexcept { return max_value_; }
+  [[nodiscard]] bool multi_touch() const noexcept { return multi_touch_; }
+  void set_multi_touch(bool on);
 
   // The tooltip of the frame at a position of the current order:
   // "#disp/#dec · type · bytes · QP · Tid · POC · pts"; empty for an invalid position.
   Q_INVOKABLE [[nodiscard]] QString frameTooltip(int position) const;
   // The frame position (current order) under an x in item coordinates.
   Q_INVOKABLE [[nodiscard]] int positionAt(double x) const;
+  // The x (item coordinates) of the middle of a frame, or -1 when it is not in the visible range (bookmark markers).
+  Q_INVOKABLE [[nodiscard]] double xOfFrame(int decode_index) const;
   Q_INVOKABLE void fit();
   Q_INVOKABLE void zoomAbout(double notches, double x);
   Q_INVOKABLE void pan(double frames);
@@ -87,6 +98,11 @@ class TimelineChart : public QQuickItem {
   void refArrowsChanged();
   void selectedFrameChanged();
   void viewChanged();
+  void multiTouchChanged();
+  // A double-click fitted the view (the reason is "double-click"), or one was ignored because it came from the first
+  // finger of a two-finger gesture (for the debug-build gesture log of the device runs).
+  void fitted(const QString& reason);
+  void doubleClickIgnored();
   // A click on a bar: the frame's decode and display indices.
   void frameClicked(int decodeIndex, int displayIndex);
   // The arrow keys: -1 / +1 positions in the current order.
@@ -101,6 +117,7 @@ class TimelineChart : public QQuickItem {
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
   void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void mouseUngrabEvent() override;
   void wheelEvent(QWheelEvent* event) override;
   void hoverMoveEvent(QHoverEvent* event) override;
   void hoverLeaveEvent(QHoverEvent* event) override;
@@ -119,6 +136,8 @@ class TimelineChart : public QQuickItem {
   [[nodiscard]] std::vector<ColorVertex> arc_vertices(float w, float h) const;
   void on_index_changed();
   void view_changed();
+  // Ends a press without a click; a range drag puts back the range from before the press.
+  void cancel_press();
 
   QPointer<StreamIndexModel> model_;
   SeriesRef series_;
@@ -134,6 +153,12 @@ class TimelineChart : public QQuickItem {
   bool dragging_ = false;
   double press_x_ = 0.0;
   int press_position_ = 0;
+  // The range when the press began (positions, inclusive), restored by cancel_press(); empty: there was none.
+  std::optional<std::pair<int, int>> range_at_press_;
+  bool multi_touch_ = false;
+  // Started when the last finger of a two-finger gesture lifts: a press within the double-click interval after it
+  // pairs with that gesture's press into a synthesized double-click, which must not fit the view.
+  QElapsedTimer multi_touch_ended_;
 };
 
 }  // namespace ovt::app

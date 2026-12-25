@@ -8,9 +8,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -130,6 +133,21 @@ std::vector<uint8_t> patch_rgb(const OutputPixels& px, const nlohmann::json& exp
     }
   }
   return out;
+}
+
+// IEEE 754 binary16 (little-endian, as Rgba16F output is downloaded) to float.
+float half_at(const std::vector<uint8_t>& bytes, size_t at) {
+  const auto h = static_cast<uint16_t>(bytes.at(at) | (bytes.at(at + 1) << 8U));
+  const float sign = (h & 0x8000U) != 0 ? -1.0F : 1.0F;
+  const auto exponent = static_cast<int>((h >> 10U) & 0x1FU);
+  const auto mantissa = static_cast<float>(h & 0x3FFU);
+  if (exponent == 0) {
+    return sign * std::ldexp(mantissa, -24);  // subnormal
+  }
+  if (exponent == 31) {
+    return mantissa == 0.0F ? sign * INFINITY : NAN;
+  }
+  return sign * std::ldexp(1024.0F + mantissa, exponent - 25);
 }
 
 }  // namespace
@@ -255,12 +273,12 @@ TEST_CASE("render_test_render_params: gamut mapping per ViewState (§10.3.4)", "
     set.build(view, Encoding::Srgb8, true, pq_source(), target);
     CHECK(name_of(set.params().color_map_params->gamut_mapping) == name_of(row.fn));
   }
-  // §10.7.8: the gamut clip overlay is pl_gamut_map_highlight whatever gamut_map says.
+  // §10.7.8 (WI-4.453): the gamut-clip overlay is its own pass, not pl_gamut_map_highlight; gamut_map still applies.
   view.gamut_map = GamutMap::Perceptual;
   view.gamut_clip_overlay = true;
   struct pl_frame target = target_frame(t, Encoding::Srgb8);
   set.build(view, Encoding::Srgb8, true, pq_source(), target);
-  CHECK(name_of(set.params().color_map_params->gamut_mapping) == name_of(&pl_gamut_map_highlight));
+  CHECK(name_of(set.params().color_map_params->gamut_mapping) == name_of(&pl_gamut_map_perceptual));
 }
 
 TEST_CASE("render_test_render_params: dithering and filters (§10.3.5, §10.3.1)", "[fast][render]") {
@@ -279,6 +297,9 @@ TEST_CASE("render_test_render_params: dithering and filters (§10.3.5, §10.3.1)
   struct pl_frame target = target_frame(t, Encoding::ScRgbLinear16F);
   set.build(view, Encoding::ScRgbLinear16F, true, pq_source(), target);
   CHECK(set.params().dither_params == nullptr);  // float target: libplacebo asserts otherwise
+  // libplacebo infers sample_depth only for UNORM targets; a float target needs it equal to color_depth, or the
+  // output is scaled by 257 (see the Rgba16F read-back test below).
+  CHECK(target.repr.bits.sample_depth == target.repr.bits.color_depth);
   view.dither = false;
   target = target_frame(t, Encoding::Srgb8);
   set.build(view, Encoding::Srgb8, true, pq_source(), target);
@@ -380,4 +401,129 @@ TEST_CASE("render_test_render_params: rendering twice is byte-identical", "[fast
       CHECK(first.bytes == second.bytes);
     }
   }
+}
+
+// Regression: a float target with repr.bits.sample_depth left 0 rendered limited-range 10-bit white (code 940) as
+// 257.0 and alpha as 257.0, because libplacebo defaults an unset sample_depth to 8 bits and scales by (2^16-1)/(2^8-1).
+// SDR reference white is 1.0 in the scRGB-linear target (§10.3.2), and the output alpha is opaque.
+TEST_CASE("render_test_render_params: SDR white and alpha read back 1.0 on an Rgba16F target",
+          "[fast][render][vulkan]") {
+  constexpr uint32_t kSize = 16;
+  OwnedPicture op(kSize, kSize, 10, 1, 2);  // BT.709 limited range, 4:2:0
+  op.fill_plane(0, 940);
+  op.fill_plane(1, 512);
+  op.fill_plane(2, 512);
+  op.pic.generation = 1;
+  auto surface = surface_or_skip(kSize, kSize, DisplayTarget::OffscreenFormat::Rgba16F);
+  surface->set_frame(op.pic);
+  REQUIRE(std::string(surface->last_error()).empty());
+
+  const OutputPixels px = render_and_download(*surface, one_to_one(kSize, kSize));
+  REQUIRE(px.texel_bytes == 8);
+  REQUIRE(px.bytes.size() == size_t{kSize} * kSize * 8);
+  constexpr float kTolerance = 0.01F;  // half float steps by 2^-10 just below 1.0
+  for (size_t i = 0; i < px.bytes.size(); i += 8) {
+    INFO("pixel " << i / 8);
+    for (size_t c = 0; c < 4; ++c) {
+      INFO("channel " << c);
+      const float v = half_at(px.bytes, i + (c * 2));
+      CHECK(std::fabs(v - 1.0F) <= kTolerance);
+    }
+  }
+}
+
+// ---- WI-1.472b: the picture background (FR-GUI-025, §10.2.3) -----------------------------------------------------
+
+namespace {
+
+// ST 2084 EOTF: a PQ signal (0..1) in cd/m².
+double pq_to_nits(double e) {
+  constexpr double m1 = 2610.0 / 16384.0;
+  constexpr double m2 = 2523.0 / 4096.0 * 128.0;
+  constexpr double c1 = 3424.0 / 4096.0;
+  constexpr double c2 = 2413.0 / 4096.0 * 32.0;
+  constexpr double c3 = 2392.0 / 4096.0 * 32.0;
+  const double p = std::pow(e, 1.0 / m2);
+  return 10000.0 * std::pow(std::max(p - c1, 0.0) / (c2 - (c3 * p)), 1.0 / m1);
+}
+
+constexpr float kGrey18Srgb = 0x76 / 255.0F;  // linear 0.18 of SDR white
+
+}  // namespace
+
+TEST_CASE("render_test_render_params: WI-1.472b background_in_encoding keeps a grey relative to SDR white",
+          "[fast][render]") {
+  using ovt::render::detail::background_in_encoding;
+  CHECK(background_in_encoding(kGrey18Srgb, Encoding::Srgb8, 203.0F) == kGrey18Srgb);
+  CHECK(std::fabs(background_in_encoding(kGrey18Srgb, Encoding::ScRgbLinear16F, 203.0F) - 0.18F) < 0.18F * 0.02F);
+  CHECK(background_in_encoding(0.0F, Encoding::ScRgbLinear16F, 203.0F) == 0.0F);
+  CHECK(std::fabs(background_in_encoding(1.0F, Encoding::ScRgbLinear16F, 203.0F) - 1.0F) < 1e-6F);
+  const double grey_nits = pq_to_nits(static_cast<double>(background_in_encoding(kGrey18Srgb, Encoding::Pq10, 203.0F)));
+  CHECK(std::fabs(grey_nits - (0.18 * 203.0)) < 0.18 * 203.0 * 0.02);
+  CHECK(std::fabs(pq_to_nits(static_cast<double>(background_in_encoding(1.0F, Encoding::Pq10, 100.0F))) - 100.0) < 0.5);
+  // BT.2408: HDR reference white (203 cd/m²) is 75 % HLG on a 1000 cd/m² display.
+  CHECK(std::fabs(background_in_encoding(1.0F, Encoding::Hlg10, 203.0F) - 0.75F) < 0.005F);
+  CHECK(background_in_encoding(0.0F, Encoding::Hlg10, 203.0F) == 0.0F);
+  // No usable SDR white from the target: the picture's 203 cd/m².
+  const float pq203 = background_in_encoding(kGrey18Srgb, Encoding::Pq10, 203.0F);
+  CHECK(background_in_encoding(kGrey18Srgb, Encoding::Pq10, std::numeric_limits<float>::quiet_NaN()) == pq203);
+  CHECK(background_in_encoding(kGrey18Srgb, Encoding::Pq10, 0.0F) == pq203);
+}
+
+// b-AT2: 18 % grey on HDR targets is 0.18 x SDR white (sdr_white_nits = 203 by default) in the target's encoding.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("render_test_render_params: WI-1.472b 18 % grey background on Rgba16F and Rgb10A2 (PQ) targets",
+          "[fast][render][vulkan]") {
+  constexpr int kSize = 8;
+  ViewState view;
+  view.background_rgba = 0x767676FFU;
+  {
+    auto surface = surface_or_skip(kSize, kSize, DisplayTarget::OffscreenFormat::Rgba16F);
+    surface->render(view);
+    OutputPixels px;
+    REQUIRE(ovt::render::detail::download_output(*surface, px));
+    REQUIRE(px.texel_bytes == 8);
+    for (size_t c = 0; c < 3; ++c) {
+      CHECK(std::fabs(half_at(px.bytes, c * 2) - 0.18F) < 0.18F * 0.02F);
+    }
+  }
+  {
+    auto surface = surface_or_skip(kSize, kSize, DisplayTarget::OffscreenFormat::Rgb10A2);
+    surface->render(view);
+    OutputPixels px;
+    REQUIRE(ovt::render::detail::download_output(*surface, px));
+    REQUIRE(px.texel_bytes == 4);
+    const uint32_t texel = static_cast<uint32_t>(px.bytes[0]) | (static_cast<uint32_t>(px.bytes[1]) << 8U) |
+                           (static_cast<uint32_t>(px.bytes[2]) << 16U) | (static_cast<uint32_t>(px.bytes[3]) << 24U);
+    // A grey: the three 10-bit channels are equal, so their order in the word does not matter.
+    const uint32_t r = texel & 0x3FFU;
+    CHECK(((texel >> 10U) & 0x3FFU) == r);
+    CHECK(((texel >> 20U) & 0x3FFU) == r);
+    const double nits = pq_to_nits(static_cast<double>(r) / 1023.0);
+    INFO("PQ code " << r << " = " << nits << " cd/m²");
+    CHECK(std::fabs(nits - (0.18 * 203.0)) < 0.18 * 203.0 * 0.02 + 0.5);  // + half a 10-bit code step
+  }
+}
+
+// FR-GUI-025 checkerboard: 16 px tiles (device_pixel_ratio 1) of #666666 and #999999 in an Srgb8 target.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("render_test_render_params: WI-1.472b checkerboard background", "[fast][render][vulkan]") {
+  constexpr int kSize = 64;
+  auto surface = surface_or_skip(kSize, kSize);
+  ViewState view;
+  view.background_checkerboard = true;
+  surface->render(view);
+  OutputPixels px;
+  REQUIRE(ovt::render::detail::download_output(*surface, px));
+  REQUIRE(px.texel_bytes == 4);
+  const auto at = [&px](int x, int y) {
+    return static_cast<int>(px.bytes.at((static_cast<size_t>(y) * kSize + static_cast<size_t>(x)) * 4));
+  };
+  const int first = at(0, 0);
+  const int other = at(16, 0);
+  CHECK(((first == 0x66 && other == 0x99) || (first == 0x99 && other == 0x66)));
+  CHECK(at(15, 15) == first);  // one tile
+  CHECK(at(0, 16) == other);
+  CHECK(at(16, 16) == first);
+  CHECK(at(47, 63) == other);  // tile (2, 3)
 }

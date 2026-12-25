@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +22,9 @@
 #endif
 
 #include "crash_backtrace.h"
+#if defined(OVT_RENDER_GLES_TEST)
+#include "gles_context.h"
+#endif
 #include "ovt/render/picture.h"
 #include "ovt/render/video_surface.h"
 
@@ -79,6 +83,22 @@ struct OwnedPicture {
   }
 };
 
+// A 4:4:4 8-bit full-range sRGB ramp (matrix 0, planes G/B/R) of w x h <= 64 x 16 (WI-1.404 interop tests).
+inline OwnedPicture rgb_ramp(uint32_t w, uint32_t h) {
+  OwnedPicture p(w, h, 8, 3, 1);
+  p.pic.color.matrix = 0;
+  p.pic.color.full_range = 1;
+  p.pic.color.transfer = 13;  // sRGB
+  for (uint32_t y = 0; y < h; ++y) {
+    for (uint32_t x = 0; x < w; ++x) {
+      p.set(0, x, y, 40 + (x * 3));   // G
+      p.set(1, x, y, 30 + (y * 8));   // B
+      p.set(2, x, y, 230 - (x * 3));  // R
+    }
+  }
+  return p;
+}
+
 #if defined(__linux__)
 // Marks every loaded Vulkan ICD (libvulkan_<driver>.so) RTLD_NODELETE. Rendering makes lavapipe JIT shaders on its own
 // threads; when the loader unloads the ICD at vkDestroyInstance, LeakSanitizer can no longer see the ICD's (and
@@ -111,6 +131,17 @@ inline std::unique_ptr<VideoSurface> surface_or_skip(
   t.width = w;
   t.height = h;
   t.offscreen_format = format;
+#if defined(OVT_RENDER_GLES_TEST)
+  // WI-A.408a: the GLES build of these tests draws on libplacebo's GL backend (gles_context.h). CI hosts fail.
+  const std::string& gles = make_gles_current();
+  if (!gles.empty()) {
+    if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {  // NOLINT(concurrency-mt-unsafe): test setup
+      FAIL("CI host without a surfaceless Mesa GLES context: " << gles);
+    }
+    SKIP(gles);
+  }
+  t.interop = DisplayTarget::Interop::GlTexture;
+#endif
   if (!surface->init(t)) {
     const std::string err = surface->last_error();
     if (err.find(": pl_gpu: ") != std::string::npos || err.find(": pl_vk_inst: ") != std::string::npos) {

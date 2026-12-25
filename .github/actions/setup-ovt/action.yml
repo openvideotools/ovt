@@ -32,31 +32,106 @@ inputs:
       fetch what is missing, re-verify the hashes without network and export OVT_CORPORA_DIR.
     default: "none"
 
+outputs:
+  tp-key:
+    description: Cache key of the third_party install prefix, so that a job can save it early (see the prefix cache step).
+    value: ${{ steps.tpkey.outputs.key }}
+  vcpkg-key:
+    description: Key of the vcpkg binary cache, for a workflow that saves it itself before a long step
+    value: ${{ steps.vcpkgkey.outputs.key }}
+  save-vcpkg:
+    description: "'true' when this run may save the vcpkg binary cache (see the cache save policy step)."
+    value: ${{ steps.savepolicy.outputs.vcpkg }}
+  save-tp:
+    description: "'true' when this run may save third_party install prefix caches."
+    value: ${{ steps.savepolicy.outputs.tp }}
+  save-qt:
+    description: "'true' when this run may save Qt caches."
+    value: ${{ steps.savepolicy.outputs.qt }}
+  save-gradle:
+    description: "'true' when this run may save the Gradle cache."
+    value: ${{ steps.savepolicy.outputs.gradle }}
+
 runs:
   using: composite
   steps:
+    # First, so that a full self-hosted disk fails the job here with "runner disk full: N GB free" rather than as a
+    # confusing error deep in configure, the build or a cache restore. Hosted runners start from a fresh image.
+    - name: Free disk space (self-hosted)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: tools/ci/disk-guard.sh
+
+    - name: GCC 13 packages cache (Linux)
+      id: gcc13-cache
+      # The PPA's .debs that tools/ci/install-gcc13.sh installed on main, so other runs need neither the PPA nor
+      # Launchpad. Only refs/heads/main saves (the step after "Host packages (Linux)"), and every branch can read that.
+      # The script's hash names the package list; editing the script starts a new entry.
+      if: runner.os == 'Linux'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-gcc13-debs
+        key: gcc13-debs-${{ runner.os }}-${{ hashFiles('tools/ci/install-gcc13.sh') }}
+
     - name: Host packages (Linux)
+      id: host-packages
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); take it from the toolchain PPA,
-        # like tools/bootstrap.sh prints for 22.04 hosts.
-        sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
-        sudo apt-get update -q
-        grep -v '^\s*#' tools/apt-packages.txt | xargs sudo apt-get install -y -q --no-install-recommends gcc-13 g++-13
+        # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); the script takes it from the toolchain PPA,
+        # like tools/bootstrap.sh prints for 22.04 hosts, and falls back to the PPA's files on Launchpad when the
+        # PPA host is down (503s for hours on 2026-11-17).
+        # First, the fastest Ubuntu mirror: apt does not leave a slow one (azure.archive.ubuntu.com at 25 kB/s for an
+        # hour on 2026-12-23, up to 54 minutes of apt per job). Later apt-get calls of the job use the same list.
+        tools/ci/apt-mirror.sh
+        tools/ci/install-gcc13.sh "${RUNNER_TEMP}/ovt-gcc13-debs"
+        if [ -f "${RUNNER_TEMP}/ovt-gcc13-debs/complete" ]; then echo "gcc13-debs=complete" >> "$GITHUB_OUTPUT"; fi
+        grep -v '^\s*#' tools/apt-packages.txt |
+          xargs sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends
         # ffmpeg runs the corpora `post` steps (tools/fetch_corpora.py wrap_y4m / ffmpeg_trim_seconds, chapter 14 §14.2.4);
         # without it the fast-lane netflix_* entries are unavailable and the fetch fails. The raw-to-Y4M wrap and the
         # stream-copy trim do not depend on the FFmpeg version, so the archive's build is enough.
-        sudo apt-get install -y -q --no-install-recommends ffmpeg
+        sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends ffmpeg
         {
           echo "CC=gcc-13"
           echo "CXX=g++-13"
         } >> "$GITHUB_ENV"
 
+    - name: Vulkan (lavapipe) check (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # WI-0.073: mesa-vulkan-drivers (tools/apt-packages.txt) gives the render tests a CPU Vulkan device. Pin the
+        # ICD so a stray host driver is never used (chapter 13 §13.7), check that it enumerates, and make
+        # ovt_tests_placebo_probe fail instead of skip when it does not.
+        icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+        echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+        VK_ICD_FILENAMES="$icd" vulkaninfo --summary | tee "${RUNNER_TEMP}/vulkaninfo.txt"
+        grep -q llvmpipe "${RUNNER_TEMP}/vulkaninfo.txt" || { echo "::error::vulkaninfo lists no llvmpipe device"; exit 1; }
+        echo "OVT_REQUIRE_VULKAN=1" >> "$GITHUB_ENV"
+        sh tools/linux/check_runtime_deps.sh --probe || true
+
+    - name: Save the GCC 13 packages cache (main only)
+      if: >-
+        runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
+        steps.gcc13-cache.outputs.cache-hit != 'true' && steps.host-packages.outputs.gcc13-debs == 'complete'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-gcc13-debs
+        key: ${{ steps.gcc13-cache.outputs.cache-primary-key }}
+
     - name: Host tools (macOS)
       if: runner.os == 'macOS'
       shell: bash
+      env:
+        HOSTED: ${{ runner.environment == 'github-hosted' }}
       run: |
+        # GitHub's macOS images (static-analysis clang-tidy) lack some of tools/brew-packages.txt: install it there.
+        # Not python@3.12: setup-python below provides Python, and Homebrew's would clash with the image's links.
+        if [ "$HOSTED" = true ]; then
+          grep -v -e '^\s*#' -e '^\s*$' -e '^python@' tools/brew-packages.txt |
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 xargs brew install --quiet
+        fi
         # The self-hosted Mac runner has no write access to Homebrew; check what tools/brew-packages.txt
         # lists instead of installing it.
         missing=""
@@ -111,32 +186,130 @@ runs:
         echo "VIRTUAL_ENV=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
         echo "Python3_ROOT_DIR=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
 
-    - name: vcpkg checkout and bootstrap
+    - name: vcpkg checkout
+      id: vcpkg-checkout
       shell: bash
       run: |
         git submodule update --init --depth 1 third_party/vcpkg
-        if [ ! -x third_party/vcpkg/vcpkg ]; then
-          third_party/vcpkg/bootstrap-vcpkg.sh -disableMetrics
-        fi
+        echo "tool-key=vcpkg-tool-${RUNNER_OS}-${RUNNER_ARCH}-$(git rev-parse HEAD:third_party/vcpkg)" >> "$GITHUB_OUTPUT"
+
+    - name: vcpkg tool cache
+      id: vcpkg-tool-cache
+      # The vcpkg binary and the cmake/ninja archives that tools/ci/vcpkg-bootstrap.sh fetched on main, so other runs
+      # need no GitHub release download (they failed intermittently with HTTP 618 for hours on 2026-12-01). Only
+      # refs/heads/main saves (the step after the next), and every branch can read it. The key names the submodule
+      # commit, which pins the tool release and the tool versions.
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
+
+    - name: vcpkg bootstrap
+      id: vcpkg-bootstrap
+      shell: bash
+      run: |
+        tools/ci/vcpkg-bootstrap.sh
+        echo "complete=true" >> "$GITHUB_OUTPUT"
         mkdir -p build/vcpkg-archives build/third_party/downloads
         # vcpkg's x-gha binary provider was removed in 2025; a files cache saved by actions/cache replaces it.
         echo "VCPKG_BINARY_SOURCES=clear;files,${GITHUB_WORKSPACE}/build/vcpkg-archives,readwrite" >> "$GITHUB_ENV"
 
+    - name: vcpkg tool cache (save)
+      if: >-
+        github.ref == 'refs/heads/main' && steps.vcpkg-tool-cache.outputs.cache-hit != 'true' &&
+        steps.vcpkg-bootstrap.outputs.complete == 'true'
+      continue-on-error: true # parallel main jobs race to save the same key
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
+
+    # Which of the caches below this run may save. A pull request's cache is scoped to refs/pull/<n>/merge, which no
+    # other branch can read, so its save only helps that PR's own reruns. When main's entry has been evicted, every
+    # open PR used to save its own copy of the same key (Qt 0.3-1.4 GB, third_party prefixes up to 0.4 GB), which
+    # evicted more of main's entries: the cold-cache loop of #1009. Pushes, schedules and manual runs save as before;
+    # a pull request saves an entry only when it changes the files that entry's key hashes (a pin bump keeps its
+    # prefix for its reruns). Unknown (the base commit cannot be fetched) means save, the old behaviour.
+    - name: Cache save policy
+      id: savepolicy
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        all() { for c in vcpkg tp qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; }
+        if [ "$EVENT" != pull_request ]; then all true; exit 0; fi
+        if [ -z "$BASE_SHA" ] || ! git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"; then
+          echo "::warning::cannot fetch the base commit; this pull request saves its caches"
+          all true
+          exit 0
+        fi
+        # Pathspecs are a superset of each key's hashFiles() patterns (`*` also matches `/` here).
+        changed() { git diff --quiet "$BASE_SHA" HEAD -- "$@" && echo false || echo true; }
+        {
+          echo "vcpkg=$(changed vcpkg.json third_party/vcpkg-triplets third_party/vcpkg-overlays)"
+          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/patches 'plugins/*/patches/*')"
+          echo "qt=$(changed tools/install_qt.py)"
+          echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
+        } | tee -a "$GITHUB_OUTPUT"
+
+    # Hosted macOS and the self-hosted Mini need separate entries: their compilers differ, so vcpkg's package ABI
+    # hashes differ, and an entry the Mini saved first restored 0 of 23 packages on hosted macos-15 (static-analysis
+    # rebuilt them all, about 6 minutes, on every run). Linux and the Mini keep their existing keys.
+    - name: vcpkg binary cache key
+      id: vcpkgkey
+      shell: bash
+      run: |
+        prefix="vcpkg-${{ runner.os }}${{ runner.os == 'macOS' && runner.environment == 'github-hosted' && '-hosted' || '' }}-${{ inputs.triplet }}-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}" >> "$GITHUB_OUTPUT"
+
     - name: vcpkg binary cache
+      if: steps.savepolicy.outputs.vcpkg == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/vcpkg-archives
-        key: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
-        restore-keys: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-
+        key: ${{ steps.vcpkgkey.outputs.key }}
+        restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
+
+    - name: vcpkg binary cache (restore only)
+      if: steps.savepolicy.outputs.vcpkg != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: build/vcpkg-archives
+        key: ${{ steps.vcpkgkey.outputs.key }}
+        restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
+
+    # The android-* presets also hash third_party/ffmpeg/** (WI-0.057: the Android 16 KB link flag is in
+    # configure_flags.cmake), appended so that every other preset's key stays byte-for-byte the same.
+    - name: third_party install prefix key
+      id: tpkey
+      shell: bash
+      run: echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}${{ startsWith(inputs.preset, 'android-') && format('-{0}', hashFiles('third_party/ffmpeg/**')) || '' }}" >> "$GITHUB_OUTPUT"
 
     - name: third_party install prefix cache
+      if: steps.savepolicy.outputs.tp == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/third_party/${{ inputs.preset }}
         # Exact key only: a prefix restored from other pins or patches would not be reproducible. Per runner: the
         # prefix holds CMake build trees (CMakeCache.txt names the checkout directory), which CMake refuses to
-        # reuse from another runner's workspace (the Mini's runners are actions-runner, -runner-2, ...).
-        key: tp-${{ runner.os }}-${{ runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
+        # reuse from another runner's workspace (the Mini's runners are actions-runner, -runner-2, ...). Hosted runners
+        # all use the same workspace path but a different runner.name per job, so they share one `hosted` entry.
+        key: ${{ steps.tpkey.outputs.key }}
+
+    - name: third_party install prefix cache (restore only)
+      if: steps.savepolicy.outputs.tp != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: build/third_party/${{ inputs.preset }}
+        key: ${{ steps.tpkey.outputs.key }}
 
     - name: third_party downloads cache
       id: tpdl
@@ -157,11 +330,11 @@ runs:
         # is verified against its VERSIONS.md SHA-256 (tools/third_party_offline.py). Best effort: if this still
         # fails, configure downloads (and retries) by itself and gives the authoritative error. The cache is saved
         # only when every archive was fetched, so a partial set never becomes the entry for this key.
+        # Not the prebuilt ONNX Runtime archives: CI configures with OVT_ONNXRUNTIME_PREBUILT=OFF, so configure never
+        # reads them, and their v1.20.1 release URLs answer HTTP 404 (seen 2026-11-29), which left this pre-fetch
+        # incomplete and the cache below never saved, so every run downloaded every archive again.
         deps="ffmpeg libaom dav1d libde265 libvmaf libplacebo"
-        case "$RUNNER_OS" in
-          Linux) deps="$deps onnx_runtime" ;;
-          macOS) deps="$deps moltenvk onnx_runtime_osx_arm64" ;;
-        esac
+        if [ "$RUNNER_OS" = macOS ]; then deps="$deps moltenvk"; fi
         # shellcheck disable=SC2086
         if python -I tools/third_party_offline.py --out build/third_party/downloads --only $deps; then
           echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -178,20 +351,99 @@ runs:
         path: build/third_party/downloads
         key: tpdl-${{ runner.os }}-${{ hashFiles('third_party/VERSIONS.md') }}
 
+    # ccache entries are the biggest caches (up to 2 GB each) and the repository has a 10 GB cap shared by every branch,
+    # so they must not pile up: no timestamp suffix and a per-day key, so that the first main build of the day saves one
+    # entry per preset and every later run of that day hits it exactly and saves nothing. Pull requests only restore
+    # (the newest main entry through the prefix); their own entries were duplicates that no other branch can read.
+    # The three self-hosted macOS runners run as one user and used to share one CCACHE_DIR (~/.ccache, set in each
+    # runner's .env). Every job's ccache-action then extracted its tarball into the shared dir and rewrote the shared
+    # ccache.conf, so a read-only PR job made the cache read-only for the others and nothing was ever evicted.
+    # A directory beside the runner's own _work folder gives each runner its own cache. Hosted runners are untouched.
+    - name: ccache dir (per self-hosted runner)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: echo "CCACHE_DIR=$(dirname "$RUNNER_WORKSPACE")/.ccache" >> "$GITHUB_ENV"
+
+    # The Mac's release build is link-bound: ThinLTO code generation runs again in each of ~170 links, and ccache does
+    # not cover it. cmake/OvtCompilerFlags.cmake passes -cache_path_lto to Apple's linker when this variable is set,
+    # so a link whose inputs did not change reuses the last one's code generation; the linked output is the same.
+    # Per runner, beside the ccache; trimmed to 4 GB (oldest files first) before each job, so the Mini holds at most
+    # 3 x 5 GB ccache + 3 x 4 GB here. A release or signing build must never set OVT_THINLTO_CACHE_DIR.
+    - name: ThinLTO link cache (per self-hosted runner)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: |
+        dir="$(dirname "$RUNNER_WORKSPACE")/.thinlto-cache"
+        mkdir -p "$dir"
+        limit=$((4 * 1024 * 1024)) # KiB
+        used=$(du -sk "$dir" | cut -f1)
+        if [ "$used" -gt "$limit" ]; then
+          # Keep the newest 3 GB, delete the rest. The cache is one flat directory of files; /bin/bash 3.2 and BSD
+          # stat on the Mini (no mapfile, no find -printf).
+          keep=$((3 * 1024 * 1024 * 1024))
+          total=0
+          ls -t "$dir" | while read -r f; do
+            total=$((total + $(stat -f %z "$dir/$f")))
+            if [ "$total" -gt "$keep" ]; then rm -rf "${dir:?}/$f"; fi
+          done
+        fi
+        echo "ThinLTO cache $dir: $(du -sh "$dir" | cut -f1)"
+        echo "OVT_THINLTO_CACHE_DIR=$dir" >> "$GITHUB_ENV"
+
+    # One entry per preset per 3-hour UTC block: `ccache-<os>-<preset>-<YYYYMMDD>-b<0..7>`. With one key per UTC day,
+    # every main save after the day's first failed ("Unable to reserve cache ... another job may be creating this
+    # cache", 2026-12-24 19:06Z), so the entry pull requests restored stayed at the day's first build while main moved
+    # on. A block, not a run id, caps the saves at 8 a day per preset whatever the merge rate (the first main save of a
+    # block wins, later ones fail as before). The prefix restore takes the newest entry; fuzz-smoke's cleanup job
+    # deletes the older ones of each preset.
+    - name: ccache day
+      id: ccacheday
+      shell: bash
+      run: |
+        now=$(date -u +%Y%m%d-%H)
+        echo "day=${now%-*}-b$(( 10#${now#*-} / 3 ))" >> "$GITHUB_OUTPUT"
+
+    # On the self-hosted Mac the per-runner directory persists between jobs, so it is the cache: no GitHub cache round
+    # trip (the restore found nothing there anyway), and every job, pull requests included, writes to it. Until
+    # 2026-12-22 every Mini build compiled all ~4 250 files with 0 hits: ccache-action writes read_only=true into the
+    # directory's ccache.conf for a job that does not save (any PR), never writes it back, and the conf persists, so
+    # the cache stayed read-only and empty. 5 GB per runner holds the release, debug (coverage) and asan trees.
+    # A release or signing build must not compile through this shared local cache: run it with CCACHE_DISABLE=1 or
+    # on a clean runner.
     - name: ccache
       uses: hendrikmuhs/ccache-action@63069e3931dedbf3b63792097479563182fe70d1 # v1.2.18
       with:
-        key: ccache-${{ runner.os }}-${{ inputs.preset }}-${{ github.sha }}
-        restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}-
-        max-size: 2G
+        key: ccache-${{ runner.os }}-${{ inputs.preset }}-${{ steps.ccacheday.outputs.day }}
+        # No trailing "-": ccache-action v1.2.18 reads append-timestamp as a string, so "false" still counts as set,
+        # and it prefixes "ccache-" and appends "-" to every key. The saved key is "ccache-<key>-"; with a trailing
+        # "-" here the restore key became "...-<preset>--", which matches no earlier day, so each UTC day started
+        # with an empty cache until that day's first save.
+        restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}
+        append-timestamp: false
+        restore: ${{ runner.environment != 'self-hosted' }}
+        save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
+        # 2G on hosted runners: linux-x64-release (GUI, LTO objects) filled 1G on main with 3 cleanups and 28-44 % hits
+        # (2026-12-24); asan-ubsan (0.48G) and fuzz (0.34G) stay below 1G anyway, so they do not grow.
+        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '2G' }}
 
     - name: ccache settings
       shell: bash
-      run: ccache --set-config=compiler_check=content
+      env:
+        SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
+      run: |
+        ccache --set-config=compiler_check=content
+        if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
     - name: Qt cache
-      if: inputs.qt == 'true'
+      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/Qt
+        key: qt-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+    - name: Qt cache (restore only)
+      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/Qt
         key: qt-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
@@ -202,8 +454,21 @@ runs:
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
-        out="$(python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt")"
+        # A cancelled job signals only this shell, not its children, so run the installer in the background and
+        # pass INT/TERM on: tools/install_qt.py then kills aqt and its worker pool, which would otherwise outlive the
+        # job on a self-hosted runner.
+        python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt" > "${RUNNER_TEMP}/install-qt.out" &
+        qt_pid=$!
+        trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; exit 130' INT TERM
+        rc=0
+        wait "$qt_pid" || rc=$?
+        trap - INT TERM
+        out="$(cat "${RUNNER_TEMP}/install-qt.out")"
         printf '%s\n' "$out"
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::tools/install_qt.py failed (exit $rc)"
+          exit "$rc"
+        fi
         root="$(printf '%s\n' "$out" | sed -n 's/^QT_ROOT_DIR=//p' | tail -n 1)"
         if [ -z "$root" ] || [ ! -d "$root" ]; then
           echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"
@@ -212,8 +477,13 @@ runs:
         echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
     - name: Corpora cache
+      id: corpora-cache
       if: inputs.corpora != 'none'
-      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      # Restore only. A cache saved by a pull_request run is scoped to refs/pull/<n>/merge, which no other PR can
+      # read, so every PR used to save its own ~300 MiB copy; those copies pushed the shared one out of the 10 GB
+      # repository cache and each run then fetched everything from itu.int again. Only refs/heads/main saves
+      # (the step after "Fetch corpora", and .github/workflows/corpora-cache.yml), and every branch can read that.
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/corpora
         # The manifest hash names the exact set of files; a stale prefix is still useful because the fetcher keeps
@@ -235,18 +505,46 @@ runs:
           *) echo "::error::corpora must be none, fast or all (got $CORPORA_SET)"; exit 1 ;;
         esac
         mkdir -p build/corpora
+        # --retries 6: transient failures (HTTP 429/5xx, cut-off downloads) back off 5, 10, 20, 40, 60 s, so a
+        # short itu.int outage no longer fails the job.
         # shellcheck disable=SC2086
-        python -I tools/fetch_corpora.py --cache-dir build/corpora $filter
+        python -I tools/fetch_corpora.py --cache-dir build/corpora $filter --retries 6
         # shellcheck disable=SC2086
         python -I tools/fetch_corpora.py --cache-dir build/corpora $filter --verify-only
         echo "OVT_CORPORA_DIR=${GITHUB_WORKSPACE}/build/corpora" >> "$GITHUB_ENV"
 
+    - name: Save corpora cache (main only)
+      # Saved right after the verified fetch, not at job end, so a later build or test failure still keeps the
+      # corpora. Skipped on an exact hit: a cache key cannot be overwritten.
+      if: >-
+        inputs.corpora != 'none' && github.ref == 'refs/heads/main' &&
+        steps.corpora-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: build/corpora
+        key: ${{ steps.corpora-cache.outputs.cache-primary-key }}
+
+    - name: ffmpeg container image cache (Linux)
+      id: ffmpeg-image-cache
+      # The image that tools/ci/ffmpeg-container-image.sh built and saved on main, so other runs need neither Docker
+      # Hub nor an Ubuntu mirror (archive.ubuntu.com and security.ubuntu.com were down for hours on 2026-11-29) and all
+      # run the same ffmpeg build. Only refs/heads/main saves (the step after the next), and every branch can read it.
+      # Exact key only: editing the Dockerfile, its apt script or the image script builds and pins a new image.
+      if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ffmpeg-image-${{ runner.os }}-${{ hashFiles('tools/ci/ffmpeg-container/**', 'tools/ci/ffmpeg-container-image.sh') }}
+
     - name: ffmpeg 6.1 in a container (tools_pytest)
+      id: ffmpeg-container
       if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
         # After the corpora fetch on purpose: the corpus post steps keep using the archive's ffmpeg.
-        docker build -t ovt-ffmpeg-container tools/ci/ffmpeg-container
+        # Loads the cached image, or builds it with retries and an Ubuntu mirror fallback.
+        tools/ci/ffmpeg-container-image.sh "${RUNNER_TEMP}/ovt-ffmpeg-image"
+        if [ -f "${RUNNER_TEMP}/ovt-ffmpeg-image/complete" ]; then echo "image=complete" >> "$GITHUB_OUTPUT"; fi
         wrapper="${RUNNER_TEMP}/ffmpeg-container/ffmpeg"
         mkdir -p "$(dirname "$wrapper")"
         cat > "$wrapper" <<EOF
@@ -260,3 +558,13 @@ runs:
         "$wrapper" -hide_banner -version | head -1
         "$wrapper" -hide_banner -encoders | grep libx265
         echo "$(dirname "$wrapper")" >> "$GITHUB_PATH"
+
+    - name: Save the ffmpeg container image cache (main only)
+      if: >-
+        inputs.ffmpeg-container == 'true' && runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
+        steps.ffmpeg-image-cache.outputs.cache-hit != 'true' && steps.ffmpeg-container.outputs.image == 'complete'
+      continue-on-error: true # build-linux-x64 and asan-ubsan of one main run race for the key; one save is enough
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ${{ steps.ffmpeg-image-cache.outputs.cache-primary-key }}

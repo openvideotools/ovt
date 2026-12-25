@@ -29,19 +29,19 @@ Rationale: libde265's public API exposes decoded pictures only; per-block coding
   with no accessor in de265.h (chapter 07 section 7.6.2).
 ---
  CMakeLists.txt              |   3 +
- libde265/CMakeLists.txt     |   9 +
- libde265/de265_internals.cc | 345 ++++++++++++++++++++++++++++++++++++
- libde265/de265_internals.h  | 174 ++++++++++++++++++
- libde265/deblock.cc         |   9 +
+ libde265/CMakeLists.txt     |   9 ++
+ libde265/de265_internals.cc | 364 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ libde265/de265_internals.h  | 179 +++++++++++++++++++++++++++++++
+ libde265/deblock.cc         |   9 ++
  libde265/image.cc           |  10 ++
- libde265/image.h            |  16 ++
- 7 files changed, 566 insertions(+)
+ libde265/image.h            |  16 +++
+ 7 files changed, 590 insertions(+)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 6066e9f..78bd4bc 100644
+index 0504274e..3aa7f6cc 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -65,6 +65,9 @@ if(MSVC)
+@@ -186,6 +186,9 @@ if(MSVC)
  endif()
  
  option(ENABLE_DECODER "Enable Decoder" ON)
@@ -49,15 +49,15 @@ index 6066e9f..78bd4bc 100644
 +# the DE265_INTERNALS option. OFF builds exactly the upstream library.
 +option(DE265_INTERNALS "Build the read-only internals API (de265_internals.h)" OFF)
  option(ENABLE_ENCODER "Enable Encoder" OFF)
- 
- add_subdirectory (libde265)
+ option(ENABLE_SHERLOCK265 "Build sherlock265 visual inspection tool" OFF)
+ option(ENABLE_INTERNAL_DEVELOPMENT_TOOLS "Build internal development tools (not for end users)" OFF)
 diff --git a/libde265/CMakeLists.txt b/libde265/CMakeLists.txt
-index 79fc81f..7b80a2e 100644
+index a714f724..e930bd85 100644
 --- a/libde265/CMakeLists.txt
 +++ b/libde265/CMakeLists.txt
-@@ -92,6 +92,15 @@ endif()
- 
- add_definitions(-DLIBDE265_EXPORTS)
+@@ -97,6 +97,15 @@ if(DE265_REDUCED_VISIBILITY)
+   add_definitions(-DHAVE_VISIBILITY)
+ endif()
  
 +# Modified 2026-11-07 by The Open Video Tools contributors (OVT patch 0001, internals API):
 +# DE265_INTERNALS=ON adds the read-only internals API; OFF builds exactly the upstream library.
@@ -68,15 +68,15 @@ index 79fc81f..7b80a2e 100644
 +  list(APPEND libde265_public_headers de265_internals.h)
 +endif()
 +
- add_subdirectory (encoder)
- 
- check_c_source_compiles(
+ if (ENABLE_ENCODER)
+   add_subdirectory (encoder)
+   list(APPEND libde265_sources en265.cc)
 diff --git a/libde265/de265_internals.cc b/libde265/de265_internals.cc
 new file mode 100644
-index 0000000..0ce19fa
+index 00000000..484669ea
 --- /dev/null
 +++ b/libde265/de265_internals.cc
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,364 @@
 +/*
 + * H.265 video codec.
 + * Copyright (c) 2026 The Open Video Tools contributors
@@ -103,6 +103,7 @@ index 0000000..0ce19fa
 +
 +#include "de265_internals.h"
 +#include "image.h"
++#include "pps.h"
 +#include "slice.h"
 +#include "sps.h"
 +
@@ -189,6 +190,24 @@ index 0000000..0ce19fa
 +{
 +  if (!inside(de265_internals_get_CTB_info_layout(img), ctb_x, ctb_y)) return 0;
 +  return img->get_SliceAddrRS(ctb_x, ctb_y);
++}
++
++int de265_internals_get_CTB_addr_ts(const struct de265_image* img, int ctb_x, int ctb_y)
++{
++  const de265_internals_layout l = de265_internals_get_CTB_info_layout(img);
++  if (!inside(l, ctb_x, ctb_y)) return 0;
++  const int rs = ctb_x + ctb_y * l.width_in_units;
++  if (!img->has_pps() || !img->get_pps().scan || rs >= (int)img->get_pps().scan->CtbAddrRStoTS.size()) return rs;
++  return img->get_pps().scan->CtbAddrRStoTS[rs];
++}
++
++int de265_internals_get_CTB_tile_id(const struct de265_image* img, int ctb_x, int ctb_y)
++{
++  const de265_internals_layout l = de265_internals_get_CTB_info_layout(img);
++  if (!inside(l, ctb_x, ctb_y)) return 0;
++  const int rs = ctb_x + ctb_y * l.width_in_units;
++  if (!img->has_pps() || !img->get_pps().scan || rs >= (int)img->get_pps().scan->TileIdRS.size()) return 0;
++  return img->get_pps().scan->TileIdRS[rs];
 +}
 +
 +void de265_internals_get_CTB_sao(const struct de265_image* img, int ctb_x, int ctb_y, de265_internals_sao* out)
@@ -424,10 +443,10 @@ index 0000000..0ce19fa
 +}
 diff --git a/libde265/de265_internals.h b/libde265/de265_internals.h
 new file mode 100644
-index 0000000..a38fd8a
+index 00000000..073dbc22
 --- /dev/null
 +++ b/libde265/de265_internals.h
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,179 @@
 +/*
 + * H.265 video codec.
 + * Copyright (c) 2026 The Open Video Tools contributors
@@ -482,6 +501,11 @@ index 0000000..a38fd8a
 +LIBDE265_API uint16_t de265_internals_get_CTB_slice_header_index(const struct de265_image*, int ctb_x, int ctb_y);
 +/* SliceAddrRs: address of the first CTB of the independent slice */
 +LIBDE265_API int      de265_internals_get_CTB_slice_addr_rs(const struct de265_image*, int ctb_x, int ctb_y);
++/* CtbAddrInTs (H.265 6.5.1): the CTB's address in tile scan; the CTB's own raster address when the
++   picture has no PPS */
++LIBDE265_API int      de265_internals_get_CTB_addr_ts(const struct de265_image*, int ctb_x, int ctb_y);
++/* TileId (H.265 6.5.1): the index, in tile scan, of the tile that contains the CTB; 0 without tiles */
++LIBDE265_API int      de265_internals_get_CTB_tile_id(const struct de265_image*, int ctb_x, int ctb_y);
 +
 +typedef struct de265_internals_sao {
 +  uint8_t SaoTypeIdx[3];        /* per component: 0 not applied, 1 band offset, 2 edge offset */
@@ -603,7 +627,7 @@ index 0000000..a38fd8a
 +
 +#endif
 diff --git a/libde265/deblock.cc b/libde265/deblock.cc
-index d19d450..a26c85b 100644
+index ac07a646..857a549e 100644
 --- a/libde265/deblock.cc
 +++ b/libde265/deblock.cc
 @@ -16,6 +16,10 @@
@@ -617,7 +641,7 @@ index d19d450..a26c85b 100644
   */
  
  #include "deblock.h"
-@@ -381,6 +385,11 @@ void derive_boundaryStrength(de265_image* img, bool vertical, int yStart,int yEn
+@@ -374,6 +378,11 @@ void derive_boundaryStrength(de265_image* img, bool vertical, int yStart,int yEn
            }
          }
  
@@ -630,7 +654,7 @@ index d19d450..a26c85b 100644
        }
        else {
 diff --git a/libde265/image.cc b/libde265/image.cc
-index 0ae7751..fe45010 100644
+index 64205923..a1c5ee4c 100644
 --- a/libde265/image.cc
 +++ b/libde265/image.cc
 @@ -16,6 +16,10 @@
@@ -644,7 +668,7 @@ index 0ae7751..fe45010 100644
   */
  
  #include "image.h"
-@@ -450,6 +454,9 @@ de265_error de265_image::alloc_image(int w,int h, enum de265_chroma c,
+@@ -420,6 +424,9 @@ de265_error de265_image::alloc_image(int w,int h, enum de265_chroma c,
      int deblk_h = (sps->pic_height_in_luma_samples+3)/4;
  
      mem_alloc_success &= deblk_info.alloc(deblk_w, deblk_h, 2);
@@ -654,7 +678,7 @@ index 0ae7751..fe45010 100644
  
      // CTB info
  
-@@ -738,6 +745,9 @@ void de265_image::clear_metadata()
+@@ -751,6 +758,9 @@ void de265_image::clear_metadata()
    //tu_info.clear();  // done on the fly
    ctb_info.clear();
    deblk_info.clear();
@@ -665,7 +689,7 @@ index 0ae7751..fe45010 100644
    // --- reset CTB progresses ---
  
 diff --git a/libde265/image.h b/libde265/image.h
-index 0a0c0e3..de401ae 100644
+index 81142507..9a4bce59 100644
 --- a/libde265/image.h
 +++ b/libde265/image.h
 @@ -16,6 +16,10 @@
@@ -679,8 +703,8 @@ index 0a0c0e3..de401ae 100644
   */
  
  #ifndef DE265_IMAGE_H
-@@ -79,6 +83,9 @@ enum PictureState {
- #define CTB_PROGRESS_SAO       4
+@@ -81,6 +85,9 @@ constexpr int CTB_PROGRESS_DEBLK_H   = 3;
+ constexpr int CTB_PROGRESS_SAO       = 4;
  
  class decoder_context;
 +#ifdef DE265_INTERNALS
@@ -690,8 +714,8 @@ index 0a0c0e3..de401ae 100644
  template <class DataUnit> class MetaDataArray
  {
 @@ -414,6 +421,15 @@ private:
-   MetaDataArray<uint8_t>     tu_info;
-   MetaDataArray<uint8_t>     deblk_info;
+         tu_info[ tux + tuy*tu_info.width_in_units ] = 0;
+   }
  
 +#ifdef DE265_INTERNALS
 +  friend struct de265_internals_access;

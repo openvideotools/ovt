@@ -5,16 +5,27 @@
 # add their jobs (license-gate, asan-ubsan, clang-tidy, android-build, gui, coverage, ...) to this file.
 # Third-party actions are pinned by commit SHA, never by tag; Renovate keeps the pins fresh.
 #
-# Runners: lint and build-macos-arm64 run on the owner's Mac Mini (self-hosted, label macos-arm64). Jobs that
-# need Linux stay on GitHub-hosted runners and skip when the repository variable OVT_HOSTED_RUNNERS is `off`
-# (Settings > Secrets and variables > Actions > Variables), the owner's switch for when hosted Actions are
-# unavailable. Skipping them drops Linux coverage, so only the owner sets it. Self-hosted jobs never run for
-# pull requests from forks (SELF_HOSTED_OK below).
+# Runners: build-macos-arm64 (and the sanitizer and coverage jobs) run on the owner's Mac Mini (self-hosted, label
+# macos-arm64). lint and license-gate run on GitHub-hosted ubuntu-22.04, which keeps the Mini's three runners for the
+# builds; when the repository variable OVT_HOSTED_RUNNERS is `off` (Settings > Secrets and variables > Actions >
+# Variables), the owner's switch for when hosted Actions are unavailable, they fall back to the Mini. Jobs that need
+# Linux skip under that switch. Skipping them drops Linux coverage, so only the owner sets it. Self-hosted jobs never
+# run for pull requests from forks (SELF_HOSTED_OK below); lint and license-gate run for forks only on hosted runners.
 name: ci
 
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      smoke_probe:
+        description: "android-emulator-smoke self-test (WI-0.035 acceptance test 2): 'abort' kills the app with SIGABRT, so the job must fail with the logcat excerpt"
+        type: choice
+        options: ["", abort]
+        default: ""
+      smoke_cold_starts:
+        description: "android-emulator-smoke: this many extra cold starts (30 by default), failing on any that stalls or crashes, with their first-frame times (#1386); 0 skips"
+        type: string
+        default: "30"
   push:
     # main for the artefacts; ci/** lets a maintainer try a stack of open PRs merged together.
     branches: [main, "ci/**"]
@@ -28,10 +39,61 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether android-build runs on a pull request: it is skipped when every changed file is documentation,
+  # golden or oracle data, or a workflow other than this one, to save hosted runners. Pushes and manual runs always
+  # build Android. The checkout is the PR's merge commit, whose first parent is the base.
+  # It also decides whether build-macos-arm64 runs: only a pull request that changes nothing but manual acceptance
+  # records (docs/acceptance/) skips it, to save the Mac Mini. No build, test or tool reads those files; docs/spec/
+  # and docs/dev/ are read by tests (glossary, JSON schemas, budget and doc checks), so they always build.
+  changes:
+    if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+      macos: ${{ steps.diff.outputs.macos }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+
+      - name: Changed files
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+          # A file outside the list below (or an empty diff) means Android must build.
+          if [ -s "$RUNNER_TEMP/changed.txt" ] && ! grep -qvE \
+              '^(docs/|tests/golden/|tests/oracles/|tools/goldens/|core/tests/fuzz/corpus/)|^[^/]+\.md$|^\.github/workflows/(fuzz-smoke|static-analysis|abi|goldens-[a-z0-9]+|bootstrap-check|nightly|oracle-image|corpora-cache)\.yml$' \
+              "$RUNNER_TEMP/changed.txt"; then
+            echo "android=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          fi
+          # A file outside docs/acceptance/ (or an empty diff) means macOS must build.
+          if [ -s "$RUNNER_TEMP/changed.txt" ] && ! grep -qv '^docs/acceptance/' "$RUNNER_TEMP/changed.txt"; then
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
-    # SELF_HOSTED_OK: never run a fork's code on the Mini.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macos-arm64]
+    # Hosted ubuntu-22.04; the Mini only under the owner's OVT_HOSTED_RUNNERS=off switch (see the header).
+    # SELF_HOSTED_OK: a fork's code runs only on the hosted runner, never on the Mini.
+    if: >-
+      vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
     timeout-minutes: 30
     steps:
       - name: Hosted jobs switched off
@@ -48,8 +110,15 @@ jobs:
         with:
           node-version: "22"
 
-      # The runner's own Python (setup-python writes to /Users/runner, which exists only on GitHub's images),
-      # in a venv: Homebrew's Python refuses system-wide pip installs. The same search as setup-ovt.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        # ubuntu-22.04's own python3 is 3.10. On the Mini setup-python cannot install (it writes to /Users/runner,
+        # which exists only on GitHub's images); the search below takes the runner's own Python there.
+        if: runner.environment == 'github-hosted'
+        with:
+          python-version: "3.12"
+
+      # The first Python >= 3.11 (setup-python's on hosted runners), in a venv: Homebrew's Python refuses system-wide
+      # pip installs. The same search as setup-ovt.
       - name: Tools
         run: |
           for py in python3.13 python3.12 python3.11 python3; do
@@ -80,6 +149,19 @@ jobs:
           fi
           echo "from=$from" >> "$GITHUB_OUTPUT"
           echo "Linting the files changed in $from..HEAD"
+
+      # shellcheck-py builds when pre-commit installs it and downloads the shellcheck binary from GitHub releases,
+      # which failed intermittently with HTTP 618 for hours on 2026-12-01 (pip does not retry it). When shell scripts
+      # changed, install that hook first, with retries; run on a file of another type, the hook checks nothing.
+      - name: pre-commit shellcheck hook (install with retries)
+        run: |
+          if ! git diff --name-only "${{ steps.range.outputs.from }}" HEAD -- '*.sh' | grep -q .; then exit 0; fi
+          for delay in 20 40 80 160; do
+            pre-commit run shellcheck --files .pre-commit-config.yaml && exit 0
+            echo "::warning::installing the shellcheck hook failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          pre-commit run shellcheck --files .pre-commit-config.yaml
 
       # Formatters, ruff, mypy, reuse-lint-file, shellcheck, ktlint, the SPDX and VERSIONS.md hooks
       # (.pre-commit-config.yaml, WI-0.007). Only the changed files: the files that predate WI-0.007 are not
@@ -119,6 +201,17 @@ jobs:
         run: |
           if [ -f tools/check_patches.py ]; then python -I tools/check_patches.py; else echo "::notice::WI-0.607; skipped"; fi
 
+      # WI-1.203 (chapter 08 §8.2.10 step 7): re-running the box registry generator must reproduce the committed
+      # box_registry.gen.cpp, REGISTRY_DIFF.md and INPUTS.sha256 byte for byte. It fetches the upstream snapshots at
+      # the commits pinned in tools/registry_inputs/INPUTS.sha256 and checks their hashes.
+      - name: registry-check
+        run: python -I tools/gen_box_registry.py --check
+
+      # WI-4.200 (chapter 08 §8.6.7): the EBML/Matroska element table is regenerated from the committed CELLAR
+      # schemas in tools/registry_inputs/ebml/ and must match ebml_schema.gen.cpp byte for byte. No network.
+      - name: ebml-schema-check
+        run: python -I tools/gen_ebml_schema.py --check
+
       - name: Rename dry run
         run: |
           if [ -f tools/rename_dry_run.sh ]; then tools/rename_dry_run.sh; else echo "::notice::WI-0.606; skipped"; fi
@@ -134,39 +227,103 @@ jobs:
       - name: Tests that cite slow streams carry [slow] (WI-0.552c)
         run: python -I tools/check_slow_labels.py
 
+      # FR-CNT-104 (chapter 08 §8.8, WI-1.234): the GUI and the Python package read file bytes only through the core.
+      - name: no_direct_file_access
+        run: python -I tools/lint_no_direct_file_access.py
+
+      # WI-1.511: the C API headers, core/ovt_core.map and core/ovt_core.exports name one symbol set (the built library
+      # is checked by the CTest c_api_export_list), and every function of core/include/ovt/*.h carries its Doxygen
+      # comment (chapter 12 §12.3.1 rule 9; WARN_AS_ERROR in core/Doxyfile). Doxygen comes from apt, hosted only.
+      - name: C API export lists
+        run: python -I tools/check_c_api.py
+      # WI-1.511b (#882): rule 8 of chapter 12 §12.3.1. Every OVT_API declaration ends with OVT_NOEXCEPT, and every
+      # definition under core/src/ is noexcept and either trivial or entered through ovt::api::guarded().
+      - name: C API boundary (noexcept and guard)
+        run: python -I tools/check_c_api.py --sources
+      - name: C API Doxygen comments
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get install -y -q --no-install-recommends doxygen
+          mkdir -p build/doxygen  # 1.9.1 cannot create a nested OUTPUT_DIRECTORY itself
+          doxygen core/Doxyfile
+
       - name: Tool tests
         run: python -m pytest -q tools/tests
 
-  # Licence gate (chapter 15 §15.4.2, chapter 14 §14.3.4). Pure Python, so it runs on the Mini like lint. WI-0.561 adds
-  # the corpora step; the dependency steps (--versions, --sources, --manifest) join this job with their work items.
+  # Licence gate (chapter 15 §15.4.2, chapter 14 §14.3.4; WI-0.032). The inputs that need no build (corpora,
+  # third_party/VERSIONS.md, sources headers, the pip and Gradle reports when their producers exist) run here, on the
+  # same runner as lint. The built-tree input (license_manifest.json plus the vcpkg SPDX files) runs as the last step of
+  # build-linux-x64, which owns the build tree. `--strict-or` deny-checks every OR alternative; a missing input flag
+  # is an error (`--require-all`). Never downgrade a finding to a warning.
   license-gate:
-    # SELF_HOSTED_OK: never run a fork's code on the Mini.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macos-arm64]
+    # Hosted ubuntu-22.04; the Mini only under the owner's OVT_HOSTED_RUNNERS=off switch (see the header).
+    # SELF_HOSTED_OK: a fork's code runs only on the hosted runner, never on the Mini.
+    if: >-
+      vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Corpora licences and tests/corpora/LICENSES.md
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        # ubuntu-22.04's own python3 is 3.10; the Mini fallback uses its own Python (see the lint job).
+        if: runner.environment == 'github-hosted'
+        with:
+          python-version: "3.12"
+
+      - name: Licence gate inputs
         run: |
           # The gate needs Python >= 3.11 (tomllib); the same search as the lint job.
-          for py in python3.13 python3.12 python3.11 python3; do
-            if command -v "$py" >/dev/null && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
-              "$py" -I tools/license_gate.py --policy tools/license_policy.toml --corpora
-              exit $?
+          py=""
+          for cand in python3.13 python3.12 python3.11 python3; do
+            if command -v "$cand" >/dev/null && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+              py="$cand"
+              break
             fi
           done
-          echo "::error::no Python >= 3.11 on this runner (brew install python@3.12)"
-          exit 1
+          if [ -z "$py" ]; then
+            echo "::error::no Python >= 3.11 on this runner (brew install python@3.12)"
+            exit 1
+          fi
+          gate="$py -I tools/license_gate.py --policy tools/license_policy.toml"
 
+          # 1. Corpora licences and tests/corpora/LICENSES.md
+          $gate --corpora
+
+          # 2. Dependency pins, source headers, and the optional reports whose producing work items have landed.
+          args="--versions third_party/VERSIONS.md --sources --strict-or"
+          if [ -f python/requirements.txt ]; then args="$args --pip python/requirements.txt"; fi
+          gradle=android/app/build/reports/dependency-license/index.json # written by the Android build (WI-0.034)
+          if [ -f "$gradle" ]; then args="$args --gradle $gradle"; fi
+          # shellcheck disable=SC2086
+          $gate $args --require-all
+
+          # 3. Negative test: the gate must reject a VERSIONS.md that lists an AGPL dependency, naming the row.
+          if out="$($gate --versions tools/tests/fixtures/VERSIONS_bad.md --report "${RUNNER_TEMP}/bad_report.json" 2>&1)"; then
+            echo "::error::the licence gate accepted tools/tests/fixtures/VERSIONS_bad.md"
+            exit 1
+          fi
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q 'E-DENY .*AGPL-3.0-only' || {
+            echo "::error::the gate failed on VERSIONS_bad.md without the expected E-DENY line"
+            exit 1
+          }
+
+  # Job limit: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
+  # the 10 GB cap and get evicted within hours. A run that finds none of them (ccache, third_party prefix, Qt, corpora,
+  # ffmpeg image) needs about 57 min to build and 5 min to test, and 60 minutes cancelled it in the tests (#998, #1006).
   build-linux-x64:
     if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
     runs-on: ubuntu-22.04
-    timeout-minutes: 60 # budget with a warm cache: 40 min (WI-0.030 acceptance test 2)
+    # 100 since 2026-12-25: main's fd468a4, with the ccache and the third_party prefix both cold after #1515's pin change,
+    # took 79 of the 80 minutes (setup 2, configure + build + test 77). The third_party step below has its own 40.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
@@ -174,11 +331,74 @@ jobs:
           ffmpeg-container: "true" # ffmpeg 6.1 for the byte-exact pattern check of tools_pytest
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
 
+      # The third-party ExternalProjects first, and their prefix saved at once (as asan-ubsan and fuzz-smoke do):
+      # setup-ovt's cache step saves only after a green job, so a run cut by the limit left the next one cold too.
+      # The workflow below configures again (a no-op) and finds these targets up to date.
+      - name: Build third_party
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          cmake --preset linux-x64-release
+          mapfile -t eps < <(ninja -C build/linux-x64-release -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-release"; exit 1; }
+          cmake --build --preset linux-x64-release --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-release
+          key: ${{ steps.setup.outputs.tp-key }}
+
       # configure, build and the linux-x64-release test preset; JUnit at build/linux-x64-release/junit.xml.
       # The `pr` lane preset is bound to linux-x64-debug (§13.2.4), which this job does not build; the release
       # test preset runs a superset of the pr lane on the tree that is shipped (§13.7.1).
       - name: Configure, build, test
         run: cmake --workflow --preset ci-linux-x64
+
+      # The Linux wheels build on glibc 2.28 (manylinux_2_28) and this job on a newer one, and wheels.yml does not run
+      # for core/src changes: #1400's posix_spawn_file_actions_addchdir_np (glibc 2.29) linked here and broke main's
+      # wheels. Fail on any call to a glibc function that 2.28 does not have (a newer version of an old function, such
+      # as pthread_create@GLIBC_2.34, is fine: the wheel image binds the old one). Reviewed exceptions:
+      # tools/ci/glibc-floor-allow.txt.
+      - name: glibc 2.28 floor (manylinux_2_28 wheels)
+        run: |
+          mapfile -t libs < <(find build/linux-x64-release -name third_party -prune -o -type f \
+            \( -name 'libovt_core.so*' -o -path '*/plugins/lib/*.so' -o -name '_core*.so' \) -print | sort)
+          if [ "${#libs[@]}" -eq 0 ]; then
+            echo "::error::no libovt_core or plugin module under build/linux-x64-release"
+            exit 1
+          fi
+          printf '%s\n' "${libs[@]}"
+          python -I tools/ci/check_glibc_floor.py --floor 2.28 --allow tools/ci/glibc-floor-allow.txt "${libs[@]}"
+
+      # WI-0.032: the licence gate on the built tree (chapter 13 §13.2.3). A transitive vcpkg dependency can pull in a
+      # licence that vcpkg.json does not list, so the gate reads the manifest CMake wrote and the installed SPDX files.
+      - name: Licence gate on the built tree
+        run: |
+          cmake --build --preset linux-x64-release --target ovt_license_manifest
+          python -I tools/license_gate.py --policy tools/license_policy.toml --strict-or --require-all \
+            --manifest build/linux-x64-release/license_manifest.json \
+            --vcpkg build/vcpkg_installed/x64-linux-ovt \
+            --report build/linux-x64-release/license_gate_report.json || {
+              status=$?
+              # The text above names only the target; the report's messages name the library behind each finding.
+              python -I -c 'import json,sys; [print(f.get("code"), f.get("where"), f.get("license"), "|", f.get("message", "")) for f in json.load(open(sys.argv[1]))["findings"]]' \
+                build/linux-x64-release/license_gate_report.json
+              exit $status
+            }
+
+      - name: Upload licence gate report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: license-gate-report-linux-x64
+          path: build/linux-x64-release/license_gate_report.json
+          if-no-files-found: warn
 
       - name: Package
         run: |
@@ -194,6 +414,16 @@ jobs:
           path: build/linux-x64-release/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-linux-x64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Build artefacts only while the repository is private: on a public repository anyone signed in to GitHub can
       # download them, which is binary distribution, and they carry no THIRD_PARTY_NOTICES yet (chapter 15 §15.6;
       # the release work items ship them with notices).
@@ -207,7 +437,12 @@ jobs:
   build-macos-arm64:
     # The owner's Mac Mini (self-hosted runner) instead of the GitHub macos-15 image (§13.7.1): the private
     # repository's hosted macOS minutes are scarce and the Mini is the macOS reference build host.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Skipped (the check still reports, as skipped) only when `changes` says the PR touches nothing but acceptance
+    # records. If `changes` did not run (OVT_HOSTED_RUNNERS=off) or failed, its output is empty and the build runs.
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.outputs.macos != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 90
     env:
@@ -256,6 +491,16 @@ jobs:
             build/pr-macos/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-macos-arm64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Karl downloads main builds to his MacBook with `gh run download -n ovt-macos-arm64`. Private repository only,
       # like ovt-linux-x64 above: a public artefact is a binary distribution without notices.
       - name: Upload build
@@ -266,9 +511,14 @@ jobs:
           path: dist/ovt-macos-arm64.zip
           retention-days: 30
 
-  asan-ubsan:
-    # chapter 13 §13.7.1 (WI-0.031): Clang 16 and the Linux sanitizer runtimes, so Linux-only; skipped when the
-    # owner has switched hosted runners off. asan-ubsan-macos below covers the gap on the Mini meanwhile.
+  gui:
+    # chapter 14 §14.10 (WI-1.465): the GUI lane on Linux, offscreen and with the stub renderer for chrome tests. It builds
+    # only the GUI targets and runs `ctest -L gui`: the Catch2 model and test-IPC tests, the Qt Quick tests, the
+    # PictureHost test (xvfb + lavapipe), the --self-test, and the pytest lane of app/tests/scripts (screenshot harness,
+    # IPC client and the IPC server of the real application). The same tests also run inside build-linux-x64's full
+    # release test preset; this job reports the GUI result on its own and does not wait for that build. Same preset and
+    # triplet as build-linux-x64, so the vcpkg, third_party and ccache caches are shared. Linux-only, so it skips under
+    # the owner's OVT_HOSTED_RUNNERS=off switch.
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -276,6 +526,49 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        with:
+          preset: linux-x64-release
+          triplet: x64-linux-ovt
+          qt: "true"
+
+      # OVT_ENABLE_TEST_IPC is OFF in every preset (the release bundles never contain the test IPC); this job turns it on.
+      - name: Configure
+        run: cmake --preset linux-x64-release -DOVT_ENABLE_TEST_IPC=ON
+
+      - name: Build the GUI targets
+        run: >-
+          cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
+          ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
+          ovt_tests_app_display_density
+
+      # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
+      - name: GUI tests (ctest -L gui)
+        run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
+
+      - name: Upload JUnit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: junit-gui
+          path: build/linux-x64-release/junit-gui.xml
+          if-no-files-found: warn
+
+  asan-ubsan:
+    # chapter 13 §13.7.1 (WI-0.031): Clang 16 and the Linux sanitizer runtimes, so Linux-only; skipped when the
+    # owner has switched hosted runners off. asan-ubsan-macos below covers the gap on the Mini meanwhile.
+    # On a pull request it waits for build-linux-x64 and runs only when that passed, so a broken build does not hold
+    # a second hosted runner; on main and manual runs it runs whatever build-linux-x64's result.
+    needs: build-linux-x64
+    if: >-
+      !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
+      (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150 # all cold (2026-12-25): setup ~31 + third_party ~23 + build up to 90 + test ~20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-asan-ubsan
           triplet: x64-linux-ovt
@@ -289,8 +582,57 @@ jobs:
 
       # configure + build with OVT_BUILD_GUI=OFF, then `ctest --preset sanitizers` (fast|golden under ASan+UBSan;
       # the deliberate canary test is excluded by the preset).
-      - name: Configure, build, test (sanitizers)
-        run: cmake --workflow --preset ci-linux-asan-ubsan
+      # The three steps below are what `cmake --workflow --preset ci-linux-asan-ubsan` runs (same presets), split so
+      # that a log shows which phase is slow and each phase has its own cap. 2026-11-17: with the ccache entry evicted
+      # (0 % hits, 3278 compiles) the single step took the whole 60 minutes and was cancelled with 124 of 1540 tests
+      # left, so the job cap below is 90 and the ccache is saved by a main run even when the job is cancelled.
+      - name: Configure (sanitizers)
+        run: cmake --preset linux-x64-asan-ubsan
+
+      # The third-party ExternalProjects first, then their prefix is saved at once, as fuzz-smoke does. setup-ovt's
+      # cache step saves only after a green job, and a cold asan-ubsan job hits its limit before the end, so after a pin
+      # change (#1515, 2026-12-25) the tp-…-asan-ubsan-<hash> entry was never saved and every PR rebuilt it (#1557).
+      # The full build below then finds these targets up to date; nothing is built twice or left out.
+      - name: Build third_party (sanitizers)
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          mapfile -t eps < <(ninja -C build/linux-x64-asan-ubsan -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-asan-ubsan"; exit 1; }
+          cmake --build --preset linux-x64-asan-ubsan --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-asan-ubsan
+          key: ${{ steps.setup.outputs.tp-key }}
+
+      - name: Build (sanitizers)
+        timeout-minutes: 90 # 70 cut cold-ccache builds 5-35 steps short of the end (#1364, #1478, #1557, #1570; 2026-12-25)
+        run: cmake --build --preset linux-x64-asan-ubsan
+
+      - name: Test (sanitizers)
+        timeout-minutes: 30
+        run: ctest --preset sanitizers
+
+      - name: Slowest tests
+        if: always()
+        shell: bash
+        run: |
+          # Shows a test that hangs or crawls (2026-11-17: ovt_plugin_ffmpeg_hevc_tests was still running at the cap).
+          if [ -f build/sanitizers/junit.xml ]; then
+            python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = [(float(c.get("time", 0)), c.get("name", "?")) for c in ET.parse("build/sanitizers/junit.xml").iter("testcase")]
+          for t, n in sorted(cases, reverse=True)[:15]:
+              print(f"{t:8.1f} s  {n}")
+          PY
+          fi
 
       - name: Upload JUnit
         if: always()
@@ -299,6 +641,16 @@ jobs:
           name: junit-asan-ubsan
           path: build/sanitizers/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
   asan-ubsan-macos:
     # The sanitizer gate while hosted Linux runners are off: the nightly macos-asan workflow preset (ASan+UBSan on
@@ -333,6 +685,16 @@ jobs:
           path: build/sanitizers-macos/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan-macos
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
   coverage:
     # Clang source-based coverage (OVT_COVERAGE, chapter 13 §13.2.2) of the unit tests, gated by
     # tools/coverage_gate.py (chapter 04 NFR-028); steps in .github/actions/coverage, shared with nightly.yml.
@@ -350,3 +712,371 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/coverage
+
+  # Android APKs and AAB (chapter 13 §13.7.1 row android-build, WI-0.034): both ABIs through the Qt Gradle plugin of
+  # android/app/build.gradle.kts (WI-0.050). GitHub's ubuntu-22.04 image carries the Android SDK, JDK 17, CMake and
+  # ninja; tools/bootstrap_android.sh adds the pinned SDK packages and writes android/local.properties.
+  android-build:
+    needs: changes # skipped on pull requests that change no file Android builds from (the changes job)
+    if: vars.OVT_HOSTED_RUNNERS != 'off' && needs.changes.outputs.android == 'true' # the owner's switch; see the header
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150 # cold caches: vcpkg and third_party for two ABIs plus the Qt kits
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The x86_64 prefix is the preset cache of setup-ovt; the arm64-v8a one has its own step below. The vcpkg cache
+      # key names one triplet but the archive directory holds both.
+      - uses: ./.github/actions/setup-ovt
+        id: setup
+        with:
+          preset: android-x86_64
+          triplet: android-ovt
+
+      # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
+      # third_party/ffmpeg/** is hashed for the Android prefixes only (WI-0.057: the 16 KB link flag lives in
+      # configure_flags.cmake), as setup-ovt does for the android-* presets; the desktop keys leave it out.
+      - name: third_party install prefix cache (arm64-v8a)
+        if: steps.setup.outputs.save-tp == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/android-arm64-v8a
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+
+      - name: third_party install prefix cache (arm64-v8a) (restore only)
+        if: steps.setup.outputs.save-tp != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/android-arm64-v8a
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+
+      - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android kits
+        run: |
+          # android_arm64_v8a, android_x86_64 and the host kit gcc_64 (QT_HOST_PATH); last stdout line QT_ROOT_DIR=...
+          out="$(python -I tools/install_qt.py --target android --dest "${RUNNER_TEMP}/Qt")"
+          printf '%s\n' "$out"
+          root="$(printf '%s\n' "$out" | sed -n 's/^QT_ROOT_DIR=//p' | tail -n 1)"
+          if [ -z "$root" ] || [ ! -d "$root/android_x86_64" ]; then
+            echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"
+            exit 1
+          fi
+          echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
+
+      - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: SDK packages and local.properties
+        run: |
+          # JDK 17 (§13.1); the image's default java is older. bootstrap_android.sh finds QT_ROOT_DIR in the environment.
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          tools/bootstrap_android.sh
+          cat android/local.properties
+
+      # One native build (QtBuildTask) serves every variant. bundlePlayRelease runs on every build rather than on tags
+      # only, so that WI-0.050 acceptance test 3 (an unsigned AAB) is checked on each pull request.
+      # WI-0.053: the JVM tests of PluginStore run here (testFossDebugUnitTest) and the instrumented test sources must
+      # compile (compileFossDebugAndroidTestKotlin); the emulator run of the latter is a recorded manual step.
+      - name: Gradle build
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace :app:assembleFossDebug :app:assembleFossRelease :app:bundlePlayRelease :app:testFossDebugUnitTest :app:compileFossDebugAndroidTestKotlin
+
+      # WI-0.053b: the test-only sibling package (stub plugin, same key and generated other key) must build.
+      - name: Gradle build (codec pack stub package)
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 -Povt.codecPackStub=true :codecpackstub:assembleDebug :codecpackstub:assembleOtherkey
+
+      - name: Check outputs
+        run: |
+          # WI-0.050 acceptance tests 1 and 3, WI-0.034 acceptance test 1: one APK per ABI, each <= 120 MB, and the AAB.
+          out=android/app/build/outputs
+          status=0
+          for variant in debug release; do
+            for abi in arm64-v8a x86_64; do
+              apk="$(find "$out/apk/foss/$variant" -name "*-$abi-*.apk" | head -n 1)"
+              if [ -z "$apk" ]; then
+                echo "::error::no foss $variant APK for $abi"; status=1; continue
+              fi
+              size="$(stat -c %s "$apk")"
+              echo "$apk: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+              if [ "$size" -gt 125829120 ]; then echo "::error::$apk is larger than 120 MB"; status=1; fi
+            done
+          done
+          aab="$(find "$out/bundle/playRelease" -name '*.aab' | head -n 1)"
+          if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
+      # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
+      # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
+      # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries the APK packages are
+      # --require'd so the check cannot pass by losing them (libswscale is built but not packaged: nothing in the app
+      # links it, and androiddeployqt packages only NEEDED libraries). Allow-list: only file names of the Qt 6.8.3 kit, which no open-source 6.8
+      # kit builds for 16 KB: its libraries (libQt6*), its Qt plugins (libplugins_*) and its QML plugins, which
+      # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
+      # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
+      # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
+      # #1398: no APK may package Qt's test libraries (QtTest, QtQuickTest and the QtTest QML plugin); the app never
+      # uses them, and only the scan of app/tests/qml pulled them in (app/CMakeLists.txt, after qt_finalize_executable).
+      - name: 16 KB alignment of the APK native libraries (and no Qt test libraries)
+        run: |
+          status=0
+          apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
+          if [ -z "$apks" ]; then echo "::error::no foss APK to check"; exit 1; fi
+          zipalign="$ANDROID_SDK_ROOT/build-tools/$(sed -n 's/^buildTools *= *"\(.*\)"/\1/p' android/gradle/libs.versions.toml)/zipalign"
+          for apk in $apks; do
+            python -I tools/android/check_apk_alignment.py "$apk" \
+              --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
+              --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
+              --require 'libswresample*.so' \
+              --forbid 'libQt6Test_*' --forbid 'libQt6QuickTest_*' --forbid 'libqml_QtTest_*' \
+              > "${RUNNER_TEMP}/align.txt" || status=1
+            cat "${RUNNER_TEMP}/align.txt"
+            grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
+            if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
+              tail -n 20 "${RUNNER_TEMP}/zipalign.txt"
+              echo "::error::$apk fails zipalign -c -P 16 4"; status=1
+            fi
+          done
+          exit "$status"
+
+      # Build artefacts only while the repository is private (see build-linux-x64): public artefacts are binary
+      # distribution without THIRD_PARTY_NOTICES.
+      - name: Upload APKs
+        if: github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ovt-studio-android
+          path: |
+            android/app/build/outputs/apk/foss/**/*.apk
+            android/app/build/outputs/bundle/playRelease/*.aab
+
+      # Licence gate for the Gradle dependencies (chapter 15 §15.4.2, WI-0.034 follow-up): the jk1 report of the two
+      # release runtime classpaths (android/app/build.gradle.kts, licenseReport) goes through license_gate.py --gradle.
+      # Read-only: the report stays in the workspace and the job summary; nothing is uploaded.
+      - name: Gradle licence report
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace :app:generateLicenseReport
+
+      - name: Licence gate (Gradle dependencies)
+        run: |
+          # setup-ovt put a Python >= 3.11 on PATH (tomllib).
+          status=0
+          python -I tools/license_gate.py --policy tools/license_policy.toml \
+            --gradle android/app/build/reports/dependency-license/index.json --require-all \
+            --report "${RUNNER_TEMP}/gradle_license_gate_report.json" || status=$?
+          python -I - "${RUNNER_TEMP}/gradle_license_gate_report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY' || true
+          import json, sys
+          rep = json.load(open(sys.argv[1]))
+          print(f"### Gradle licence gate: {rep['status']}")
+          for row in rep["inventory"]:
+              print(f"- {row['component']} {row['version']}: {row['license']}")
+          for f in rep["findings"]:
+              print(f"- **{f['code']}** {f['where']} {f.get('license') or f['message']}")
+          PY
+          exit "$status"
+
+  # Emulator smoke test (§13.7.1 row android-emulator-smoke, WI-0.035): builds the x86_64 debug APK and the Android CLI,
+  # installs the APK on an API 36 google_apis x86_64 emulator, asserts the main window through uiautomator, runs the
+  # CLI and checks logcat; tools/android/smoke.sh does the checks. Read-only: no secrets, no APK upload (the
+  # repository is public); only logcat, the window dump and a screenshot are kept as artefacts. The job builds for
+  # itself instead of taking android-build's APK: a hand-off through the Actions cache did not survive the queue
+  # time (the repository cache is over its limit and evicts within hours), and an artefact would publish the APK.
+  android-emulator-smoke:
+    needs: changes # same gate as android-build
+    if: vars.OVT_HOSTED_RUNNERS != 'off' && needs.changes.outputs.android == 'true' # the owner's switch; see the header
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120 # cold caches; WI-0.035 acceptance test 1 (<= 20 min) is the emulator part on warm caches
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The x86_64 prefix is the preset cache of setup-ovt. Only x86_64 is built here (-Povt.abis=x86_64), so there is
+      # no arm64-v8a prefix step as in android-build.
+      - uses: ./.github/actions/setup-ovt
+        id: setup
+        with:
+          preset: android-x86_64
+          triplet: android-ovt
+
+      - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android kits
+        run: |
+          # android_arm64_v8a, android_x86_64 and the host kit gcc_64 (QT_HOST_PATH); last stdout line QT_ROOT_DIR=...
+          out="$(python -I tools/install_qt.py --target android --dest "${RUNNER_TEMP}/Qt")"
+          printf '%s\n' "$out"
+          root="$(printf '%s\n' "$out" | sed -n 's/^QT_ROOT_DIR=//p' | tail -n 1)"
+          if [ -z "$root" ] || [ ! -d "$root/android_x86_64" ]; then
+            echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"
+            exit 1
+          fi
+          echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
+
+      - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: SDK packages and local.properties
+        run: |
+          # JDK 17 (§13.1); the image's default java is older. bootstrap_android.sh finds QT_ROOT_DIR in the environment.
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          tools/bootstrap_android.sh
+          cat android/local.properties
+
+      # x86_64 only (the emulator's ABI): the Qt Gradle plugin builds just the listed ABIs.
+      - name: Gradle build (x86_64 debug APK)
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+
+      # The CLI of §13.4.5 item 8 (the Gradle build has OVT_BUILD_CLI=OFF) and the NDK's libc++_shared.so it needs.
+      - name: CLI (x86_64)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          ndk="$(sed -n 's/^ndk.dir=//p' android/local.properties)"
+          export ANDROID_NDK_ROOT="$ndk" QT_HOST_KIT=gcc_64
+          cmake --preset android-x86_64-release -DOVT_BUILD_GUI=OFF -DOVT_BUILD_TESTS=OFF \
+            -DOVT_THIRD_PARTY_PREFIX="$PWD/build/third_party/android-x86_64"
+          cmake --build --preset android-x86_64-release --target ovt_cli
+          mkdir -p build/smoke-inputs
+          cp build/android-x86_64-release/cli/ovt build/smoke-inputs/ovt
+          # ovt links libovt_core.so and the FFmpeg libraries dynamically; they and libc++_shared.so go next to it.
+          mkdir -p build/smoke-inputs/lib
+          find build/android-x86_64-release build/third_party/android-x86_64 \( -name libovt_core.so -o -name 'lib*_ovt.so' \) \
+            -exec cp -n {} build/smoke-inputs/lib/ \;
+          cp "$ndk"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so build/smoke-inputs/lib/
+          ls -l build/smoke-inputs/lib
+          # Report libraries that are needed but neither shipped here nor part of the Android system.
+          readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for f in build/smoke-inputs/ovt build/smoke-inputs/lib/*.so; do "$readelf" -d "$f" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'; done |
+            sort -u | grep -vxE 'lib(c|m|dl|log|android|z|EGL|GLESv2|GLESv3|vulkan|OpenSLES|mediandk|nativewindow|jnigraphics)\.so' |
+            while read -r n; do [ -e "build/smoke-inputs/lib/$n" ] || echo "::warning::needed but not shipped to the emulator: $n"; done
+          apk="$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)"
+          cp "$apk" build/smoke-inputs/ovt-studio-x86_64.apk
+          # The instrumentation tests of tools/android/instrumented_classes.txt (issue #1464).
+          test_apk="$(find android/app/build/outputs/apk/androidTest -name '*.apk' | head -n 1)"
+          [ -n "$test_apk" ] || { echo "::error::no androidTest APK was built"; exit 1; }
+          cp "$test_apk" build/smoke-inputs/ovt-studio-test-x86_64.apk
+
+      - name: Sample MP4
+        run: |
+          # The CC0 test pattern of recipe 29 needs the oracle encoders (tests/corpora/synthetic); the smoke test only
+          # needs a small baseline H.264 MP4 of the same shape.
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=30 -frames:v 30 \
+            -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart build/smoke-inputs/mini.mp4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chown "$USER" /dev/kvm || true
+
+      - name: Smoke test on the emulator
+        uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
+        env:
+          OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
+          OVT_SMOKE_COLD_STARTS: ${{ inputs.smoke_cold_starts || '30' }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
+          # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
+          # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
+          script: |
+            tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/relaunch_race.sh --out build/smoke-out
+
+      # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
+      - name: Upload logcat and screenshot
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-emulator-smoke
+          path: |
+            build/smoke-out/logcat.txt
+            build/smoke-out/excerpt.txt
+            build/smoke-out/tombstone.txt
+            build/smoke-out/threads.txt
+            build/smoke-out/stall-logcat.txt
+            build/smoke-out/crash-logcat.txt
+            build/smoke-out/window.xml
+            build/smoke-out/screenshot.png
+            build/smoke-out/instrumentation.txt
+            build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/race-*.logcat.txt
+            build/smoke-out/race-*.windows.txt
+            build/smoke-out/race-*.png
+          if-no-files-found: warn

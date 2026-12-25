@@ -15,7 +15,6 @@ the licence gate fails when this file is stale.
 | aom_av1_1_b8_00_quantizer_30 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_00_quantizer_63 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_01_size_16x16 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1_1_b8_01_size_16x16_annexb | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_01_size_16x18 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_01_size_16x32 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_01_size_16x34 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
@@ -121,24 +120,16 @@ the licence gate fails when this file is stale.
 | aom_av1_1_b8_04_cdfupdate | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_05_mv | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_06_mfmv | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1_1_b8_16_intra_only | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_16_intra_only_intrabc_extreme_dv | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_22_svc_L1T2 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_22_svc_L2T1 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_22_svc_L2T2 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | aom_av1_1_b8_23_film_grain_50 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1c_vs_00 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1c_vs_01 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1c_vs_02 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
-| aom_av1c_vs_03 | aom | AOM test data: BSD-2-Clause + AOM Patent License 1.0 (same as libaom) | BSD-2-Clause-Patent | yes |
 | apple_bipbop_adv_avc | apple | Apple HLS sample content, for testing; not redistributable | LicenseRef-Apple-HLS-Examples | no |
 | apple_bipbop_adv_hevc | apple | Apple HLS sample content, for testing; not redistributable | LicenseRef-Apple-HLS-Examples | no |
 | bento4_audio_aac_001 | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
 | bento4_audio_aac_002 | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
 | bento4_audio_aac_003 | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
-| bento4_cenc_subsample | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
-| bento4_frag_cenc | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
-| bento4_playready | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
 | bento4_video_h264_001 | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
 | bento4_video_h264_002 | bento4 | Bento4 test media, freely downloadable; treated as non-redistributable | LicenseRef-Bento4-Test-Media | no |
 | cta_cmaf_video_cmfv | cta | CTA WAVE test content for conformance; free use; not redistributable | LicenseRef-CTA-WAVE-Test-Content | no |
@@ -156,9 +147,8 @@ the licence gate fails when this file is stale.
 | fixture_synthetic_8k_mv | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | gpac_chroma_pulse | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
 | gpac_dolby_vision_cenc | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
-| gpac_eac3_atmos | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
 | gpac_enc_cenc | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
-| hdr_dovi_p5 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
+| hdr_dovi_p5 | hdr | CC BY 4.0; credit: "SolLevante" by Netflix, modified by Dolby Laboratories, CC BY 4.0 | CC-BY-4.0 | yes |
 | hdr_hdr10plus_dv81 | hdr | dovi_tool test assets: MIT repository; treated as not redistributable (third-party picture data) | LicenseRef-DoviTool-Assets | no |
 | hdr_hlg_bt2020 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
 | hdr_lg_chess_hdr10 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
@@ -404,15 +394,15 @@ the licence gate fails when this file is stale.
 | jctvc_Bitdepth_A_RExt_Sony_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_CAINIT_A_SHARP_4 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_CONFWIN_A_Sony_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
-| jctvc_DBLK_A_SONY_4 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
+| jctvc_DBLK_A_SONY_3 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_DSLICE_A_HHI_5 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_ENTP_A_QUALCOMM_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_EXT_A_ericsson_4 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_FILLER_A_Sony_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_GENERAL_444_8bit_RExt_Sony_2 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_HRD_A_Fujitsu_3 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
-| jctvc_INITQP_B_Sony_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
-| jctvc_LTRPSPS_A_FJ_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
+| jctvc_INITQP_B_Main10_Sony_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
+| jctvc_LTRPSPS_A_Qualcomm_1 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_MAXBINS_A_TI_5 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_MERGE_B_TI_3 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jctvc_MVCLIP_A_qualcomm_3 | jctvc | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
@@ -457,7 +447,6 @@ the licence gate fails when this file is stale.
 | jvt_CAPM3_Sony_D | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_CAQP1_Sony_B | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_CI1_FT_B | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
-| jvt_CVFC1_SVA_C | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_CVFC1_Sony_C | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_CVFI1_Sony_D | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_CVPA1_TOSHIBA_B | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
@@ -484,7 +473,6 @@ the licence gate fails when this file is stale.
 | jvt_aud_mw_e | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_cvmp_mot_frm_L31_B | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | jvt_sp1_bt_a | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
-| jvt_src19td_IBP_264 | jvt | ITU-T conformance bitstream; free to download; redistribution not permitted — do not mirror | LicenseRef-ITU-Conformance | no |
 | misc_iphone_hevc_mov | misc | OVT-owned capture, CC0 | CC0-1.0 | yes |
 | misc_pixel_motion_photo | misc | OVT-owned capture, CC0 | CC0-1.0 | yes |
 | mkv_test1 | mkv | Matroska test files, public test material without a licence file; treated as not redistributable | LicenseRef-Matroska-Test-Files | no |
@@ -723,6 +711,7 @@ the licence gate fails when this file is stale.
 | mpegff_vvc_substitute_subpictures_track | mpegff | BSD-3-Clause-Clear repository; MPEG conformance media, not redistributable outside the repo | LicenseRef-MPEG-Conformance | no |
 | netflix_src01_hrc00_576x324 | netflix | BSD-2-Clause-Patent (vmaf repository) | BSD-2-Clause-Patent | yes |
 | netflix_src01_hrc01_576x324 | netflix | BSD-2-Clause-Patent (vmaf repository) | BSD-2-Clause-Patent | yes |
+| syn_3gp_asset | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_align_drop7 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_av1_10min_1080p | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_av1_444_422_profile2 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -791,6 +780,7 @@ the licence gate fails when this file is stale.
 | syn_h265_bpyramid | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h265_crop_1080_in_1088 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h265_gop60_1080p | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_h265_gop60_1080p_nowpp | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h265_hdr10plus | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h265_hrd_cbr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h265_hrd_vbr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -826,16 +816,160 @@ the licence gate fails when this file is stale.
 | syn_metrics_ladder_ref | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_metrics_pq_1080p_pair | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_metrics_scale_range_pair | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
-| syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; same terms as hdr_dovi_p5 | LicenseRef-hdr-dovi-p5-terms | no |
+| syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; CC BY 4.0, "SolLevante" by Netflix, modified by Dolby Laboratories | CC-BY-4.0 | yes |
 | syn_mkv_h264 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mkv_hdr10 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mkv_hdr10_sei_only | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mov_text_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_av1c_no_sequence_header | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_av1c_padding_obu | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_avc3_ps_in_avcc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_avcc_no_sps | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cbcs_per_sample_iv | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_clear_nal_header | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_iv_size_inferred | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_iv_size_unknown | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_pssh_data_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_pssh_unknown_system | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_senc_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_subsamples_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_tenc_iv_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_unprotected | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_clap_zero_den | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmf2_avc3 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmf2_cslg | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmf2_elst_media_time | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_no_btrt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_no_colr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_no_mvex | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_no_tfdt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_sdtp | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_stco_entries | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_tfhd_no_base_is_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_two_tracks | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmff_emsg_after_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfl_two_moofs | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfs_no_styp | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_co64_near_max | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_colr_nclc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cslg_negative_shift | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cslg_version_2 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_ctts_late_start | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_ctts_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_ctts_v0_negative | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_dash_no_mvex | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_dup_stts | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_dvcc_profile_8 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_elst_exceeds_media | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_elst_in_moov | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_elst_rate_2 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_elst_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_elst_starts_beyond_media | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_encv_no_sinf | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_elst_media_time | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_late_start_no_elst | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_samples_overlap | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_two_edits | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_zero_duration | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_fragments_without_moov | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_free_between_moof_mdat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_fullbox_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdlr_unknown_handler | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_av1c_depth | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_avcc_profile | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_clli_vs_sei | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_colr_vs_av1 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_dovi_compat_sdr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_dovi_no_rpu | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_dvh1_compat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_mdcv_vs_sei | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_no_colr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_pq_no_static | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_rpu_no_dovi | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_transfer_unspecified | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_iinf_count | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_iloc_beyond_eof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_iloc_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_imir_before_irot | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_ipma_index | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_no_colr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_no_ispe | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_no_pixi | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_heif_pitm_unknown | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hls_cmfc_avc3 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hls_no_tfdt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hvc1_no_ps | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hvcc_incomplete_array | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_largesize_at_eof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_lmsg_not_last | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_m4v_no_ilst | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mdat_unreferenced_tail | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mdhd_timescale_zero | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mfhd_seq_repeats | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mfro_wrong_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mif1_no_meta | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_missing_stsd | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_mp42_mp4v_no_esds | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_msix_moof_not_in_sidx | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_msix_without_sidx | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_no_ftyp | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_no_tfdt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_pasp_trailing | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_pasp_truncated | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_piff_and_cenc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_piff_tenc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_pre_defined_zero | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_qt_meta | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_saio_not_senc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sample_outside_mdat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_samples_overlap | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sbgp_too_many_samples | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sbgp_without_sgpd | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sdtp_i_not_sync | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sdtp_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sgpd_v0_unknown | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sidx_other_timescale | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sidx_sap_not_sync | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sidx_wrong_duration | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sidx_wrong_ept | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_sidx_wrong_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_size7_in_moov | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stco_and_co64 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_stco_beyond_eof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stco_two_chunks | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stsc_bad_description | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_stsc_descending | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stsd_count_two | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stsh_present | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stss_every_sample | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stss_out_of_range | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stsz_count_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stsz_zero_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stts_count_overflow | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stts_zero_delta | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_styp_brands_differ | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_stz2_bad_field_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tenc_zero_kid | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tfdt_gap | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tfdt_without_iso5 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tfhd_base_and_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tfra_wrong_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tiny_file | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_flags_reserved | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_mdhd_duration | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_not_in_movie | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_padded | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_scaled_matrix | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_size_scaled | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_traf_implicit_bases | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_traf_no_tfhd | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_trun_both_flags | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_trun_empty | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_trun_no_data_offset | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_trun_no_defaults | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_trun_past_mdat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_unknown_box | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_vpcc_init_data | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_cbcs_keyrot | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_cenc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_cenc_widevine | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -846,6 +980,8 @@ the licence gate fails when this file is stale.
 | syn_mp4_frag_cmaf | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_nero_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_piff | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_sv3d_equi | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mxf_op1a_xdcam | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_pat_hlg_patches | syn | OVT-owned generated test pattern (tools/gen_hdr_patterns.py), CC0 per chapter 14 section 14.3.2 | CC0-1.0 | yes |
 | syn_pat_p3_saturation | syn | OVT-owned generated test pattern (tools/gen_hdr_patterns.py), CC0 per chapter 14 section 14.3.2 | CC0-1.0 | yes |
 | syn_pat_pq_patches_1000 | syn | OVT-owned generated test pattern (tools/gen_hdr_patterns.py), CC0 per chapter 14 section 14.3.2 | CC0-1.0 | yes |

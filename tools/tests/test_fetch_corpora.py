@@ -318,6 +318,81 @@ def test_post_step_without_ffmpeg_marks_entry_unavailable(
     assert not (tmp_path / "cache" / "trim" / ".ok").exists()
 
 
+def test_verify_only_with_post_tools_missing_reports_unavailable(
+    files: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CI fetches, then verifies with --verify-only: an entry the fetch could not build here stays unavailable."""
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with serve(files) as base:
+        e = entry("dv", files, "plain.bin", post={"mp4box_dv_remux": {"dv_profile": "8.1"}})
+        manifest = write_manifest(tmp_path / "m.json", [e], base)
+        assert run(manifest, tmp_path / "cache") == 0
+        assert run(manifest, tmp_path / "cache", "--verify-only") == 0
+        plain = write_manifest(tmp_path / "p.json", [entry("plain", files, "plain.bin")], base)
+        assert run(plain, tmp_path / "cache", "--verify-only") == 2  # no post step: a missing cache is still an error
+
+
+def fake_tool(bin_dir: Path, name: str, out_flag: str, log: Path) -> None:
+    """A stand-in for ffmpeg / MP4Box / hdr10plus_tool: logs its arguments and writes the argument after out_flag
+    (the last argument when out_flag is empty)."""
+    bin_dir.mkdir(exist_ok=True)
+    script = bin_dir / name
+    script.write_text(
+        f"#!{sys.executable}\nimport sys\nargs = sys.argv[1:]\n"
+        f"open({str(log)!r}, 'a').write({name!r} + ' ' + ' '.join(args) + '\\n')\n"
+        f"out = args[args.index({out_flag!r}) + 1] if {out_flag!r} else args[-1]\n"
+        "open(out, 'wb').write(b'out')\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shebang scripts")
+def test_dv_remux_post_step(files: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir, log = tmp_path / "bin", tmp_path / "tools.log"
+    post = {
+        "mp4box_dv_remux": {"dv_profile": "8.1", "hdr10plus_inject": "tests/corpora/synthetic/hdr10plus_metadata.json"}
+    }
+    monkeypatch.setenv("PATH", str(bin_dir))
+    fake_tool(bin_dir, "ffmpeg", "", log)
+    fake_tool(bin_dir, "MP4Box", "-new", log)
+    with serve(files) as base:
+        manifest = write_manifest(tmp_path / "m.json", [entry("dv", files, "plain.bin", post=post)], base)
+        assert run(manifest, tmp_path / "cache") == 0  # hdr10plus_tool missing: the entry is unavailable
+        assert not (tmp_path / "cache" / "dv" / ".ok").exists()
+        fake_tool(bin_dir, "hdr10plus_tool", "-o", log)
+        assert run(manifest, tmp_path / "cache") == 0
+    record = json.loads((tmp_path / "cache" / "dv" / ".ok").read_text(encoding="utf-8"))
+    assert record["primary"] == "dv.mp4"
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert [c.split()[0] for c in calls] == ["ffmpeg", "hdr10plus_tool", "MP4Box"]
+    assert "hevc_mp4toannexb" in calls[0]
+    assert "hdr10plus_metadata.json" in calls[1]
+    assert "injected.hevc:dv-profile=8.1" in calls[2]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shebang scripts")
+def test_post_step_added_later_invalidates_the_cached_entry(
+    files: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache filled before the entry had a post step holds the download as primary: it is fetched again."""
+    with serve(files) as base:
+        plain = entry("dv", files, "plain.bin")
+        assert run(write_manifest(tmp_path / "m1.json", [plain], base), tmp_path / "cache") == 0
+        assert json.loads((tmp_path / "cache" / "dv" / ".ok").read_text(encoding="utf-8"))["primary"] == "plain.bin"
+        bin_dir, log = tmp_path / "bin", tmp_path / "tools.log"
+        monkeypatch.setenv("PATH", str(bin_dir))
+        fake_tool(bin_dir, "ffmpeg", "", log)
+        fake_tool(bin_dir, "MP4Box", "-new", log)
+        later = entry("dv", files, "plain.bin", post={"mp4box_dv_remux": {"dv_profile": "8.1"}})
+        manifest = write_manifest(tmp_path / "m2.json", [later], base)
+        assert run(manifest, tmp_path / "cache") == 0
+        assert json.loads((tmp_path / "cache" / "dv" / ".ok").read_text(encoding="utf-8"))["primary"] == "dv.mp4"
+        calls = len(log.read_text(encoding="utf-8").splitlines())
+        assert run(manifest, tmp_path / "cache") == 0  # now cached: no tool runs again
+        assert len(log.read_text(encoding="utf-8").splitlines()) == calls
+
+
 def test_cache_dir_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("OVT_CORPORA_DIR", str(tmp_path / "env"))
     assert fetch_corpora.cache_dir_for("x") == Path("x")
@@ -367,3 +442,116 @@ def test_serve_corpus_cli_prints_url(files: Path) -> None:
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+class _Headers(dict):
+    def get(self, key, default=None):  # type: ignore[override]
+        return super().get(key, default)
+
+
+def test_retry_delay_backs_off_on_transient_failures() -> None:
+    """HTTP 429/5xx and cut-off downloads back off 5, 10, 20, 40, 60 s; other failures keep the short delay."""
+    transient = fetch_corpora.TransientNetworkError("x: HTTP 503")
+    assert [fetch_corpora.retry_delay(a, transient) for a in range(1, 7)] == [
+        5.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        60.0,
+    ]
+    slow_server = fetch_corpora.TransientNetworkError("x: HTTP 429", retry_after=30.0)
+    assert fetch_corpora.retry_delay(1, slow_server) == 30.0
+    assert fetch_corpora.retry_delay(1, fetch_corpora.TransientNetworkError("x", retry_after=3600.0)) == 60.0
+    assert fetch_corpora.retry_delay(1, fetch_corpora.NetworkError("x: HTTP 404")) == 0.5
+    assert fetch_corpora.retry_delay(1, fetch_corpora.HashMismatch("x")) == 0.5
+
+
+def test_parse_retry_after() -> None:
+    assert fetch_corpora.parse_retry_after(_Headers({"Retry-After": " 12 "})) == 12.0
+    assert fetch_corpora.parse_retry_after(_Headers({"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"})) is None
+    assert fetch_corpora.parse_retry_after(_Headers()) is None
+    assert fetch_corpora.parse_retry_after(None) is None
+
+
+@pytest.mark.parametrize(
+    "code,transient",
+    [(503, True), (502, True), (429, True), (404, False), (403, False)],
+)
+def test_http_status_classification(
+    code: int, transient: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(request, timeout=None):  # noqa: ANN001, ARG001
+        raise urllib.error.HTTPError(request.full_url, code, "status", _Headers({"Retry-After": "7"}), None)
+
+    monkeypatch.setattr(fetch_corpora.urllib.request, "urlopen", refuse)
+    with pytest.raises(fetch_corpora.NetworkError) as info:
+        fetch_corpora.download("https://example.invalid/a.zip", tmp_path / "a.part")
+    err = info.value
+    assert isinstance(err, fetch_corpora.TransientNetworkError) is transient
+    assert err.code == fetch_corpora.EXIT_NETWORK
+    if isinstance(err, fetch_corpora.TransientNetworkError):
+        assert err.retry_after == 7.0
+
+
+def test_transient_503_is_retried_until_the_download_succeeds(
+    files: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Given a server that answers 503 twice, When fetching with --retries 3, Then the third attempt succeeds."""
+    real_download = fetch_corpora.download
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    def flaky(url: str, dest: Path, max_bytes: int | None = None) -> str:
+        calls.append(url)
+        if len(calls) <= 2:
+            raise fetch_corpora.TransientNetworkError(f"{url}: HTTP 503")
+        return real_download(url, dest, max_bytes)
+
+    monkeypatch.setattr(fetch_corpora, "download", flaky)
+    monkeypatch.setattr(fetch_corpora.time, "sleep", sleeps.append)
+    with serve(files) as base:
+        manifest = write_manifest(tmp_path / "m.json", [entry("r", files, "plain.bin")], base)
+        cache = tmp_path / "cache"
+        assert (
+            fetch_corpora.main(
+                [
+                    "--manifest",
+                    str(manifest),
+                    "--cache-dir",
+                    str(cache),
+                    "--retries",
+                    "3",
+                ]
+            )
+            == 0
+        )
+    assert len(calls) == 3
+    assert sleeps == [5.0, 10.0]
+    assert (cache / "r" / ".ok").is_file()
+
+
+def test_transient_failures_past_the_retry_budget_exit_3(
+    files: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(url: str, dest: Path, max_bytes: int | None = None) -> str:  # noqa: ARG001
+        raise fetch_corpora.TransientNetworkError(f"{url}: HTTP 503")
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(fetch_corpora, "download", down)
+    monkeypatch.setattr(fetch_corpora.time, "sleep", sleeps.append)
+    with serve(files) as base:
+        manifest = write_manifest(tmp_path / "m.json", [entry("d", files, "plain.bin")], base)
+        rc = fetch_corpora.main(
+            [
+                "--manifest",
+                str(manifest),
+                "--cache-dir",
+                str(tmp_path / "c"),
+                "--retries",
+                "4",
+            ]
+        )
+    assert rc == 3
+    assert sleeps == [5.0, 10.0, 20.0]
+    assert not (tmp_path / "c" / "d" / ".ok").exists()

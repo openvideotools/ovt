@@ -1,0 +1,14 @@
+declared   primaries 9 (BT.2020)  transfer 16 (PQ (SMPTE ST 2084))  matrix 9 (BT.2020 non-constant luminance)  range limited  source container
+           MaxCLL 1000  MaxFALL 400  mastering max 1000.0000 cd/m²  min 0.0001 cd/m²  HDR10+ no  Dolby Vision no
+sources    sps_vui colr sei_144 sei_137
+conflicts  Warning VQ-HDR-0002: measured MaxCLL 10000.0 cd/m² exceeds declared 1000 cd/m² by 900.0 %
+           Warning VQ-HDR-0002: measured MaxFALL 2815.9 cd/m² exceeds declared 400 cd/m² by 604.0 %
+
+display_index  max_nits  fall_nits  p99_nits  min_nits  pct_above_1000
+            0   10000.0     2815.9   10000.0       0.3           34.57
+            1   10000.0     2815.9   10000.0       0.3           34.57
+            2   10000.0     2815.9   10000.0       0.3           34.57
+
+sequence   MaxCLL 10000.0 cd/m²  MaxFALL 2815.9 cd/m²  (3 frames)
+
+dynamic    (no HDR10+ or Dolby Vision RPU in the selected frames)

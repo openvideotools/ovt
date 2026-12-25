@@ -106,6 +106,8 @@ class SelectionModel : public QObject {
   Q_PROPERTY(qlonglong bitOffset READ bit_offset NOTIFY changed)
   Q_PROPERTY(int bitLength READ bit_length NOTIFY changed)
   Q_PROPERTY(QString fieldPath READ field_path NOTIFY changed)
+  // The field is a container field (setContainerField): bitOffset/bitLength count from bit 0 of the file.
+  Q_PROPERTY(bool containerField READ is_container_field NOTIFY changed)
   Q_PROPERTY(QPoint probe READ probe NOTIFY changed)
   Q_PROPERTY(QRect selectionRect READ selection_rect NOTIFY changed)
   Q_PROPERTY(QString origin READ origin NOTIFY changed)
@@ -158,6 +160,10 @@ class SelectionModel : public QObject {
   void setSample(int sample_index, const QString& origin);
   void setBytes(ByteSpan bytes, const QString& origin);
   void setField(int unit_index, const QString& path, BitSpan bits, const QString& origin);
+  // A field of a container box (§11.4.1 Container fields): `path` is "moov/trak[1]/tkhd/duration", `file_bits` count
+  // from bit 0 of the file (BoxNode.file_span.offset * 8 + Field.span.bit_offset). unit and sample become -1,
+  // byte_range the bytes the bits touch; an empty path or no bits is a no-op. setField with unit_index < 0 is a no-op.
+  void setContainerField(const QString& path, BitSpan file_bits, const QString& origin);
   void setProbe(QPoint probe, const QString& origin);
   void setRect(QRect rect, const QString& origin);
   void setDisplayOrder(bool display_order, const QString& origin);
@@ -174,6 +180,8 @@ class SelectionModel : public QObject {
   Q_INVOKABLE void selectBytes(qlonglong offset, qlonglong length, const QString& origin);
   Q_INVOKABLE void selectField(int unit_index, const QString& path, qlonglong bit_offset, int bit_length,
                                const QString& origin);
+  Q_INVOKABLE void selectContainerField(const QString& path, qlonglong file_bit_offset, int bit_length,
+                                        const QString& origin);
   Q_INVOKABLE void selectProbe(int x, int y, const QString& origin);
   Q_INVOKABLE void selectRect(const QRect& rect, const QString& origin);
   Q_INVOKABLE void selectDisplayOrder(bool display_order, const QString& origin);
@@ -200,25 +208,19 @@ class SelectionModel : public QObject {
   [[nodiscard]] qlonglong bit_offset() const { return static_cast<qlonglong>(s_.bit_range.bit_offset); }
   [[nodiscard]] int bit_length() const { return static_cast<int>(s_.bit_range.bit_length); }
   [[nodiscard]] QString field_path() const { return s_.field_path; }
+  // §11.4.1 Container fields: the one predicate; panels test it and never re-derive it.
+  [[nodiscard]] bool is_container_field() const {
+    return s_.unit_index < 0 && s_.bit_range.bit_length > 0 && s_.byte_range.length > 0 && !s_.field_path.isEmpty();
+  }
   [[nodiscard]] QPoint probe() const { return s_.probe; }
   [[nodiscard]] QRect selection_rect() const { return s_.selection_rect; }
   [[nodiscard]] QString origin() const { return s_.origin; }
   [[nodiscard]] bool lock_pixel_selection() const { return lock_pixel_; }
   void set_lock_pixel_selection(bool lock);
 
-  // §11.3.5, the normative RBSP→raw mapping: file offset of bit `bit_offset` of a unit (the bit within the byte is
-  // unchanged, bit_offset % 8). Exposed for the Hex panel and the tests.
-  [[nodiscard]] static std::uint64_t raw_offset_of_bit(const SelectionUnit& unit, std::uint64_t bit_offset);
-  // File bytes covered by a field: first byte of its first bit to the byte of its last bit, EPBs inside included.
-  [[nodiscard]] static ByteSpan field_bytes(const SelectionUnit& unit, BitSpan bits);
-
- Q_SIGNALS:
-  // One signal per applied change; `mask` is a bit set of Change values. The new state is already visible.
-  void changed(int mask);
-  void lockChanged();
-
- private:
-  struct State {
+  // The whole selection without its origin: what Android saves across Activity recreation (§11.5.7, WI-A.455,
+  // app/src/platform/android_state.cpp).
+  struct Snapshot {
     QString file_id;
     int track_index = 0;
     FrameId frame;
@@ -233,6 +235,26 @@ class SelectionModel : public QObject {
     QString field_path;
     QPoint probe{-1, -1};
     QRect selection_rect;
+  };
+
+  [[nodiscard]] Snapshot snapshot() const { return static_cast<const Snapshot&>(s_); }
+  // Puts back a saved selection as it was, with no derivation (the index may not be loaded yet, and the saved
+  // state is already consistent), and emits one `changed` for whatever differs.
+  void restore(const Snapshot& snapshot, const QString& origin);
+
+  // §11.3.5, the normative RBSP→raw mapping: file offset of bit `bit_offset` of a unit (the bit within the byte is
+  // unchanged, bit_offset % 8). Exposed for the Hex panel and the tests.
+  [[nodiscard]] static std::uint64_t raw_offset_of_bit(const SelectionUnit& unit, std::uint64_t bit_offset);
+  // File bytes covered by a field: first byte of its first bit to the byte of its last bit, EPBs inside included.
+  [[nodiscard]] static ByteSpan field_bytes(const SelectionUnit& unit, BitSpan bits);
+
+ Q_SIGNALS:
+  // One signal per applied change; `mask` is a bit set of Change values. The new state is already visible.
+  void changed(int mask);
+  void lockChanged();
+
+ private:
+  struct State : Snapshot {
     QString origin;
   };
 

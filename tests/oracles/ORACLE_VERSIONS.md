@@ -51,6 +51,7 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 | mp4encrypt | v1.6.0-641 | as mp4dump | GPL-2.0-or-later | `cat "$OVT_ORACLES_STAMPS/mp4encrypt.version"` | `Bento4 v1.6.0-641` |
 | mp4fragment | v1.6.0-641 | as mp4dump | GPL-2.0-or-later | `cat "$OVT_ORACLES_STAMPS/mp4fragment.version"` | `Bento4 v1.6.0-641` |
 | mp4ff-info | v0.48.0 | `go install github.com/Eyevinn/mp4ff/cmd/mp4ff-info@v0.48.0` (`go.sum` checked) | MIT | `mp4ff-info -version` | `v0.48` |
+| mp4ff_senc | v0.48.0 | [`mp4ff_senc/`](mp4ff_senc/) (OVT) on the mp4ff module, pinned by its `go.sum` | MIT (mp4ff) | `cat "$OVT_ORACLES_STAMPS/mp4ff_senc.version"` | `github.com/Eyevinn/mp4ff v0.48.0` |
 | mp4box.js | 1.5.0 | npm `mp4box@1.5.0`, [`package-lock.json`](package-lock.json) | BSD-3-Clause | `node -p "require(process.env.NODE_PATH + '/mp4box/package.json').version"` | `1.5.0` |
 | node | v20.20.2 | see Base | MIT | `node --version` | `v20.20.2` |
 | mediainfo | 24.01 | Ubuntu 24.04 snapshot | BSD-2-Clause | `mediainfo --Version` | `v24.01` |
@@ -73,6 +74,7 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 | dump_ciede2000 | 24f889aa | as dump_psnrhvs | BSD-2-Clause | `cat "$OVT_ORACLES_STAMPS/dump_ciede2000.version"` | `Daala 24f889aaabe33bc390b993d737d830b8dd367e61` |
 | mpv | v0.39.0 | <https://github.com/mpv-player/mpv> `a0fba7be57f3822d967b04f0f6b6d6341e7516e7` | GPL-2.0-or-later (this build) | `mpv --no-config --version` | `mpv v0.39.0` |
 | libplacebo | v7.349.0 | <https://code.videolan.org/videolan/libplacebo> `1fd3c7bde7b943fe8985c893310b5269a09b46c5` | LGPL-2.1-or-later | `pkg-config --modversion libplacebo` | `7.349.0` |
+| mpv_capture | in-tree | [`mpv_capture.py`](mpv_capture.py) (WI-1.575, §14.4.15), drives the mpv above | LGPL-2.1-or-later (runs GPL mpv as a separate program; oracle-only) | `cat "$OVT_ORACLES_STAMPS/mpv_capture.version"` | `mpv_capture.py (OVT tests/oracles) on mpv v0.39.0` |
 | uvq | c204ecc0 | <https://github.com/google/uvq> `c204ecc04f093e90c941cb126c7ac3d5beca0414` (PyTorch; UVQ 1.5 and 1.0) | Apache-2.0 | `cat "$OVT_ORACLES_STAMPS/uvq.version"` | `google/uvq c204ecc04f093e90c941cb126c7ac3d5beca0414` |
 | torch | 2.8.0+cpu | [`requirements.txt`](requirements.txt) (CPU build, <https://download.pytorch.org/whl/cpu>) | BSD-3-Clause | `python-package:torch` | `2.8.0+cpu` |
 | torchvision | 0.23.0+cpu | [`requirements.txt`](requirements.txt) (CPU build) | BSD-3-Clause | `python-package:torchvision` | `0.23.0+cpu` |
@@ -84,8 +86,8 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 <!-- oracle-versions:end -->
 
 `gst_parse_oracle` (WI-0.562), `hm_cu_dump` and `ffmpeg_mvs` (WI-0.563) are built from the sources in this directory.
-`x264_ssim` (WI-0.565) is built from `x264_ssim/` the same way; the other in-house oracle program
-(`mpv_capture.py`) is added to the image's `oracles` stage, and to this table, by WI-1.575.
+`x264_ssim` (WI-0.565) is built from `x264_ssim/` the same way; `mpv_capture.py` (WI-1.575) is copied into the
+image's `oracles` stage as `mpv_capture.py` on `PATH` and stamped with the mpv it drives.
 
 ## Licences and distribution
 

@@ -24,9 +24,14 @@
 #include <tuple>
 #include <utility>
 
+#include "cmd/dump_diff.h"
+#include "cmd/record_io_c.h"
+#include "input_open.h"
+#include "input_spool.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "ovt/log.h"
+#include "ovt/plugins.h"
 #include "ovt/version.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 
@@ -160,6 +165,9 @@ void write_log_line(const LogTarget& t, int level, std::string_view module, std:
   }
 }
 
+// The target of the running invocation, for log_message(); set and cleared by run().
+const LogTarget* g_active_log = nullptr;
+
 void library_log(int level, const char* module, const char* msg, void* user) noexcept {
   write_log_line(*static_cast<const LogTarget*>(user), level, module != nullptr ? module : "",
                  msg != nullptr ? msg : "");
@@ -220,6 +228,7 @@ void resolve_paths(const Cli& cli, const Context& ctx, Globals& g) {
   g.no_cache = r.no_cache;
   if (cli.given("plugin-dir")) {  // #101 (accepted): the flag replaces OVT_PLUGIN_PATH
     g.plugin_dirs = r.plugin_dirs;
+    g.plugin_dirs_from_flag = true;
   } else if (const auto env = env_value(ctx, "OVT_PLUGIN_PATH")) {
     std::string_view rest(*env);
     while (!rest.empty()) {
@@ -241,7 +250,7 @@ Resolved resolve(const Cli& cli, const Context& ctx) {
   g.output = r.output;
   // #101 (accepted): `completion` ignores OVT_FORMAT and the TTY default, so only a --format flag can make it
   // refuse binary output here.
-  const bool format_used = g.format_from_flag || !cli.completion()->parsed();
+  const bool format_used = g.format_from_flag || !cli.completion()->parsed();  // `cache` uses the format
   if (format_used && g.format == Format::Fb && g.output == "-" && ctx.stdout_tty) {
     return {std::nullopt, UsageError{"CLI-0010", std::string(kRefuseBinaryOnTty), std::string(kName)}};
   }
@@ -293,7 +302,7 @@ void report(const Context& ctx, const Globals& g, const Diagnostic& d) {
   } else {
     std::string severity = d.severity;
     std::transform(severity.begin(), severity.end(), severity.begin(), [](char c) { return std::tolower(c); });
-    const std::string line = fmt::format("{}: {} {}\n", severity, d.code, d.message);
+    const std::string line = fmt::format("{}: {} {}\n", severity, d.code, display_input(d.message));
     static_cast<void>(std::fwrite(line.data(), 1, line.size(), ctx.err));
   }
 }
@@ -425,6 +434,7 @@ std::atomic<void*> g_cancel_arg{nullptr};
 
 extern "C" void ovt_cli_on_signal(int /*signo*/) {
   if (g_signal_count.fetch_add(1) > 0) {
+    unlink_spool_signal_safe();
     _exit(kExitSecondSignal);
   }
   void (*fn)(void*) = g_cancel_fn.load();
@@ -478,8 +488,532 @@ std::optional<int> parse(Cli& cli, const std::vector<std::string>& args, Context
   return static_cast<int>(ExitCode::Usage);
 }
 
+int dispatch_cache(const Cli& cli, const Globals& g, Context& ctx) {
+  const cmd::CacheEnv env{ctx.in,
+                          ctx.err,
+                          ctx.stdin_tty,
+                          ctx.stderr_tty,
+                          g.color == ColorMode::Always || (g.color == ColorMode::Auto && ctx.stdout_tty),
+                          ctx.record_io != nullptr ? ctx.record_io : &cmd::c_api_record_io()};
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::CacheOutcome outcome = cmd::run_cache(cli.cache(), g, env, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text and csv print them on stderr.
+  if (g.format != Format::Json && g.format != Format::Fb) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_info(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "info", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::InfoOutcome outcome = cmd::run_info(cli.info(), g, target.stream());
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // A successful json or fb run carries the diagnostics in the envelope; text and failures print them on stderr.
+  if (code != ExitCode::Ok || (g.format != Format::Json && g.format != Format::Fb)) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// `ovt hdr` (§12.2.11, WI-3.532): text, json, fb and the per-frame csv of --measure.
+int dispatch_hdr(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "hdr", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::HdrOutcome outcome = cmd::run_hdr(cli.hdr(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // A successful json or fb run carries the diagnostics in the envelope; text, csv and failures print them on stderr.
+  if (code != ExitCode::Ok || (g.format != Format::Json && g.format != Format::Fb)) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_plugins(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "plugins", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::PluginsOutcome outcome = cmd::run_plugins(cli.plugins(), g, target.stream());
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text prints them on stderr.
+  if (g.format != Format::Json && g.format != Format::Fb) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_doctor(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "doctor", {Format::Text, Format::Json})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::DoctorOutcome outcome = cmd::run_doctor(cli.doctor(), g, target.stream());
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text prints them on stderr.
+  if (g.format != Format::Json && g.format != Format::Fb) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "probe", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  if (const auto issue = cmd::check_probe_args(cli.probe(), g)) {
+    print_usage_error(ctx, UsageError{issue->code, issue->message, issue->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::ProbeOutcome outcome = cmd::run_probe(cli.probe(), g, target.stream(), ctx.err);
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text, csv and failures print them on stderr.
+  const bool in_output =
+      (code == ExitCode::Ok || code == ExitCode::Corrupt) && (g.format == Format::Json || g.format == Format::Fb);
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx, bool as_units) {
+  const cmd::SyntaxArgs& args = cli.syntax();
+  Globals g = globals;
+  // --trace implies --format text (§12.2.3); an explicit other --format is CLI-0006 (run_syntax).
+  if (args.trace && !g.format_from_flag) {
+    g.format = Format::Text;
+  }
+  if (const auto bad =
+          check_format(g, as_units ? "units" : "syntax", {Format::Text, Format::Json, Format::Fb, Format::Csv})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::SyntaxOutcome outcome = cmd::run_syntax(args, as_units, g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // A successful json or fb run carries the diagnostics in the envelope; text, csv and failures print them on stderr.
+  if (code != ExitCode::Ok || (g.format != Format::Json && g.format != Format::Fb)) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_index(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "index", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::IndexOutcome outcome = cmd::run_index(cli.index(), g, target.stream(), {ctx.err, ctx.stderr_tty});
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope (also for exit 5 and 7, whose result is still written); text
+  // and failures print them on stderr.
+  const bool in_output = (code == ExitCode::Ok || code == ExitCode::Corrupt || code == ExitCode::Cancelled) &&
+                         (g.format == Format::Json || g.format == Format::Fb);
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+int dispatch_frames(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "frames", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::FramesOutcome outcome = cmd::run_frames(cli.frames(), g, target.stream(), {ctx.err, ctx.stderr_tty});
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope (also for exit 5 and 7, whose result is still written); text,
+  // csv and failures print them on stderr.
+  const bool in_output = (code == ExitCode::Ok || code == ExitCode::Corrupt || code == ExitCode::Cancelled) &&
+                         (g.format == Format::Json || g.format == Format::Fb);
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// `ovt analyze` (WI-2.521a): the records stream to the output as the analysis delivers them.
+int dispatch_analyze(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(
+          g, "analyze",
+          {Format::Text, Format::Json, Format::Fb, Format::Csv, Format::MvCsv, Format::Yuview, Format::AomInspect})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::AnalyzeOutcome outcome = cmd::run_analyze(cli.analyze(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// `ovt dump --diff A B` (WI-1.507b): no input stream; -o is the report, as for the other commands.
+int dispatch_dump_diff(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = cmd::check_diff_usage(cli.dump(), g)) {
+    print_usage_error(ctx, UsageError{bad->code, bad->message, bad->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::DiffOutcome outcome = cmd::run_dump_diff(cli.dump(), g, target.stream());
+  const auto closed = target.close(outcome.code);
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(outcome.code);
+}
+
+// `ovt dump` opens its own picture output: -o names the pictures there, not the result (§12.2.6).
+int dispatch_dump(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "dump", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  if (!cli.dump().diff.empty()) {
+    return dispatch_dump_diff(cli, g, ctx);
+  }
+  const cmd::DumpStreams io{ctx.out, ctx.err, cli.given("output"), ctx.stdout_tty, ctx.stderr_tty};
+  const cmd::DumpOutcome outcome = cmd::run_dump(cli.dump(), g, io);
+  if (outcome.usage) {
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed) {
+    report(ctx, g,
+           Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", outcome.failed_path), std::nullopt, ""});
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// `ovt extract` writes its stream where `ovt dump` writes its pictures: -o names the stream, not the result (§12.2.7).
+int dispatch_extract(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "extract", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  const cmd::ExtractStreams io{ctx.out, ctx.err, cli.given("output"), ctx.stdout_tty, ctx.stderr_tty};
+  const cmd::ExtractOutcome outcome = cmd::run_extract(cli.extract(), g, io);
+  if (outcome.usage) {
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed) {
+    report(ctx, g,
+           Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", outcome.failed_path), std::nullopt, ""});
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// The subcommand that was parsed, run; nullopt when none of them was (completion, --version or nothing).
+std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context& ctx) {
+  if (cli.info().app->parsed()) {
+    return dispatch_info(cli, g, ctx);
+  }
+  if (cli.probe().app->parsed()) {
+    return dispatch_probe(cli, g, ctx);
+  }
+  if (cli.index().app->parsed()) {
+    return dispatch_index(cli, g, ctx);
+  }
+  if (cli.frames().app->parsed()) {
+    return dispatch_frames(cli, g, ctx);
+  }
+  if (cli.analyze().app->parsed()) {
+    return dispatch_analyze(cli, g, ctx);
+  }
+  if (cli.hdr().app->parsed()) {
+    return dispatch_hdr(cli, g, ctx);
+  }
+  if (cli.syntax().app->parsed() || cli.syntax().units->parsed()) {
+    return dispatch_syntax(cli, g, ctx, cli.syntax().units->parsed());
+  }
+  if (cli.cache().app->parsed()) {
+    return dispatch_cache(cli, g, ctx);
+  }
+  if (cli.plugins().app->parsed()) {
+    return dispatch_plugins(cli, g, ctx);
+  }
+  if (cli.doctor().app->parsed()) {
+    return dispatch_doctor(cli, g, ctx);
+  }
+  if (cli.dump().app->parsed()) {
+    return dispatch_dump(cli, g, ctx);
+  }
+  if (cli.extract().app->parsed()) {
+    return dispatch_extract(cli, g, ctx);
+  }
+  return std::nullopt;
+}
+
 int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
   const bool version = cli.raw().version;
+  if (!version) {
+    if (const std::optional<int> code = dispatch_subcommand(cli, g, ctx)) {
+      return *code;
+    }
+  }
   if (!version && !cli.completion()->parsed()) {
     print_usage_error(ctx, UsageError{"CLI-0001", "a subcommand is required", std::string(kName)});
     return static_cast<int>(ExitCode::Usage);
@@ -559,6 +1093,17 @@ unsigned effective_threads(const Globals& g) noexcept {
   return std::clamp(std::thread::hardware_concurrency(), 1U, kMaxDefaultThreads);
 }
 
+void apply_plugin_search_path(const Globals& g) {
+  if (g.plugin_dirs_from_flag) {
+    // §12.1.2: the flag replaces the variable. The host reads the process environment, so the variable is removed
+    // before the first scan; the platform defaults follow the flag's directories (§12.3.11 with no variable set).
+    static_cast<void>(unsetenv("OVT_PLUGIN_PATH"));  // NOLINT(concurrency-mt-unsafe): before any worker thread
+  }
+  for (const std::string& dir : g.plugin_dirs) {
+    static_cast<void>(ovt_plugins_add_search_path(dir.c_str()));  // a repeated directory keeps its first position
+  }
+}
+
 CLI::Option* Cli::add_choice(CLI::App& app, const std::string& name, std::string& var, const std::string& help,
                              std::vector<std::string> canonical, std::vector<std::string> extra) {
   std::vector<std::string> accepted = canonical;
@@ -609,6 +1154,19 @@ Cli::Cli()
   app_.add_flag("--text", raw_.text, "Alias of --format text")->group("Aliases");
   app_.add_flag("--flatbuffers", raw_.flatbuffers, "Alias of --format fb")->group("Aliases");
 
+  cmd::add_cache_command(*this, cache_);
+  cmd::add_doctor_command(*this, doctor_);
+  cmd::add_dump_command(*this, dump_);
+  cmd::add_analyze_command(*this, analyze_);
+  cmd::add_extract_command(*this, extract_);
+  cmd::add_index_command(*this, index_);
+  cmd::add_frames_command(*this, frames_);
+  cmd::add_hdr_command(*this, hdr_);
+  cmd::add_info_command(*this, info_);
+  cmd::add_plugins_command(*this, plugins_);
+  cmd::add_probe_command(*this, probe_);
+  cmd::add_syntax_command(*this, syntax_);
+  add_input_options(app_);  // --input-format, --raw-format, --raw-candidates on every command with a `file`
   completion_ = app_.add_subcommand("completion", "Shell completion scripts (bash, zsh, fish)");
   add_choice(*completion_, "shell", raw_.shell, "Shell to print the completion script for", {"bash", "zsh", "fish"})
       ->required();
@@ -626,7 +1184,11 @@ int run(const std::vector<std::string>& args, Context& ctx) {
     print_usage_error(ctx, res.error.value_or(UsageError{}));
     return static_cast<int>(ExitCode::Usage);
   }
-  const Globals& g = *res.globals;
+  Globals g = *res.globals;
+  StdinSpool spool;  // removes its file on every way out of run()
+  if (const auto stop = prepare_stdin_input(cli, g, ctx, spool)) {
+    return *stop;
+  }
 
   LogTarget log{ctx.err, g.format == Format::Json, false, g.log_level};
   std::FILE* log_file = nullptr;
@@ -642,17 +1204,25 @@ int run(const std::vector<std::string>& args, Context& ctx) {
               (g.color == ColorMode::Always || (g.color == ColorMode::Auto && ctx.stderr_tty));
   ovt_set_log_level(g.log_level);
   ovt_set_logger(&library_log, &log);
+  g_active_log = &log;
   if (g.log_level <= OVT_LOG_DEBUG) {
     write_log_line(log, OVT_LOG_DEBUG, "cli",
                    fmt::format("{} {}: format {}, threads {}, cache {}", kName, OVT_VERSION_FULL, format_name(g.format),
                                effective_threads(g), g.no_cache ? "off" : g.cache_dir));
   }
   const int code = dispatch(cli, g, ctx);
+  g_active_log = nullptr;
   ovt_set_logger(nullptr, nullptr);
   if (log_file != nullptr) {
     static_cast<void>(std::fclose(log_file));
   }
   return code;
+}
+
+void log_message(int level, std::string_view module, std::string_view msg) noexcept {
+  if (g_active_log != nullptr && level >= g_active_log->level) {
+    write_log_line(*g_active_log, level, module, msg);
+  }
 }
 
 void install_signal_handlers() {

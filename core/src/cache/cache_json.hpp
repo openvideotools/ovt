@@ -27,10 +27,10 @@ struct CacheJson {
   std::map<std::string, CacheRecord> records;
 };
 
-/// Parses a cache.json document. std::nullopt when @p bytes is not a JSON object with `cache_format` 1 and an
-/// `entries` array, or when an element of `entries` is malformed (the caller then rebuilds the document from
-/// the entry directories). An optional member of the wrong type is ignored. Never throws (other than
-/// std::bad_alloc).
+/// Parses a cache.json document. std::nullopt when @p bytes is not a JSON object with `cache_format` ==
+/// kCacheFormat and an `entries` array, or when an element of `entries` is malformed (the caller then rebuilds
+/// the document from the entry directories). An optional member of the wrong type is ignored. Never throws
+/// (other than std::bad_alloc).
 [[nodiscard]] std::optional<CacheJson> parse_cache_json(std::span<const std::uint8_t> bytes);
 
 }  // namespace ovt::cache

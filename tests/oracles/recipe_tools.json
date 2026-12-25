@@ -89,7 +89,9 @@
       "libaom-av1",
       "libopus",
       "libx264",
-      "libx265"
+      "libx265",
+      "mpeg2video",
+      "pcm_s24le"
     ],
     "bsfs": [
       "h264_metadata",
@@ -114,12 +116,15 @@
       "trim"
     ],
     "formats": [
+      "3gp",
       "avif",
       "h264",
       "hevc",
       "ipod",
+      "mov",
       "mp4",
       "mpegts",
+      "mxf",
       "rawvideo",
       "webm",
       "yuv4mpegpipe"

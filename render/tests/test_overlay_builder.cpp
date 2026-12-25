@@ -56,7 +56,7 @@ size_t at(const ovt::render::OverlaySet& s, uint32_t cx, uint32_t cy) {
 
 }  // namespace
 
-TEST_CASE("render_test_overlay_heatmap_qp_texel", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_qp_texel", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.layers = layer(OverlayLayer::Heatmap);
   cfg.heatmap = HeatmapSource::QP;
@@ -84,7 +84,7 @@ TEST_CASE("render_test_overlay_heatmap_qp_texel", "[render][overlay]") {
   }
 }
 
-TEST_CASE("render_test_overlay_heatmap_not_applicable_survives", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_not_applicable_survives", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::QP;
   const auto b = build({}, cfg);
@@ -94,7 +94,7 @@ TEST_CASE("render_test_overlay_heatmap_not_applicable_survives", "[render][overl
   CHECK(s.heat_valid[at(s, 1, 0)] == 1);
 }
 
-TEST_CASE("render_test_overlay_heatmap_av1_default_range", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_av1_default_range", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::QP;
   SyntheticOptions o;
@@ -104,7 +104,7 @@ TEST_CASE("render_test_overlay_heatmap_av1_default_range", "[render][overlay]") 
   CHECK(b.set->heatmap[at(*b.set, 12, 9)] == static_cast<uint16_t>(std::lround(7 / 255.0 * 65535.0)));
 }
 
-TEST_CASE("render_test_overlay_heatmap_explicit_range_clamps", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_explicit_range_clamps", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::QP;
   cfg.heatmap_min = 10;
@@ -122,7 +122,7 @@ TEST_CASE("render_test_overlay_heatmap_explicit_range_clamps", "[render][overlay
   }
 }
 
-TEST_CASE("render_test_overlay_heatmap_bits_log2_auto", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_bits_log2_auto", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::BitsX8;
   const auto b = build({}, cfg);
@@ -137,7 +137,7 @@ TEST_CASE("render_test_overlay_heatmap_bits_log2_auto", "[render][overlay]") {
   CHECK(s.heatmap[at(s, 10, 10)] == static_cast<uint16_t>(std::lround(std::log2(101.0) / hi * 65535.0)));
 }
 
-TEST_CASE("render_test_overlay_heatmap_mv_magnitude_and_txsize", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_mv_magnitude_and_txsize", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::MvMagnitude;
   auto b = build({}, cfg);
@@ -160,7 +160,7 @@ TEST_CASE("render_test_overlay_heatmap_mv_magnitude_and_txsize", "[render][overl
         static_cast<uint16_t>(std::lround((6.0 - 4.0) / 8.0 * 65535.0)));  // (2+1) + (2+1)
 }
 
-TEST_CASE("render_test_overlay_heatmap_custom_passes_through", "[render][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_custom_passes_through", "[render][overlay][fast]") {
   std::vector<uint16_t> custom(kCells);
   for (size_t i = 0; i < custom.size(); ++i) {
     custom[i] = static_cast<uint16_t>(i * 7U);
@@ -176,7 +176,7 @@ TEST_CASE("render_test_overlay_heatmap_custom_passes_through", "[render][overlay
   CHECK_FALSE(none.set->diagnostics.empty());
 }
 
-TEST_CASE("render_test_overlay_attributes_skip_flag", "[render][overlay]") {
+TEST_CASE("render_test_overlay_attributes_skip_flag", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.layers = layer(OverlayLayer::SkipHatch) | layer(OverlayLayer::PredFill);
   const auto b = build({}, cfg);
@@ -195,7 +195,7 @@ TEST_CASE("render_test_overlay_attributes_skip_flag", "[render][overlay]") {
   CHECK(texel(1, 0, 0) == static_cast<uint8_t>(ovt::fb::PredKind::Intra));
 }
 
-TEST_CASE("render_test_overlay_attributes_sentinels", "[render][overlay]") {
+TEST_CASE("render_test_overlay_attributes_sentinels", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.layers = layer(OverlayLayer::RefIdxFill);
   const auto b = build({}, cfg);
@@ -216,7 +216,7 @@ TEST_CASE("render_test_overlay_attributes_sentinels", "[render][overlay]") {
   CHECK(n.set->cell_attributes[0] == 0xFF);
 }
 
-TEST_CASE("render_test_overlay_partition_lines", "[render][overlay]") {
+TEST_CASE("render_test_overlay_partition_lines", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.layers = layer(OverlayLayer::GridPartition);
   const auto b = build({}, cfg);
@@ -235,7 +235,7 @@ TEST_CASE("render_test_overlay_partition_lines", "[render][overlay]") {
   CHECK(build({}, cfg).set->partition_lines.empty());
 }
 
-TEST_CASE("render_test_overlay_malformed_input", "[render][overlay]") {
+TEST_CASE("render_test_overlay_malformed_input", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.heatmap = HeatmapSource::QP;
   SyntheticOptions o;
@@ -259,9 +259,25 @@ TEST_CASE("render_test_overlay_malformed_input", "[render][overlay]") {
   const auto empty = builder.build(static_cast<const ovt::fb::FrameAnalysis*>(nullptr), cfg);
   REQUIRE(empty != nullptr);
   CHECK_FALSE(empty->diagnostics.empty());
+
+  // A grid size that no per-cell vector backs (a 50-byte buffer claiming 30 M cells, issue #649) keeps its size for
+  // the arrow pass but builds no attributes or heatmap, so the work stays bounded by the input.
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto grid = ovt::fb::CreateCellGrid(fbb, 2490384, 12);
+  ovt::fb::FrameAnalysisBuilder fab(fbb);
+  fab.add_grid(grid);
+  ovt::fb::FinishFrameAnalysisBuffer(fbb, fab.Finish());
+  OverlayConfig all = cfg;
+  all.layers = layer(OverlayLayer::PredFill) | layer(OverlayLayer::SkipHatch);
+  const auto bare = builder.build(fbb.GetBufferPointer(), fbb.GetSize(), all);
+  REQUIRE(bare != nullptr);
+  CHECK(bare->cells_w == 2490384);
+  CHECK(bare->cell_attributes.empty());
+  CHECK(bare->heatmap.empty());
+  CHECK(bare->diagnostics.size() == 1);
 }
 
-TEST_CASE("render_test_overlay_deterministic", "[render][overlay]") {
+TEST_CASE("render_test_overlay_deterministic", "[render][overlay][fast]") {
   OverlayConfig cfg;
   cfg.layers = layer(OverlayLayer::PredFill) | layer(OverlayLayer::GridPartition);
   cfg.heatmap = HeatmapSource::BitsX8;

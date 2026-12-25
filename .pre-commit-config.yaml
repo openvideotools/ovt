@@ -8,8 +8,9 @@
 # written before WI-0.007 have not been reformatted yet, so `--all-files` would rewrite them.
 default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
-# Licence texts stay byte-identical to their sources (SPDX License List, libaom PATENTS): no whitespace fixes.
-exclude: ^(third_party/vcpkg/|docs/spec/|LICENSES/|LICENSE$|plugins/ovt-plugin-aom/PATENTS$)
+# Licence texts stay byte-identical to their sources (SPDX License List, libaom PATENTS): no whitespace fixes. The
+# vendored lodepng (WI-1.412) keeps upstream's bytes and style too.
+exclude: ^(third_party/vcpkg/|docs/spec/|LICENSES/|LICENSE$|plugins/ovt-plugin-aom/PATENTS$|third_party/lodepng/(lodepng\.(cpp|h)|LICENSE)$)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -17,20 +18,22 @@ repos:
     hooks:
       - id: check-added-large-files
         args: [--maxkb=2048]          # corpora are never committed; goldens over 2 MB are stored gzip-compressed (§14.4)
-      # Patches stay byte-exact: a blank context line is a single space, and git apply needs it.
+      # Patches stay byte-exact: a blank context line is a single space, and git apply needs it. Fuzz seeds are
+      # binary inputs (.gitattributes) even when they happen to look like text: a fixed byte changes the seed.
       - id: end-of-file-fixer
-        exclude: (^|/)patches/.*\.patch$
+        exclude: (^|/)(vcpkg-)?patches/.*\.patch$|^core/tests/fuzz/(corpus|regressions)/
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-        exclude: (^|/)patches/.*\.patch$
+        exclude: (^|/)(vcpkg-)?patches/.*\.patch$|^core/tests/fuzz/(corpus|regressions)/
 
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: v19.1.6
     hooks:
       - id: clang-format
         types_or: [c, c++, objective-c]
-        # x264's SSIM kernel is vendored byte-exact (WI-0.565); its style is x264's.
-        exclude: ^tests/oracles/x264_ssim/pixel_ssim\.c$
+        # x264's SSIM kernel is vendored byte-exact (WI-0.565); its style is x264's. Octave/MATLAB oracles share
+        # the .m extension with Objective-C but are not C.
+        exclude: ^tests/oracles/(x264_ssim/pixel_ssim\.c|.*\.m)$
 
   - repo: https://github.com/cheshirekow/cmake-format-precommit
     rev: v0.6.13
@@ -98,6 +101,12 @@ repos:
         entry: python3 -I tools/check_versions_md.py
         language: system
         files: ^(third_party/|tools/versions_to_cmake\.py|tools/check_versions_md\.py)
+        pass_filenames: false
+      - id: gen-flatpak-sources
+        name: Flatpak module files match third_party/VERSIONS.md (tools/gen_flatpak_sources.py)
+        entry: python3 -I tools/gen_flatpak_sources.py --check
+        language: system
+        files: ^(flatpak/|third_party/VERSIONS\.md|third_party/vcpkg-overlays/|tools/gen_flatpak_sources\.py|plugins/ovt-plugin-aom/patches/)
         pass_filenames: false
       - id: check-patches
         name: decoder patch headers and Upstream-Status ageing (tools/check_patches.py)

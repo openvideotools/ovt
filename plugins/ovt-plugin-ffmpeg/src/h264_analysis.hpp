@@ -18,7 +18,9 @@
 #include <string>
 #include <vector>
 
+#include "h264_picture_structure.hpp"
 #include "map_h264_blockparams.hpp"
+#include "map_h264_fields.hpp"
 #include "map_h264_sidedata.hpp"
 #include "map_hevc_sidedata.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -42,6 +44,7 @@ struct Plane {
 struct Frame {
   int32_t decode_index = -1;
   int64_t pts = 0;
+  uint8_t structure = 0;   // ovt.fb.PictureStructure (PicStructure): a field of a field pair is a picture of its own
   uint8_t frame_type = 7;  // ovt.fb.FrameType: 0 I, 1 P, 2 B, 7 Unknown
   bool is_rap = false;
   int32_t coded_w = 0;
@@ -110,12 +113,26 @@ class H264Analysis {
   static constexpr size_t kMaxPendingDiags = 64;
   /// Attempts at one avcodec_send_packet() while the decoder answers EAGAIN (its output is read in between).
   static constexpr int kMaxSendAttempts = 4;
+  /// The largest picture libavcodec may allocate (AVCodecContext.max_pixels: luma samples of the coded picture, its
+  /// width rounded up to libavcodec's stride alignment of at most 64). No conforming stream is larger: H.264 Level 6.2
+  /// MaxFS is 139 264 macroblocks (Table A-1) and H.265 Level 6.2 MaxLumaPs 35 651 584 samples (Table A.8), the same
+  /// size. The slack covers the stride alignment of the tallest picture those levels allow (sqrt(8 * MaxLumaPs) =
+  /// 16 888 rows). Larger pictures are rejected as corrupt instead of being decoded, concealed and mapped macroblock
+  /// by macroblock for every access unit (a 100-byte SPS can ask for 16384x8192).
+  /// Chapter 07 §7.6.3 (#1000).
+  static constexpr int64_t kMaxPictureSamples = (int64_t{139264} * 256) + (int64_t{64} * 16888);
+  /// Fuzzing builds (FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION: OVT_ENABLE_FUZZ and OSS-Fuzz) allow H.264 Level 3.1
+  /// MaxFS, 3 600 macroblocks (1280x720), instead, so that the pictures of one fuzz input fit libFuzzer's per-input
+  /// time limit (chapter 14 §14.7.1). The code paths are the same; only the pictures are smaller.
+  static constexpr int64_t kFuzzMaxPictureSamples = int64_t{3600} * 256;
 
  private:
   struct Pending {
     Frame info;
-    std::unique_ptr<AVFrame, AVFrameDeleter> frame;
+    std::shared_ptr<AVFrame> frame;  // shared by the two fields of a field pair
+    int parity = -1;                 // 0 / 1: the field of `frame` this picture is; -1 the whole frame
   };
+  bool emit_fields(const PictureInfo& pic, const SideData& side, const BlockParams& blocks, Pending& p);
   ovt_status send_access_unit();
   ovt_status send(const AVPacket* pkt);
   ovt_status receive_all();
@@ -131,9 +148,10 @@ class H264Analysis {
   bool has_au_ = false;
   bool flushed_ = false;
   std::deque<Pending> frames_;
-  std::vector<Diag> pending_diags_;  // attached to the next frame that comes out
-  std::map<int32_t, int64_t> pts_;   // decode index -> host pts; AUs libavcodec drops leave entries (bounded)
-  std::deque<int32_t> pts_order_;    // decode indices in push order: the oldest go first when pts_ is full
+  std::vector<Diag> pending_diags_;    // attached to the next frame that comes out
+  std::map<int32_t, int64_t> pts_;     // decode index -> host pts; AUs libavcodec drops leave entries (bounded)
+  PictureStructureTracker structure_;  // frame / field / MBAFF per access unit (H.264 only)
+  std::deque<int32_t> pts_order_;      // decode indices in push order: the oldest go first when pts_ is full
 };
 
 }  // namespace ovt::ffmpeg

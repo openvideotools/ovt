@@ -20,6 +20,12 @@ ColumnLayout {
     property bool forceShow: false
     readonly property bool active: forceShow || !dismissed("first_run_banner_dismissed")
 
+    // Which banners show. The root hides itself when none does, so the parent layout drops it at once and the
+    // dock workspace reflows to the full height (a visible but empty layout kept its old height until a relayout).
+    readonly property bool privacyShown: active && !dismissed("first_run_banner_dismissed")
+    readonly property bool androidShown: Platform.isAndroid && !dismissed("android_banner_dismissed")
+    visible: privacyShown || androidShown
+
     // Reads the stored choice; the revision read makes bindings re-evaluate when a value is written.
     function dismissed(key) {
         return Settings.revision >= 0 && Settings.value("privacy", key, false) === true
@@ -57,6 +63,9 @@ ColumnLayout {
                 id: dismiss
 
                 text: qsTr("Dismiss")
+                // 25 dp tall on the Pixel Fold before (WI-A.453b): a touch target like every other button.
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 onClicked: Settings.setValue("privacy", banner.settingKey, true)
             }
         }
@@ -66,7 +75,7 @@ ColumnLayout {
         objectName: "privacyBanner"
         dismissName: "privacyBannerDismiss"
         settingKey: "first_run_banner_dismissed"
-        visible: banners.active && !banners.dismissed(settingKey)
+        visible: banners.privacyShown
         text: qsTr("%1 sends no data anywhere: no telemetry, no crash reporter.").arg(Qt.application.displayName)
     }
 
@@ -74,7 +83,7 @@ ColumnLayout {
         objectName: "androidBanner"
         dismissName: "androidBannerDismiss"
         settingKey: "android_banner_dismissed"
-        visible: Platform.isAndroid && !banners.dismissed(settingKey)
+        visible: banners.androidShown
         text: qsTr("Files are opened through the Android file picker (Storage Access Framework), and the analysis cache lives in the app's private storage; clear it from Preferences or Android's app settings.")
     }
 }

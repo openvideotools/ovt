@@ -6,18 +6,90 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QEvent>
+#include <QEventLoop>
+#include <QFile>
+#include <QGuiApplication>
+#include <QMetaObject>
 #include <QObject>
+#include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlListReference>
+#include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStringList>
 #include <QTemporaryDir>
+#include <QUrl>
+#include <QVariant>
 #include <QtGlobal>
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "demux/mp4_fixture.h"
+#include "models/analysis_host.h"
+#include "models/container_tree_model.h"
+#include "models/diagnostics_model.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "ovt/container.h"
+#include "ovt/io.h"
+#include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
 #include "synthetic_index.h"
+
+// A FrameAnalyzer that delivers a minimal FrameAnalysis, held back while `hold` is set (tst_analysis_band.qml).
+class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  std::atomic<bool> hold{false};
+  std::atomic<int> calls{0};                // analyses started (tst_block_samples.qml)
+  std::atomic<std::uint32_t> last_mask{0};  // the plane_stage_mask of the last one
+
+  ovt_status analyse_with_planes(int decode_index, std::uint32_t mask, ovt_Job* job,
+                                 std::vector<std::uint8_t>& out) override {
+    last_mask = mask;
+    return analyse(decode_index, job, out);
+  }
+
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    ++calls;
+    while (hold.load()) {
+      if (ovt_job_is_cancelled(job) != 0) {
+        return OVT_E_CANCELLED;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // A 16 x 1 cell grid whose first (decode_index % 16 + 1) cells are Intra and the rest Inter, so that the
+    // Statistics charts (tst_statistics_charts.qml) change with every frame that arrives.
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    fa.plugin_version = std::to_string(decode_index);
+    fa.grid = std::make_unique<ovt::fb::CellGridT>();
+    fa.grid->cells_w = 16;
+    fa.grid->cells_h = 1;
+    for (int i = 0; i < 16; ++i) {
+      fa.grid->pred.push_back(i <= decode_index % 16 ? 1 : 2);
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
+    const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+    out.assign(bytes.begin(), bytes.end());
+    return OVT_OK;
+  }
+};
 
 class Setup : public QObject {
   Q_OBJECT
@@ -31,6 +103,9 @@ class Setup : public QObject {
     index_model_.setIndex(StreamIndexHandle::adopt(build_index(gop60(300, 1500), 1, 90000)));
     engine_ = engine;
     engine->rootContext()->setContextProperty(QStringLiteral("testIndex"), &index_model_);
+    // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
+    syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -43,21 +118,259 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_SpecRefPopup.qml: one Errors-tab row, with or without a spec_ref (DiagnosticsModel::addGui has none).
+  void setDiagnostics(const QStringList& spec_refs) {
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "DiagnosticsModel");
+    auto* model = engine_->singletonInstance<ovt::app::DiagnosticsModel*>(type_id);
+    if (model == nullptr) {
+      return;
+    }
+    std::vector<ovt::app::DiagnosticEntry> entries;
+    for (qsizetype i = 0; i < spec_refs.size(); ++i) {
+      ovt::app::DiagnosticEntry entry;
+      entry.severity = ovt::app::DiagSeverity::Error;
+      entry.code = QStringLiteral("SYN-H264-%1").arg(i + 1, 4, 10, QLatin1Char('0'));
+      entry.message = QStringLiteral("test row %1").arg(i);
+      entry.spec_ref = spec_refs.at(i);
+      entries.push_back(entry);
+    }
+    model->setSource(QStringLiteral("test/specref"), std::move(entries));
+  }
+
+  // Called by tst_analysis_band.qml: gives the Picture panel an analysis store over a fake analyzer; `hold` keeps
+  // the first job running until releaseAnalysis().
+  void attachAnalysis(bool hold) {
+    analyzer_.hold = hold;
+    analyzer_.calls = 0;
+    analyzer_.last_mask = 0;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->attach(jobs, &analyzer_, QStringLiteral("test/analysis"));
+    }
+  }
+  void releaseAnalysis() { analyzer_.hold = false; }
+  int analysisCalls() const { return analyzer_.calls; }
+  int lastPlaneMask() const { return static_cast<int>(analyzer_.last_mask.load()); }
+  // Called by tst_block_samples.qml: the store of the B side (Dual view), over its own fake analyzer.
+  QObject* attachBStore() {
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    b_store_ = std::make_unique<ovt::app::FrameAnalysisStore>(jobs, &b_analyzer_, QStringLiteral("test/analysis-b"));
+    QQmlEngine::setObjectOwnership(b_store_.get(), QQmlEngine::CppOwnership);
+    return b_store_.get();
+  }
+  void detachAnalysis() {
+    b_store_.reset();
+    analyzer_.hold = false;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->detach();
+    }
+    if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
+      jobs->cancelOwner(QStringLiteral("test/analysis"));
+    }
+  }
+
+  // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
+  // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
+  // directory. The test engine never holds the shell's objects: Qt 6.8's garbage collector then crashes once the
+  // shell's engine is gone (marking compilation units of the deleted engine), so the shell is driven from here.
+  bool launchShell() {
+    shell_engine_ = std::make_unique<QQmlApplicationEngine>();
+    shell_engine_->addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);
+    shell_engine_->setInitialProperties({{QStringLiteral("title"), QStringLiteral("OVT Studio")}});
+    shell_engine_->load(QUrl(QStringLiteral("qrc:/qt/qml/OvtStudio/Main.qml")));
+    return !shell_engine_->rootObjects().isEmpty();
+  }
+  // The item texts of the relaunched shell's File ▸ Open Recent, as the submenu shows them when it opens.
+  QStringList shellRecentTitles() const {
+    QStringList titles;
+    QObject* recent = shellRecentMenu();
+    if (recent == nullptr) {
+      return titles;
+    }
+    QMetaObject::invokeMethod(recent, "aboutToShow");
+    const int count = recent->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+      QQuickItem* item = nullptr;
+      QMetaObject::invokeMethod(recent, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+      titles.push_back(item != nullptr ? item->property("text").toString() : QString());
+    }
+    return titles;
+  }
+  // Triggers an action of the relaunched shell (Actions.trigger), e.g. an Open Recent entry.
+  void shellTrigger(const QString& id) const {
+    if (QObject* actions = shellActions()) {
+      QMetaObject::invokeMethod(actions, "trigger", Q_ARG(QVariant, QVariant(id)));
+    }
+  }
+  // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
+  int shellFileCount() const {
+    if (shell_engine_ == nullptr) {
+      return -1;
+    }
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "Project");
+    const auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(type_id);
+    return project == nullptr ? -1 : project->fileCount();
+  }
+  // Shuts the relaunched shell down the way the tests leave a file between cases: its files close (their sessions
+  // stop) and its jobs finish or cancel before the engine and its singletons go, so that no worker or queued call
+  // of the shell's file reaches a deleted object after the test moves on.
+  void closeShell() {
+    if (shell_engine_ == nullptr) {
+      return;
+    }
+    if (auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(qmlTypeId("OvtStudio", 1, 0, "Project"))) {
+      project->closeAll();
+    }
+    if (auto* jobs =
+            shell_engine_->singletonInstance<ovt::app::JobsModel*>(qmlTypeId("OvtStudio", 1, 0, "JobsModel"))) {
+      jobs->cancelAll();
+      const QDeadlineTimer deadline(10000);
+      while (jobs->activeCount() > 0 && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+      }
+    }
+    QCoreApplication::processEvents();
+    shell_engine_.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
+
+  // Called by tst_file_menu.qml (WI-1.454c): the content item of the visible popup window, or null. From Qt 6.8,
+  // Qt's Qt Quick file dialog is a Popup.Window and shows in a QQuickPopupWindow of its own rather than in the
+  // window's overlay, where QML cannot reach it.
+  // A slot (QML calls it through the meta-object), so it cannot be static.
+  QQuickItem* popupWindowContent() const {  // NOLINT(readability-convert-member-functions-to-static)
+    for (QWindow* window : QGuiApplication::topLevelWindows()) {
+      auto* quick = qobject_cast<QQuickWindow*>(window);
+      if (quick != nullptr && quick->isVisible() && quick->inherits("QQuickPopupWindow")) {
+        return quick->contentItem();
+      }
+    }
+    return nullptr;
+  }
+
+  // Called by tst_container.qml: the Container panel's model over the core's tree of a small MP4 (ftyp, mdat, moov
+  // with one avc1 track; core/tests/demux/mp4_fixture.h), written once to the test profile directory.
+  bool openContainer(QObject* model) {
+    auto* tree = qobject_cast<ovt::app::ContainerTreeModel*>(model);
+    if (tree == nullptr || !config_dir_.isValid()) {
+      return false;
+    }
+    if (container_ == nullptr) {
+      const auto mp4 = ovt::test::demux_fixture::make_mp4();
+      QFile out(config_dir_.filePath(QStringLiteral("container.mp4")));
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as chars
+      if (!out.open(QIODevice::WriteOnly) ||
+          out.write(reinterpret_cast<const char*>(mp4.bytes.data()), static_cast<qint64>(mp4.bytes.size())) !=
+              static_cast<qint64>(mp4.bytes.size())) {
+        return false;
+      }
+      out.close();
+      if (ovt_file_open(out.fileName().toUtf8().constData(), &file_) != OVT_OK ||
+          ovt_container_open(file_, &container_) != OVT_OK) {
+        return false;
+      }
+      source_ = std::make_shared<ovt::app::ContainerGuard>(container_);
+    }
+    tree->setSource(source_);
+    return true;
+  }
+
+  void cleanupTestCase() {
+    if (source_ != nullptr) {
+      source_->invalidate();
+    }
+    ovt_container_close(std::exchange(container_, nullptr));
+    ovt_file_close(std::exchange(file_, nullptr));
+  }
+
   void applicationAvailable() {
     if (config_dir_.isValid()) {
       qputenv("OVT_CONFIG_DIR", config_dir_.path().toLocal8Bit());
     }
+    // tst_file_menu.qml reads recent_files.json from the config directory (WI-1.454c).
+    qputenv("QML_XHR_ALLOW_FILE_READ", "1");
     // A fresh profile: decide first-run now, before any test writes settings.json (WI-1.464).
     static_cast<void>(ovt::app::Platform::isFirstRun());
     ovt::app::Platform::selectGraphicsApi();
     // As in main.cpp: the default style on macOS is the native one, whose menus have no content item.
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    ovt::app::Platform::applyAppFont();
   }
 
  private:
+  [[nodiscard]] QObject* shellActions() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    auto* menu_bar = shell_engine_->rootObjects().constFirst()->property("menuBar").value<QObject*>();
+    return menu_bar != nullptr ? menu_bar->property("actions").value<QObject*>() : nullptr;
+  }
+  [[nodiscard]] QObject* shellRecentMenu() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    auto* menu_bar = shell_engine_->rootObjects().constFirst()->property("menuBar").value<QObject*>();
+    const QQmlListReference menus(menu_bar, "menus");
+    QObject* file = menus.isValid() && menus.count() > 0 ? menus.at(0) : nullptr;
+    if (file == nullptr) {
+      return nullptr;
+    }
+    const int count = file->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+      QQuickItem* item = nullptr;
+      QMetaObject::invokeMethod(file, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+      auto* sub = item != nullptr ? item->property("subMenu").value<QObject*>() : nullptr;
+      if (sub != nullptr && sub->property("title").toString() == QStringLiteral("Open Recent")) {
+        return sub;
+      }
+    }
+    return nullptr;
+  }
+
+  static std::vector<std::uint8_t> syntax_index() {
+    using namespace ovt::fb;
+    const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    auto leaf = [](const char* name, std::uint64_t value, std::uint64_t bit, std::uint32_t len) {
+      auto n = std::make_unique<SyntaxNodeT>();
+      n->name = name;
+      n->kind = SyntaxValueKind::UInt;
+      n->uvalue = value;
+      n->descriptor = "ue(v)";
+      n->spec_ref = "H.264 7.3.2.1.1";
+      n->span = std::make_unique<BitSpan>(bit, len);
+      return n;
+    };
+    auto root = std::make_unique<SyntaxNodeT>();
+    root->name = "seq_parameter_set_data";
+    root->span = std::make_unique<BitSpan>(8, 64);
+    root->children.push_back(leaf("seq_parameter_set_id", 0, 32, 1));
+    root->children.push_back(leaf("chroma_format_idc", 1, 33, 3));
+    root->children.push_back(leaf("log2_max_frame_num_minus4", 0, 36, 1));
+    root->children.push_back(leaf("log2_max_pic_order_cnt_lsb_minus4", 2, 37, 5));
+    index->units[1]->header = std::move(root);
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
+  FakeAnalyzer analyzer_;
+  FakeAnalyzer b_analyzer_;
+  std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;
   QTemporaryDir config_dir_;
+  ovt_File* file_ = nullptr;
+  ovt_Container* container_ = nullptr;
+  std::shared_ptr<ovt::app::ContainerGuard> source_;
   QQmlEngine* engine_ = nullptr;
+  std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
+  ovt::app::StreamIndexModel syntax_model_;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(tst_main, Setup)

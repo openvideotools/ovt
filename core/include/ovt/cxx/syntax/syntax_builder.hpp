@@ -13,7 +13,7 @@
 //
 // SPEC-ASSUMPTION(#96): §7.3.2 uses `Severity` without declaring a C++ type. It is declared here as
 // ovt::syntax::Severity with the values of ovt.fb.Severity (checked by a static_assert in syntax_builder.cpp).
-// SPEC-ASSUMPTION(#97): SyntaxNodeBuffer is only forward-declared here. Its definition is the module
+// SyntaxNodeBuffer is only forward-declared here (§7.3.2 builder details). Its definition is the module
 // header core/src/syntax/common/syntax_node_buffer.h (the WI-1.106 Produces line), which every caller of
 // finish() includes; the root node, the arena and the FlatBuffer conversion live there.
 
@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include "ovt/cxx/bitreader.hpp"
 
@@ -98,6 +99,13 @@ class SyntaxBuilder final : public BitReader::DiagnosticSink {
   // Derived values: appended as a child node {name, kind None, derived:text, span:{bit_pos,0}} of the current
   // struct.
   void derived(std::string_view name, std::string_view text);
+  // Same, with the text formatted only while recording (WI-1.125 §7.4.6 audit: a value-only parse formats nothing).
+  template <class... Args>
+  void derived_format(std::string_view name, fmt::format_string<Args...> format, Args&&... args) {
+    if (recording_) {
+      derived(name, std::string_view{fmt::format(format, std::forward<Args>(args)...)});
+    }
+  }
   template <class T>
     requires(!std::is_convertible_v<const T&, std::string_view>)  // text goes to the overload above
   void derived(std::string_view name, T value) {

@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "api/last_error.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/log.h"
 
@@ -39,7 +40,8 @@ void deliver(ovt_log_fn fn, void* user, ovt::log::Level l, std::string_view modu
 
 extern "C" {
 
-OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) {
+OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) noexcept {
+  ovt::api::clear_last_error();
   try {
     if (fn == nullptr) {
       ovt::log::set_sink({});
@@ -47,12 +49,16 @@ OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) {
     }
     ovt::log::set_sink([fn, user](ovt::log::Level l, std::string_view module, std::string_view code,
                                   std::string_view message) { deliver(fn, user, l, module, code, message); });
-  } catch (...) {  // NOLINT(bugprone-empty-catch): out of memory; the previous logger stays installed
+  } catch (...) {  // out of memory; the previous logger stays installed
+    (void)ovt::api::record_current_exception("log");
   }
 }
 
-OVT_API void ovt_set_log_level(int level) {
-  ovt::log::set_level(ovt::log::detail::to_level(level));
+OVT_API void ovt_set_log_level(int level) noexcept {
+  (void)ovt::api::guarded("log", [&] {
+    ovt::log::set_level(ovt::log::detail::to_level(level));
+    return OVT_OK;
+  });
 }
 
 }  // extern "C"

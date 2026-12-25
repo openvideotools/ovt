@@ -12,14 +12,16 @@
 #   OVT_NOTICES_REQUIRED  ON in release jobs: `cmake --install` fails if the notices file is missing (default OFF, so a
 #                         plain install works without building ovt_notices; WI-0.036 turns it on)
 #   OVT_NOTICES_OUT       output file
-#   OVT_NOTICES_TARGETS   targets whose licences the notices cover (default: the shipping targets)
 #
 # Licence texts come from the dependencies' install prefixes, never from the network:
 #   * ExternalProject dependencies: the LICENSE_FILES of ovt_tp_declare() are staged from the dependency's source
 #     directory (an absolute entry is a text kept in this repository, third_party/licenses/<dep>/) into
 #     ${CMAKE_BINARY_DIR}/notices/licenses/<dep>/ (a step of the ovt_notices target);
 #   * vcpkg ports: <vcpkg installed dir>/<triplet>/share/<port>/copyright;
-#   * Qt: ${QT_ROOT_DIR}/Licenses.
+#   * Qt: ${QT_ROOT_DIR}/Licenses (CMake or environment variable), else the GNU texts of LICENSES/;
+#   * vendored sources built in-tree (lodepng): the texts the directory names in OVT_VENDORED_LICENSE_FILES_<dep>, staged
+#     like the ExternalProject ones;
+#   * system libraries OVT links but does not build (zlib): third_party/system-licenses/<component>/.
 #
 # Install rules (component `notices`, OPTIONAL so a plain `cmake --install` works without building ovt_notices;
 # release jobs must build the target first): Linux, AppImage and Flatpak (and the macOS CLI) -> share/doc/ovt/; the macOS
@@ -37,20 +39,6 @@ set(OVT_NOTICES_ARTIFACT "core" CACHE STRING "Artefact id for THIRD_PARTY_NOTICE
 option(OVT_NOTICES_REQUIRED "Release jobs: cmake --install fails when the notices file was not generated" OFF)
 option(OVT_NOTICES_PATENT "Codec pack: add the patent statement and write PATENT_NOTICE.md" OFF)
 set(OVT_NOTICES_OUT "${CMAKE_BINARY_DIR}/THIRD_PARTY_NOTICES.md" CACHE FILEPATH "Generated notices file")
-# The targets whose licences the notices cover: what the install rules ship (cmake/OvtInstall.cmake, app/). Test, fuzz
-# and fixture targets of the same build tree are not distributed, so they are neither gated nor listed here; the
-# gate in CI still checks every target. A target named here is checked in full, so this list cannot hide a shipped one.
-set(OVT_NOTICES_TARGETS
-    ovt_core
-    ovt_render
-    ovt_cli_lib
-    ovt_cli
-    ovt_studio
-    ovt_plugin_aom
-    ovt_plugin_ffmpeg
-    ovt_plugin_de265
-    ovt_plugin_hm
-    CACHE STRING "Targets covered by THIRD_PARTY_NOTICES.md")
 get_filename_component(_ovt_notices_dir "${OVT_NOTICES_OUT}" DIRECTORY)
 
 set(_ovt_notices_staging "${CMAKE_BINARY_DIR}/notices/licenses")
@@ -87,6 +75,19 @@ foreach(_dep IN LISTS OVT_TP_DEPS)
     endforeach()
   endif()
 endforeach()
+# Vendored dependencies (sources compiled in-tree from third_party/<dep>/, e.g. lodepng, WI-1.412): the directory's
+# CMakeLists.txt appends <dep> to the global OVT_VENDORED_DEPS and names its licence texts in
+# OVT_VENDORED_LICENSE_FILES_<dep> (absolute paths).
+get_property(_ovt_vendored GLOBAL PROPERTY OVT_VENDORED_DEPS)
+foreach(_dep IN LISTS _ovt_vendored)
+  get_property(_files GLOBAL PROPERTY OVT_VENDORED_LICENSE_FILES_${_dep})
+  foreach(_f IN LISTS _files)
+    get_filename_component(_name "${_f}" NAME)
+    list(APPEND _ovt_notices_stage_cmds COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_f}"
+         "${_ovt_notices_staging}/${_dep}/${_name}")
+  endforeach()
+endforeach()
+unset(_ovt_vendored)
 unset(_dep)
 unset(_ep)
 unset(_ep_set)
@@ -103,6 +104,8 @@ set(_ovt_notices_args
     "${CMAKE_SOURCE_DIR}/third_party/VERSIONS.md"
     --licenses-dir
     "${_ovt_notices_staging}"
+    --licenses-dir
+    "${CMAKE_SOURCE_DIR}/third_party/system-licenses"
     --derived
     "${CMAKE_SOURCE_DIR}/tools/derived_files.toml"
     --artifact
@@ -114,9 +117,33 @@ set(_ovt_notices_args
 if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
   list(APPEND _ovt_notices_args --vcpkg-share "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
 endif()
-if(QT_ROOT_DIR)
-  list(APPEND _ovt_notices_args --qt-licenses "${QT_ROOT_DIR}/Licenses")
+# Qt's licence texts: QT_ROOT_DIR is usually only an environment variable (tools/install_qt.py, CMakePresets.json). An
+# aqt install has no Licenses/ directory, so without one the texts of Qt's licences (LGPL-3.0-only, GPL-3.0-only for
+# qtgraphs; [versions_overrides] of tools/license_policy.toml) are staged from LICENSES/: the -only and -or-later
+# texts of a GNU licence are the same document. gen_notices.py takes the files whose name contains "GPL".
+set(_ovt_qt_root "${QT_ROOT_DIR}")
+if(NOT _ovt_qt_root AND DEFINED ENV{QT_ROOT_DIR})
+  set(_ovt_qt_root "$ENV{QT_ROOT_DIR}")
 endif()
+set(_ovt_qt_licenses "")
+if(_ovt_qt_root)
+  foreach(_dir IN ITEMS "${_ovt_qt_root}/Licenses" "${_ovt_qt_root}/../Licenses")
+    if(IS_DIRECTORY "${_dir}")
+      set(_ovt_qt_licenses "${_dir}")
+      break()
+    endif()
+  endforeach()
+  unset(_dir)
+endif()
+if(NOT _ovt_qt_licenses)
+  set(_ovt_qt_licenses "${CMAKE_BINARY_DIR}/notices/qt-licenses")
+  file(MAKE_DIRECTORY "${_ovt_qt_licenses}")
+  configure_file("${CMAKE_SOURCE_DIR}/LICENSES/LGPL-3.0-or-later.txt" "${_ovt_qt_licenses}/LGPL-3.0.txt" COPYONLY)
+  configure_file("${CMAKE_SOURCE_DIR}/LICENSES/GPL-3.0-or-later.txt" "${_ovt_qt_licenses}/GPL-3.0.txt" COPYONLY)
+endif()
+list(APPEND _ovt_notices_args --qt-licenses "${_ovt_qt_licenses}")
+unset(_ovt_qt_root)
+unset(_ovt_qt_licenses)
 if(OVT_NOTICES_PATENT)
   list(APPEND _ovt_notices_args --patent-notice)
 endif()
@@ -127,7 +154,7 @@ add_custom_target(
   COMMAND
     "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/license_gate.py" --policy
     "${CMAKE_SOURCE_DIR}/tools/license_policy.toml" --versions "${CMAKE_SOURCE_DIR}/third_party/VERSIONS.md" --manifest
-    "${OVT_LICENSE_MANIFEST}" --only-targets ${OVT_NOTICES_TARGETS} --report "${_ovt_notices_report}"
+    "${OVT_LICENSE_MANIFEST}" --report "${_ovt_notices_report}"
   COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/gen_notices.py" ${_ovt_notices_args}
   COMMENT "Generating ${OVT_NOTICES_OUT}"
   VERBATIM)

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <list>
@@ -27,11 +28,60 @@ namespace ovt::io::detail {
 
 namespace {
 
+// Spare block buffers. A sequential pass would otherwise allocate one 1 MiB buffer per MiB read and free the
+// evicted one; macOS keeps freed large blocks resident until memory pressure, which inflated the peak RSS of the
+// one-hour index (§7.4.6 AT1, WI-1.125b). A Block gives its buffer back here when its last owner (the cache or a
+// Holder) lets go, and the next miss takes it. The mutex orders the old owner's reads before the new owner's
+// writes. Shared with the Blocks, so it outlives the file while views remain.
+class BufferPool {
+ public:
+  BufferPool() = default;
+  ~BufferPool() {
+    for (size_t i = 0; i < count_; ++i) {
+      ::operator delete[](free_.at(i), std::align_val_t{kBlockAlign});
+    }
+  }
+  BufferPool(const BufferPool&) = delete;
+  BufferPool& operator=(const BufferPool&) = delete;
+  BufferPool(BufferPool&&) = delete;
+  BufferPool& operator=(BufferPool&&) = delete;
+
+  [[nodiscard]] uint8_t* take() {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (count_ > 0) {
+        return free_.at(--count_);
+      }
+    }
+    return static_cast<uint8_t*>(::operator new[](kBlockSize, std::align_val_t{kBlockAlign}));
+  }
+
+  void give_back(uint8_t* p) noexcept {
+    try {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (count_ < kMaxSpare) {
+        free_.at(count_++) = p;
+        return;
+      }
+    } catch (...) {  // std::mutex::lock failed (std::system_error): free the buffer instead of keeping it
+      ::operator delete[](p, std::align_val_t{kBlockAlign});
+      return;
+    }
+    ::operator delete[](p, std::align_val_t{kBlockAlign});
+  }
+
+ private:
+  static constexpr size_t kMaxSpare = 4;
+  std::mutex mutex_;
+  std::array<uint8_t*, kMaxSpare> free_{};
+  size_t count_ = 0;
+};
+
 // One cache block. Shared with the Holders that view() hands out, so eviction never invalidates a view.
 class Block {
  public:
-  Block() : data_(static_cast<uint8_t*>(::operator new[](kBlockSize, std::align_val_t{kBlockAlign}))) {}
-  ~Block() { ::operator delete[](data_, std::align_val_t{kBlockAlign}); }
+  explicit Block(std::shared_ptr<BufferPool> pool) : pool_(std::move(pool)), data_(pool_->take()) {}
+  ~Block() { pool_->give_back(data_); }
   Block(const Block&) = delete;
   Block& operator=(const Block&) = delete;
   Block(Block&&) = delete;
@@ -42,12 +92,14 @@ class Block {
   size_t length = 0;  // valid bytes: kBlockSize, less for the last block or a file truncated under us
 
  private:
+  std::shared_ptr<BufferPool> pool_;
   uint8_t* data_;
 };
 
 class PreadFile final : public RandomAccessFile {
  public:
-  PreadFile(int fd, bool owns_fd, FileInfo info) : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd) {}
+  PreadFile(int fd, bool owns_fd, FileInfo info)
+      : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd), pool_(std::make_shared<BufferPool>()) {}
 
   ~PreadFile() override {
     if (owns_fd_) {
@@ -164,7 +216,7 @@ class PreadFile final : public RandomAccessFile {
     }
     // Miss: read outside the lock so that concurrent readers of other blocks are not serialised. Two
     // threads may read the same block; the second insert finds the first and keeps it.
-    auto block = std::make_shared<Block>();
+    auto block = std::make_shared<Block>(pool_);
     const uint64_t start = index * kBlockSize;
     const auto want = static_cast<size_t>(std::min<uint64_t>(kBlockSize, info().size - start));
     block->length = pread_full(start, block->storage().first(want));
@@ -188,6 +240,7 @@ class PreadFile final : public RandomAccessFile {
   mutable std::mutex mutex_;
   mutable Lru lru_;
   mutable std::unordered_map<uint64_t, Lru::iterator> map_;
+  std::shared_ptr<BufferPool> pool_;
 };
 
 }  // namespace

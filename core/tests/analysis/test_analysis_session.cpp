@@ -28,12 +28,15 @@
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/cxx/model/picture_store.hpp"
+#include "ovt/cxx/model/plane.hpp"
 #include "ovt_model_generated.h"
 #include "session.hpp"
 
 using ovt::analysis::LoadedPlugin;
 using ovt::analysis::PluginRegistry;
 using ovt::analysis::Session;
+using ovt::analysis::SessionOptions;
 
 namespace {
 
@@ -48,17 +51,30 @@ struct Spy {
   int destroys = 0;
   int flushes = 0;
   std::vector<Push> pushes;
+  struct Pull {
+    uint32_t mask;
+    std::size_t pushes_before;  // pushes seen when this pull was issued
+  };
+  std::vector<Pull> pulls;
+  ovt_status record_status = OVT_OK;  // what create() returns when it is given a codec_private record (not the mock's)
+  std::vector<size_t> create_lens;    // the `len` of every create() call
   ovt::jobs::Cancel* cancel_on = nullptr;  // requested when the first unit of `cancel_at` is pushed
   int cancel_at = -1;
   void clear_calls() {
     creates = destroys = flushes = 0;
+    create_lens.clear();
     pushes.clear();
+    pulls.clear();
   }
 };
 Spy g_spy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): C function table needs global state
 
 ovt_status spy_create(const uint8_t* cp, size_t len, int threads, ovt_AnalysisDecoder** out) noexcept {
   ++g_spy.creates;
+  g_spy.create_lens.push_back(len);
+  if (cp != nullptr && g_spy.record_status != OVT_OK) {
+    return g_spy.record_status;
+  }
   return g_spy.real->create(cp, len, threads, out);
 }
 void spy_destroy(ovt_AnalysisDecoder* dec) noexcept {
@@ -75,6 +91,14 @@ ovt_status spy_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, i
     g_spy.cancel_on->request();
   }
   return g_spy.real->push(dec, unit, len, hint, pts);
+}
+ovt_status spy_pull(ovt_AnalysisDecoder* dec, uint32_t mask, ovt_Buffer* out) noexcept {
+  try {
+    g_spy.pulls.push_back({mask, g_spy.pushes.size()});
+  } catch (...) {
+    return OVT_E_NOMEM;
+  }
+  return g_spy.real->pull(dec, mask, out);
 }
 ovt_status spy_flush(ovt_AnalysisDecoder* dec) noexcept {
   ++g_spy.flushes;
@@ -98,6 +122,7 @@ LoadedPlugin spy_plugin(const char* sub, const char* id) {
   api.create = spy_create;
   api.destroy = spy_destroy;
   api.push = spy_push;
+  api.pull = spy_pull;
   api.flush = spy_flush;
   g_spy = Spy{};
   g_spy.real = real->api;
@@ -112,7 +137,51 @@ struct ScriptFrame {
   int show_existing_of = -1;
   bool shown = true;
   uint8_t first_byte = 0x01;  // 0xFF makes the mock's push return OVT_E_CORRUPT
+  uint8_t layer_id = 0;
+  // Bytes between first_byte and the decode index, e.g. the start of an H.264 slice header (#1538).
+  std::vector<uint8_t> after_first_byte = {};  // NOLINT(readability-redundant-member-init)
+  // Decode indices of RefPicList0/1 → FrameInfo.ref_state (AvcRefMarking / HevcRps). The `= {}` keeps GCC's
+  // -Wmissing-field-initializers quiet on the designated initialisers above.
+  std::vector<int> l0 = {};  // NOLINT(readability-redundant-member-init)
+  std::vector<int> l1 = {};  // NOLINT(readability-redundant-member-init)
 };
+
+// FrameInfo.ref_state for a frame with the lists `l0`/`l1` (§7.4.4): H.264 lists index dpb_after, H.265 lists carry
+// the frames directly.
+std::vector<uint8_t> ref_state_of(ovt::fb::Codec codec, const std::vector<int>& l0, const std::vector<int>& l1) {
+  flatbuffers::FlatBufferBuilder nb;
+  if (codec == ovt::fb::Codec::H264) {
+    ovt::fb::AvcRefMarkingT m;
+    auto list_of = [&m](const std::vector<int>& l) {
+      std::vector<int8_t> out;
+      for (const int d : l) {
+        auto pic = std::make_unique<ovt::fb::AvcRefPicT>();
+        pic->frame = std::make_unique<ovt::fb::FrameId>(d, d);
+        pic->is_reference = true;
+        m.dpb_after.push_back(std::move(pic));
+        out.push_back(static_cast<int8_t>(m.dpb_after.size() - 1));
+      }
+      return out;
+    };
+    m.RefPicList0 = list_of(l0);
+    m.RefPicList1 = list_of(l1);
+    nb.Finish(ovt::fb::AvcRefMarking::Pack(nb, &m));
+  } else {
+    ovt::fb::HevcRpsT r;
+    auto list_of = [](const std::vector<int>& l) {
+      std::vector<std::unique_ptr<ovt::fb::HevcRpsPicT>> out;
+      for (const int d : l) {
+        out.push_back(std::make_unique<ovt::fb::HevcRpsPicT>());
+        out.back()->frame = std::make_unique<ovt::fb::FrameId>(d, d);
+      }
+      return out;
+    };
+    r.RefPicList0 = list_of(l0);
+    r.RefPicList1 = list_of(l1);
+    nb.Finish(ovt::fb::HevcRps::Pack(nb, &r));
+  }
+  return {nb.GetBufferPointer(), nb.GetBufferPointer() + nb.GetSize()};
+}
 
 // A file holding every unit's bytes back to back and the StreamIndex that describes it. Parameter-set units (all
 // before frame 0) come first; each frame has one unit {first_byte, decode_index, 0xAB}.
@@ -161,7 +230,9 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
   int display = 0;
   for (std::size_t d = 0; d < frames.size(); ++d) {
     const auto& sf = frames[d];
-    std::vector<uint8_t> payload{sf.first_byte, static_cast<uint8_t>(d), 0xAB};
+    std::vector<uint8_t> payload{sf.first_byte};
+    payload.insert(payload.end(), sf.after_first_byte.begin(), sf.after_first_byte.end());
+    payload.insert(payload.end(), {static_cast<uint8_t>(d), 0xAB});
     if (codec == ovt::fb::Codec::AV1) {
       // OBU header without obu_has_size_field (Annex B form), then the payload.
       payload = {static_cast<uint8_t>(sf.vcl_type << 3U), sf.first_byte, static_cast<uint8_t>(d), 0xAB};
@@ -173,10 +244,15 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->is_rap = sf.rap;
     f->shown = sf.shown;
     f->show_existing_of = sf.show_existing_of;
+    f->layer_id = sf.layer_id;
     f->pts = static_cast<int64_t>(d) * 1000;
     f->size_bytes = payload.size();
     f->units = {u};
     f->dpb_after = {0, 0, 0, 0, 0, 0, 0, static_cast<int>(d)};
+    if (!sf.l0.empty() || !sf.l1.empty()) {
+      f->ref_state = ref_state_of(codec, sf.l0, sf.l1);
+      f->ref_state_type = codec == ovt::fb::Codec::H264 ? "AvcRefMarking" : "HevcRps";
+    }
     idx.frames.push_back(std::move(f));
   }
   flatbuffers::FlatBufferBuilder fbb;
@@ -247,6 +323,108 @@ TEST_CASE("AT1: frame T then T+1 reuses the warm decoder", "[analysis][session][
   CHECK(g_spy.pushes[0].hint == 46);
   CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x01, 46, 0xAB});
   CHECK(g_spy.flushes == 0);  // never flush when the target appeared
+}
+
+TEST_CASE("WI-4.215: Annex B extradata sets are pushed first, unless the index pushes the same bytes",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  SessionOptions options;
+  options.parameter_sets = {{0x67, 0x42}, {0x68, 0x99}};  // the SPS is also in the index, the PPS is not
+  Session session(*s->file, s->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  // Cold start at RAP 30: the extradata PPS only (the SPS is a duplicate), then the index's SPS and PPS, then 16
+  // frames.
+  REQUIRE(g_spy.pushes.size() == 3 + 16);
+  CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x68, 0x99});
+  CHECK(g_spy.pushes[1].bytes == std::vector<uint8_t>{0x67, 0x42});
+  CHECK(g_spy.pushes[2].bytes == std::vector<uint8_t>{0x68, 0xCE});
+  CHECK(g_spy.pushes[0].hint == 30);
+}
+
+TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, other create() errors stand",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  const auto options = [] {
+    SessionOptions o;
+    o.codec_private = {0x01, 0x42, 0x00};
+    o.codec_private_fourcc = "avcC";
+    return o;
+  };
+  std::vector<uint8_t> out;
+  SECTION("OVT_E_CORRUPT: create(nullptr, 0) follows, ANA-0013 names the fourcc, the frame is analysed") {
+    g_spy.record_status = OVT_E_CORRUPT;
+    Session session(*s->file, s->index, plugin, options());
+    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{3, 0});
+    REQUIRE(has_diag(session, "ANA-0013"));
+    const auto it = std::find_if(session.diagnostics().begin(), session.diagnostics().end(),
+                                 [](const auto& d) { return d.code == "ANA-0013"; });
+    CHECK(it->severity == ovt::fb::Severity::Warning);
+    CHECK(it->message.find("avcC") != std::string::npos);
+    CHECK(as_fa(out)->frame()->id()->decode_index() == 45);
+    // A seek back restarts the decoder: the rejected record is not offered again and ANA-0013 is not raised again.
+    g_spy.clear_calls();
+    REQUIRE(session.frame(40, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{0});
+    CHECK_FALSE(has_diag(session, "ANA-0013"));
+  }
+  SECTION("another status is returned as it is, with no retry") {
+    g_spy.record_status = OVT_E_PLUGIN;
+    Session session(*s->file, s->index, plugin, options());
+    CHECK(session.frame(45, 0, nullptr, out) == OVT_E_PLUGIN);
+    CHECK(g_spy.create_lens == std::vector<size_t>{3});
+    CHECK_FALSE(has_diag(session, "ANA-0013"));
+  }
+  SECTION("no record, no retry") {
+    g_spy.record_status = OVT_E_CORRUPT;
+    Session session(*s->file, s->index, plugin, {});
+    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{0});
+  }
+}
+
+TEST_CASE("#449: a planes request primes the decoder with one pull before the first push",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  constexpr uint32_t kPreDeblock = 1U << 3U;
+  REQUIRE(session.frame(45, kPreDeblock | 1U, nullptr, out) == OVT_OK);
+  REQUIRE(!g_spy.pulls.empty());
+  CHECK(g_spy.pulls[0].mask == (kPreDeblock | 1U));
+  CHECK(g_spy.pulls[0].pushes_before == 0);  // issued right after create(), before any push
+  CHECK(g_spy.creates == 1);
+
+  // A warm decoder already saw the request: no second priming pull.
+  g_spy.clear_calls();
+  REQUIRE(session.frame(46, kPreDeblock, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 0);
+  for (const auto& p : g_spy.pulls) {
+    CHECK(p.pushes_before > 0);
+  }
+
+  // Recreating the decoder (earlier frame) primes again.
+  g_spy.clear_calls();
+  REQUIRE(session.frame(40, kPreDeblock, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 1);
+  REQUIRE(!g_spy.pulls.empty());
+  CHECK(g_spy.pulls[0].pushes_before == 0);
+}
+
+TEST_CASE("#449: Reconstruction-only or empty masks send no priming pull", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(60, 30);
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(5, 0, nullptr, out) == OVT_OK);
+  REQUIRE(session.frame(35, 1U, nullptr, out) == OVT_OK);
+  for (const auto& p : g_spy.pulls) {
+    CHECK(p.pushes_before > 0);
+  }
 }
 
 TEST_CASE("frame T-1 after T recreates the decoder from the RAP", "[analysis][session][fast]") {
@@ -389,6 +567,71 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
   CHECK(as_fa(out)->frame()->id()->decode_index() == 12);
 }
 
+TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  // 0 base IDR, 1 layer-1 picture marked RAP (an MVC anchor view component), 2 base P, 3 layer-1 picture.
+  std::vector<ScriptFrame> frames(4);
+  frames[0] = {.rap = true, .vcl_type = 5};
+  frames[1] = {.rap = true, .vcl_type = 20, .layer_id = 1};
+  frames[3] = {.vcl_type = 20, .layer_id = 1};
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  // The base picture decodes from the base IDR, and the layer-1 picture between them is never pushed.
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  CHECK(hints() == std::vector<int32_t>{0, 2});
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 2);
+  g_spy.clear_calls();
+  CHECK(session.frame(3, 0, nullptr, out) == OVT_E_UNSUPPORTED);
+  CHECK(has_diag(session, "ANA-0012"));
+  CHECK(g_spy.pushes.empty());
+}
+
+// #1538 (SPEC-ASSUMPTION(#1538)): the ffmpeg H.264 analysis plugin decodes through libavcodec, which has no FMO. When
+// a slice refers to a PPS with slice groups, every frame is refused before the plugin sees a byte, with one
+// DEC-PLAY-0004 per session; an FMO PPS that no slice refers to changes nothing, and other plugins are not refused.
+TEST_CASE("#1538: block analysis refuses a stream that uses FMO with DEC-PLAY-0004", "[analysis][session][fast]") {
+  auto plugin = spy_plugin("mock", "mock");
+  plugin.id = "ffmpeg";  // the spy forwards to the mock; the check looks at the id only
+  // PPS 1: num_slice_groups_minus1 = 1, slice_group_map_type 0 (§7.3.2.2); PPS 0 has one slice group.
+  const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> sets{
+      {7, {0x67, 0x42}}, {8, {0x68, 0xCE}}, {8, {0x68, 0x51, 0x7C, 0x79}}};
+  // Slice header starts (§7.3.3): first_mb_in_slice 0, slice_type 0, pic_parameter_set_id 0 (0xE0) or 1 (0xD4).
+  std::vector<ScriptFrame> frames(3);
+  frames[0] = {.rap = true, .vcl_type = 5, .after_first_byte = {0xE0}};
+  frames[1].after_first_byte = {0xE0};
+  frames[2].after_first_byte = {0xE0};
+  std::vector<uint8_t> out;
+  const auto refusals = [](const Session& session) {
+    return std::ranges::count_if(session.diagnostics(), [](const auto& d) { return d.code == "DEC-PLAY-0004"; });
+  };
+  SECTION("a slice refers to the FMO PPS") {
+    frames[2].after_first_byte = {0xD4};
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    Session session(*s->file, s->index, plugin, {});
+    for (const int t : {0, 1, 2}) {
+      g_spy.clear_calls();
+      CHECK(session.frame(t, 0, nullptr, out) == OVT_E_UNSUPPORTED);
+      CHECK(refusals(session) == (t == 0 ? 1 : 0));  // reported once per session
+      CHECK(g_spy.pushes.empty());
+    }
+  }
+  SECTION("a plugin other than ffmpeg decides for itself") {
+    frames[2].after_first_byte = {0xD4};
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    const auto mock = spy_plugin("mock", "mock");
+    Session session(*s->file, s->index, mock, {});
+    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    CHECK(refusals(session) == 0);
+  }
+  SECTION("the FMO PPS is present but unused") {
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    Session session(*s->file, s->index, plugin, {});
+    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    CHECK(refusals(session) == 0);
+  }
+}
+
 namespace {
 struct FakeCache final : ovt::analysis::SessionCache {
   std::map<uint32_t, ovt::analysis::CachedAnalysis> entries;
@@ -396,7 +639,12 @@ struct FakeCache final : ovt::analysis::SessionCache {
     auto it = entries.find(decode_index);
     return it == entries.end() ? std::nullopt : std::optional(it->second);
   }
-  void store(uint32_t decode_index, std::span<const uint8_t> fa, uint32_t stage_mask) noexcept override {
+  std::optional<ovt::model::PlaneView> lookup_plane(uint32_t /*decode_index*/, ovt::fb::PlaneStage /*stage*/,
+                                                    uint8_t /*plane*/) noexcept override {
+    return std::nullopt;
+  }
+  void store(uint32_t decode_index, std::span<const uint8_t> fa, uint32_t stage_mask,
+             std::span<const ovt::model::PlaneView> /*planes*/) noexcept override {
     entries[decode_index] = {{fa.begin(), fa.end()}, stage_mask};
   }
 };
@@ -504,7 +752,8 @@ TEST_CASE("FrameAnalysis rewrite copies every field and applies overrides", "[an
                                    reinterpret_cast<const flatbuffers::Table*>(fa),  // NOLINT(*-reinterpret-cast)
                                    root);
   ovt::fb::FinishFrameAnalysisBuffer(fbb, flatbuffers::Offset<ovt::fb::FrameAnalysis>(off));
-  const std::vector<uint8_t> out(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());  // NOLINT
+  const std::span<const uint8_t> built(fbb.GetBufferPointer(), fbb.GetSize());
+  const std::vector<uint8_t> out(built.begin(), built.end());
   const auto* copy = as_fa(out);
   CHECK(copy->plugin_id()->str() == "mock");
   CHECK((copy->frame()->id()->decode_index() == 7 && copy->frame()->type() == ovt::fb::FrameType::B));
@@ -516,4 +765,144 @@ TEST_CASE("FrameAnalysis rewrite copies every field and applies overrides", "[an
   const auto* r = copy->refs()->Get(0);
   CHECK((r->name()->str() == "LAST" && r->slot() == 2 && r->usage_cells() == 9));
   CHECK((r->frame()->decode_index() == 5 && r->frame()->display_index() == 2));
+}
+
+// ---- WI-2.151b: the plane path and the A6 RefSlot fill -------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kHashHex = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+// The mock's sample at (x, y) of plane `plane`, stage `stage` of frame `d` (mock_plugin.cpp).
+uint8_t mock_sample(int d, unsigned stage, unsigned plane, uint32_t x, uint32_t y) {
+  return static_cast<uint8_t>((x + 2 * y + static_cast<uint32_t>(d) + 7 * stage + 13 * plane) & 0xFFU);
+}
+
+}  // namespace
+
+TEST_CASE("plane path: the target's planes are copied into the store under §6.6.2 ids", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  auto s = h264_script(60, 30);
+  ovt::model::PictureStore store(ovt::model::PictureStore::Limits{});
+  ovt::analysis::SessionOptions options;
+  options.store = &store;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(5, 0x3U, nullptr, out) == OVT_OK);
+  const auto* fa = as_fa(out);
+  REQUIRE(fa->planes() != nullptr);
+  REQUIRE(fa->planes()->size() == 6);  // recon and pred × Y, U, V
+  CHECK(fa->planes()->Get(0)->blob_id()->str() == std::string(kHashHex) + "/5/recon/y");
+  CHECK(fa->planes()->Get(4)->blob_id()->str() == std::string(kHashHex) + "/5/pred/u");
+  CHECK(!has_diag(session, "ANA-0001"));
+  CHECK(store.stats().plane_frames == 1);
+  CHECK(store.stats().plane_blobs == 6);
+  for (const auto* p : *fa->planes()) {
+    const auto blob = session.plane(p->blob_id()->string_view());
+    REQUIRE(blob != nullptr);
+    const ovt::model::PlaneView& v = blob->view();
+    CHECK((v.width == p->width() && v.height == p->height() && v.stage == static_cast<uint8_t>(p->stage())));
+    CHECK(v.stride_bytes % ovt::model::kPlaneAlignment == 0);  // copied into aligned rows, not the plugin's stride
+    CHECK(v.stride_bytes != p->stride_bytes());
+    for (uint32_t y = 0; y < v.height; ++y) {
+      for (uint32_t x = 0; x < v.width; ++x) {
+        const uint8_t sample = v.data[y * v.stride_bytes + x];  // NOLINT(*-pro-bounds-pointer-arithmetic)
+        REQUIRE(sample == mock_sample(5, v.stage, v.plane, x, y));
+      }
+    }
+  }
+  // Intermediate frames carry no planes (mask 0 for d < T) and the plugin-local id of frame 5 is not a store key.
+  CHECK(session.plane("5/recon/y") == nullptr);
+  CHECK(session.plane(std::string(kHashHex) + "/4/recon/y") == nullptr);
+}
+
+TEST_CASE("plane path: without a store the ids are still rewritten and no plane is kept", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  auto s = h264_script(60, 30);
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(2, 1U, nullptr, out) == OVT_OK);
+  const auto* fa = as_fa(out);
+  REQUIRE(fa->planes()->size() == 3);
+  CHECK(fa->planes()->Get(2)->blob_id()->str() == std::string(kHashHex) + "/2/recon/v");
+  CHECK(session.plane(fa->planes()->Get(2)->blob_id()->string_view()) == nullptr);
+}
+
+TEST_CASE("plane path: a blob id outside the plugin-local form is ANA-0009 / OVT_E_PLUGIN",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("bad_blob", "mockbadblob");
+  auto s = h264_script(60, 30);
+  ovt::model::PictureStore store(ovt::model::PictureStore::Limits{});
+  ovt::analysis::SessionOptions options;
+  options.store = &store;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(2, 1U, nullptr, out) == OVT_E_PLUGIN);
+  CHECK(has_diag(session, "ANA-0009"));
+  CHECK(!session.has_decoder());
+  CHECK(store.stats().plane_blobs == 0);
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);  // no planes requested: nothing to reject
+}
+
+TEST_CASE("A6: H.264 RefSlot.frame is filled from RefPicList0/1 of the index", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  std::vector<ScriptFrame> frames(6);
+  frames[0].rap = true;
+  frames[0].vcl_type = 5;
+  frames[4].l0 = {3, 1};
+  frames[4].l1 = {2};
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(4, 0, nullptr, out) == OVT_OK);
+  const auto* refs = as_fa(out)->refs();
+  REQUIRE((refs != nullptr && refs->size() == 4));
+  CHECK((refs->Get(0)->name()->str() == "L0[0]" && refs->Get(0)->frame()->decode_index() == 3));
+  CHECK((refs->Get(1)->name()->str() == "L0[1]" && refs->Get(1)->frame()->decode_index() == 1));
+  CHECK((refs->Get(2)->name()->str() == "L1[0]" && refs->Get(2)->frame()->decode_index() == 2));
+  CHECK(refs->Get(2)->frame()->display_index() == 2);
+  CHECK(refs->Get(3)->frame()->decode_index() == -1);  // "S1:L0[0]": a later slice's list is not resolved
+  // A frame without ref_state keeps the plugin's -1.
+  REQUIRE(session.frame(5, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->refs()->Get(0)->frame()->decode_index() == -1);
+}
+
+TEST_CASE("A6: H.265 RefSlot.frame is filled from the HevcRps lists", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("hevc_planes", "mockhevcp");
+  std::vector<ScriptFrame> frames(4);
+  frames[0].rap = true;
+  frames[0].vcl_type = 19;  // IDR_W_RADL
+  frames[3].l0 = {2};
+  frames[3].l1 = {0, 2};
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  const auto* refs = as_fa(out)->refs();
+  CHECK(refs->Get(0)->frame()->decode_index() == 2);
+  CHECK(refs->Get(1)->frame()->decode_index() == -1);  // L0[1] beyond the list
+  CHECK(refs->Get(2)->frame()->decode_index() == 0);
+}
+
+TEST_CASE("A6: AV1 RefSlot.frame comes from the previous frame's dpb_after[slot]", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("av1_planes", "mockav1p");
+  std::vector<ScriptFrame> frames(4);
+  for (auto& f : frames) {
+    f.vcl_type = 6;
+  }
+  frames[0].rap = true;
+  auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00, 0x00}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  const auto* refs = as_fa(out)->refs();
+  REQUIRE((refs != nullptr && refs->size() == 8));
+  // The script's dpb_after of frame 2 is {0, 0, 0, 0, 0, 0, 0, 2}: slots 0..6 hold frame 0, slot 7 frame 2.
+  CHECK(refs->Get(0)->frame()->decode_index() == -1);  // INTRA placeholder
+  CHECK((refs->Get(1)->slot() == 0 && refs->Get(1)->frame()->decode_index() == 0));
+  CHECK((refs->Get(7)->slot() == 7 && refs->Get(7)->frame()->decode_index() == 2));
+  CHECK(refs->Get(7)->frame()->display_index() == 2);
+  // Frame 0 has no earlier frame: nothing to fill.
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->refs()->Get(1)->frame()->decode_index() == -1);
 }

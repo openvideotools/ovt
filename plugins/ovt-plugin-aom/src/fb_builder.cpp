@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: BSD-2-Clause
 //
-// FrameAnalysis FlatBuffer of one AV1 frame (chapter 07 §7.6.1, WI-2.155; block data WI-2.156).
+// FrameAnalysis FlatBuffer of one AV1 frame (chapter 07 §7.6.1, WI-2.155; block data WI-2.156; accounting
+// WI-2.157).
 
 #include "fb_builder.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -33,7 +36,7 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   const MappedBlocks mapped = map_blocks(*fbb, f.blocks, f.coded_w, f.coded_h);
 
   std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> diags;
-  diags.reserve(f.diagnostics.size() + mapped.warnings.size() + 1);
+  diags.reserve(f.diagnostics.size() + mapped.warnings.size() + mapped.notes.size() + 1);
   for (const Diag& d : f.diagnostics) {
     diags.push_back(ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(d.severity), d.code.c_str(),
                                                     d.message.c_str()));
@@ -42,6 +45,10 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   for (const std::string& w : mapped.warnings) {
     diags.push_back(
         ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityWarning), "", w.c_str()));
+  }
+  for (const MappedBlocks::Note& n : mapped.notes) {
+    diags.push_back(ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityInfo), n.code.c_str(),
+                                                    n.message.c_str()));
   }
   // Chapter 06 §6.6.1 rule 5: Reconstruction is the picture before film grain synthesis (AV1D_SET_SKIP_FILM_GRAIN).
   // SPEC-ASSUMPTION(#389): §7.6.1's derived note "film grain present (not applied)" has no field in
@@ -56,6 +63,13 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   // Hidden frames have no output image, so no planes without the snapshot patch (the host adds ANA-0001).
   std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>> planes;
   add_plane_refs(*fbb, f.decode_index, f.recon, plane_stage_mask, &planes, blobs);
+  // Extension patch 0002: the frame before each in-loop filter, hidden frames included (WI-2.159).
+  constexpr std::array<ovt::fb::PlaneStage, 3> kSnapshotStages = {
+      ovt::fb::PlaneStage::PreDeblock, ovt::fb::PlaneStage::PreSaoOrCdef, ovt::fb::PlaneStage::PreLoopRestoration};
+  for (size_t k = 0; k < kSnapshotStages.size(); ++k) {
+    add_stage_plane_refs(*fbb, f.decode_index, kSnapshotStages.at(k), f.snapshots.at(k), plane_stage_mask, &planes,
+                         blobs);
+  }
   const auto planes_v = fbb->CreateVector(planes);
   const auto filter_type_off =
       mapped.filter_params.IsNull() ? flatbuffers::Offset<flatbuffers::String>() : fbb->CreateString("Av1FilterParams");
@@ -94,6 +108,8 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   fa.add_filter_params(mapped.filter_params);
   fa.add_filter_params_type(filter_type_off);
   fa.add_planes(planes_v);
+  fa.add_symbols(mapped.symbols);
+  fa.add_symbol_names(mapped.symbol_names);
   fa.add_diagnostics(diags_v);
   ovt::fb::FinishFrameAnalysisBuffer(*fbb, fa.Finish());
   return fbb;

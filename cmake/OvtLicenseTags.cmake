@@ -69,8 +69,7 @@ function(_ovt_license_normalise_item item out_var)
   if(result MATCHES "^\\$<BUILD_INTERFACE:(.+)>$")
     set(result "${CMAKE_MATCH_1}")
   endif()
-  # `::@` and `::@(0x...)` are the markers CMake puts around the items of a target_link_libraries() made from another
-  # directory (CMP0079); the libraries in between are separate items, so the markers are not libraries.
+  # "::@" and "::@(0x...)" are CMake's own markers for the directory scope of the link item that follows; they name no library.
   if(result MATCHES "^\\$<" OR result MATCHES "^-" OR result MATCHES "^::@" OR result STREQUAL "")
     set(result "")
   else()
@@ -78,20 +77,13 @@ function(_ovt_license_normalise_item item out_var)
     if(resolved STREQUAL "ovt_flags")
       set(result "")
     endif()
-    # Platform libraries of the C runtime (pthread, libm, libdl) are system libraries under the GPL's
-    # system-library exception; they are neither built nor distributed by OVT, so they are not listed.
-    if(result MATCHES "^(Threads::Threads|pthread|m|dl|rt)$")
+    # Platform libraries of the C and C++ runtime (pthread, libm, libdl, libstdc++, libc++: zimg.pc lists the C++
+    # runtime in its link line) are system libraries under the GPL's system-library exception; they are neither built nor distributed by OVT, so they are not listed. The same
+    # holds for Apple's system frameworks, whether written `-framework X` (dropped above as a flag) or as the path
+    # of the framework in the SDK (Qt's WrapOpenGL, cmake/OvtOptions.cmake).
+    if(result MATCHES "^(Threads::Threads|pthread|m|dl|rt|stdc\\+\\+|c\\+\\+)$")
       set(result "")
-    endif()
-    # Frameworks of the macOS SDK (an absolute path when a package such as Qt's WrapOpenGL found it by file name) are
-    # part of the operating system: not built, not distributed by OVT, like the C runtime above.
-    if(result MATCHES "^/.*/System/Library/Frameworks/[A-Za-z0-9_]+\\.framework$")
-      set(result "")
-    endif()
-    # Targets that only carry OVT's own generated code (ovt_schemas: FlatBuffers-generated headers, whose runtime
-    # flatbuffers::flatbuffers is described) and libaom's include directories (tp::aom_inspection links tp::aom, which
-    # is described) have no licence of their own to declare.
-    if(result MATCHES "^(ovt_schemas|tp::aom_inspection)$")
+    elseif(result MATCHES "/System/Library/Frameworks/[^/]+\\.framework$")
       set(result "")
     endif()
   endif()
@@ -127,18 +119,18 @@ function(_ovt_license_collect target out_var deps_var)
       continue()
     endif()
     get_target_property(type ${current} TYPE)
-    set(link_items "")
+    set(link_list "")
     if(NOT type STREQUAL "INTERFACE_LIBRARY")
       get_target_property(direct ${current} LINK_LIBRARIES)
       if(direct)
-        list(APPEND link_items ${direct})
+        list(APPEND link_list ${direct})
       endif()
     endif()
     get_target_property(iface ${current} INTERFACE_LINK_LIBRARIES)
     if(iface)
-      list(APPEND link_items ${iface})
+      list(APPEND link_list ${iface})
     endif()
-    foreach(raw IN LISTS link_items)
+    foreach(raw IN LISTS link_list)
       _ovt_license_normalise_item("${raw}" item)
       if(item STREQUAL "")
         continue()
@@ -153,9 +145,18 @@ function(_ovt_license_collect target out_var deps_var)
           list(APPEND ovt_deps "${real}")
           continue()
         endif()
-        if(NOT lic)
-          list(APPEND external "${item}")
+        get_target_property(imported ${real} IMPORTED)
+        get_target_property(real_type ${real} TYPE)
+        get_target_property(real_links ${real} INTERFACE_LINK_LIBRARIES)
+        if(NOT lic AND imported)
+          # tp::aom_inspection is include directories on top of tp::aom: an INTERFACE target of third_party/ that only
+          # forwards other libraries ships no code of its own, so its links are listed and it is not.
+          if(NOT ("${item}" MATCHES "^tp::" AND real_type STREQUAL "INTERFACE_LIBRARY" AND real_links))
+            list(APPEND external "${item}")
+          endif()
         endif()
+        # A target of this project that carries no licence (the generated-code INTERFACE targets such as ovt_schemas) is
+        # not a dependency: its own link items are walked and listed instead.
         list(APPEND queue "${real}")
       else()
         list(APPEND external "${item}")

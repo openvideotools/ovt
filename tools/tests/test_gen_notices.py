@@ -183,7 +183,11 @@ def test_bad_derived_file_is_usage_error(tree: dict, tmp_path: Path) -> None:
 
 
 def test_repository_derived_file_parses() -> None:
-    assert gn.read_derived(TOOLS / "derived_files.toml") == []
+    rows = gn.read_derived(TOOLS / "derived_files.toml")
+    assert "render/src/measure/cie1931_locus.h" in [r["path"] for r in rows]
+    for r in rows:
+        assert (TOOLS.parent / r["path"]).is_file(), r["path"]
+        assert len(r["commit"]) == 40, r["path"]
 
 
 def test_fence_longer_than_text_backticks() -> None:
@@ -206,6 +210,30 @@ def test_fence_longer_than_text_backticks() -> None:
         ("ONNX Runtime osx-arm64", "onnxruntime"),
         ("ONNX Runtime linux-aarch64", "onnxruntime"),
         ("ONNX Runtime osx-x86_64", "onnxruntime"),
+        # names of the macOS bundle's manifest (Mac Mini run of WI-0.063) -> the VERSIONS.md row or vcpkg port
+        ("tp::aom", "libaom"),
+        ("tp::aom_inspection", "libaom"),
+        ("libaom", "libaom"),
+        ("tp::de265", "libde265"),
+        ("tp::placebo", "libplacebo"),
+        ("tp::vmaf", "libvmaf"),
+        ("tp::hm_common", "hm"),
+        ("tp::ffmpeg_core", "ffmpeg"),
+        ("tp::ffmpeg_plugin_avcodec", "ffmpeg"),
+        ("FFmpeg", "ffmpeg"),
+        ("Qt6::Core", "qt"),
+        ("Qt::Gui", "qt"),
+        ("WrapOpenGL::WrapOpenGL", "qt"),
+        ("Qt", "qt"),
+        ("/v/arm64-osx-ovt/lib/libGenericCodeGen.a", "glslang"),
+        ("/v/arm64-osx-ovt/lib/libglslang-default-resource-limits.a", "glslang"),
+        ("/v/arm64-osx-ovt/lib/libSPIRV.a", "glslang"),
+        ("/v/arm64-osx-ovt/lib/libSPIRV-Tools-opt.a", "spirv_tools"),
+        ("/v/arm64-osx-ovt/lib/liblcms2.a", "lcms"),
+        ("z", "zlib"),
+        ("pugixml::static", "pugixml"),
+        ("nlohmann_json_schema_validator::validator", "json_schema_validator"),
+        ("Catch2::Catch2WithMain", "catch2"),
     ],
 )
 def test_manifest_names_map_to_one_key(name: str, key: str) -> None:
@@ -225,13 +253,50 @@ def test_hyphenated_vcpkg_port_is_found(tree: dict, tmp_path: Path) -> None:
     assert "json MIT" in out.read_text()
 
 
-def test_key_of_maps_bundle_components_to_their_staging_directories() -> None:
-    """Names from a macOS GUI build's licence manifest (WI-0.060): Qt modules, FFmpeg flavours, libaom, libplacebo."""
-    for name in ("Qt6::Core", "Qt6::QuickControls2", "WrapOpenGL::WrapOpenGL", "WrapAtomic::WrapAtomic"):
-        assert gn.key_of(name) == "qt"
-    for name in ("tp::ffmpeg_plugin", "tp::ffmpeg_plugin_avcodec", "tp::ffmpeg_core_swscale"):
-        assert gn.key_of(name) == "ffmpeg"
-    assert gn.key_of("tp::aom") == "libaom"
-    assert gn.key_of("tp::placebo") == "libplacebo"
-    assert gn.key_of("/x/vcpkg_installed/arm64-osx-ovt/lib/libGenericCodeGen.a") == "glslang"
-    assert gn.key_of("/x/vcpkg_installed/arm64-osx-ovt/lib/liblcms2.a") == "lcms"
+def test_system_zlib_and_qt_texts(tree: dict, tmp_path: Path) -> None:
+    """`z` (system zlib, FFmpeg's link) takes its text from third_party/system-licenses/ (cmake/OvtNotices.cmake)."""
+    report = json.loads((tree["root"] / "report.json").read_text())
+    report["inventory"].append(entry("z", "", "Zlib", ["ovt_core"]))
+    report["inventory"].append(entry("zstd::libzstd_static", "1.5.6", "BSD-3-Clause OR GPL-2.0-only", ["ovt_core"]))
+    report["inventory"].append(entry("Qt6::Core", "6.8.3", "LGPL-3.0-only", ["ovt_studio"]))
+    report["inventory"].append(entry("Qt6::Gui", "6.8.3", "LGPL-3.0-only", ["ovt_studio"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    share = tmp_path / "share" / "zstd"
+    share.mkdir(parents=True)
+    (share / "copyright").write_text("zstd BSD\n")
+    qt = tmp_path / "qt"
+    qt.mkdir()
+    (qt / "LGPL-3.0.txt").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n")
+    system = TOOLS.parent / "third_party" / "system-licenses"
+    out = tmp_path / "N.md"
+    code, err = run(
+        tree, out, "--licenses-dir", str(system), "--vcpkg-share", str(tmp_path / "share"), "--qt-licenses", str(qt)
+    )
+    assert code == 0, err
+    text = out.read_text()
+    assert "Jean-loup Gailly and Mark Adler" in text and "zstd BSD" in text
+    assert text.count("### Qt6::") == 1  # one component, one copy of the text
+
+
+def test_key_of_curl_and_openssl_use_the_vcpkg_port_names() -> None:
+    """The Mini run of WI-0.060 stopped on E-NOTICE-MISSING CURL::libcurl, OpenSSL::Crypto, OpenSSL::SSL: vcpkg's
+    curl[ssl] links OpenSSL on macOS too, and the ports' share/<port>/copyright files are named curl and openssl."""
+    assert gn.key_of("CURL::libcurl") == "curl"
+    assert gn.key_of("OpenSSL::SSL") == "openssl"
+    assert gn.key_of("OpenSSL::Crypto") == "openssl"
+    assert gn.key_of("ZLIB::ZLIB") == "zlib"
+
+
+def test_curl_and_openssl_texts_come_from_the_vcpkg_share(tree: dict, tmp_path: Path) -> None:
+    report = json.loads((tree["root"] / "report.json").read_text())
+    for name, lic in (("CURL::libcurl", "curl"), ("OpenSSL::SSL", "Apache-2.0"), ("OpenSSL::Crypto", "Apache-2.0")):
+        report["inventory"].append(entry(name, "", lic, ["ovt_core"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    for port, text in (("curl", "curl COPYING"), ("openssl", "OpenSSL LICENSE")):
+        (tmp_path / "share" / port).mkdir(parents=True)
+        (tmp_path / "share" / port / "copyright").write_text(text + "\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out, "--vcpkg-share", str(tmp_path / "share"))
+    assert code == 0, err
+    body = out.read_text()
+    assert "curl COPYING" in body and "OpenSSL LICENSE" in body

@@ -19,6 +19,7 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -33,7 +34,21 @@
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
+#if defined(OVT_LINUX_NATIVE_HOST)
+#include "platform/linux_child_window.h"
+#endif
 #include "project.h"
+#if defined(Q_OS_ANDROID)
+#include "platform/key_input.h"
+#include "platform/qt_view_android.h"
+#include "platform/shell_bridge_android.h"
+#endif
+#if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+#include "picture_selftest.h"
+#endif
+#ifdef OVT_ENABLE_TEST_IPC
+#include "testipc/test_ipc_server.h"
+#endif
 
 namespace {
 
@@ -94,6 +109,14 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   const QCommandLineOption self_test(QStringLiteral("self-test"),
                                      QStringLiteral("Open the main window, exit 0 after the first rendered frame."));
   parser.addOption(self_test);
+#ifdef OVT_ENABLE_TEST_IPC
+  // Builds with -DOVT_ENABLE_TEST_IPC=ON only (chapter 14 §14.10.3): without this flag no socket exists, and a build
+  // without OVT_ENABLE_TEST_IPC does not know the option at all.
+  const QCommandLineOption test_ipc(QStringLiteral("test-ipc"),
+                                    QStringLiteral("Serve the test IPC (JSON lines) on the Unix socket <path>."),
+                                    QStringLiteral("path"));
+  parser.addOption(test_ipc);
+#endif
   parser.addPositionalArgument(QStringLiteral("file"),
                                QStringLiteral("A video, elementary stream or .ovtproj to open."),
                                QStringLiteral("[file]"));
@@ -102,7 +125,12 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
 
   static_cast<void>(ovt::app::Platform::isFirstRun());  // decided before anything can create settings.json
   ovt::app::Platform::selectGraphicsApi();
+  ovt::app::Platform::requestVulkanDeviceExtensions();  // matches the renderer's VulkanSharedDevice import (§10.3.6)
+#if defined(OVT_LINUX_NATIVE_HOST)
+  ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
+#endif
   QQuickStyle::setStyle(QStringLiteral("Fusion"));  // OvtStyle.qml supplies the palette (§11.4.5)
+  ovt::app::Platform::applyAppFont();               // popups outside an ApplicationWindow use it (#1524)
 
 #if defined(Q_OS_ANDROID)
   // SPEC-ASSUMPTION(#356), Android (chapter 13 §13.4.3; WI-0.050): MainActivity embeds Qt through QtQuickView, which
@@ -110,6 +138,21 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   // only prepares the application and runs the event loop; a window of its own would compete with QtQuickView for the
   // Activity.
   static_cast<void>(self_testing);
+  // WI-0.052 (chapter 13 §13.4.4 item 1): the Qt window is translucent, so that HdrSurfaceView below QtQuickView shows
+  // through wherever the QML root draws nothing. Set before QtQuickView creates its window.
+  QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+  format.setAlphaBufferSize(8);
+  QSurfaceFormat::setDefaultFormat(format);
+  QQuickWindow::setDefaultAlphaBuffer(true);
+  // MainActivity writes the shell root's properties through these, on the Qt thread (#1255; WI-A.452b).
+  static_cast<void>(ovt::app::registerShellBridgeNatives());
+  // QtView reports its size in pixels; these convert it to dp before QWindow::setGeometry (#1272; WI-A.451).
+  static_cast<void>(ovt::app::registerQtViewNatives());
+  // Shifted symbols such as "?" reach the Keymap's shortcuts as their own key (#1366; WI-A.453c).
+  static_cast<void>(ovt::app::registerKeyNatives());
+#if defined(OVT_HAVE_PICTURE_HOST)
+  ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
+#endif
   return QGuiApplication::exec();
 #else
   QQmlApplicationEngine engine;
@@ -128,6 +171,14 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
     report(QStringLiteral("the main QML object is not a window"));
     return kExitFailure;
   }
+
+#ifdef OVT_ENABLE_TEST_IPC
+  ovt::app::testipc::TestIpcServer ipc_server(&engine, window);
+  if (parser.isSet(test_ipc) && !ipc_server.listen(parser.value(test_ipc))) {
+    report(QStringLiteral("cannot listen on the test IPC socket: %1").arg(ipc_server.errorString()));
+    return kExitFailure;
+  }
+#endif
 
   QTimer watchdog;
   if (self_testing) {
