@@ -1101,6 +1101,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       updated.headroom = polled;
       retarget(updated);
     }
+    if (check_hint_ || extent_drifted()) {
+      // pl_swapchain_start_frame() recreates the swapchain after a hint that picks another surface format, and after
+      // MoltenVK reported VK_SUBOPTIMAL_KHR because the window's size moved ahead of resize() (a window-edge drag).
+      wait_presents();
+    }
     struct pl_swapchain_frame frame = {};
     if (sw_ == nullptr || !pl_swapchain_start_frame(sw_, &frame)) {
       return;  // no swapchain, or no image now (window hidden or minimised); not an error
@@ -1136,6 +1141,33 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     pl_swapchain_swap_buffers(sw_);
+    presented_ = true;
+  }
+
+  // Before libplacebo retires a swapchain that has presented (#1560). pl_swapchain_resize() and a recreating
+  // pl_swapchain_start_frame() hand the old VkSwapchainKHR to vk_dev_callback(), which destroys it once libplacebo's
+  // own submissions have completed. On MoltenVK a present is a separate MTLCommandBuffer that libplacebo does not
+  // track. Its scheduled handler (presentCAMetalDrawable -> addPresentedHandler) runs later on Metal's notification
+  // queue, and MVKPresentableSwapchainImage::beginPresentation dereferences _swapchain unchecked (MoltenVK 1.2.11
+  // MVKImage.mm), which destroying the swapchain has set to null: the SIGSEGV in IOGPU's dispatch thread.
+  // wait_device_idle() returns only after every earlier buffer's handlers have run (see there). Skipped when nothing
+  // was presented since the last wait, so a hidden window or a burst of resizes within one frame waits at most once.
+  void wait_presents() {
+    if (sw_ != nullptr && presented_) {
+      const auto start = std::chrono::steady_clock::now();
+      wait_device_idle();
+      if (std::vector<double>* log = detail::present_wait_log(); log != nullptr) {
+        log->push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+      }
+    }
+    presented_ = false;
+  }
+
+  // Whether the platform's natural extent of the NATIVE target differs from the size last configured (#1560).
+  [[nodiscard]] bool extent_drifted() const {
+    int w = 0;
+    int h = 0;
+    return native_ != nullptr && native_->natural_extent(w, h) && (w != target_.width || h != target_.height);
   }
 
   // (Re)creates the swapchain on surf_ for target_: picks the encoding from the surface's formats, lets libplacebo see
@@ -1145,6 +1177,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       wait_device_idle();
       pl_swapchain_destroy(&sw_);
     }
+    presented_ = false;
     const detail::NativeChoice choice = detail::choose_native_encoding(target_, surface_formats());
     active_ = choice.encoding;
     if (choice.no_hdr_format) {
@@ -1185,6 +1218,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   // Not an error when it fails: libplacebo cannot size a swapchain on a 0x0 extent (hidden window, layer not laid out)
   // and creates it at the first pl_swapchain_start_frame() with an extent; render() draws nothing until then.
   bool resize_swapchain() {
+    wait_presents();  // a new extent recreates the swapchain at once (#1560)
     native_->configure(active_, target_.width, target_.height);
     int w = target_.width;
     int h = target_.height;
@@ -1448,6 +1482,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   struct pl_color_space base_hint_ = {};
   struct pl_color_space hinted_ = {};
   bool check_hint_ = false;
+  bool presented_ = false;  // a frame was presented on sw_ since the last wait_presents() (#1560)
 };
 
 }  // namespace
