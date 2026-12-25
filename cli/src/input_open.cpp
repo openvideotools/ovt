@@ -6,6 +6,7 @@
 #include <optional>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -74,16 +75,29 @@ ovt_status open_container(ovt_File* file, ovt_Container** out) {
   return ovt_container_open_format(file, format.c_str(), geometry, nullptr, out);
 }
 
-std::optional<Diagnostic> raw_open_diagnostic() {
+namespace {
+
+// The last error as an Error Diagnostic when its code is `code`.
+std::optional<Diagnostic> last_error_diagnostic(std::string_view code) {
   const char* json_text = ovt_last_error_json();
   if (json_text == nullptr) {
     return std::nullopt;
   }
   const auto doc = nlohmann::json::parse(json_text, nullptr, false);
-  if (!doc.is_object() || doc.value("code", "") != "CNT-RAW-0002") {
+  if (!doc.is_object() || doc.value("code", "") != code) {
     return std::nullopt;
   }
-  return Diagnostic{"Error", "CNT-RAW-0002", doc.value("message", ""), std::nullopt, doc.value("spec_ref", "")};
+  return Diagnostic{"Error", std::string(code), doc.value("message", ""), std::nullopt, doc.value("spec_ref", "")};
+}
+
+}  // namespace
+
+std::optional<Diagnostic> raw_open_diagnostic() {
+  return last_error_diagnostic("CNT-RAW-0002");
+}
+
+std::optional<Diagnostic> format_open_diagnostic() {
+  return last_error_diagnostic("CNT-OBU-0001");
 }
 
 }  // namespace ovt::cli

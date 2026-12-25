@@ -5,6 +5,7 @@
 
 #include <QLocale>
 
+#include <cmath>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
@@ -36,7 +37,94 @@ QString header_of(const QStringList& names, int section, Qt::Orientation orienta
 void TrackTableModel::setTree(std::shared_ptr<const ContainerTreeSnapshot> snapshot) {
   beginResetModel();
   snapshot_ = std::move(snapshot);
+  if (!snapshot_) {
+    totals_.clear();
+  }
   endResetModel();
+}
+
+void TrackTableModel::setTotals(int track_index, const SampleTotals& totals) {
+  totals_[track_index] = totals;
+  if (rowCount() > 0) {
+    Q_EMIT dataChanged(index(0, ColDuration), index(rowCount() - 1, ColBitrate));
+  }
+}
+
+std::optional<std::uint64_t> TrackTableModel::mehd() const {
+  const auto* root = snapshot_ ? snapshot_->tree->root() : nullptr;
+  const auto child = [](const auto* boxes, std::string_view fourcc) -> const fb::BoxNode* {
+    if (boxes != nullptr) {
+      for (const fb::BoxNode* b : *boxes) {
+        if (b != nullptr && b->fourcc() != nullptr && b->fourcc()->string_view() == fourcc) {
+          return b;
+        }
+      }
+    }
+    return nullptr;
+  };
+  const fb::BoxNode* moov = child(root, "moov");
+  const fb::BoxNode* mvex = moov != nullptr ? child(moov->children(), "mvex") : nullptr;
+  const fb::BoxNode* box = mvex != nullptr ? child(mvex->children(), "mehd") : nullptr;
+  if (box == nullptr || box->fields() == nullptr) {
+    return std::nullopt;
+  }
+  for (const fb::Field* f : *box->fields()) {
+    if (f != nullptr && f->name() != nullptr && f->name()->string_view() == "fragment_duration") {
+      return f->uvalue();
+    }
+  }
+  return std::nullopt;
+}
+
+// Duration, Samples and Bitrate of a fragmented track (#1466); other cells and roles fall through (invalid QVariant).
+QVariant TrackTableModel::fragmented_cell(const fb::TrackInfo& t, int column, int role) const {
+  const auto it = totals_.find(static_cast<int>(t.index()));
+  const std::optional<std::uint64_t> declared = mehd();
+  const double declared_s = declared && t.movie_timescale() > 0
+                                ? static_cast<double>(*declared) / static_cast<double>(t.movie_timescale())
+                                : -1.0;
+  const auto seconds = [](double s) { return QStringLiteral("%1 s").arg(s, 0, 'f', 3); };
+  if (it == totals_.end()) {  // fragments not all read: the moov part is a lower bound
+    if (role != Qt::DisplayRole) {
+      return {};
+    }
+    switch (column) {
+      case ColDuration:
+        return declared_s >= 0 ? tr("%1 (mehd)").arg(seconds(declared_s))
+                               : tr("≥ %1").arg(seconds(std::max(t.duration_seconds(), 0.0)));
+      case ColSamples:
+        return tr("≥ %1 (fragments not all read)").arg(grouped(t.sample_count()));
+      case ColBitrate:
+        return t.bitrate_avg_bps() > 0 ? tr("≥ %1 kb/s").arg(grouped(t.bitrate_avg_bps() / 1000U)) : QString();
+      default:
+        return {};
+    }
+  }
+  const SampleTotals& sum = it->second;
+  const double sum_s = t.timescale() > 0 ? static_cast<double>(sum.duration) / static_cast<double>(t.timescale()) : 0.0;
+  if (role == Qt::ToolTipRole) {
+    const double tolerance =
+        t.timescale() > 0 ? static_cast<double>(sum.longest_sample) / static_cast<double>(t.timescale()) : 0.0;
+    return column == ColDuration && declared_s >= 0 && std::abs(declared_s - sum_s) > tolerance
+               ? tr("mehd declares %1").arg(seconds(declared_s))
+               : QVariant();
+  }
+  if (role != Qt::DisplayRole) {
+    return {};
+  }
+  switch (column) {
+    case ColDuration:
+      return tr("%1 (incl. fragments)").arg(seconds(sum_s));
+    case ColSamples:
+      return tr("%1 (incl. fragments)").arg(grouped(sum.samples));
+    case ColBitrate:
+      return sum_s > 0
+                 ? tr("%1 kb/s (incl. fragments)")
+                       .arg(grouped(static_cast<std::uint64_t>(static_cast<double>(sum.bytes) * 8.0 / sum_s / 1000.0)))
+                 : QString();
+    default:
+      return {};
+  }
 }
 
 const fb::TrackInfo* TrackTableModel::track(int row) const {
@@ -65,6 +153,10 @@ QVariant TrackTableModel::data(const QModelIndex& index, int role) const {
   }
   if (role == TrackIndexRole) {
     return static_cast<int>(t->index());
+  }
+  const int column = index.column();
+  if (t->is_fragmented() && (column == ColDuration || column == ColSamples || column == ColBitrate)) {
+    return fragmented_cell(*t, column, role);
   }
   if (role != Qt::DisplayRole) {
     return {};

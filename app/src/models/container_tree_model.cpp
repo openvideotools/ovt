@@ -132,6 +132,18 @@ std::vector<std::uint8_t> ContainerGuard::fragments(int track_index) {
   return out;
 }
 
+std::vector<std::uint8_t> ContainerGuard::samples(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr || ovt_container_sample_table(container_, track_index, 0, 0, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
 std::vector<std::uint8_t> ContainerGuard::encryption(int track_index) {
   const std::unique_lock lock(mutex_);
   ovt_Buffer buffer{nullptr, 0};
@@ -258,6 +270,7 @@ ContainerTreeModel::ContainerTreeModel(QObject* parent)
       fields_(new FieldTableModel(this)),
       tracks_(new TrackTableModel(this)),
       fragments_(new FragmentModel(this)),
+      samples_(new SampleTableModel(this)),
       encryption_(new EncryptionModel(this)),
       hdr_(new HdrMetadataModel()) {
   hdr_->setParent(this);
@@ -349,6 +362,8 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   snapshot_.reset();
   tracks_->setTree(nullptr);
   fragments_->setTimeline(-1, {});
+  samples_->setTable(-1, {});
+  totals_requested_ = false;
   encryption_->setInfo(-1, {});
   if (busy_ != 0) {  // the jobs of the old source no longer report
     busy_ = 0;
@@ -483,6 +498,7 @@ void ContainerTreeModel::apply_tree(std::shared_ptr<const ContainerTreeSnapshot>
     }
   } else {
     set_state(QStringLiteral("ready"), error_);
+    load_track_totals();
   }
   if (expanded_node >= 0) {
     Q_EMIT expanded(index_of_node(expanded_node, 0));
@@ -830,6 +846,72 @@ void ContainerTreeModel::loadFragments(int track_index) {
           fragments_->setTimeline(track_index, std::move(*bytes));
         }
       });
+}
+
+void ContainerTreeModel::loadSamples(int track_index) {
+  if (!source_ || track_index < 0) {
+    samples_->setTable(-1, {});
+    return;
+  }
+  samples_->setLoading(track_index);
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Samples"), [source = source_, track_index, bytes] { *bytes = source->samples(track_index); },
+      [this, track_index, bytes] {
+        if (samples_->loading() && samples_->track() == track_index) {  // a later track was asked for since
+          samples_->setTable(track_index, std::move(*bytes));
+        }
+      });
+}
+
+void ContainerTreeModel::selectSample(int track_index, int sample_index, const QString& origin) {
+  if (selection_ == nullptr || samples_->track() != track_index) {
+    return;
+  }
+  const QModelIndex row = samples_->index(sample_index, 0);
+  if (!row.isValid()) {
+    return;
+  }
+  if (track_index == selection_->track_index()) {
+    selection_->setSample(sample_index, origin);
+    if (selection_->byte_range().length > 0) {
+      return;
+    }
+  }
+  // Another track, or no stream index to derive the span from: the sample's bytes as the table gives them.
+  selection_->setBytes(ByteSpan{samples_->data(row, SampleTableModel::OffsetRole).toULongLong(),
+                                samples_->data(row, SampleTableModel::SizeRole).toULongLong()},
+                       origin);
+}
+
+// #1466: a fragmented track's Samples, Duration and Bitrate count every fragment, so the Tracks tab sums the track's
+// whole SampleTable (the moov samples, then every trun) once per source; until then the cells say they are partial.
+void ContainerTreeModel::load_track_totals() {
+  if (totals_requested_ || !snapshot_ || snapshot_->tree->tracks() == nullptr) {
+    return;
+  }
+  totals_requested_ = true;
+  for (const fb::TrackInfo* t : *snapshot_->tree->tracks()) {
+    if (t == nullptr || !t->is_fragmented()) {
+      continue;
+    }
+    const auto track_index = static_cast<int>(t->index());
+    struct Result {
+      bool ok = false;
+      SampleTotals totals;
+    };
+    auto result = std::make_shared<Result>();
+    run(
+        tr("Track totals"),
+        [source = source_, track_index, result] {
+          result->ok = sum_samples(source->samples(track_index), result->totals);
+        },
+        [this, track_index, result] {
+          if (result->ok) {
+            tracks_->setTotals(track_index, result->totals);
+          }
+        });
+  }
 }
 
 void ContainerTreeModel::loadEncryption(int track_index) {

@@ -427,6 +427,9 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
     // §12.1.5: exit 4 with --raw-candidates; otherwise OVT_E_INVALID_ARG's exit 2 (§8.6.6 step 5).
     return input_options().raw_candidates ? ExitCode::Unsupported : ExitCode::Usage;
   }
+  if (auto format = format_open_diagnostic()) {  // CNT-OBU-0001: why the bytes are no readable format (#1484)
+    diags.push_back(std::move(*format));
+  }
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
