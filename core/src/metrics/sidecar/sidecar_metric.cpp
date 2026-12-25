@@ -316,12 +316,16 @@ ovt_status finish_instance(ovt_Metric* m, ovt_Buffer* out) noexcept {
 }
 
 ovt_Buffer descriptor_of(size_t slot) noexcept {
-  Slot& sl = slots().at(slot);
-  const std::lock_guard lock(sl.mu);
-  if (sl.descriptors.empty()) {
+  try {  // at() and lock() throw only on a bug (slot >= 64) or a broken mutex: report no descriptor
+    Slot& sl = slots().at(slot);
+    const std::lock_guard lock(sl.mu);
+    if (sl.descriptors.empty()) {
+      return ovt_Buffer{nullptr, 0};
+    }
+    return ovt_Buffer{sl.descriptors.back().data(), sl.descriptors.back().size()};
+  } catch (...) {
     return ovt_Buffer{nullptr, 0};
   }
-  return ovt_Buffer{sl.descriptors.back().data(), sl.descriptors.back().size()};
 }
 
 template <size_t N>
@@ -342,10 +346,12 @@ constexpr std::array<ovt_MetricApi, kMaxSidecars> kTables = make_tables(std::mak
 
 std::optional<size_t> slot_of(const ovt_MetricApi* api) noexcept {
   // Equality only: ordering pointers that may not point into kTables is unspecified.
-  for (size_t i = 0; i < kTables.size(); ++i) {
-    if (&kTables.at(i) == api) {
+  size_t i = 0;
+  for (const ovt_MetricApi& table : kTables) {
+    if (&table == api) {
       return i;
     }
+    ++i;
   }
   return std::nullopt;
 }
@@ -556,9 +562,13 @@ const Manifest* slot_manifest(const ovt_MetricApi* api) noexcept {
   if (!n) {
     return nullptr;
   }
-  Slot& sl = slots().at(*n);
-  const std::lock_guard lock(sl.mu);
-  return sl.manifest ? &*sl.manifest : nullptr;  // set once, never changed: stable after the lock
+  try {  // as in descriptor_of()
+    Slot& sl = slots().at(*n);
+    const std::lock_guard lock(sl.mu);
+    return sl.manifest ? &*sl.manifest : nullptr;  // set once, never changed: stable after the lock
+  } catch (...) {
+    return nullptr;
+  }
 }
 
 std::optional<std::string> instance_engine(const ovt_MetricApi* api, const ovt_Metric* instance) {
