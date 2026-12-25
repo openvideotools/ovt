@@ -273,15 +273,14 @@ TEST_CASE("render_test_native: HDR on a headless surface gets its pair, or RND-0
   surface->render(ViewState{});
 }
 
-// Collects the duration of every wait for pending presents while it lives (#1560).
-struct PresentWaits {
-  std::vector<double> ms;
-  PresentWaits() { ovt::render::detail::set_present_wait_log_for_tests(&ms); }
-  PresentWaits(const PresentWaits&) = delete;
-  PresentWaits& operator=(const PresentWaits&) = delete;
-  PresentWaits(PresentWaits&&) = delete;
-  PresentWaits& operator=(PresentWaits&&) = delete;
-  ~PresentWaits() { ovt::render::detail::set_present_wait_log_for_tests(nullptr); }
+// Appends the duration of every wait for pending presents to `sink` while it lives (#1560).
+struct PresentWaitLog {
+  explicit PresentWaitLog(std::vector<double>& sink) { ovt::render::detail::set_present_wait_log_for_tests(&sink); }
+  PresentWaitLog(const PresentWaitLog&) = delete;
+  PresentWaitLog& operator=(const PresentWaitLog&) = delete;
+  PresentWaitLog(PresentWaitLog&&) = delete;
+  PresentWaitLog& operator=(PresentWaitLog&&) = delete;
+  ~PresentWaitLog() { ovt::render::detail::set_present_wait_log_for_tests(nullptr); }
 };
 
 TEST_CASE("render_test_native: a resize after a present waits for the pending present (#1560)",
@@ -291,7 +290,8 @@ TEST_CASE("render_test_native: a resize after a present waits for the pending pr
   // race likely without the wait, as a window-edge drag does (one resize per frame).
   const HeadlessProvider seam;
   auto surface = native_or_skip(headless_target(Encoding::Pq10, true));
-  PresentWaits waits;
+  std::vector<double> waits;
+  const PresentWaitLog wait_log(waits);
   constexpr int kCycles = 48;
   for (int i = 0; i < kCycles; ++i) {
     surface->render(ViewState{});
@@ -302,13 +302,13 @@ TEST_CASE("render_test_native: a resize after a present waits for the pending pr
   const std::string err = surface->last_error();
   CHECK((err.empty() || err.rfind("RND-0040", 0) == 0));  // Mesa's headless WSI: sRGB only (test above)
   // Every resize followed a present, so each one waited once.
-  REQUIRE(waits.ms.size() == static_cast<size_t>(kCycles));
-  std::vector<double> sorted = waits.ms;
+  REQUIRE(waits.size() == static_cast<size_t>(kCycles));
+  std::vector<double> sorted = waits;
   // The render above presented again, so the next resize waits; a second one before the next present does not.
   CHECK(surface->resize(48, 32));
-  CHECK(waits.ms.size() == static_cast<size_t>(kCycles) + 1);
+  CHECK(waits.size() == static_cast<size_t>(kCycles) + 1);
   CHECK(surface->resize(64, 32));
-  CHECK(waits.ms.size() == static_cast<size_t>(kCycles) + 1);
+  CHECK(waits.size() == static_cast<size_t>(kCycles) + 1);
   std::sort(sorted.begin(), sorted.end());
   // The cost of the wait during a drag, for the record (#1560): one line on stdout.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
@@ -324,22 +324,23 @@ TEST_CASE("render_test_native: a natural extent ahead of resize() waits before t
   // recreation itself.
   const HeadlessProvider seam;
   auto surface = native_or_skip(headless_target(Encoding::Srgb8, false));
-  PresentWaits waits;
+  std::vector<double> waits;
+  const PresentWaitLog wait_log(waits);
   g_log.natural_width = 64;  // the configured size: no wait
   g_log.natural_height = 32;
   surface->render(ViewState{});
   surface->render(ViewState{});
-  CHECK(waits.ms.empty());
+  CHECK(waits.empty());
   g_log.natural_width = 80;  // the window grew; resize() has not come yet
   surface->render(ViewState{});
-  CHECK(waits.ms.size() == 1);
+  CHECK(waits.size() == 1);
   surface->render(ViewState{});
-  CHECK(waits.ms.size() == 2);
+  CHECK(waits.size() == 2);
   REQUIRE(surface->resize(80, 32));  // the host catches up: the resize waits for the last present
-  CHECK(waits.ms.size() == 3);
+  CHECK(waits.size() == 3);
   surface->render(ViewState{});
   surface->render(ViewState{});
-  CHECK(waits.ms.size() == 3);
+  CHECK(waits.size() == 3);
   CHECK(std::string(surface->last_error()).empty());
 }
 
