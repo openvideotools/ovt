@@ -50,9 +50,10 @@ Item {
                                              "block_samples": blockSamplesComponent, "buffer": bufferComponent,
                                              "container": containerComponent, "ref_graph": refGraphComponent,
                                              "timeline": timelineComponent, "units": unitsComponent})
-    // The dock panels whose work items have not landed: Stream Info (WI-1.461) and Metrics (milestone M3). Their slots
-    // show the placeholder, which says so.
-    readonly property var panelsNotBuilt: ["stream_info", "metrics"]
+    // The dock panels whose work items have not landed (panel id → the QML file that will hold it): Stream Info
+    // (WI-1.461) and Metrics (milestone M3). Their slots show the placeholder, which says so. tst_main fails once such a
+    // file is in the module, so a panel that gets built can't stay here.
+    readonly property var panelsNotBuilt: ({"stream_info": "StreamInfoPanel.qml", "metrics": "MetricsPanel.qml"})
 
     // Opens or closes the Jobs popover (toolbar indicator, Ctrl+J).
     function toggleJobs() {
