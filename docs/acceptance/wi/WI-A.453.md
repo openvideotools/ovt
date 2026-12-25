@@ -381,3 +381,44 @@ Fixes:
 | The Android shell's menus use OvtStyle.fontSize | `tst_android_shell::test_menuTextUsesTheAppFontSize` | fails: 12 vs 13 |
 
 Still owed for AT1: the pinch of section 3 again, on the emulator or the Fold, with a build that has these fixes.
+
+## Device run after #1527 (main fd468a4)
+
+One debug APK (`assembleFossDebug`, arm64-v8a) of main `fd468a4` (#1527), installed with `adb install -r` on the
+Pixel Fold `<serial>` (inner display) and the Mac Mini's arm64 emulator (API 36 phone image, 1080×2400, density 420).
+Run on 2026-12-25 from `device-run-after-1527.md`. Screenshots `emu-1527-*.png` and `emu-1527-getevent-drag.txt` are in
+the project files. On the emulator, both injected fingers went into every frame, with `ABS_MT_PRESSURE` and
+`ABS_MT_TOUCH_MAJOR` set and 100 ms between steps.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 0 | PASS on both | The native build line names `fd468a4`. On the emulator, `am start -W` brought the app up where `monkey` didn't |
+| 1.1 Fold idioms script (owed for #1498) | PASS | `test_logcat_marker_format`, `test_adb_tap_point_is_the_centre_of_the_last_picture_rect` passed (3 passed, 1 skipped) |
+| 1.2 | PASS | `test_shift_f10_opens_the_context_menu` passed. Logcat: `OVT: idiom picture rect px=3,788,1288,433`, `OVT: idiom picture focused`, `OVT: idiom pictureContextMenu opened` |
+| 1.3 | PASS | The plane test skips on adb, by design |
+| 2.1 emulator settings | values | `font_scale` 1.0, density 420 |
+| 2.2–2.3 menu text (#1524) | PASS | View menu and Panels submenu text are the size of the menu bar's; labels and shortcuts sit side by side (`emu-1527-view-menu.png`, `emu-1527-view-panels.png`) |
+| 3.1 Picture pinch (AT1) | PASS | C = (810,1420), fingers 200 → 600 px, Fit 1678 % → 3595 %. The picture column under C stayed at 810 px (0 %; the run before #1527: −87 px, 8.1 %). The right finger's last two steps were clamped at the screen edge |
+| 3.1b Picture pinch, second finger late (#1522) | PASS | Finger 1 moved 40 px before finger 2 landed. 1678 % → 3914 %, the column under C moved +26 px (2.4 % of the panel; limit 5 %) |
+| 3.2 Timeline pinch (WI-A.453b AT2) | PASS | Bars 123.5 → 248 px, the frame under C stayed frame 2, and "No range selected" before and after (#1523) |
+| 3.3 Timeline two-finger drag | FAIL on the first try, PASS on two repeats | The first drag after 3.2 didn't pan, and the bars went 248 → 213 px about the left edge, with no range. Repeat 1 (getevent recorded: both slots and one SYN_REPORT per frame) panned one frame with the width unchanged. Repeat 2 after another pinch (bars 297 px) panned one frame with the width unchanged |
+| 3.4 Reference graph drag | NOT RUN | The Reference graph tab showed "Index in progress…" for about 3 minutes. That isn't indexing: the panel was never registered in the shell, so its placeholder text stays (#1565) |
+
+Seen as well:
+
+- On the emulator, menu submenu arrows and checked-item ticks draw as black squares. The Fold draws them correctly
+  (#1566).
+- The debug-only native bar ("OPEN FILE…", "EXPORT INFO…", "DETAILS") covers the bottom tabs on a phone (#1567).
+- The RND-0002 text over the zoomed picture is #1501.
+
+Follow-up on 3.3: the run's bar widths in a 642 px visible plot (2.2 to 2.6 frames, below the viewport's 4-frame
+minimum) show that the Timeline chart was laid out wider than its panel. Offscreen, a 246 px panel had a 592 px chart
+(#1568). #1571 wraps the controls so that the chart fits, and logs `OVT: timeline gesture start|end first= count=
+width= panel=` in debug builds. A second candidate, found in review: a drag that starts soon after a pinch arrives as
+a synthesized double-click, and the chart's double-click fits it. #1571 also ignores a double-click that a two-finger
+gesture made, on the Timeline and the Picture, and logs `OVT: timeline fit (double-click)`. Offscreen on Qt 6.4, the
+drag test without a wait fails like 3.3 when that rule is off; on Qt 6.8.3 offscreen it doesn't reproduce.
+
+**WI-A.453 status:** AT1 (3.1, 3.1b) passes on the emulator, and so does WI-A.453b AT2 (3.2). WI-A.453 stays not Done
+while 3.3 (to re-run with #1571 and its log) and 3.4 (after #1565) are open, along with Karl's list in the run file
+(folded Fold, Chromebook mouse and Back, AltGr).
