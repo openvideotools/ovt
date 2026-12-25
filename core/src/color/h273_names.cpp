@@ -56,7 +56,7 @@ constexpr std::array<std::pair<uint8_t, const char*>, 17> kTransfer{{
     {18, "HLG"},
 }};
 
-constexpr std::array<std::pair<uint8_t, const char*>, 14> kMatrix{{
+constexpr std::array<std::pair<uint8_t, const char*>, 17> kMatrix{{
     {0, "Identity"},
     {1, "BT.709"},
     {2, "unspecified"},
@@ -71,6 +71,9 @@ constexpr std::array<std::pair<uint8_t, const char*>, 14> kMatrix{{
     {12, "Chroma-derived NCL"},
     {13, "Chroma-derived CL"},
     {14, "ICtCp"},
+    {15, "IPT-C2"},
+    {16, "YCgCo-Re"},
+    {17, "YCgCo-Ro"},
 }};
 
 }  // namespace

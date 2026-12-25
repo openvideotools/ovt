@@ -121,12 +121,12 @@ OVT_API ovt_status ovt_color_to_json(const ovt_ColorDescription* color, ovt_Buff
 /**
  * Reads the image ovt_color_to_json() writes (chapter 12 §12.3.12, WI-1.514, #1362): a JSON object whose known keys
  * fill the members of the same name; a missing key leaves its member 0, an unknown key is ignored (§12.1.4), numbers
- * may be quoted as `ovt_json_to_fb` accepts them. A key of the wrong type (a string or fraction for an integer, a
- * number for a boolean, a scalar for an array), an integer outside the member's range, or an array that has neither
- * zero nor its full length (six for `mdcv_primaries`, two for `mdcv_white_point`; an empty array means absent) is
- * OVT_E_INVALID_ARG and ovt_last_error() names the key. Text that is not one JSON object, over 1 MiB, or nested deeper
- * than 32 levels is OVT_E_INVALID_ARG too. `out->struct_size` is written as sizeof(ovt_ColorDescription) (44); the
- * round trip through ovt_color_to_json() is byte-exact. Untrusted text is safe here (fuzz target fuzz_color_json).
+ * may be quoted as `ovt_json_to_fb` accepts them. A key of the wrong type (a non-numeric string or a fraction for an
+ * integer, a number for a boolean, a scalar for an array), an integer outside the member's range, or an array that has
+ * neither zero nor its full length (six for `mdcv_primaries`, two for `mdcv_white_point`; an empty array means absent)
+ * is OVT_E_INVALID_ARG and ovt_last_error() names the key. Text that is not one JSON object, over 1 MiB, or nested
+ * deeper than 32 levels is OVT_E_INVALID_ARG too. `out->struct_size` is written as sizeof(ovt_ColorDescription) (44);
+ * the round trip through ovt_color_to_json() is byte-exact. Untrusted text is safe here (fuzz target fuzz_color_json).
  *
  * @param json NUL-terminated UTF-8 text; owned by the caller, only read during the call.
  * @param out  caller-owned; fully overwritten on OVT_OK, left zeroed except `struct_size` on failure.

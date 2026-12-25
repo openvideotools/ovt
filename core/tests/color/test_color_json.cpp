@@ -228,6 +228,11 @@ TEST_CASE("color_names AT3 (WI-1.514): the H.273 short names, unspecified and re
   CHECK(std::string_view(ovt_color_matrix_name(9)) == "BT.2020-NCL");
   CHECK(std::string_view(ovt_color_matrix_name(14)) == "ICtCp");
   CHECK(std::string_view(ovt_color_matrix_name(12)) == "Chroma-derived NCL");
+  // H.273 (07/2024) Table 4 additions.
+  CHECK(std::string_view(ovt_color_matrix_name(15)) == "IPT-C2");
+  CHECK(std::string_view(ovt_color_matrix_name(16)) == "YCgCo-Re");
+  CHECK(std::string_view(ovt_color_matrix_name(17)) == "YCgCo-Ro");
+  CHECK(std::string_view(ovt_color_matrix_name(18)) == "reserved");
   CHECK(std::string_view(ovt_color_primaries_name(2)) == "unspecified");
   CHECK(std::string_view(ovt_color_transfer_name(2)) == "unspecified");
   CHECK(std::string_view(ovt_color_matrix_name(2)) == "unspecified");
