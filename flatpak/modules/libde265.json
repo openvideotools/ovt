@@ -22,9 +22,9 @@
   "name": "libde265",
   "sources": [
     {
-      "sha256": "00251986c29d34d3af7117ed05874950c875dd9292d016be29d3b3762666511d",
+      "sha256": "554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905",
       "type": "archive",
-      "url": "https://github.com/strukturag/libde265/releases/download/v1.0.15/libde265-1.0.15.tar.gz"
+      "url": "https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz"
     },
     {
       "path": "../../plugins/ovt-plugin-de265/patches/0001-de265-internals-api.patch",

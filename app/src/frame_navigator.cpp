@@ -12,7 +12,8 @@ namespace ovt::app {
 
 namespace {
 constexpr auto kOrigin = "navigator";
-}
+constexpr auto kOpenOrigin = "open";
+}  // namespace
 
 FrameNavigator::FrameNavigator() = default;
 FrameNavigator::~FrameNavigator() = default;
@@ -45,10 +46,30 @@ void FrameNavigator::on_active_changed() {
   }
   index_ = sessions_ != nullptr ? sessions_->activeIndex() : nullptr;
   if (index_ != nullptr) {
-    connect(index_, &StreamIndexModel::indexChanged, this, &FrameNavigator::stateChanged);
+    connect(index_, &StreamIndexModel::indexChanged, this, [this] {
+      select_first_frame_if_none();
+      Q_EMIT stateChanged();
+    });
     connect(index_, &StreamIndexModel::orderChanged, this, [this] { sync_order(); });
   }
   sync_order();
+  select_first_frame_if_none();
+}
+
+// SPEC-ASSUMPTION(#1493): initial selection per the ruling on #1493 (8049512435), not yet in §11.4.1.
+// WI-2.486c (§11.4.1): a file whose index is ready and that has no selected frame shows its first frame in display
+// order, origin "open". It is a plain Selection change: it does not touch PlaybackController (nothing plays yet, or
+// the selection it makes is the one playback would start from) and does not mark the project modified.
+void FrameNavigator::select_first_frame_if_none() {
+  if (index_ == nullptr || selection_ == nullptr || index_->frame_count() <= 0 ||
+      selection_->frame_decode_index() >= 0) {
+    return;
+  }
+  const int decode = index_->frames().decode_index_of_display(0);
+  if (decode < 0) {
+    return;
+  }
+  selection_->selectFrame(decode, index_->displayIndexOf(decode), QString::fromLatin1(kOpenOrigin));
 }
 
 void FrameNavigator::sync_order() {

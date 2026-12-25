@@ -6,6 +6,8 @@
 target_sources(ovt_core_objects PRIVATE merge.cpp)
 # WI-1.240a: the §8.4.6 bitstream probe core, shared by the ISOBMFF HdrMetadata summary, ovt_stream_color, WI-4.217.
 target_sources(ovt_core_objects PRIVATE bitstream_probe.cpp)
+# WI-1.240a: ovt_stream_color (chapter 12 §12.3.8): the stream's VUI / SEI description merged with its container's.
+target_sources(ovt_core_objects PRIVATE stream_color.cpp)
 # WI-3.532: ovt_hdr_measure (chapter 12 §12.3.12), the CPU MaxCLL / FALL / percentile / histogram measurement of one
 # decoded picture behind `ovt hdr --measure`.
 target_sources(ovt_core_objects PRIVATE hdr_measure.cpp)

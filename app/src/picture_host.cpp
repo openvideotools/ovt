@@ -13,6 +13,8 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaMethod>
 #include <QMetaObject>
 #include <QPoint>
@@ -43,8 +45,10 @@
 
 #include "measure/code_histogram.h"    // ovt::render::detail::picture_area, resolve_fit (exported, WI-1.471)
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
+#include "ovt/decode.h"
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "ovt/status.h"
 #include "picture_host_android.h"
 #include "picture_overlays.h"
 #include "render_stub.h"
@@ -1259,6 +1263,22 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;
+}
+
+QString PictureHost::exportPlane(int plane, const QString& format, const QString& path) const {
+  if (frame_ == nullptr) {
+    return tr("No picture is shown.");
+  }
+  const ovt_Picture view = picture_view_of(*frame_);
+  const QByteArray fmt = format.toLatin1();
+  const QByteArray file = QFile::encodeName(path);
+  if (ovt_picture_export_plane(&view, plane, fmt.constData(), file.constData()) == OVT_OK) {
+    return {};
+  }
+  const char* detail = ovt_last_error_json();
+  const QJsonObject error = QJsonDocument::fromJson(QByteArray(detail != nullptr ? detail : "")).object();
+  const QString message = error.value(QStringLiteral("message")).toString();
+  return message.isEmpty() ? tr("The plane export failed.") : message;
 }
 
 std::vector<PngExportRequest> PictureHost::take_png_exports() {
