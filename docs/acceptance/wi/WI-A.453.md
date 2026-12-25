@@ -450,3 +450,28 @@ were in this build, so this run shows that 3.3 now passes. It doesn't tell which
 **WI-A.453 status:** AT1 (3.1, 3.1b), WI-A.453b AT2 (3.2) and 3.3 pass on the emulator. WI-A.453 stays not Done while
 the 3.4 scroll check (with a longer clip) is open, along with Karl's list in the run file (folded Fold, Chromebook mouse
 and Back, AltGr).
+
+## Device run of the 3.4 scroll check with a 300-frame clip (main 1b5336c)
+
+The same APK as the 1b5336c run above, on the same emulator, on 2026-12-25, from `device-run-3.4-long.md`. Clip:
+corpus `syn_h264_gop60_1080p.mp4` (sha256 matches `tests/corpora/manifest.json`; 300 frames, an IDR every 60).
+Two fingers 150 px apart, moved together 400 px in 10 steps, as in the 3.3 run. Edges were read from the IDR nodes'
+positions (±2 frames). Screenshots `emu-34long-*.png` and `emu-34long-qml.log` are in the project files.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Graph shown | PASS, with bug 1 | Left / right edge 0 / ≈80: nodes 12.08 px apart, so about 81 of the window's 129 columns fit in the panel |
+| Drag 400 px left, then right | Scroll PASS, selection FAIL | Left edge 0 → 21 → 0. The graph moved about 254 px. Each drag selected the frame under the first finger's down point (#34, #52) |
+| Drag right at the start | Clamp PASS | No move. The selection changed again (#34) |
+| Drag left until the clamp | Clamp PASS at 171, with bug 1 | Left edge 26, 51, 79, 106, 134, 162, 171, 171, 171 (21 to 28 frames per drag). At the clamp the right edge is ≈251, so frames 252 to 299 were never visible. Each drag changed the selection |
+| One-finger tap on a node | Selection PASS, menu FAIL | Frame 222 selected and the Timeline followed, but the tap also opened the graph's context menu |
+
+Also seen: a hover tooltip stayed over the toolbar after each drag.
+
+All of these are #1595, and this PR fixes them. The tool row and the DPB strip are now Flows, so the graph fits its
+panel. A node is selected on release, and not when the press moved or a second finger landed. The right-click
+TapHandler takes mouse, touchpad and stylus only, and a two-finger tap or a long-press opens the menu on touch. The drag
+scrolls one frame per column width. The tooltip hides while a finger is down. Offscreen on Qt 6.8.3, a plain touch tap
+opened the menu before the fix, so bug 3 wasn't the injection. The 3.4 scroll check is to run again after this PR merges.
+
+**WI-A.453 status:** not Done. The 3.4 scroll check is owed after this PR, along with Karl's list.
