@@ -15,6 +15,7 @@
 #include <libplacebo/gpu.h>
 
 #include "overlay/overlay_set_impl.h"
+#include "overlay/pass_dialect.h"
 #include "ovt/render/render_api.h"
 
 namespace ovt::render::detail {
@@ -87,7 +88,7 @@ struct LinePassConstants {
   int32_t tex_w = 1;                     // width of the endpoint texture, texels
   int32_t pad = 0;
 };
-static_assert(sizeof(LinePassConstants) == 56, "must match the std430 layout of lines.glsl");
+static_assert(sizeof(LinePassConstants) == 56, "must match the std430 layout of the constants block (pass_lines.cpp)");
 
 class LinePass {
  public:
@@ -102,7 +103,9 @@ class LinePass {
 
   pl_pass pass_ = nullptr;
   pl_tex ends_ = nullptr;
-  pl_buf corners_ = nullptr;
+  pl_buf corners_ = nullptr;          // Vulkan: the corner pattern 0..5 per line
+  std::vector<uint8_t> corner_data_;  // GL: the (unused) vertex attribute streamed as vertex_data (#1530)
+  PassDialect dialect_;               // the constants binding (pass_dialect.h)
   pl_fmt corner_fmt_ = nullptr;
   int corner_vertices_ = 0;
   int lines_ = 0;

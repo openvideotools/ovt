@@ -1,0 +1,4 @@
+not json
+{"frame":1,"error":{"code":"x","message":"y"}}
+[1,2]
+{"values":null}

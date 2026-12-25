@@ -46,7 +46,9 @@ def test_every_golden_matches_its_family_schema() -> None:
     for path in sorted(GOLDEN.glob("*.json")):
         if path.name == "ORACLES.json" or path.name.endswith(".pybox.json"):
             continue
-        family = "sample-table" if path.name.endswith(".mp4box-dts.json") else "box-tree"
+        family = {".mp4box-dts.json": "sample-table", ".mp4box-dnal.json": "nal-list"}.get(
+            "." + path.name.split(".", 1)[1], "box-tree"
+        )
         assert canon.validate(json.loads(path.read_text(encoding="utf-8")), family) == [], path.name
 
 
@@ -80,7 +82,9 @@ def test_a_stale_known_diffs_row_fails(tmp_path: Path, capsys: pytest.CaptureFix
 
 def test_known_diffs_table_parses() -> None:
     rows = gen.known_diffs(GOLDEN / "KNOWN_DIFFS.md")
-    assert ("*", "header_length", "*/stsd/????") in rows and all(len(r) == 3 for r in rows)
+    assert ("gpac_*", "header_length", "*/uuid") in rows and all(len(r) == 3 for r in rows)
+    # the five-column OVT table of WI-1.571 is not an oracle row
+    assert all(not r[0].startswith("mediainfo") for r in rows)
 
 
 def mp4box_js_available() -> bool:
@@ -149,3 +153,12 @@ def test_dump_script_emits_version_and_flags_for_every_fullbox_and_recurses_into
     for path in (base + "dinf/dref", base + "dinf/dref/url ", base + "stbl/stsd"):
         assert "version" in boxes[path]["fields"] and "flags" in boxes[path]["fields"], path
     assert boxes[base + "dinf/dref/url "]["fields"]["flags"] == 1
+
+
+def test_a_nal_list_with_a_missing_sample_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """WI-1.571b: every -dnal track has as many sample rows as -dts prints samples for it."""
+    out = copy_goldens(tmp_path)
+    target = out / "ytugc_clip01.mp4box-dnal.json"
+    target.write_text(json.dumps(json.loads(target.read_text(encoding="utf-8"))[:-1]), encoding="utf-8")
+    assert gen.main(["check", "--out", str(out)]) == 1
+    assert "undocumented: ytugc_clip01 nal-sample-count track1: -dnal 599 samples, -dts 600" in capsys.readouterr().out

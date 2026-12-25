@@ -6,7 +6,11 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFileInfo>
+#include <QFont>
 #include <QGuiApplication>
+#include <QList>
+#include <QMetaObject>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QtGlobal>
@@ -15,12 +19,46 @@
 #include <array>
 #include <cstdio>
 #include <string_view>
+#include <utility>
+
+#include "platform/shell_bridge.h"
+
+#if defined(Q_OS_ANDROID)
+#include <QJniObject>
+
+#include <memory>
+
+#include "platform/qt_android_pin.h"
+#endif
 
 namespace ovt::app {
 
 namespace {
 
 QSGRendererInterface::GraphicsApi g_selected = QSGRendererInterface::Unknown;
+
+#if defined(Q_OS_ANDROID)
+// #1386: OvtQtSurface.java hands Qt its window surface again when Qt has drawn nothing 2 s after the surface. Only Qt
+// knows when it has drawn (TextureView's onSurfaceTextureUpdated also fires for a mere resize), so the shell window's
+// first frameSwapped (render thread) tells it, once.
+void reportFirstFrame(QQuickWindow* window) {
+  if (window == nullptr) {
+    return;
+  }
+  auto connection = std::make_shared<QMetaObject::Connection>();
+  *connection = QObject::connect(
+      window, &QQuickWindow::frameSwapped, window,
+      [connection, window] {
+        QObject::disconnect(*connection);
+        // winId() is the window's Java QtWindow, the key of OvtQtSurface's watches.
+        QJniObject::callStaticMethod<void>(
+            "org/qtproject/qt/android/OvtQtSurface", "qtFrameSwapped", "(Ljava/lang/Object;)V",
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            reinterpret_cast<jobject>(window->winId()));
+      },
+      Qt::DirectConnection);
+}
+#endif
 
 }  // namespace
 
@@ -29,6 +67,17 @@ bool Platform::isAndroid() {
   return true;
 #else
   return false;
+#endif
+}
+
+bool Platform::isDebugBuild() {
+#if defined(Q_OS_ANDROID)
+  static const bool debuggable = ovt::app::apkIsDebuggable();
+  return debuggable;
+#elif defined(NDEBUG)
+  return false;
+#else
+  return true;
 #endif
 }
 
@@ -79,6 +128,98 @@ void Platform::setWindowingMode(const QString& value) {
     windowing_mode_ = value;
     Q_EMIT windowingModeChanged();
   }
+}
+
+void Platform::attachShell(QObject* root) {
+  shell_bridge::attach(root);
+#if defined(Q_OS_ANDROID)
+  if (auto* item = qobject_cast<QQuickItem*>(root)) {
+    if (item->window() != nullptr) {
+      reportFirstFrame(item->window());
+    } else {  // QQuickView sets the window after the root's Component.onCompleted
+      auto connection = std::make_shared<QMetaObject::Connection>();
+      *connection = QObject::connect(item, &QQuickItem::windowChanged, item, [connection](QQuickWindow* window) {
+        if (window != nullptr) {
+          QObject::disconnect(*connection);
+          reportFirstFrame(window);
+        }
+      });
+    }
+  }
+#endif
+}
+
+bool Platform::isGuiThread() {
+  return shell_bridge::onGuiThread();
+}
+
+namespace {
+
+// The shown Popups whose items sit in `overlay`, each with its item. A Popup's content item is a child of its popup
+// item, which a shown popup puts into the overlay.
+QList<std::pair<QObject*, QQuickItem*>> shownPopups(QQuickItem* overlay) {
+  QList<std::pair<QObject*, QQuickItem*>> popups;
+  if (overlay == nullptr || overlay->window() == nullptr) {
+    return popups;
+  }
+  const QList<QQuickItem*> stack = overlay->childItems();
+  const QList<QObject*> objects = overlay->window()->contentItem()->findChildren<QObject*>();
+  for (QObject* object : objects) {
+    if (!object->inherits("QQuickPopup") || !object->property("visible").toBool()) {
+      continue;
+    }
+    const auto* content = object->property("contentItem").value<QQuickItem*>();
+    QQuickItem* popup_item = content != nullptr ? content->parentItem() : nullptr;
+    if (popup_item != nullptr && stack.contains(popup_item)) {
+      popups.append({object, popup_item});
+    }
+  }
+  return popups;
+}
+
+// QQuickPopup::ClosePolicy bits.
+constexpr int kCloseOnPressOutside = 0x1;
+constexpr int kCloseOnPressOutsideParent = 0x2;
+constexpr int kCloseOnReleaseOutside = 0x4;
+constexpr int kCloseOnReleaseOutsideParent = 0x8;
+
+}  // namespace
+
+bool Platform::closeTopmostPopup(QQuickItem* overlay) {
+  const QList<QQuickItem*> stack = overlay != nullptr ? overlay->childItems() : QList<QQuickItem*>();
+  QObject* top = nullptr;
+  qreal top_z = 0;
+  qsizetype top_index = -1;
+  for (const auto& [popup, item] : shownPopups(overlay)) {
+    const qsizetype index = stack.indexOf(item);
+    if (top == nullptr || item->z() > top_z || (item->z() == top_z && index > top_index)) {
+      top = popup;
+      top_z = item->z();
+      top_index = index;
+    }
+  }
+  return top != nullptr && QMetaObject::invokeMethod(top, "close");
+}
+
+int Platform::closeOnReleaseOutside(QQuickItem* overlay) {
+  int changed = 0;
+  for (const auto& [popup, item] : shownPopups(overlay)) {
+    const int policy = popup->property("closePolicy").toInt();
+    if ((policy & (kCloseOnPressOutside | kCloseOnPressOutsideParent)) == 0) {
+      continue;
+    }
+    int release = policy & ~(kCloseOnPressOutside | kCloseOnPressOutsideParent);
+    if ((policy & kCloseOnPressOutside) != 0) {
+      release |= kCloseOnReleaseOutside;
+    }
+    if ((policy & kCloseOnPressOutsideParent) != 0) {
+      release |= kCloseOnReleaseOutsideParent;
+    }
+    if (popup->setProperty("closePolicy", release)) {
+      ++changed;
+    }
+  }
+  return changed;
 }
 
 QString Platform::layoutClassForWidth(double width_dp) {
@@ -214,6 +355,12 @@ bool Platform::pictureHostAvailable() {
 
 QString Platform::rhiBackend() {
   return graphicsApiName(g_selected == QSGRendererInterface::Unknown ? defaultGraphicsApi() : g_selected);
+}
+
+void Platform::applyAppFont() {
+  QFont font = QGuiApplication::font();
+  font.setPixelSize(kFontPixelSize);
+  QGuiApplication::setFont(font);
 }
 
 void Platform::selectGraphicsApi() {

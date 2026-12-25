@@ -52,10 +52,18 @@ std::optional<std::string> verify_flatbuffer(std::span<const uint8_t> buffer,
 /// non-deterministic field (WI-0.556).
 std::vector<uint8_t> fb_normalize(std::span<const uint8_t> buffer);
 
-/// The canonical JSON families of chapter 14 §14.4.0.
-enum class Family : std::uint8_t { kSyntaxElements, kHeaderStruct, kBlockGrid, kBoxTree, kSampleTable, kScores };
+/// The canonical JSON families of chapter 14 §14.4.0, plus nal-list (the MP4Box -dnal family, §14.4.6, WI-1.571b).
+enum class Family : std::uint8_t {
+  kSyntaxElements,
+  kHeaderStruct,
+  kBlockGrid,
+  kBoxTree,
+  kSampleTable,
+  kScores,
+  kNalList
+};
 
-/// "syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores".
+/// "syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores", "nal-list".
 std::string_view family_name(Family family);
 /// Inverse of family_name(); std::nullopt for an unknown name.
 std::optional<Family> family_from_name(std::string_view name);

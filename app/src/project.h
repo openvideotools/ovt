@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QQuickImageProvider>
 #include <QString>
 #include <QTimer>
@@ -53,6 +54,12 @@ struct RawFormat {
   static RawFormat fromJson(const QJsonObject& object);
   friend bool operator==(const RawFormat&, const RawFormat&) = default;
 };
+
+// The name shown for a `content://` document (WI-A.452b): the provider's display name once
+// the Android shell has reported it (setUriDisplayName), else the URI's last path segment, percent-decoded. For any
+// other path, the file name.
+void setUriDisplayName(const QString& uri, const QString& name);
+[[nodiscard]] QString uriDisplayName(const QString& path);
 
 struct ProjectFile {
   QString id;    // "f<number>"
@@ -123,6 +130,8 @@ class Project : public QObject {
   // secondFileRequested (the Open-as dialog) instead. openAs applies the dialog's choice (New window is not a
   // project operation: the caller starts another process). openReference is Ctrl+Shift+O (compare slot B).
   Q_INVOKABLE void openFile(const QString& path_or_url);
+  // Android (WI-A.452b): opens a document the Storage Access Framework handed over, by URI, under its display name.
+  Q_INVOKABLE void openDocument(const QString& uri, const QString& display_name);
   Q_INVOKABLE void openReference(const QString& path_or_url);
   Q_INVOKABLE void openAs(const QString& path_or_url, int choice);
   // Adds a raw YUV file with the format chosen in the Raw format dialog (first file: single; else distorted).
@@ -238,6 +247,13 @@ class RecentFiles : public QObject {
   Q_INVOKABLE void remove(const QString& path);
   Q_INVOKABLE void setPinned(const QString& path, bool pinned);
   Q_INVOKABLE void clear();
+  // Feeds the list: every file that enters `project` (Project::fileOpened, which also covers the files of a loaded
+  // .ovtproj and a file given on the command line) is added, except one that is in the error state. A null or
+  // non-Project object does nothing; binding again replaces the previous project. On Android it only unbinds: the
+  // recents there are RecentFiles.kt (WI-A.452b), and recent_files.json is neither read nor written (#1273).
+  Q_INVOKABLE void bind(QObject* project);
+  // Whether bind() treats the platform as Android; Platform::isAndroid() by default, set by the tests.
+  void setAndroid(bool android) { android_ = android; }
 
  Q_SIGNALS:
   void entriesChanged();
@@ -255,6 +271,8 @@ class RecentFiles : public QObject {
 
   QString file_;
   QVector<Entry> entries_;
+  QPointer<Project> project_;
+  bool android_ = false;
 };
 
 // Model of the Raw format dialog (§11.8, WI-1.454 acceptance test 3): width, height, chroma format, bit depth and

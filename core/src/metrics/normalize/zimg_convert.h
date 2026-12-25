@@ -33,7 +33,8 @@ enum class DitherKind : uint8_t { None, Ordered, Random, ErrorDiffusion };
 
 // One side of a conversion. Colour codes are H.273 and are handed to zimg unchanged, so "unspecified" (2) must have
 // been resolved by the caller (assume_unknown_as). `chroma_siting` is the ovt_ColorDescription code (0 unknown is
-// treated as left, 1 left, 2 center, 3 top-left). Integer samples only: bit_depth <= 8 is one byte, else two bytes.
+// treated as left, 1 left, 2 center, 3 top-left). Integer samples: bit_depth <= 8 is one byte, else two bytes;
+// `float32` selects 4-byte floats.
 struct ZimgFormat {
   uint32_t width = 0, height = 0;
   uint8_t chroma_format = 1;  // 0 = 4:0:0, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4
@@ -41,6 +42,7 @@ struct ZimgFormat {
   uint8_t matrix = 1, primaries = 1, transfer = 1;
   bool full_range = false;
   uint8_t chroma_siting = 0;
+  bool float32 = false;  // float32 samples (bit_depth ignored), only as a 4:4:4 R'G'B' destination (WI-3.303)
 
   [[nodiscard]] bool operator==(const ZimgFormat& o) const noexcept = default;
 };
@@ -68,6 +70,14 @@ struct MutPlanes {
   std::array<ptrdiff_t, 3> stride{};
 };
 
+// ZIMG_CPU_AUTO_64B: every plane address and stride handed to zimg must be a multiple of this.
+constexpr size_t kZimgAlign = 64;
+// Row stride in bytes that keeps every row of a plane aligned.
+[[nodiscard]] size_t zimg_stride(size_t row_bytes) noexcept;
+[[nodiscard]] bool zimg_aligned(const void* data, ptrdiff_t stride) noexcept;
+// Sizes buf for `bytes` of zeroed storage and returns its first 64-byte aligned address (valid while buf is untouched).
+[[nodiscard]] uint8_t* zimg_alloc(std::vector<uint8_t>& buf, size_t bytes);
+
 // The temporary buffer of zimg_filter_graph_process(): grown on demand and 64-byte aligned. One scratch per
 // concurrently processing thread; a graph itself is shared.
 class ZimgScratch {
@@ -90,6 +100,7 @@ class ZimgGraph {
   [[nodiscard]] static Result<std::shared_ptr<const ZimgGraph>> build(const ZimgFormat& src, const ZimgFormat& dst,
                                                                       const ZimgParams& params);
 
+  // Every plane address and stride must be a multiple of 64 bytes (ZIMG_CPU_AUTO_64B): OVT_E_INVALID_ARG otherwise.
   // OVT_E_INTERNAL on a zimg failure (zimg_get_last_error text in the message).
   [[nodiscard]] Result<void> process(const ConstPlanes& src, const MutPlanes& dst, ZimgScratch& scratch) const;
 

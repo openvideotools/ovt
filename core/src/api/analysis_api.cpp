@@ -255,6 +255,33 @@ ovt::model::PictureStore::Stats analysis_store_stats(const ovt_Analysis& analysi
   return analysis.store->stats();
 }
 
+ovt_Stream* analysis_stream(const ovt_Analysis& analysis) noexcept {
+  return analysis.stream;
+}
+
+uint32_t analysis_plane_lru_frames(const ovt_Analysis& analysis) noexcept {
+  return analysis.plane_lru_frames;
+}
+
+ovt_status analysis_frame_bytes(ovt_Analysis& analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
+                                std::vector<uint8_t>& out) noexcept {
+  const BusyGuard guard(analysis);
+  if (!guard.acquired()) {
+    return OVT_E_INVALID_ARG;
+  }
+  // jobs::run maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL; the Session returns its own
+  // codes (OVT_E_CANCELLED between frames, §7.5.3 A4) and never throws.
+  return ovt::jobs::run(job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
+    out.clear();
+    const ovt_status st = analysis.session->frame(decode_index, plane_stage_mask, &cancel, out);
+    if (st != OVT_OK) {
+      return st;
+    }
+    note_delivered_planes(analysis, out);
+    return OVT_OK;
+  });
+}
+
 }  // namespace ovt::api
 
 extern "C" {
@@ -291,7 +318,16 @@ OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, 
     handle->plane_lru_frames = store_limits().plane_frames;
     handle->store = std::make_unique<ovt::model::PictureStore>(store_limits());
     ovt::analysis::SessionOptions options;
-    options.store = handle->store.get();  // elementary streams only (§7.4): no codec_private; threads = default
+    options.store = handle->store.get();  // threads = default
+    if (stream->source != nullptr) {
+      // WI-4.215 step 4 (#1060): a container-backed stream hands the track's avcC / hvcC / av1C record to create()
+      // and, for Annex B extradata, the parameter sets the Session pushes ahead of the first slice. Elementary
+      // streams have neither.
+      ovt::demux::CodecPrivateBytes cp = stream->source->codec_private();
+      options.codec_private = std::move(cp.bytes);
+      options.codec_private_fourcc = cp.fourcc;
+      options.parameter_sets = std::move(cp.parameter_sets);
+    }
     attach_cache(*handle, options);
     handle->session = std::make_unique<ovt::analysis::Session>(*stream->container->file->file, stream->index, *plugin,
                                                                std::move(options));
@@ -322,21 +358,12 @@ OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, 
   if (analysis == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
-  const BusyGuard guard(*analysis);
-  if (!guard.acquired()) {
-    return OVT_E_INVALID_ARG;
+  std::vector<uint8_t> fb;
+  const ovt_status st = ovt::api::analysis_frame_bytes(*analysis, decode_index, plane_stage_mask, job, fb);
+  if (st != OVT_OK) {
+    return st;
   }
-  // jobs::run maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL; the Session returns its own
-  // codes (OVT_E_CANCELLED between frames, §7.5.3 A4) and never throws.
-  return ovt::jobs::run(job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
-    std::vector<uint8_t> fb;
-    const ovt_status st = analysis->session->frame(decode_index, plane_stage_mask, &cancel, fb);
-    if (st != OVT_OK) {
-      return st;
-    }
-    note_delivered_planes(*analysis, fb);
-    return ovt::api::make_buffer(fb.data(), fb.size(), out);
-  });
+  return ovt::api::make_buffer(fb.data(), fb.size(), out);
 }
 
 OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,

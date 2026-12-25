@@ -35,7 +35,7 @@ BARE_RE = re.compile(r"^ +([A-Za-z]\w*: .*)$")
 ROW_RE = re.compile(r"^(?:\w+\[\d+\]|\d+)$")
 PAIR_RE = re.compile(r"^[A-Za-z][\w ]*: ")
 HEX_RE = re.compile(r"^ +(?:[0-9a-fA-F]{2})+$")
-KV_RE = re.compile(r"(\w+)=(\S+)")
+KV_RE = re.compile(r"(\w+)=([^\s,]+)")  # elst rows put a comma after mediaTime=N
 
 
 def unquote(value: str) -> str:

@@ -30,6 +30,11 @@
 #include "app.h"
 #include "completions.h"
 #include "output/framemd5.h"
+#include "ovt/container.h"
+#include "ovt/decode.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/status.h"
 
 namespace {
 
@@ -161,7 +166,7 @@ Y4m parse_y4m(const Bytes& b, std::size_t frame_size) {
 
 }  // namespace
 
-TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds)", "[cli][dump]") {
+TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds)", "[cli][dump][fast]") {
   for (const char* seed : {kMain10, kCropped422, kMono, kBframes, "h264_baseline", "h265_444_tskip"}) {
     DYNAMIC_SECTION(seed) {
       const Scratch s(seed);
@@ -180,7 +185,8 @@ TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds
 // grain-applied ones (the libaom behaviour, golden *.framemd5). AT2: a playback table without the capability is exit 4
 // with one Error CLI-0012; the CI libavcodec has libdav1d, so that arm runs only on a libaom-only libavcodec (the
 // host-side refusal is tested at the C API in core/tests/decode).
-TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)", "[cli][dump]") {
+TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)",
+          "[cli][dump][fast]") {
   const Scratch s(kFilmGrain);
   const std::vector<std::string> with_grain = lines(golden(kFilmGrain));
   const std::vector<std::string> without_grain = lines(golden("av1_aom_film_grain_nograin"));
@@ -219,7 +225,7 @@ TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI
   }
 }
 
-TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same lines", "[cli][dump]") {
+TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same lines", "[cli][dump][fast]") {
   const Scratch s(kBframes);
   const Result r = dump(s, {"-o", s.at("o.y4m"), "--md5", "-f", "text"}, "decode");
   INFO(r.err);
@@ -235,7 +241,7 @@ TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same
   CHECK(reordered);
 }
 
-TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[cli][dump]") {
+TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[cli][dump][fast]") {
   struct Case {
     const char* seed;
     std::vector<std::string> extra;
@@ -277,7 +283,7 @@ TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[
   }
 }
 
-TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (AT2)", "[cli][dump]") {
+TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (AT2)", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   REQUIRE(dump(s, {"-o", s.at("ten.y4m")}).code == 0);
   REQUIRE(dump(s, {"-o", s.at("eight.y4m"), "--bitdepth", "8"}).code == 0);
@@ -308,7 +314,62 @@ TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (A
   }
 }
 
-TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dump]") {
+// WI-2.488b acceptance test 2 (#1238, #1315): the one-frame Y4M of ovt_picture_export_plane(plane = -1) is byte for
+// byte `ovt dump --frames <i> --container y4m -o` of that frame, both written by the core builder. The seed carries
+// no timing, so both headers say F25:1 (#1315 point 1). The PGM of plane 0 is the same luma, big-endian.
+TEST_CASE("ovt_picture_export_plane y4m equals ovt dump --frames <i> --container y4m (WI-2.488b AT2)",
+          "[cli][dump][export][fast]") {
+  const Scratch s(kMain10);
+  constexpr int kFrame = 3;
+  const Result r = dump(s, {"--frames", std::to_string(kFrame), "--container", "y4m", "-o", s.at("dump.y4m")});
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  const Bytes want = read_file(s.dir / "dump.y4m");
+
+  ovt_File* file = nullptr;
+  REQUIRE(ovt_file_open(s.file.string().c_str(), &file) == OVT_OK);
+  ovt_Container* container = nullptr;
+  REQUIRE(ovt_container_open(file, &container) == OVT_OK);
+  ovt_Stream* stream = nullptr;
+  REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
+  ovt_Buffer index{nullptr, 0};
+  REQUIRE(ovt_stream_build_index(stream, nullptr, &index) == OVT_OK);
+  ovt_buffer_free(&index);
+  ovt_Decoder* decoder = nullptr;
+  REQUIRE(ovt_decoder_open(stream, 0, &decoder) == OVT_OK);
+  ovt_Picture* pic = nullptr;
+  REQUIRE(ovt_decoder_frame(decoder, kFrame, &pic) == OVT_OK);
+  REQUIRE(pic != nullptr);
+  REQUIRE(pic->id.display_index == kFrame);
+
+  REQUIRE(ovt_picture_export_plane(pic, -1, "y4m", s.at("plane.y4m").c_str()) == OVT_OK);
+  const Bytes got = read_file(s.dir / "plane.y4m");
+  REQUIRE(got.size() == want.size());
+  CHECK(got == want);
+  const Y4m y = parse_y4m(got, kPixels * 3);
+  CHECK(y.header.starts_with("YUV4MPEG2 W96 H64 F25:1 Ip A0:0 C420p10 XCOLORRANGE=LIMITED"));
+  REQUIRE(y.frames.size() == 1);
+
+  // AT1 on the same frame: P5, maxval 1023, the luma of the Y4M frame with each 16-bit word byte-swapped.
+  REQUIRE(ovt_picture_export_plane(pic, 0, "pgm", s.at("y.pgm").c_str()) == OVT_OK);
+  const Bytes pgm = read_file(s.dir / "y.pgm");
+  const std::string header = "P5\n96 64\n1023\n";
+  REQUIRE(pgm.size() == header.size() + (kPixels * 2));
+  CHECK(std::string(pgm.begin(), pgm.begin() + static_cast<std::ptrdiff_t>(header.size())) == header);
+  bool same = true;
+  for (std::size_t i = 0; i < kPixels * 2; i += 2) {
+    same = same && pgm[header.size() + i] == y.frames[0][i + 1] && pgm[header.size() + i + 1] == y.frames[0][i];
+  }
+  CHECK(same);
+
+  ovt_picture_release(pic);
+  ovt_decoder_close(decoder);
+  ovt_stream_close(stream);
+  ovt_container_close(container);
+  ovt_file_close(file);
+}
+
+TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   SECTION("--frames 3-5 writes three frames in display order") {
     const std::vector<std::string> got = lines(dump(s, {"--md5", "--frames", "3-5", "-f", "text"}).out);
@@ -350,7 +411,7 @@ TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dum
   }
 }
 
-TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb manifest", "[cli][dump]") {
+TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb manifest", "[cli][dump][fast]") {
   const Scratch s(kMono);
   const Result r = dump(s, {"-o", "-", "--md5", "-f", "text"});
   INFO(r.err);
@@ -367,7 +428,7 @@ TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb man
   CHECK(fb.out.starts_with(std::string_view("OVTFBS\x01\x00", 8)));
 }
 
-TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump]") {
+TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   const auto code_of = [&](std::vector<std::string> extra, const char* code) {
     const Result r = dump(s, std::move(extra));

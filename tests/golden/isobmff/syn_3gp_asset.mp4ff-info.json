@@ -14,7 +14,7 @@
  },
  {
   "path": "mdat",
-  "size": 17628
+  "size": 17614
  },
  {
   "path": "moov",
@@ -22,10 +22,8 @@
  },
  {
   "fields": {
-   "creation_time": 0,
    "duration": 2000,
    "flags": 0,
-   "modification_time": 0,
    "timescale": 1000,
    "version": 0
   },
@@ -38,10 +36,8 @@
  },
  {
   "fields": {
-   "creation_time": 0,
    "duration": 2000,
    "flags": 3,
-   "modification_time": 0,
    "track_ID": 1,
    "version": 0
   },
@@ -54,6 +50,14 @@
  },
  {
   "fields": {
+   "entries": [
+    {
+     "media_rate_fraction": 0,
+     "media_rate_integer": 1,
+     "media_time": 1024,
+     "segment_duration": 2000
+    }
+   ],
    "flags": 0,
    "version": 0
   },
@@ -66,10 +70,8 @@
  },
  {
   "fields": {
-   "creation_time": 0,
    "flags": 0,
    "language": "und",
-   "modification_time": 0,
    "timescale": 44100,
    "version": 0
   },

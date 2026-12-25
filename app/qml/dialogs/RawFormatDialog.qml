@@ -34,7 +34,7 @@ Dialog {
         GridLayout {
             columns: 2
             Label { text: "Width" }
-            SpinBox {
+            OvtSpinBox {
                 objectName: "rawWidth"
                 from: 1; to: 16384; editable: true
                 value: format.width
@@ -42,7 +42,7 @@ Dialog {
                 Accessible.name: "Width"
             }
             Label { text: "Height" }
-            SpinBox {
+            OvtSpinBox {
                 objectName: "rawHeight"
                 from: 1; to: 16384; editable: true
                 value: format.height
@@ -58,7 +58,7 @@ Dialog {
                 Accessible.name: "Chroma format"
             }
             Label { text: "Bit depth" }
-            SpinBox {
+            OvtSpinBox {
                 objectName: "rawBitDepth"
                 from: 8; to: 16; editable: true
                 value: format.bitDepth
@@ -66,7 +66,7 @@ Dialog {
                 Accessible.name: "Bit depth"
             }
             Label { text: "Frame rate" }
-            SpinBox {
+            OvtSpinBox {
                 objectName: "rawFps"
                 from: 1; to: 240; editable: true
                 value: Math.round(format.fps)

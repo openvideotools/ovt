@@ -66,7 +66,12 @@ ColumnLayout {
         ToolButton {
             objectName: "drawerButton"
             anchors.verticalCenter: parent.verticalCenter
-            text: "☰"
+            display: AbstractButton.IconOnly
+            contentItem: Item {
+                MenuIcon {
+                    anchors.centerIn: parent
+                }
+            }
             checkable: true
             checked: workspace.drawerOpen
             onClicked: workspace.drawerOpen = !workspace.drawerOpen
@@ -74,6 +79,61 @@ ColumnLayout {
             implicitWidth: 48
             implicitHeight: 48
         }
+        // The menu bar's 8 menus as submenus of one menu (WI-A.453c): AndroidShell hides the
+        // menu bar in the two-pane and vertical classes, where it does not fit with 48 dp targets.
+        ToolButton {
+            objectName: "menuButton"
+            anchors.verticalCenter: parent.verticalCenter
+            x: 48 + OvtStyle.spacing
+            visible: root.actions !== null
+            text: qsTr("Menu")
+            Accessible.name: qsTr("Menu")
+            // The ☰ glyph is drawn: Android's fonts have no U+2630 and showed a missing-glyph box on the Pixel Fold.
+            contentItem: RowLayout {
+                spacing: OvtStyle.spacing
+
+                MenuIcon {}
+                Label {
+                    text: qsTr("Menu")
+                    color: OvtStyle.text
+                }
+            }
+            implicitWidth: OvtStyle.hitWidth(this)
+            implicitHeight: 48
+            onClicked: root.openMenu(this)
+        }
+    }
+
+    // The "☰" of the drawer and Menu buttons: three 2 dp bars in an 18 × 14 dp box, drawn rather than a font glyph.
+    component MenuIcon: Column {
+        spacing: 4
+
+        Repeater {
+            model: 3
+
+            Rectangle {
+                width: 18
+                height: 2
+                radius: 1
+                color: OvtStyle.text
+            }
+        }
+    }
+
+    Component {
+        id: menuComponent
+
+        OvtMenu {}
+    }
+    property var mainMenu: null
+    function openMenu(button) {
+        if (!mainMenu) {
+            mainMenu = menuComponent.createObject(button, {"title": qsTr("Menu"), "objectName": "mainMenu",
+                                                           "entries": actions.menus, "actions": actions,
+                                                           "menuComponent": menuComponent})
+            mainMenu.populate()
+        }
+        mainMenu.popup(button, 0, button.height)
     }
 
     DockWorkspace {

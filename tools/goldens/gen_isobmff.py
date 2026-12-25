@@ -15,6 +15,7 @@ first with ``tools/fetch_corpora.py --tags fast``) and writes, per corpus id, th
     <id>.mp4ff-info.json       mp4ff-info -l all:1     box-tree
     <id>.mediainfo-trace.json  mediainfo --Details=1   box-tree (offsets, header_length)
     <id>.mp4boxjs.json         mp4boxjs_dump.mjs       box-tree (offsets, header_length)
+    <id>.mp4box-dnal.json      MP4Box -dnal <id> -std  nal-list (per avcC/hvcC track; WI-1.571b)
 
 and ``ORACLES.json`` with the oracle versions. Run it inside the oracle image (it needs ``MP4Box``,
 ``mp4ff-info``, ``mediainfo`` and ``node`` with mp4box.js on ``NODE_PATH``).
@@ -27,7 +28,8 @@ fails (so the file cannot rot). Exit: 0 consistent, 1 disagreement, 2 usage or m
 
 ``KNOWN_DIFFS.md`` rows (a GitHub table; other lines are prose): ``| id | kind | path | reason |``, ``id`` and
 ``path`` are fnmatch patterns, ``kind`` one of ``no-golden:<oracle>`` (the oracle refused the file), ``only-in:<oracle>``, ``missing-in:<oracle>``, ``size``,
-``offset``, ``header_length``, ``sample-outside-mdat``.
+``offset``, ``header_length``, ``sample-outside-mdat``, ``nal-sample-count`` (the ``-dnal`` and ``-dts`` sample counts
+of a track differ).
 """
 
 from __future__ import annotations
@@ -50,6 +52,10 @@ DUMP = ROOT / "tests" / "oracles" / "mp4boxjs_dump.mjs"
 
 BOX_ORACLES = ("mp4box-diso", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
 ALL_ORACLES = ("mp4box-diso", "mp4box-dts", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
+# The NAL list of §14.4.6 exists only for files with an H.264/HEVC track, so it is not in ALL_ORACLES (whose goldens
+# every file must have or list in KNOWN_DIFFS.md); it runs by default and with --oracles mp4box-dnal.
+NAL_ORACLE = "mp4box-dnal"
+NAL_CONFIG_BOXES = ("avcC", "hvcC")
 # The phase-4 synthetic files (WI-4.214c) are checked with MP4Box -diso and mp4ff-info only.
 PHASE4_IDS = ("syn_3gp_asset", "syn_mov_text_chapters", "syn_mp4_sv3d_equi")
 PHASE4_ORACLES = ("mp4box-diso", "mp4ff-info")
@@ -126,6 +132,39 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def nal_track_ids(src: Path, work: Path) -> list[int]:
+    """The track_IDs whose sample entry carries an avcC or hvcC (also under encv/sinf), from MP4Box -diso."""
+    run(["MP4Box", "-diso", "-std", str(src)], stdout_to=work / "nal_diso.xml")
+    boxes = json.loads(normalise("mp4box_diso", work / "nal_diso.xml"))
+    ids: dict[str, int] = {}
+    nal_traks: set[str] = set()
+    for box in boxes:
+        trak, _, rest = box["path"].partition("/mdia/minf/stbl/stsd/")
+        if box["path"].endswith("/tkhd") and "track_ID" in (box.get("fields") or {}):
+            ids[box["path"][: -len("/tkhd")]] = int(box["fields"]["track_ID"])
+        elif rest and rest.split("/")[-1].split("[")[0] in NAL_CONFIG_BOXES:
+            nal_traks.add(trak)
+    return sorted(ids[t] for t in nal_traks if t in ids)
+
+
+def generate_nal_list(cid: str, src: Path, out: Path, work: Path) -> bool:
+    """MP4Box -dnal per H.264/HEVC track into one nal-list golden; False when the file has no such track."""
+    target = out / f"{cid}.{NAL_ORACLE}.json"
+    target.unlink(missing_ok=True)
+    tracks = nal_track_ids(src, work)
+    if not tracks:
+        return False
+    with (work / "dnal.xml").open("w", encoding="utf-8") as dump:
+        for track_id in tracks:
+            # -noprog: GPAC's progress bar must not reach the dump.
+            dump.write(run(["MP4Box", "-noprog", "-dnal", str(track_id), "-std", str(src)]))
+    text = normalise("mp4box_dnal", work / "dnal.xml")
+    if not json.loads(text):
+        return False  # a header-only file (no sample, parameter sets in-band): nothing to compare
+    write(target, text)
+    return True
+
+
 def generate_one(cid: str, src: Path, out: Path, work: Path, only: tuple[str, ...] = ()) -> list[str]:
     """Run the five oracles; return the oracles that refused the file (their golden is then absent)."""
     steps = [
@@ -158,6 +197,12 @@ def generate_one(cid: str, src: Path, out: Path, work: Path, only: tuple[str, ..
             refused.append(oracle)
             continue
         write(target, normalise(script, work / name))
+    if not only or NAL_ORACLE in only:
+        try:
+            generate_nal_list(cid, src, out, work)
+        except ToolError as exc:
+            print(f"note {cid}: {NAL_ORACLE} refused the file: {exc}", file=sys.stderr)
+            refused.append(NAL_ORACLE)
     return refused
 
 
@@ -272,6 +317,7 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
         hdrs = {o: trees[o][path].get("header_length") for o in OFFSET_ORACLES if o in trees and path in trees[o]}
         if len(set(hdrs.values())) > 1:
             found.append(("header_length", path, str(hdrs)))
+    found += nal_count_diffs(cid, out)
     if "mp4boxjs" not in trees or not (out / f"{cid}.mp4box-dts.json").exists():
         return found
     mdats = [
@@ -289,6 +335,22 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
                     f"offset={s['offset']} size={s['size']}",
                 )
             )
+    return found
+
+
+def nal_count_diffs(cid: str, out: Path) -> list[tuple[str, str, str]]:
+    """``nal-sample-count``: a -dnal track whose sample rows differ in number from its -dts samples (WI-1.571b)."""
+    dnal, dts = out / f"{cid}.{NAL_ORACLE}.json", out / f"{cid}.mp4box-dts.json"
+    if not dnal.exists() or not dts.exists():
+        return []
+    rows = json.loads(dnal.read_text(encoding="utf-8"))
+    samples = json.loads(dts.read_text(encoding="utf-8"))
+    found = []
+    for track in sorted({r["track"] for r in rows}):
+        nal = sum(1 for r in rows if r["track"] == track and r["i"] >= 0)
+        timed = sum(1 for s in samples if s.get("track", track) == track)
+        if nal != timed:
+            found.append(("nal-sample-count", f"track{track}", f"-dnal {nal} samples, -dts {timed}"))
     return found
 
 
@@ -341,8 +403,8 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument(
         "--oracles",
         nargs="*",
-        choices=ALL_ORACLES,
-        help="run only these oracles (default: all five)",
+        choices=(*ALL_ORACLES, NAL_ORACLE),
+        help="run only these oracles (default: all five and the NAL list)",
     )
     gen.set_defaults(func=cmd_generate)
     chk = sub.add_parser("check")

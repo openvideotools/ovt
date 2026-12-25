@@ -1,6 +1,6 @@
 {
   "shared": {
-    "*": ["version", "trackID", "creation time", "modification time"],
+    "*": ["version", "trackID"],
     "ftyp": ["majorBrand", "minorVersion"],
     "styp": ["majorBrand", "minorVersion"],
     "mvhd": ["timeScale", "duration"],
@@ -23,7 +23,8 @@
     "mfro": ["parentSize"]
   },
   "box": {
-    "*": {"flags": ["flags", "hex"]},
+    "*": {"flags": ["flags", "hex"], "creation time": ["creation_time", "mp4time"],
+          "modification time": ["modification_time", "mp4time"]},
     "ftyp": {"compatibleBrand": "compatible_brands[]"},
     "styp": {"compatibleBrand": "compatible_brands[]"},
     "tkhd": {"Width": ["width", "fixed16"], "Height": ["height", "fixed16"]},
@@ -39,6 +40,8 @@
   },
   "split": {"pasp": {"hSpacing:vSpacing": ["hSpacing", "vSpacing"]}},
   "entries": {
+    "elst": {"array": "entries", "fields": {"segmentDuration": "segment_duration", "mediaTime": "media_time",
+      "mediaRateInteger": "media_rate_integer", "mediaRateFraction": "media_rate_fraction"}},
     "trun": {"array": "entries", "fields": {"dur": "sample_duration", "size": "sample_size",
                                            "flags": ["sample_flags", "hex"],
                                            "compositionTimeOffset": "sample_composition_time_offset"}},

@@ -77,7 +77,8 @@ Bytes matrix() {
   return words({0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000});
 }
 
-Bytes moov() {
+// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd.
+Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes mvhd = full_box(
       "mvhd", 0, cat({words({0, 0, 1000, 0, 0x10000}), Bytes{1, 0}, Bytes(10, 0), matrix(), Bytes(24, 0), words({2})}));
   const Bytes tkhd =
@@ -88,17 +89,27 @@ Bytes moov() {
   put(entry, 1, 2);
   entry = cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
                words({0x18, 0xFFFF}, 2), box("avcC", Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
-  const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box("avc1", entry)})),
+  if (encrypted) {  // a cenc sinf: frma avc1, schm cenc, tenc (protected, 8-byte IVs, KID a0..af)
+    Bytes kid;
+    for (std::uint8_t i = 0; i < 16; ++i) {
+      kid.push_back(static_cast<std::uint8_t>(0xA0 + i));
+    }
+    entry = cat({entry, box("sinf", cat({box("frma", Bytes{'a', 'v', 'c', '1'}),
+                                         full_box("schm", 0, cat({Bytes{'c', 'e', 'n', 'c'}, words({0x10000})})),
+                                         box("schi", full_box("tenc", 0, cat({words({0}, 2), Bytes{1, 8}, kid})))}))});
+  }
+  const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box(encrypted ? "encv" : "avc1", entry)})),
                                       full_box("stts", 0, words({0})), full_box("stsc", 0, words({0})),
                                       full_box("stsz", 0, words({0, 0})), full_box("stco", 0, words({0}))}));
   const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), stbl}));
-  const Bytes trak = box("trak", cat({tkhd, box("mdia", cat({mdhd, hdlr, minf}))}));
+  const Bytes edts = elst.empty() ? Bytes{} : box("edts", elst);
+  const Bytes trak = box("trak", cat({tkhd, edts, box("mdia", cat({mdhd, hdlr, minf}))}));
   const Bytes mvex = box("mvex", full_box("trex", 0, words({1, 1, 100, 0, 0})));
   return box("moov", cat({mvhd, trak, mvex}));
 }
 
 // One fragment of `n` samples of 16 bytes and duration 100; the first sample of each fragment is sync.
-Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n) {
+Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool senc = false) {
   const auto build = [&](std::uint32_t data_offset) {
     Bytes trun_entries;
     for (std::uint32_t i = 0; i < n; ++i) {
@@ -106,23 +117,42 @@ Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n) {
       put(trun_entries, 16, 4);
       put(trun_entries, i == 0 ? 0x02000000 : 0x01010000, 4);
     }
+    Bytes senc_box;
+    if (senc) {  // per sample: an 8-byte IV and one subsample of 4 clear and 12 protected bytes
+      Bytes records = words({n});
+      for (std::uint32_t i = 0; i < n; ++i) {
+        records = cat({records, words({0x1000 + i}, 8), words({1}, 2), words({4}, 2), words({12})});
+      }
+      senc_box = full_box("senc", 2, records);
+    }
     const Bytes traf =
         box("traf", cat({full_box("tfhd", 0x020000, words({1})), full_box("tfdt", 0x01000000, words({base_time}, 8)),
-                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries}))}));
+                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries})), senc_box}));
     return box("moof", cat({full_box("mfhd", 0, words({seq})), traf}));
   };
   const Bytes moof = build(static_cast<std::uint32_t>(build(0).size() + 8));
   return cat({moof, box("mdat", Bytes(std::size_t{16} * n, 0xAB))});
 }
 
-Bytes fragmented_mp4(int fragments) {
+Bytes fragmented_mp4(int fragments, bool encrypted = false, const Bytes& elst = {}) {
   Bytes b =
       cat({box("ftyp", cat({Bytes{'i', 's', 'o', '6'}, words({0}), Bytes{'i', 's', 'o', '6', 'm', 'p', '4', '1'}})),
-           moov()});
+           moov(encrypted, elst)});
   for (int i = 0; i < fragments; ++i) {
-    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4)});
+    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted)});
   }
   return b;
+}
+
+// An `elst` (version 0) of (segment_duration, media_time) entries at rate 1.
+Bytes elst_box(const std::vector<std::pair<std::uint32_t, std::int32_t>>& edits) {
+  Bytes p = words({edits.size()});
+  for (const auto& [duration, media_time] : edits) {
+    put(p, duration, 4);
+    put(p, static_cast<std::uint32_t>(media_time), 4);
+    put(p, 0x00010000, 4);
+  }
+  return full_box("elst", 0, p);
 }
 
 // ---- running the CLI -----------------------------------------------------------------------------------------
@@ -256,6 +286,97 @@ TEST_CASE("probe AT1: --fragments -f csv has one row per moof", "[cli][probe][fa
   CHECK(rows.size() - 1 == count_moofs(mp4));
   CHECK(rows.size() - 1 == 5);
   check_golden("syn_frag5.fragments.csv", r.out);
+}
+
+// WI-4.216b AT1 (#1304): an empty edit then a normal edit, in json, csv and text.
+TEST_CASE("probe WI-4.216b AT1: --edits lists the empty and the normal edit of the elst", "[cli][probe][fast]") {
+  // Five fragments of four 100-tick samples: 500 ticks of nothing, then the media from tick 100 on.
+  const TempFile f(fragmented_mp4(5, false, elst_box({{500, -1}, {1900, 100}})));
+  const json result = run_json(f.path, {"--edits"}).at("result");
+  REQUIRE(result.contains("edit_lists"));
+  REQUIRE(result.at("edit_lists").size() == 1);
+  const json list = result.at("edit_lists").at(0);
+  CHECK(list.at("track_id") == 1);
+  REQUIRE(list.at("segments").size() == 2);
+  CHECK(list.at("segments").at(0).at("kind") == "empty");
+  CHECK(list.at("segments").at(0).at("segment_duration") == 500);
+  CHECK(list.at("segments").at(1).at("kind") == "normal");
+  CHECK(list.at("segments").at(1).at("media_time") == 100);
+  CHECK(list.at("segments").at(1).at("first_sample") == 1);
+  CHECK(list.at("segments").at(1).at("last_sample") == 19);
+  CHECK(list.at("implied_start_offset") == 100);
+  CHECK_FALSE(result.contains("fragment_timelines"));  // only the view asked for
+
+  const Result csv = invoke({f.path.string(), "--edits", "-f", "csv"});
+  REQUIRE(csv.code == 0);
+  const std::vector<std::string> rows = lines(csv.out);
+  REQUIRE(rows.size() == 3);
+  CHECK(rows[0] ==
+        "index,kind,segment_duration,media_time,media_rate,presentation_start,presentation_end,first_sample,last_"
+        "sample");
+  CHECK(rows[1] == "0,empty,500,-1,1,0,500,-1,-1");
+  CHECK(rows[2] == "1,normal,1900,100,1,500,2400,1,19");
+
+  const Result text = invoke({f.path.string(), "--edits", "-f", "text"});
+  REQUIRE(text.code == 0);
+  CHECK(text.out.find("edits (track 0)") != std::string::npos);
+  CHECK(text.out.find("empty") != std::string::npos);
+  CHECK(text.out.find("normal") != std::string::npos);
+}
+
+TEST_CASE("probe: --edits on the h264.mp4 fixture is one normal edit at the composition delay", "[cli][probe][fast]") {
+  const fs::path file = fs::path(OVT_CLI_TEST_CORE_DATA_DIR) / "container_stream" / "h264.mp4";
+  const json list = run_json(file, {"--edits"}).at("result").at("edit_lists").at(0);
+  REQUIRE(list.at("segments").size() == 1);
+  CHECK(list.at("segments").at(0).at("kind") == "normal");
+  CHECK(list.at("segments").at(0).at("media_time") == 1024);
+  CHECK(list.at("implied_start_offset") == 1024);
+  CHECK(list.at("negative_cts_compensation") == true);
+}
+
+// WI-4.216b AT2 as run: a track without `elst` is OVT_OK; chapter 08 §8.4.2 step 1 gives it the one implicit normal
+// segment (media_time 0, rate 1), see the deviation recorded on #1304.
+TEST_CASE("probe: --edits on a track without elst is the implicit normal segment, not CLI-0012", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(2));
+  const json env = run_json(f.path, {"--edits"});
+  const json list = env.at("result").at("edit_lists").at(0);
+  CHECK(list.at("track_id") == 1);
+  REQUIRE(list.at("segments").size() == 1);
+  CHECK(list.at("segments").at(0).at("kind") == "normal");
+  CHECK(list.at("segments").at(0).at("media_time") == 0);
+  CHECK(list.at("implied_start_offset") == 0);
+  for (const json& d : env.at("diagnostics")) {
+    CHECK(d.at("code") != "CLI-0012");
+  }
+}
+
+TEST_CASE("probe --enc -f csv: header in SampleEncryption schema order, no rows for a clear track",
+          "[cli][probe][fast]") {
+  // §12.2.2 (#1304): the csv column set of --enc.
+  const TempFile f(fragmented_mp4(2));
+  const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
+  REQUIRE(r.code == 0);
+  const std::vector<std::string> rows = lines(r.out);
+  REQUIRE(rows.size() == 1);
+  CHECK(
+      rows.front() ==
+      "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsample_count,clear_bytes,protected_"
+      "bytes,senc_entry_offset");
+  CHECK(invoke({f.path.string(), "--enc", "--fragments", "-f", "csv"}).code == 2);  // one table per csv run
+}
+
+TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per protected sample", "[cli][probe][fast]") {
+  // §12.2.2 (#1304): the csv column set of --enc.
+  const TempFile f(fragmented_mp4(2, true));
+  const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
+  REQUIRE(r.code == 0);
+  const std::vector<std::string> rows = lines(r.out);
+  REQUIRE(rows.size() == 1 + 8);  // two fragments of four samples
+  CHECK(
+      rows.front() ==
+      "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsample_count,clear_bytes,protected_"
+      "bytes,senc_entry_offset");
+  CHECK(rows[1].starts_with("0,1,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf,0000000000001000,cenc,0,0,1,4,12,"));
 }
 
 TEST_CASE("probe AT1 on syn_mp4_frag: init and media segments joined", "[cli][probe][needs-corpus]") {
@@ -413,6 +534,7 @@ TEST_CASE("probe: usage errors", "[cli][probe][fast]") {
   CHECK(invoke({f.path.string(), "--samples", "9-3"}).code == 2);
   CHECK(invoke({f.path.string(), "--bitrate", "0s"}).code == 2);
   CHECK(invoke({f.path.string(), "--hdr", "-f", "csv"}).code == 2);
+  CHECK(invoke({f.path.string(), "--edits", "--fragments", "-f", "csv"}).code == 2);  // two tables
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--brands"}).code == 2);
   CHECK(invoke({f.path.string(), "--tracks", "--fragments", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--tracks"}).code == 2);  // standalone result (#829)
@@ -507,17 +629,18 @@ TEST_CASE("probe: samples, brands and bitrate views", "[cli][probe][fast]") {
   CHECK(rows[2].starts_with("5,"));
 }
 
-TEST_CASE("probe: --hdr adds hdr[], unavailable views are left out with CLI-0012", "[cli][probe][fast]") {
+TEST_CASE("probe: --hdr adds hdr[], --edits adds edit_lists[], nothing is left out with CLI-0012",
+          "[cli][probe][fast]") {
   const TempFile f(fragmented_mp4(1));
   const json env = run_json(f.path, {"--hdr", "--edits", "--demux-check"});
   CHECK(env.at("result").contains("hdr"));
   CHECK_FALSE(env.at("result").at("hdr").at(0).contains("conflicts"));  // #829: no such field
+  CHECK(env.at("result").contains("edit_lists"));                       // WI-4.216b: ovt_container_edit_list
   std::vector<std::string> codes;
   for (const json& d : env.at("diagnostics")) {
     codes.push_back(d.at("code").get<std::string>());
   }
-  CHECK(std::count(codes.begin(), codes.end(), "CLI-0012") == 1);  // --edits only: --demux-check is WI-1.232b
-  CHECK_FALSE(env.at("result").contains("edit_lists"));
+  CHECK(std::count(codes.begin(), codes.end(), "CLI-0012") == 0);  // --demux-check is WI-1.232b
 }
 
 // WI-1.232b: --demux-check runs ovt_container_demux_check; its CNT-09xx findings go to the root `diagnostics` and the
@@ -699,4 +822,36 @@ TEST_CASE("probe: --offset inside a lazy moof expands the moof on the way", "[cl
   REQUIRE(bare.size() == 1);
   CHECK(bare[0].at("fourcc") == "traf");
   CHECK(deepest_with_fields(bare) == 0);
+}
+
+// #1484: the framing findings of a raw AV1 OBU stream (§8.6.4) reach `ovt probe`.
+TEST_CASE("probe: a raw OBU stream that both framings parse carries CNT-OBU-0002 in the tree diagnostics",
+          "[cli][probe][fast]") {
+  // Section 5: sequence header (0A 04, 4 payload bytes), two temporal delimiters (12 00); Annex B: one temporal unit
+  // of 10 bytes holding a frame unit of 4 bytes holding a 1-byte temporal delimiter (obu_test.cpp's stream).
+  const TempFile f(Bytes{0x0A, 0x04, 0x01, 0x10, 0x00, 0x00, 0x12, 0x00, 0x12, 0x00, 0x00});
+  const json r = run_json(f.path).at("result");  // exit 0: an Info changes no exit code
+  CHECK(r.at("format") == "obu");
+  const json& diags = r.at("diagnostics");
+  INFO(diags.dump());
+  REQUIRE(!diags.empty());
+  CHECK(diags[0].at("code") == "CNT-OBU-0002");
+  CHECK(diags[0].at("severity") == "Info");
+  CHECK(diags[0].at("message").get<std::string>().ends_with("the first-byte rule chose annexb"));
+  CHECK(diags.size() == 1);  // the open reads no OBU past the detection window, so the walk's findings are absent
+  // A stream only Section 5 parses has no framing diagnostic.
+  const TempFile plain(Bytes{0x12, 0x00, 0x0A, 0x01, 0x00, 0x12, 0x00});
+  CHECK_FALSE(run_json(plain.path).at("result").contains("diagnostics"));
+}
+
+TEST_CASE("probe: a raw OBU stream without obu_has_size_field is CNT-OBU-0001 and exit 4", "[cli][probe][fast]") {
+  // A sequence header OBU whose header byte (0x08) clears obu_has_size_field; as Annex B its temporal_unit_size (8)
+  // overruns the 4-byte file, so neither framing parses (§8.6.4 step 1).
+  const TempFile f(Bytes{0x08, 0x00, 0x00, 0x00});
+  const Result r = invoke({f.path.string(), "-f", "json"});
+  CHECK(r.code == 4);  // OVT_E_UNSUPPORTED, as before #1484
+  INFO(r.err);
+  const json diag = json::parse(r.err.substr(0, r.err.find('\n')));
+  CHECK(diag.at("code") == "CNT-OBU-0001");
+  CHECK(r.err.find("CLI-0009") != std::string::npos);
 }

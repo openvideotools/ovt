@@ -81,8 +81,8 @@ zimg_image_format to_zimg(const ZimgFormat& f) {
   zimg_image_format_default(&z, ZIMG_API_VERSION);
   z.width = f.width;
   z.height = f.height;
-  z.pixel_type = f.bit_depth <= 8 ? ZIMG_PIXEL_BYTE : ZIMG_PIXEL_WORD;
-  z.depth = f.bit_depth;
+  z.pixel_type = f.float32 ? ZIMG_PIXEL_FLOAT : f.bit_depth <= 8 ? ZIMG_PIXEL_BYTE : ZIMG_PIXEL_WORD;
+  z.depth = f.float32 ? 32U : f.bit_depth;
   z.subsample_w = log2_subsample(f.chroma_format, true);
   z.subsample_h = log2_subsample(f.chroma_format, false);
   if (f.chroma_format == 0) {
@@ -106,6 +106,25 @@ std::string last_error() {
   return std::string(buf.data()) + " (zimg error " + std::to_string(static_cast<int>(code)) + ")";
 }
 
+}  // namespace
+
+size_t zimg_stride(size_t row_bytes) noexcept {
+  return (row_bytes + kZimgAlign - 1) / kZimgAlign * kZimgAlign;
+}
+
+bool zimg_aligned(const void* data, ptrdiff_t stride) noexcept {
+  const auto s = static_cast<size_t>(stride < 0 ? -stride : stride);
+  return reinterpret_cast<uintptr_t>(data) % kZimgAlign == 0 && s % kZimgAlign == 0;
+}
+
+uint8_t* zimg_alloc(std::vector<uint8_t>& buf, size_t bytes) {
+  buf.assign(bytes + kZimgAlign, 0);
+  const size_t pad = (kZimgAlign - (reinterpret_cast<uintptr_t>(buf.data()) % kZimgAlign)) % kZimgAlign;
+  return buf.data() + pad;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): pad < 64 <= size
+}
+
+namespace {
+
 unsigned plane_count(const ZimgFormat& f) noexcept {
   return f.chroma_format == 0 ? 1U : 3U;
 }
@@ -113,7 +132,8 @@ unsigned plane_count(const ZimgFormat& f) noexcept {
 std::string key_of(const ZimgFormat& f) {
   return std::to_string(f.width) + "x" + std::to_string(f.height) + "/c" + std::to_string(f.chroma_format) + "/d" +
          std::to_string(f.bit_depth) + "/m" + std::to_string(f.matrix) + "p" + std::to_string(f.primaries) + "t" +
-         std::to_string(f.transfer) + (f.full_range ? "/full/s" : "/lim/s") + std::to_string(f.chroma_siting);
+         std::to_string(f.transfer) + (f.full_range ? "/full/s" : "/lim/s") + std::to_string(f.chroma_siting) +
+         (f.float32 ? "/f32" : "");
 }
 
 std::string key_of(const ZimgParams& p) {
@@ -216,7 +236,7 @@ Result<std::shared_ptr<const ZimgGraph>> ZimgGraph::build(const ZimgFormat& src,
   p.resample_filter_uv = to_zimg(params.filter_uv);
   p.filter_param_a_uv = params.has_filter_params_uv ? params.filter_a_uv : kNan;
   p.filter_param_b_uv = params.has_filter_params_uv ? params.filter_b_uv : kNan;
-  p.dither_type = to_zimg(params.dither);  // the destination is always integer in this stage
+  p.dither_type = dst.float32 ? ZIMG_DITHER_NONE : to_zimg(params.dither);  // dither only into integers
   p.cpu_type = ZIMG_CPU_AUTO_64B;
   p.allow_approximate_gamma = 0;  // exactness over speed (§9.2.4)
   std::unique_ptr<ZimgGraph> g(new ZimgGraph());
@@ -236,6 +256,18 @@ Result<std::shared_ptr<const ZimgGraph>> ZimgGraph::build(const ZimgFormat& src,
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index): plane index < 3 by plane_count().
 Result<void> ZimgGraph::process(const ConstPlanes& src, const MutPlanes& dst, ZimgScratch& scratch) const {
+  for (unsigned i = 0; i < plane_count(src_); ++i) {
+    if (!zimg_aligned(src.data.at(i), src.stride.at(i))) {
+      return Result<void>::error(OVT_E_INVALID_ARG,
+                                 "zimg source plane " + std::to_string(i) + " is not 64-byte aligned");
+    }
+  }
+  for (unsigned i = 0; i < plane_count(dst_); ++i) {
+    if (!zimg_aligned(dst.data.at(i), dst.stride.at(i))) {
+      return Result<void>::error(OVT_E_INVALID_ARG,
+                                 "zimg destination plane " + std::to_string(i) + " is not 64-byte aligned");
+    }
+  }
   zimg_image_buffer_const zs{};
   zimg_image_buffer zd{};
   zs.version = ZIMG_API_VERSION;

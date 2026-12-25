@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import builtins
 import os
 from typing import TYPE_CHECKING, Any, Self
 
@@ -15,6 +16,16 @@ if TYPE_CHECKING:
     from ovt._stream import Stream
 
 __all__ = ["Container", "open"]
+
+
+def _count_arg(count: int | None) -> int:
+    """The C API's count argument: 0 means "all", so None maps to 0 and 0 itself is rejected rather than silently
+    meaning everything."""
+    if count is None:
+        return 0
+    if count <= 0:
+        raise ValueError("count must be None (all) or a positive number of samples")
+    return count
 
 
 class Container:
@@ -90,8 +101,10 @@ class Container:
         return result
 
     def samples(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
-        """The ``SampleTable`` of ``track`` (all samples when ``count`` is None)."""
-        buf = self._handle.sample_table(track, first, count or 0)
+        """The ``SampleTable`` of ``track`` (all samples when ``count`` is None). Its per-sample columns (``dts``,
+        ``offset``, ``size``, ...) are read-only NumPy arrays over the library's buffer, not Python lists; the record
+        has ``to_json()`` and ``to_pandas()``."""
+        buf = self._handle.sample_table(track, first, _count_arg(count))
         return _fb.record(_fb.root("SampleTable", buf))
 
     def fragments(self, track: int = 0) -> Any:
@@ -102,6 +115,27 @@ class Container:
         """The ``HdrMetadata`` summary of ``track``."""
         buf, _color = self._handle.hdr_metadata(track)
         return _fb.record(_fb.root("HdrMetadata", buf))
+
+    def encryption(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
+        """The ``EncryptionInfo`` of ``track`` with the per-sample map of ``count`` samples from ``first`` (all when
+        ``count`` is None). Never decrypts."""
+        buf = self._handle.encryption(track, first, _count_arg(count))
+        return _fb.record(_fb.root("EncryptionInfo", buf))
+
+    def edit_list(self, track: int = 0) -> Any:
+        """The ``EditList`` of ``track`` (chapter 08 §8.4.2): the resolved presentation timeline with one
+        ``EditSegment`` per edit and the sample range each covers. A track without ``elst`` has the one implicit
+        normal segment (step 1). Raises :class:`ovt.Unsupported` for a format without edit lists."""
+        return _fb.record(_fb.root("EditList", self._handle.edit_list(track)))
+
+    def ts_timing(self) -> Any:
+        """The ``TsTiming`` table of an MPEG-TS file (PCR points of ``pcr_pid``, one ``TsPtsPoint`` per PES, bitrate
+        per PID). Raises :class:`ovt.Unsupported` for every other container format."""
+        return _fb.record(_fb.root("TsTiming", self._handle.ts_timing()))
+
+    def bytes(self, offset: int, length: int) -> builtins.bytes:
+        """``length`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
+        return builtins.bytes(self._handle.bytes(offset, length))
 
     def validate(self) -> list[Any]:
         """Container validation findings as ``Diagnostic`` records."""

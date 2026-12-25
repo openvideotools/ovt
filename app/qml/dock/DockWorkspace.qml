@@ -106,7 +106,25 @@ Item {
             focusedPanel = "picture"
     }
 
+    // Sets the fill flags again once the row has its new orientation. SplitView picks its fill item when a fill flag
+    // changes, using the orientation of that moment, and the flags follow the class before the row does: back from
+    // "vertical" the right area (fillHeight there) stayed the fill item, full width, and the Picture had none (Pixel
+    // Fold, portrait and back to landscape). Toggling makes it choose again. (The declarative values below are the
+    // start-up ones; from the first call on these assignments keep them.)
+    function refreshFill() {
+        if (row.orientation !== (stacked ? Qt.Vertical : Qt.Horizontal))
+            return
+        for (const [item, horizontal, vertical] of [[leftArea, false, single], [column, !stacked, single],
+                                                    [rightArea, false, stacked]]) {
+            item.SplitView.fillWidth = !horizontal
+            item.SplitView.fillWidth = horizontal
+            item.SplitView.fillHeight = !vertical
+            item.SplitView.fillHeight = vertical
+        }
+    }
+
     function applySizes() {
+        refreshFill()
         if (compact) {
             applyCompactSizes()
             return
@@ -126,7 +144,11 @@ Item {
         bottomArea.SplitView.preferredHeight = timelineHeight
         column.SplitView.preferredHeight = stacked ? height * 0.5 + timelineHeight : -1
     }
-    onLayoutClassChanged: applySizes()
+    // Again once the row's orientation has followed the class: the bindings change in no set order.
+    onLayoutClassChanged: {
+        applySizes()
+        Qt.callLater(applySizes)
+    }
     onHeightChanged: if (compact) applySizes()
 
     Connections {

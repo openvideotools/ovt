@@ -121,28 +121,32 @@ void selection_rect(std::vector<MarkRect>& out, const MarkView& v, const ovt::fb
   ring(out, box, inner, kOverlayColors.at(kRowSelectionRect));
 }
 
-constexpr const char* kVertexShader = R"glsl(#version 450
-layout(std430, push_constant) uniform PushC {
-  vec2 viewport_half;
-  vec2 pad;
-  vec4 clip;
-} pc;
+struct MarkConstants {
+  std::array<float, 2> viewport_half{};
+  std::array<float, 2> pad{};
+  std::array<float, 4> clip{};
+};
+static_assert(sizeof(MarkConstants) == 32, "must match the std430 layout of the constants block");
+
+constexpr std::array<ConstantField, 3> kFields = {{
+    {"viewport_half", PL_VAR_FLOAT, 2, offsetof(MarkConstants, viewport_half)},
+    {"pad", PL_VAR_FLOAT, 2, offsetof(MarkConstants, pad)},
+    {"clip", PL_VAR_FLOAT, 4, offsetof(MarkConstants, clip)},
+}};
+
+// One source for both dialects (pass_dialect.h, #1530); the prelude adds the constants block `pc`.
+constexpr const char* kVertexBody = R"glsl(
 layout(location = 0) in vec2 pos;
 layout(location = 1) in vec4 color;
-layout(location = 0) out vec4 v_color;
+OVT_VARYING(0) out vec4 v_color;
 void main() {
   v_color = color;
   gl_Position = vec4((pos / pc.viewport_half) - 1.0, 0.0, 1.0);
 }
 )glsl";
 
-constexpr const char* kFragmentShader = R"glsl(#version 450
-layout(std430, push_constant) uniform PushC {
-  vec2 viewport_half;
-  vec2 pad;
-  vec4 clip;
-} pc;
-layout(location = 0) in vec4 v_color;
+constexpr const char* kFragmentBody = R"glsl(
+OVT_VARYING(0) in vec4 v_color;
 layout(location = 0) out vec4 out_color;
 void main() {
   vec2 p = gl_FragCoord.xy;
@@ -153,16 +157,12 @@ void main() {
 }
 )glsl";
 
-struct MarkConstants {
-  std::array<float, 2> viewport_half{};
-  std::array<float, 2> pad{};
-  std::array<float, 4> clip{};
-};
-static_assert(sizeof(MarkConstants) == 32, "must match the std430 layout of the mark shaders");
-
-pl_pass create_mark_pass(pl_gpu gpu, pl_fmt target_format, std::string& err) {
-  if (!gpu->glsl.vulkan) {
-    err = "overlay passes need libplacebo's Vulkan backend";
+pl_pass create_mark_pass(pl_gpu gpu, PassDialect& dialect, pl_fmt target_format, std::string& err) {
+  if (!PassDialect::of(gpu, dialect, err)) {
+    return nullptr;
+  }
+  if (dialect.vulkan() && gpu->limits.max_pushc_size < sizeof(MarkConstants)) {
+    err = "the selection pass needs " + std::to_string(sizeof(MarkConstants)) + " bytes of push constants";
     return nullptr;
   }
   pl_fmt pos_fmt = pl_find_vertex_fmt(gpu, PL_FMT_FLOAT, 2);
@@ -180,15 +180,17 @@ pl_pass create_mark_pass(pl_gpu gpu, pl_fmt target_format, std::string& err) {
   blend.dst_rgb = PL_BLEND_ONE_MINUS_SRC_ALPHA;
   blend.src_alpha = PL_BLEND_ONE;
   blend.dst_alpha = PL_BLEND_ONE_MINUS_SRC_ALPHA;
+  const std::string vertex = dialect.header(kFields) + kVertexBody;
+  const std::string fragment = dialect.header(kFields) + kFragmentBody;
   struct pl_pass_params params = {};
   params.type = PL_PASS_RASTER;
-  params.push_constants_size = sizeof(MarkConstants);
-  params.glsl_shader = kFragmentShader;
+  dialect.set_constants(params, kFields, sizeof(MarkConstants));
+  params.glsl_shader = fragment.c_str();
   params.vertex_type = PL_PRIM_TRIANGLE_LIST;
   params.vertex_attribs = attribs.data();
   params.num_vertex_attribs = static_cast<int>(attribs.size());
   params.vertex_stride = kFloatsPerVertex * sizeof(float);
-  params.vertex_shader = kVertexShader;
+  params.vertex_shader = vertex.c_str();
   params.target_format = target_format;
   params.blend_params = &blend;
   params.load_target = true;
@@ -230,7 +232,7 @@ bool MarkPass::run(pl_gpu gpu, pl_tex target, const std::vector<MarkRect>& rects
     return true;
   }
   if (pass_ == nullptr) {
-    pass_ = create_mark_pass(gpu, target->params.format, err);
+    pass_ = create_mark_pass(gpu, dialect_, target->params.format, err);
     if (pass_ == nullptr) {
       return false;
     }
@@ -252,7 +254,7 @@ bool MarkPass::run(pl_gpu gpu, pl_tex target, const std::vector<MarkRect>& rects
   pc.clip = view.clip;
   struct pl_pass_run_params run = {};
   run.pass = pass_;
-  run.push_constants = &pc;
+  dialect_.bind_constants(run, &pc);
   run.target = target;
   run.vertex_count = static_cast<int>(rects.size()) * kVerticesPerRect;
   run.vertex_data = vertices_.data();
