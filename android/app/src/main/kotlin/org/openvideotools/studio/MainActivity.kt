@@ -477,16 +477,6 @@ class MainActivity : AppCompatActivity() {
     internal val hdrSurfaceView: HdrSurfaceView
         get() = hdrSurface
 
-    /** Test hook (HdrSurfaceGeometryTest): sets a property of the QML root, as onConfigurationChanged does. */
-    @VisibleForTesting
-    internal fun setShellPropertyForTest(
-        name: String,
-        value: Any,
-    ) {
-        check(shellReady) { "the QML root is not READY" }
-        qtView.setProperty(name, value)
-    }
-
     /**
      * WI-A.455 (§11.5.7): listens to the root's `uiStateSaved(json)` and hands it the saved state. The root publishes
      * nothing until `restoredState` is set, so this is set even when there is nothing to restore ("{}").
