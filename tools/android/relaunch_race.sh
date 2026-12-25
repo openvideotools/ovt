@@ -11,19 +11,21 @@
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it) within 30 s.
 #
-#   tools/android/relaunch_race.sh --out <dir> [--delays "100 200 250 300 300 300 350"]
+#   tools/android/relaunch_race.sh --out <dir> [--delays "100 200 260 280 300 300 320 340 360 400"]
 #
 # Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
 # The output directory receives race-<n>-<delay>.logcat.txt and race-<n>-<delay>.xml per run (n counts the runs).
-# The 300 ms delay is listed three times: the first failing run on the emulator (#1478) failed only at 300 ms,
-# close to the 280 ms SystemUI used on a Pixel Fold.
+# The delays sweep around 300 ms: the unfixed build failed only at 300 ms on the emulator (#1478), and SystemUI
+# relaunched after about 280 ms on a Pixel Fold. For every run the script prints whether the fix's log lines
+# ("not creating the Qt view", "destroyed before Qt started") appeared, i.e. whether the race really fired, and
+# a count at the end. A run where it did not fire passes the checks but proves nothing; it does not fail the script.
 
 set -euo pipefail
 
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="100 200 250 300 300 300 350"
+delays="100 200 260 280 300 300 320 340 360 400"
 out=""
 
 while [ $# -gt 0 ]; do
@@ -38,6 +40,7 @@ mkdir -p "$out"
 
 failures=0
 n=0
+fired=0
 for d in $delays; do
   n=$((n + 1))
   tag="$n-$d"
@@ -63,6 +66,13 @@ for d in $delays; do
   adb logcat -d > "$out/race-$tag.logcat.txt" 2>&1 || true
   log="$out/race-$tag.logcat.txt"
 
+  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
+  if [ -n "$fix_lines" ]; then
+    fired=$((fired + 1))
+    echo "race fired in run $tag: $fix_lines"
+  else
+    echo "race did not fire in run $tag (neither fix log line)"
+  fi
   bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
   if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
@@ -79,5 +89,6 @@ for d in $delays; do
   fi
 done
 
+echo "relaunch race: the race fired in $fired of $n runs"
 [ "$failures" = 0 ] || { echo "relaunch race: $failures delay(s) failed" >&2; exit 1; }
 echo "relaunch race: all delays ok"

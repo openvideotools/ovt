@@ -19,9 +19,10 @@ import org.qtproject.qt.android.OvtQtResume
  * Issue #1464 (and #1416): recreating MainActivity before Qt's start-up actions ran must not crash the process. Qt
  * 6.8.3 runs its display-metrics action on the Activity it started with, whose decor view is gone by then (null
  * insets, NullPointerException in QtDisplayManager.setApplicationDisplayMetrics). The crash takes the instrumentation
- * process down too, so without the guard in MainActivity.onDestroy this class fails; with it, the second Activity
- * reaches a ready QML root. Run alone from `android/` with `./gradlew :app:connectedFossDebugAndroidTest`.
- * Not yet run on a device: written without an emulator at hand.
+ * process down too; with the guard in MainActivity.onDestroy the second Activity reaches a ready QML root. On the
+ * CI emulator this class also passed without the guard, so it checks the recreation path but is not evidence of the
+ * crash; relaunch_race.sh is. Run alone from `android/` with `./gradlew :app:connectedFossDebugAndroidTest`.
+ * Runs in the CI emulator job (tools/android/instrumented_classes.txt); it passed there (2 tests on c54e8c6).
  */
 @RunWith(AndroidJUnit4::class)
 class StartupRecreationTest {

@@ -79,8 +79,9 @@ public final class OvtQtResume {
      * actions ran (issue #1464, #1416). QtEmbeddedDelegate keeps the Activity it was created for and, when the native
      * plugin becomes ready, queues setApplicationDisplayMetrics on it; by then the destroyed Activity's decor view is
      * detached, its root insets are null, and Qt throws. The next Activity's own QtQuickView registers a delegate of
-     * its own, which sets the metrics from the live Activity. Call on the UI thread from onDestroy of an Activity that
-     * is not finishing, only when its QtQuickView was created.
+     * its own, which sets the metrics from the live Activity. Call on the UI thread from onDestroy of an Activity whose
+     * QtQuickView was created and whose Qt start-up actions have not run (finishing or not: the system finishes a
+     * CLEAR_TASK relaunch without calling finish()).
      */
     public static void dropStartupActionsOf(android.app.Activity activity) {
         QtEmbeddedViewInterface delegate = QtEmbeddedViewInterfaceFactory.create(activity);
