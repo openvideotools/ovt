@@ -31,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtSurface
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
@@ -367,6 +368,10 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
+        // extras act in debuggable builds only (QtSurfaceSwitches).
+        val surface = QtSurfaceSwitches.from(logKeys) { intent?.getBooleanExtra(it, false) == true }
+        OvtQtSurface.watch(view, surface.recover, surface.dropFirstForTest)
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
