@@ -31,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtSurface
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
@@ -362,6 +363,13 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The extras
+        // exist for the emulator test that withholds the first surface on purpose, in debuggable builds only.
+        OvtQtSurface.watch(
+            view,
+            !(logKeys && intent?.getBooleanExtra(EXTRA_NO_SURFACE_RECOVERY, false) == true),
+            logKeys && intent?.getBooleanExtra(EXTRA_DROP_FIRST_SURFACE, false) == true,
+        )
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
@@ -931,6 +939,12 @@ class MainActivity : AppCompatActivity() {
 
         /** The Qt application library: Qt appends `_<abi>` (libovt_studio_x86_64.so, §13.2.1). */
         const val QT_APP_LIBRARY = "ovt_studio"
+
+        /** Debuggable builds: withhold Qt's first window surface, as Qt's own race does (#1386; smoke.sh). */
+        const val EXTRA_DROP_FIRST_SURFACE = "ovt_drop_first_qt_surface"
+
+        /** Debuggable builds: no second hand-over of the surface, to show the hang it prevents (#1386; smoke.sh). */
+        const val EXTRA_NO_SURFACE_RECOVERY = "ovt_no_qt_surface_recovery"
 
         /** QML root for QtQuickView, which needs an Item, not the desktop ApplicationWindow (app/qml/AndroidShell.qml). */
         const val SHELL_QML = "qrc:/qt/qml/OvtStudio/AndroidShell.qml"

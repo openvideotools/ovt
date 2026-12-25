@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.qtproject.qt.android;
+
+import android.graphics.SurfaceTexture;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+
+/**
+ * Hands Qt 6.8 its window surface again when Qt dropped the first delivery (issue #1386).
+ *
+ * <p>OVT code, not Qt's: it lives in Qt's Java package only because QtWindow and QtTextureView are package-private.
+ * QAndroidPlatformWindow::createSurface() (qtbase v6.8.3, src/plugins/platforms/android/qandroidplatformwindow.cpp)
+ * posts QtWindow.createSurface() to the UI thread and only then sets m_surfaceCreated; QAndroidPlatformWindow::
+ * setSurface() ignores a surface for a window whose m_surfaceCreated is still false. When the UI thread delivers the
+ * QtTextureView's surface inside that gap, Qt drops it. Its render thread then waits in
+ * QAndroidPlatformOpenGLWindow::eglSurface() for a surface that never comes again, and the UI never appears. The
+ * same code is in Qt 6.10.1.
+ *
+ * <p>The recovery acts only when it is needed: when a QtTextureView's surface has been available for
+ * {@link #RECOVERY_DELAY_MS} without a single frame, while Qt is active, it logs one line and passes the surface to
+ * QtWindow.onSurfaceChanged() once more, as Qt's own onSurfaceTextureSizeChanged() does on every resize. A start that
+ * draws its first frame in time is not touched. Re-check on every Qt version change: Qt may rename these classes,
+ * and the build then fails here.
+ */
+public final class OvtQtSurface {
+    private static final String TAG = "OVT";
+    /** Normal starts draw the first frame within about 0.2 s of the surface; a stalled one never does. */
+    static final long RECOVERY_DELAY_MS = 2000;
+
+    private OvtQtSurface() {}
+
+    /**
+     * Watches the windows Qt adds to {@code qtView} (a QtQuickView) for a dropped first surface. Call on the UI
+     * thread right after constructing the view, before it is attached.
+     *
+     * @param recover hand the surface over again when the first frame does not come (false only for the test that
+     *     shows the hang)
+     * @param dropFirstForTest debug builds only: withhold the first surface from Qt, as the race does, so that a
+     *     test can trigger the hang on demand
+     */
+    public static void watch(View qtView, boolean recover, boolean dropFirstForTest) {
+        if (qtView instanceof ViewGroup)
+            hook((ViewGroup)qtView, new Options(recover, dropFirstForTest));
+    }
+
+    private static final class Options {
+        final boolean recover;
+        boolean dropNext;
+
+        Options(boolean recover, boolean dropFirstForTest) {
+            this.recover = recover;
+            this.dropNext = dropFirstForTest;
+        }
+    }
+
+    // QtView adds the root QtWindow, a QtWindow adds child QtWindows and its surface container (createSurface()).
+    // Neither Qt class sets a hierarchy listener of its own.
+    private static void hook(ViewGroup group, Options options) {
+        group.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override
+            public void onChildViewAdded(View parent, View child) {
+                added(parent, child, options);
+            }
+
+            @Override
+            public void onChildViewRemoved(View parent, View child) {}
+        });
+        for (int i = 0; i < group.getChildCount(); ++i)
+            added(group, group.getChildAt(i), options);
+    }
+
+    private static void added(View parent, View child, Options options) {
+        if (child instanceof QtWindow)
+            hook((QtWindow)child, options);
+        else if (child instanceof QtTextureView && parent instanceof QtWindow)
+            watchTexture((QtTextureView)child, (QtWindow)parent, options);
+    }
+
+    // QtTextureView is its own listener; this one forwards every call to it unchanged and notes the first frame.
+    private static void watchTexture(QtTextureView view, QtWindow window, Options options) {
+        final boolean drop = options.dropNext;
+        options.dropNext = false;
+        view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            private boolean framed;
+            private boolean dropped = drop;
+            private long availableAt;
+            private long handedAgainAt;
+
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
+                availableAt = SystemClock.uptimeMillis();
+                if (dropped) {
+                    dropped = false;
+                    Log.w(TAG, "OVT: test: withholding the first Qt surface from Qt (#1386)");
+                } else {
+                    view.onSurfaceTextureAvailable(texture, width, height);
+                }
+                new Handler(Looper.getMainLooper()).postDelayed(() -> check(), RECOVERY_DELAY_MS);
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
+                view.onSurfaceTextureSizeChanged(texture, width, height);
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+                return view.onSurfaceTextureDestroyed(texture);
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+                if (!framed) {
+                    framed = true;
+                    // With a hand-over, the first frame right after it shows that the dropped surface was the stall.
+                    long now = SystemClock.uptimeMillis();
+                    Log.i(TAG, "OVT: first Qt frame " + (now - availableAt) + " ms after Qt's surface"
+                        + (handedAgainAt != 0 ? ", " + (now - handedAgainAt) + " ms after handing it over again" : ""));
+                }
+                view.onSurfaceTextureUpdated(texture);
+            }
+
+            private void check() {
+                SurfaceTexture texture = view.getSurfaceTexture();
+                boolean active = QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationActive;
+                if (framed || !view.isAvailable() || texture == null || !view.isAttachedToWindow() || !active)
+                    return;
+                Log.w(TAG, "OVT: no Qt frame " + RECOVERY_DELAY_MS + " ms after Qt's surface ("
+                    + view.getWidth() + "x" + view.getHeight() + ") became available, Qt active; "
+                    + (options.recover ? "handing the surface to Qt again" : "recovery off") + " (#1386)");
+                if (options.recover) {
+                    handedAgainAt = SystemClock.uptimeMillis();
+                    window.onSurfaceChanged(new Surface(texture));
+                }
+            }
+        });
+    }
+}
