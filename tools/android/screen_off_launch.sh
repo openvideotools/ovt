@@ -2,56 +2,68 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Screen off during a cold start (issue #1561 follow-up). On a Pixel Fold, turning the screen off 0.3 s after
-# `am start` and waking it 10 s later left the HDR test pattern and the native buttons on screen, with no Qt UI,
-# for good: "QML root ready" is logged after the wake, but Qt's window never gets a surface or a first frame.
-# For each delay this script force-stops the app, starts MainActivity, waits <delay> ms, sends KEYCODE_SLEEP,
-# waits, sends KEYCODE_WAKEUP, dismisses the keyguard, then waits up to 40 s for the UI node "OVT Studio" and one
-# `OVT: QML root ready` line. On a miss it prints the Qt view tree lines and the Qt window events.
+# Screen off during a cold start (issue #1583). On a Pixel Fold, turning the screen off 0.3 s after `am start` and
+# waking it 10 s later left the HDR test pattern and the native buttons on screen, with no Qt UI, for good: Qt's
+# window is a child window, shown while Qt is Suspended; Qt never exposes it again, so it never renders and never asks
+# for its surface (display_density.cpp reexposeChildWindow repairs that). For each delay this script force-stops the
+# app, starts MainActivity, waits <delay> ms, sends KEYCODE_SLEEP, waits 8 s, sends KEYCODE_WAKEUP, dismisses the
+# keyguard, then waits up to 40 s for the UI node "OVT Studio" and one `OVT: QML root ready` line, and checks that
+#   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
+#   2. exactly one `OVT: QML root ready` line was logged;
+#   3. uiautomator finds the node "OVT Studio" (the Qt UI, not the bare HDR test pattern behind it).
+# A second pass (--nofix-delays) starts the app with `--ez ovt_no_expose_fix true`, which switches the repair off in
+# debuggable builds: it shows whether the emulator reproduces the bug at all. Its results are printed as information
+# and never fail the script; if none of them shows the bug, a warning says that this run proves nothing.
 #
-#   tools/android/screen_off_launch.sh --out <dir> [--delays "ms ..."] [--strict]
+#   tools/android/screen_off_launch.sh --out <dir> [--delays "ms ..."] [--nofix-delays "ms ..."]
 #
-# Without --strict (the default while the bug is open) a miss is printed as "info:" and never fails the script.
+# Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
 set -euo pipefail
 
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
 delays="200 300 500 1000"
+nofix_delays="300 500"
 out=""
-strict=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out="$2"; shift 2 ;;
     --delays) delays="$2"; shift 2 ;;
-    --strict) strict=1; shift ;;
+    --nofix-delays) nofix_delays="$2"; shift 2 ;;
     *) echo "screen_off_launch.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$out" ] || { echo "usage: screen_off_launch.sh --out <dir> [--delays \"ms ...\"] [--strict]" >&2; exit 2; }
+[ -n "$out" ] || { echo "usage: screen_off_launch.sh --out <dir> [--delays \"ms ...\"] [--nofix-delays \"ms ...\"]" >&2; exit 2; }
 mkdir -p "$out"
 
-misses=0
+failures=0
 n=0
-for d in $delays; do
+nofix_bugs=0
+nofix_runs=0
+
+# run_one <delay ms> <label: fix|nofix> [extra am start args...]
+run_one() {
+  local d="$1" label="$2"
+  shift 2
   n=$((n + 1))
-  tag="$n-$d"
-  echo "== screen off $d ms after the start"
+  if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs + 1)); fi
+  local tag="$n-$label-$d"
+  local log="$out/screenoff-$tag.logcat.txt"
+  echo "== screen off $d ms after the start ($label)"
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
   adb shell am force-stop "$PKG"
   adb logcat -c
-  adb shell am start -n "$ACTIVITY" > /dev/null
+  adb shell am start "$@" -n "$ACTIVITY" > /dev/null
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
   adb shell input keyevent KEYCODE_SLEEP
   sleep 8
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
 
-  found=0
-  ready=0
-  deadline=$((SECONDS + 40))
+  local found=0 ready=0 deadline=$((SECONDS + 40))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
     adb shell uiautomator dump /sdcard/screenoff.xml > /dev/null 2>&1 || true
@@ -65,21 +77,43 @@ for d in $delays; do
       break
     fi
   done
-  adb logcat -d > "$out/screenoff-$tag.logcat.txt" 2>&1 || true
-  activities="$(grep -c 'OVT: lifecycle onCreate' "$out/screenoff-$tag.logcat.txt" || true)"
-  stops="$(grep -c 'OVT: diag onStop' "$out/screenoff-$tag.logcat.txt" || true)"
+  sleep 2
+  adb logcat -d > "$log" 2>&1 || true
 
-  if [ "$found" = 1 ] && [ "$ready" = 1 ]; then
-    echo "ok after $d ms (UI found, one QML root; Activities=$activities, onStop lines=$stops)"
-  else
-    misses=$((misses + 1))
+  local bad=""
+  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
+  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
+  ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
+  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+
+  local stops reexposed
+  stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
+  reexposed="$(grep -c 'never exposed; hiding and showing it once' "$log" || true)"
+  echo "onStop lines=$stops, child window re-exposed=$reexposed"
+
+  if [ -n "$bad" ]; then
     adb exec-out screencap -p > "$out/screenoff-$tag.png" 2> /dev/null || true
-    echo "info: no Qt UI after screen off at $d ms: UI node found=$found, QML root ready lines=$ready, Activities=$activities, onStop lines=$stops"
-    grep -E 'OVT: (diag|lifecycle|Qt started|QML root)|OVT_QT|QtView|QtWindow|QtApp|createRootWindow|Surface|Texture' "$out/screenoff-$tag.logcat.txt" | cut -c1-260 | tail -n 60 || true
+    if [ "$label" = fix ]; then
+      echo "FAIL ($label) after $d ms:$bad"
+      failures=$((failures + 1))
+      echo "---- missing: UI node found=$found, QML root ready lines=$ready ----"
+      grep -E 'OVT: (diag|lifecycle|Qt started|QML root|a child window)|OVT_QT|QtView|QtWindow|createSurface' "$log" | cut -c1-230 | tail -n 60 || true
+    else
+      nofix_bugs=$((nofix_bugs + 1))
+      echo "info: repair off, after $d ms:$bad (the bug, expected on a build without the repair; never fails the job)"
+    fi
+  else
+    echo "ok ($label) after $d ms (UI found, one QML root)"
   fi
-done
+}
 
-echo "screen off: $misses of $n runs showed no Qt UI"
-if [ "$strict" = 1 ] && [ "$misses" != 0 ]; then
-  exit 1
+for d in $delays; do run_one "$d" fix; done
+for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
+
+echo "screen off: the bug showed in $nofix_bugs of $nofix_runs runs with the repair off"
+if [ "$nofix_bugs" = 0 ]; then
+  echo "::warning::screen_off_launch.sh: the bug did not show with the repair off, so this run says nothing about the repair (the emulator may not reproduce it)"
 fi
+[ "$failures" = 0 ] || { echo "screen off: $failures run(s) with the repair on failed" >&2; exit 1; }
+echo "screen off: all runs with the repair on ok"

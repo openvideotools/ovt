@@ -137,6 +137,10 @@ bool childNeedsReexposure(bool is_child, bool visible, bool exposed, int app_sta
 
 bool reexposeChildWindow(QWindow* window) {
   constexpr const char* kDone = "ovtReexposed";
+  // Debug builds on Android set this from MainActivity's ovt_no_expose_fix intent extra, for the emulator check.
+  if (qEnvironmentVariableIsSet("OVT_NO_EXPOSE_FIX")) {
+    return false;
+  }
   if (window == nullptr ||
       !childNeedsReexposure(window->parent() != nullptr, window->isVisible(), window->isExposed(),
                             static_cast<int>(QGuiApplication::applicationState()), window->property(kDone).toBool())) {
