@@ -21,8 +21,16 @@ import subprocess
 import sys
 
 HEADER = [
-    "decode_index", "display_index", "frame_type", "temporal_id", "pts_seconds", "scene", "metric", "component",
-    "value", "map_blob_id",
+    "decode_index",
+    "display_index",
+    "frame_type",
+    "temporal_id",
+    "pts_seconds",
+    "scene",
+    "metric",
+    "component",
+    "value",
+    "map_blob_id",
 ]
 
 
@@ -34,8 +42,16 @@ def main(argv: list[str]) -> int:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     env = dict(os.environ, OVT_TEST_FIXED_DIR=str(out_dir))
-    run = subprocess.run([exe, "WI-3.312 AT1: out_frames.csv has the §9.9.1 header and ten fields per row"],
-                         capture_output=True, text=True, check=False, env=env)
+    run = subprocess.run(
+        [
+            exe,
+            "WI-3.312 AT1: out_frames.csv has the §9.9.1 header and ten fields per row",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
     if run.returncode != 0:
         print(run.stdout, run.stderr, file=sys.stderr)
         return 1
@@ -43,7 +59,9 @@ def main(argv: list[str]) -> int:
     with path.open("rb") as f:
         raw = f.read()
     if b"\r\n" not in raw or raw.startswith(b"\xef\xbb\xbf"):
-        print("out_frames.csv must use CRLF line ends and carry no BOM", file=sys.stderr)
+        print(
+            "out_frames.csv must use CRLF line ends and carry no BOM", file=sys.stderr
+        )
         return 1
     with path.open(newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
