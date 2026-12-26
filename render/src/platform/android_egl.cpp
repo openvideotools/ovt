@@ -8,6 +8,9 @@
 // SPEC-ASSUMPTION(#1630): libplacebo's OpenGL swapchain on top of this output, and the VideoSurface NATIVE path for
 // DisplayTarget::Kind::AndroidWindow, arrive in the second part of the split (#1630).
 
+// Built into Android builds only (render/CMakeLists.txt); the guard keeps the host-side clang-tidy job from parsing it.
+#if defined(__ANDROID__)
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <android/data_space.h>
@@ -248,3 +251,5 @@ HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {
 }
 
 }  // namespace ovt::render::detail
+
+#endif  // defined(__ANDROID__)
