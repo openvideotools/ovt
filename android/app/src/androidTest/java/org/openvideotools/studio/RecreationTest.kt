@@ -6,6 +6,10 @@ package org.openvideotools.studio
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -21,6 +25,8 @@ import org.qtproject.qt.android.OvtQtResume
  * Activity made Qt active, and its render thread waited for ever for a surface its detached QtWindow never got
  * (blank app), or Qt aborted with "Failed to initialize graphics backend for OpenGL". MainActivity now hides the
  * window before Qt suspends. On main the emulator stalled within the first two of 20 back-to-back recreations.
+ * A ready root is not enough on its own (the accessibility tree can be there with nothing drawn), so each new
+ * Activity must also hold a Qt surface view (QtSurface or QtTextureView) with a valid surface.
  * Runs in the CI emulator job (tools/android/instrumented_classes.txt); `ovt.recreations` sets the count (default 10).
  */
 @RunWith(AndroidJUnit4::class)
@@ -53,17 +59,33 @@ class RecreationTest {
         which: (MainActivity) -> Boolean,
     ) {
         val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
-        while (!onMain { resumedActivity()?.let { which(it) && it.isShellReady && it.qtStarted } ?: false }) {
+        while (!onMain { resumedActivity()?.let { which(it) && it.isShellReady && it.qtStarted && qtSurfaces(it) > 0 } ?: false }) {
             if (System.nanoTime() >= deadline) {
                 val state =
                     onMain {
-                        resumedActivity()?.let { "qtStarted=${it.qtStarted} shellReady=${it.isShellReady}" } ?: "none resumed"
+                        resumedActivity()?.let {
+                            "qtStarted=${it.qtStarted} shellReady=${it.isShellReady} qtSurfaces=${qtSurfaces(it)}"
+                        } ?: "none resumed"
                     }
                 Log.e(TAG, "OVT: recreation stalled: $what, $state ${OvtQtResume.describe()}")
                 error("timed out waiting until $what has a ready QML root ($state)")
             }
             Thread.sleep(20L)
         }
+    }
+
+    /** Qt's own surface views in [activity] that have a surface to draw on (UI thread). */
+    private fun qtSurfaces(activity: MainActivity): Int = qtSurfacesIn(activity.window.decorView)
+
+    private fun qtSurfacesIn(view: View): Int {
+        val own =
+            when {
+                view.javaClass.name != QT_SURFACE && view.javaClass.name != QT_TEXTURE_VIEW -> 0
+                view is SurfaceView -> if (view.holder.surface?.isValid == true) 1 else 0
+                view is TextureView -> if (view.isAvailable) 1 else 0
+                else -> 0
+            }
+        return own + if (view is ViewGroup) (0 until view.childCount).sumOf { qtSurfacesIn(view.getChildAt(it)) } else 0
     }
 
     private fun resumedActivity(): MainActivity? =
@@ -82,6 +104,8 @@ class RecreationTest {
 
     private companion object {
         const val TAG = "OVT"
+        const val QT_SURFACE = "org.qtproject.qt.android.QtSurface"
+        const val QT_TEXTURE_VIEW = "org.qtproject.qt.android.QtTextureView"
         const val RECREATIONS = 10
         const val READY_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
     }
