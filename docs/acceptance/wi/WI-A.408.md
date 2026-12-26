@@ -32,7 +32,7 @@ grep -E 'RND-0002|RND-0080' fold-408b-logcat.txt
 
 Output (first run):
 
-```
+```text
 OVT: picture-selftest scheduled in 3000 ms
 OVT: picture-selftest AT1 backend=OpenGL device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture size=1920x1080 differ=0/2073600 error="" result=PASS
 OVT: picture-selftest AT2 device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture frames=300 rendered=299 bad=0 first_bad=-1 worst_differ=0 exact=0 gl_finish=0 result=PASS
@@ -45,7 +45,7 @@ A second run gave the same AT4 line (`arrows_drawn=1 labels_drawn=1 unavailable=
 RND lines: no `RND-0002` and no `RND-0080 overlay pass …` in either run. The only `RND-0080` lines are the allowed
 "measurements unavailable" ones (#1534, owed by WI-A.409), three in the first run:
 
-```
+```text
 RND-0080 measurements unavailable: RGBA32F is not renderable, sampleable and host-readable
 ```
 
@@ -74,7 +74,7 @@ Result: **PASS** for the Diagnostics check. The by-eye view was owed by a second
 
 ### AT4: PASS
 
-```
+```text
 OVT: picture-selftest AT1 backend=OpenGL device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture size=1920x1080 differ=0/2073600 error="" result=PASS
 OVT: picture-selftest AT2 device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture frames=300 rendered=299 bad=0 first_bad=-1 worst_differ=0 exact=0 gl_finish=0 result=PASS
 OVT: picture-selftest AT4 device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture fill_drawn=1 lines_drawn=1 misc_drawn=1 arrows_drawn=1 labels_drawn=1 unavailable=none error="" result=PASS
@@ -95,7 +95,7 @@ The clip (64×48 AV1, 8 frames) was opened through the system file picker. The s
 arrows):
 
 | Expected | Seen |
-|---|---|
+| --- | --- |
 | The mode reads "QP map", not "n/a (plugin)" or "n/a (renderer)" | yes (`F5 QP map`) |
 | Block fill (QP heatmap) | yes: one tint, because every block of this clip has QP 0 |
 | Block grid | yes (64×64 down to 8×8; 4×4 in frame 6) |
