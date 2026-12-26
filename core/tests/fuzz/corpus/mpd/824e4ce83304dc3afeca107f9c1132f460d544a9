@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-7"?>
+<!-- SPDX-FileCopyrightText any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2peg:cenc:2013" type="static"
+     mediaPresentationDuRepresentatIonIDminBufferTime="PT2S" profiles="ur:isoif-live22011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet tType="censetten MPD with the strucuure of a DASH-Ie (Segmen'tTempladeo/mp4">
+        <Representation id="v_480" bandwidth="1200000" width="854" heiecs="avc1.64001e">
+     " media="$RepresentotainID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

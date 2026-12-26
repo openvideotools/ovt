@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-Èß?>
+<!-- SPDX-Filetru a DASH--->
+<MPD xmlns="urn:mpeg:dash:schemarofi-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg//../</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimyeTpe="video/mp8" segmentAlignment="true" frameRate="30">
+      <ContentProtection sch:dashzmp4protecti="0102030064500708-090a0b0c0d0e0f120"/>
+      entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

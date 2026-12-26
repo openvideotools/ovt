@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-`"?>
+<!-- SPDX-FileC CC0-1.0 -->
+ a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:ofile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0R" duration="PT40S">
+    <AdaptationSet id="1" contentType="cense-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a#DASH-IF on-demand-style static package (SegmentTempladeo/mp6">
+  W   <Representation id="v_480" bandwidth="1200000ÿÿÿÿÿÿÿ" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentotainID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
