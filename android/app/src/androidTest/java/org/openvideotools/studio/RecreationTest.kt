@@ -15,9 +15,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtSurface
 
 /**
  * Issue #1650: every recreation of MainActivity reaches a ready QML root. Qt 6.8.3 suspends its event loop at onStop
@@ -29,7 +31,10 @@ import org.qtproject.qt.android.OvtQtResume
  * Activity must also hold a Qt surface view (QtSurface or QtTextureView) with a valid surface.
  * [aFinishBeforeTheFirstSurfaceDoesNotBlockTheNext] makes the case that stalled the emulator deterministic: the
  * Activity goes away while its Qt window still waits for its first surface (here withheld by the debug switch of
- * #1386), so Qt's main thread would wait for good; OvtQtSurface hands it a stand-in surface instead.
+ * #1386), so Qt's main thread would wait for good; OvtQtSurface hands it a stand-in surface instead, and the test
+ * requires that it did (OvtQtSurface.standInCount), so it cannot pass for another reason. It covers the "detached
+ * before its first surface" branch; the "added to a detached window" branch (the one Mini run 5 caught) is covered only
+ * by the Mini's 20-recreation runs of ActivityReleaseTest.
  * Runs in the CI emulator job (tools/android/instrumented_classes.txt); `ovt.recreations` sets the count (default 10).
  */
 @RunWith(AndroidJUnit4::class)
@@ -72,6 +77,7 @@ class RecreationTest {
             Thread.sleep(20L)
         }
         Thread.sleep(WITHHELD_MS)
+        val standInsBefore = onMain { OvtQtSurface.standInCount() }
         val first = onMain { resumedActivity()!!.also { it.finish() } }
         val firstId = System.identityHashCode(first)
         // #614: a new MainActivity in the same process, with no switches, must still reach a ready, drawn root.
@@ -82,6 +88,8 @@ class RecreationTest {
         waitForReady("the MainActivity after one closed before its first surface") {
             System.identityHashCode(it) != firstId
         }
+        val standIns = onMain { OvtQtSurface.standInCount() } - standInsBefore
+        assertTrue("the closed Activity's Qt window got no stand-in surface", standIns >= 1)
     }
 
     private fun waitForReady(

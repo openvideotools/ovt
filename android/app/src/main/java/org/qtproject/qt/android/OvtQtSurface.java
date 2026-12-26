@@ -21,6 +21,8 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.VisibleForTesting;
+
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -68,9 +70,16 @@ public final class OvtQtSurface {
      */
     private static final Map<QtWindow, OvtSurfaceWatch> s_watches = Collections.synchronizedMap(new WeakHashMap<>());
 
-    /** The stand-in surface of each QtWindow that got one (#1650), kept as long as the window. */
+    /**
+     * The stand-in surface of each QtWindow that got one (#1650). Nothing closes a reader explicitly: the map keeps it
+     * as long as Qt keeps the QtWindow (native code holds the window until it destroys its platform window, so the
+     * reader cannot be finalised while Qt can still render into its surface), and ImageReader's finaliser closes it
+     * after that. One 16x16 reader of two buffers per affected window. A value must never reference the window or its
+     * Activity (the drain listener captures only the reader). UI thread only.
+     */
     private static final Map<QtWindow, ImageReader> s_standIns = Collections.synchronizedMap(new WeakHashMap<>());
     private static Handler s_standInHandler;
+    private static volatile int s_standInCount;
 
     /**
      * Called by native code (Platform::attachShell, platform.cpp) on Qt's render thread at a Qt Quick window's first
@@ -279,27 +288,48 @@ public final class OvtQtSurface {
     /**
      * #1650: hands Qt a stand-in surface for {@code window} when its Activity is going away and the window's own
      * QtTextureView cannot deliver one (see the class comment). A window that is merely not attached yet, in an
-     * Activity that stays (MainActivity attaches its view once Qt has started), is left alone.
+     * Activity that stays (MainActivity attaches its view once Qt has started), is left alone. UI thread only (the
+     * hierarchy and attach-state listeners, watchTexture): the thread on which QtTextureView itself calls
+     * onSurfaceChanged, so Qt sees the stand-in as it would a real surface, and a real one arriving later replaces it.
+     * A window that already has a stand-in and makes a new QtTextureView (Qt destroys and recreates its surface, for
+     * example on a re-expose before the posted hide runs) gets the same reader's surface again: nothing shows it, and
+     * the reader drains every frame, so a second producer connection is as safe as the first.
      */
     private static void standInIfGoingAway(QtTextureView view, QtWindow window, String why) {
-        // The QtView's context is its Activity; the QtWindow's is whichever Activity Qt's native side held then.
+        // The QtView's context is its Activity. No fallback to the QtWindow's own context: that is whichever Activity
+        // Qt's native side held when the window was made, which with a reduced OvtQtResume.releaseSteps can be an
+        // older one. A QtWindow with no QtView left is detached from everything; its texture view's detach ran while
+        // the QtView was still known.
         QtView qtView = qtViewOf(window);
-        Activity activity = activityOf(qtView != null ? qtView.getContext() : window.getContext());
+        if (qtView == null) {
+            Log.i(TAG, "OVT: Qt window " + id(window) + " " + why + " but in no QtView; no stand-in surface (#1650)");
+            return;
+        }
+        Activity activity = activityOf(qtView.getContext());
         if (activity == null || !(activity.isDestroyed() || activity.isFinishing() || activity.isChangingConfigurations()))
             return;
-        if (s_standIns.containsKey(window))
-            return;
-        ImageReader reader = ImageReader.newInstance(STAND_IN_SIZE, STAND_IN_SIZE, PixelFormat.RGBA_8888, 2);
-        // Every frame is dropped at once, so the render thread never waits for a free buffer.
-        reader.setOnImageAvailableListener(r -> {
-            Image image = r.acquireLatestImage();
-            if (image != null)
-                image.close();
-        }, standInHandler());
-        s_standIns.put(window, reader);
-        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt a stand-in"
-            + " surface (#1650)");
+        ImageReader reader = s_standIns.get(window);
+        final boolean again = reader != null;
+        if (!again) {
+            reader = ImageReader.newInstance(STAND_IN_SIZE, STAND_IN_SIZE, PixelFormat.RGBA_8888, 2);
+            // Every frame is dropped at once, so the render thread never waits for a free buffer.
+            reader.setOnImageAvailableListener(r -> {
+                Image image = r.acquireLatestImage();
+                if (image != null)
+                    image.close();
+            }, standInHandler());
+            s_standIns.put(window, reader);
+        }
+        ++s_standInCount;
+        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt "
+            + (again ? "its stand-in surface again" : "a stand-in surface") + " (#1650)");
         window.onSurfaceChanged(reader.getSurface());
+    }
+
+    /** Test hook (RecreationTest): how many times Qt has been handed a stand-in surface in this process. */
+    @VisibleForTesting
+    public static int standInCount() {
+        return s_standInCount;
     }
 
     private static final int STAND_IN_SIZE = 16;
