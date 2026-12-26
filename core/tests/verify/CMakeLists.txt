@@ -21,9 +21,11 @@ function(ovt_add_verify_hash_test id target)
     set(_spec "${ARGV2}")
   endif()
   add_test(NAME verify_picture_hash_${id} COMMAND ovt_tests_verify_picture_hash "${_spec}")
-  set_tests_properties(
-    verify_picture_hash_${id} PROPERTIES LABELS "fast;verify;third_party;needs-plugin:${id}" ENVIRONMENT
-                                         "OVT_VERIFY_PLUGIN_DIR=$<TARGET_FILE_DIR:${target}>;OVT_VERIFY_PLUGIN=${id}")
+  # A cache folder of the build tree, not the runner user's cache (#1539: the Mini keeps that one between runs).
+  set(_env "OVT_VERIFY_PLUGIN_DIR=$<TARGET_FILE_DIR:${target}>" "OVT_VERIFY_PLUGIN=${id}"
+           "OVT_CACHE_DIR=${CMAKE_CURRENT_BINARY_DIR}/ovt_test_cache_${id}")
+  set_tests_properties(verify_picture_hash_${id} PROPERTIES LABELS "fast;verify;third_party;needs-plugin:${id}"
+                                                            ENVIRONMENT "${_env}")
 endfunction()
 
 if(OVT_BUILD_PLUGIN_DE265 AND TARGET tp::de265)

@@ -60,6 +60,12 @@ nofix_runs=0
 repairs=0
 fix_runs=0
 
+# The files in Qt's pipeline cache folder, one line, empty when there are none (the folder is not there when the cache is
+# off). Only "no such folder" is tolerated, on the device side; a broken run-as or adb fails the caller.
+pipeline_cache_files() {
+  adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null || true'" | tr -d '\r' | tr '\n' ' '
+}
+
 # run_one <delay ms> <label: fix|nofix> [extra am start args...]
 run_one() {
   local d="$1" label="$2"
@@ -107,8 +113,19 @@ run_one() {
   ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  # (the view count shows that a view exists, not that its surface is valid)
+  # uiautomator finds the node through Qt's accessibility tree even when nothing is drawn (#1651), so the surface view
+  # is the evidence that Qt draws: a run without one is the bug, whatever else it printed.
+  if [ "$textures" = 0 ]; then bad="$bad no-qt-surface-view(QtTextureView/QtSurface missing under Qt's window)"; fi
 
-  local stops reexposed
+  # Qt's automatic pipeline cache is off (#1386): it must create no lock or cache file. Debuggable builds only (run-as).
+  local cache_files
+  cache_files="$(pipeline_cache_files)" || { echo "FAIL: run-as failed while listing Qt's cache folder (not a result)" >&2; exit 1; }
+  if [ "$label" = fix ] && [ -n "$cache_files" ]; then
+    bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
+  fi
+
+  local stops reexposed would
   stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
   reexposed="$(grep -c 'never exposed; hiding and showing it once' "$log" || true)"
   would="$(grep -c 'repair off, so it stays that way' "$log" || true)"
@@ -133,6 +150,21 @@ run_one() {
     echo "ok ($label) after $d ms (UI found, one QML root)"
   fi
 }
+
+# run-as must work (debuggable build), or an empty cache listing would mean nothing.
+adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
+adb shell "run-as $PKG true" > /dev/null 2>&1 || { echo "FAIL: run-as $PKG does not work (not a debuggable build?)" >&2; exit 1; }
+# Start from empty app data on an emulator: cache files left by an older build on a reused emulator must not fail the
+# cache check. Never on a real phone (its app data is not ours to wipe): there a leftover file fails with a hint.
+# API 31+ emulator images set ro.boot.qemu, older ones ro.kernel.qemu.
+qemu="$(adb shell getprop ro.boot.qemu | tr -d '\r')"
+[ "$qemu" = 1 ] || qemu="$(adb shell getprop ro.kernel.qemu | tr -d '\r')"
+if [ "$qemu" = 1 ]; then
+  adb shell pm clear "$PKG" > /dev/null
+  echo "app data cleared (emulator)"
+else
+  echo "app data kept (not an emulator): a leftover Qt cache file will fail the run"
+fi
 
 for d in $delays; do run_one "$d" fix; done
 for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
