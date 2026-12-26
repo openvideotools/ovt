@@ -3,21 +3,14 @@
 
 package org.openvideotools.studio
 
-/**
- * Test-only JNI entry points (debug builds and their instrumentation tests only; #849). `ovt_jni.cpp` registers them
- * from JNI_OnLoad when this class is in the APK and skips them in release builds, which do not contain it.
- */
+/** Test-only JNI entry points (debug builds only, #849); `ovt_jni.cpp` registers them when this class is present. */
 object OvtNativeTest {
     init {
-        // Loads libovt_jni.so if OvtNative has not yet; its JNI_OnLoad registers this class too. No native call here:
-        // JNI_OnLoad may initialise this class before the natives are registered.
+        // Its JNI_OnLoad registers this class too; no native call here (it may run before registration).
         System.loadLibrary("ovt_jni")
     }
 
-    /**
-     * `ovt_jni_surface_stats` (WI-A.400): the native window bookkeeping as
-     * `[held, acquired, released, inits, failures, resizes, width, height, visible, ready]` (see [SurfaceStats]).
-     */
+    /** `ovt_jni_surface_stats` (WI-A.400): the native window bookkeeping, in [SurfaceStats] field order. */
     @JvmStatic
     external fun surfaceStats(): LongArray?
 }

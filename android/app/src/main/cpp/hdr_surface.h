@@ -40,13 +40,11 @@ bool hdr_surface_attach(ANativeWindow* window) noexcept;
 // Destroys the EGL surface and context and releases the window (surfaceDestroyed). No-op when nothing is attached.
 void hdr_surface_detach() noexcept;
 
-// surfaceChanged: the window's new buffer size (the SurfaceView follows the Picture panel, §11.5.5 item 4). The EGL
-// surface is kept (no re-init) and redrawn at the new size while the sibling is visible. Returns false when nothing
-// is attached or the redraw failed.
+// surfaceChanged (§11.5.5 item 4): keeps the EGL surface and redraws at the new size while visible; false when
+// nothing is attached or the redraw failed.
 bool hdr_surface_resize(int width, int height) noexcept;
 
-// nativeSetVisible (popup rule, R-ARCH-3; chapter 11 §11.5.5 item 3): while hidden nothing is drawn to the window;
-// becoming visible again redraws it. WI-A.401 renders the EMBEDDED texture on demand while hidden.
+// nativeSetVisible (popup rule, R-ARCH-3): nothing is drawn while hidden; becoming visible redraws.
 void hdr_set_visible(bool visible) noexcept;
 
 // The window bookkeeping (held references, initialisations, last size, visibility) for the WI-A.400 tests.

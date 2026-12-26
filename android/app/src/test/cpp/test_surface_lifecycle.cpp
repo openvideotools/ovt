@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-A.400: the window bookkeeping of HdrSurfaceView's native side (android/app/src/main/cpp/surface_lifecycle.h).
-// Host half of acceptance test 2: whatever order the SurfaceHolder callbacks arrive in (rotation keeps the Surface and
-// only resizes it; a recreation destroys it and creates a new one; a platform may hand over a new Surface without
-// destroying the old one), every reference ANativeWindow_fromSurface added is handed back exactly once and at most one
-// is held. The device half (leak check, real ANativeWindow) is HdrSurfaceGeometryTest.
+// WI-A.400, host half of acceptance test 2 (surface_lifecycle.h): in any callback order (rotation, recreation, a new
+// Surface without a destroy) every window reference is handed back exactly once and at most one is held. The device
+// half (leak check, real ANativeWindow) is HdrSurfaceGeometryTest.
 
 #include <array>
 #include <cstdint>

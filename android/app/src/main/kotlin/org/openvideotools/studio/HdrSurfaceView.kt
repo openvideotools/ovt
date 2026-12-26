@@ -18,21 +18,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * The SurfaceView sibling below QtQuickView that carries HDR video (ADR-014, chapter 13 §13.4.4 item 2; never a
  * TextureView). WI-0.052 hands its Surface to native code, which sets the dataspace and draws the PQ test pattern.
- * WI-A.400 (chapter 10 §10.11, chapter 11 §11.5.5) adds two things:
- *
- *  - Geometry: [onPictureRectChanged] takes the Picture panel's picture area in window pixels from the QML root, and
- *    the view follows it once per frame on the UI thread, clipped to its parent.
- *  - Visibility: [setPictureVisible] applies the popup rule (R-ARCH-3). The view is GONE while a popup is open or the
- *    panel is off screen, and native code is told through `nativeSetVisible`.
- *
- * Both may be called from any thread (Qt calls the root's signal listener on its own thread). The latest values win
- * and are applied in the next frame's animation phase (View.postOnAnimation), before that frame's layout pass. The
- * SurfaceHolder callbacks map one to one onto the WI-A.400 JNI entries (`nativeSurfaceCreated`/`Changed`/`Destroyed`);
- * native code releases the window reference of ANativeWindow_fromSurface in `nativeSurfaceDestroyed`. WI-A.401 replaces
- * the pattern with libplacebo's output, and WI-A.454 brings the Picture panel's NATIVE-mode integration.
- *
- * The view stays GONE until the QML root first reports a picture area. Call [configure] before the view is attached to
- * a window: the buffer format is read when the surface is created.
+ * WI-A.400 (§10.11, §11.5.5): it follows the Picture panel's picture area ([onPictureRectChanged], clipped to the
+ * parent) and the popup rule ([setPictureVisible], R-ARCH-3: GONE under a popup, told to native code). Both take any
+ * thread; the latest values apply in the next frame's animation phase. The SurfaceHolder callbacks map onto the
+ * `nativeSurface*` JNI entries. GONE until the first report; call [configure] before attaching (format read at create).
  */
 class HdrSurfaceView
     @JvmOverloads
@@ -44,10 +33,7 @@ class HdrSurfaceView
         /** Native session the surface belongs to; 0 until sessions reach the surface (one picture surface per process). */
         var session: Long = 0L
 
-        /**
-         * The view whose top-left corner is the origin of the QML window pixels: the QtQuickView, a sibling in the same
-         * parent. Null means the parent's own origin.
-         */
+        /** The sibling (the QtQuickView) whose corner is the QML pixels' origin; null: the parent's. */
         var qtOrigin: View? = null
 
         // Written on any thread, read on the UI thread by apply().
@@ -66,9 +52,7 @@ class HdrSurfaceView
             private set
 
         init {
-            // Below the Qt UI (§13.4.4 item 1, §11.5.5 item 2, chapter 4 FR-AND-002; #436, #849), at the SurfaceView
-            // default z-order. No setZOrderMediaOverlay call (deprecated in API 36), never setZOrderOnTop, which would
-            // cover the UI.
+            // Below the Qt UI at the default z-order (§13.4.4, FR-AND-002; #436, #849): no setZOrderOnTop.
             holder.addCallback(this)
             visibility = GONE
         }
@@ -89,10 +73,7 @@ class HdrSurfaceView
             }
         }
 
-        /**
-         * WI-A.400 geometry callback: the Picture panel's picture area in window pixels (QML `mapToItem(null)` times
-         * the device pixel ratio). Any thread; applied in the next frame.
-         */
+        /** WI-A.400: the picture area in window pixels (`mapToItem(null)` × DPR); any thread, next frame. */
         fun onPictureRectChanged(
             x: Int,
             y: Int,
@@ -208,11 +189,7 @@ class HdrSurfaceView
             /** Process-wide, like the native surface it guards (#1464). */
             private val ownership = SurfaceOwnership<HdrSurfaceView>()
 
-            /**
-             * The picture area [rect] (QML window pixels) moved by the QtQuickView's offset ([originX], [originY]) into
-             * parent coordinates and clipped to a parent of [parentWidth] x [parentHeight] (§13.4.4 item 1 "clipped to
-             * window"). An area outside the parent comes back empty.
-             */
+            /** [rect] (QML pixels) moved by the Qt view's offset, clipped to the parent (§13.4.4); may be empty. */
             fun clipToParent(
                 rect: Rect,
                 originX: Int,
@@ -229,11 +206,7 @@ class HdrSurfaceView
         }
     }
 
-/**
- * What the QML root's `pictureSurfaceChanged(string)` signal carries (WI-A.400): the picture area in window pixels and
- * the visibility rule's verdict, as `"x,y,width,height,visible"` with visible 0 or 1. Per #849: one
- * string, because a Qt 6.8 QtQuickView signal listener takes a single argument.
- */
+/** `pictureSurfaceChanged("x,y,width,height,visible")` (WI-A.400): one string, as Qt 6.8 listeners take one (#849). */
 data class PictureGeometry(
     val x: Int,
     val y: Int,

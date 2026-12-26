@@ -61,10 +61,7 @@ object OvtNative {
         surface: Surface,
     ): Boolean
 
-    /**
-     * `ovt_jni_surface_resize` (WI-A.400 `nativeSurfaceChanged`): the surface's new buffer size. The EGL surface is kept
-     * and redrawn at that size; false when nothing is attached, the sibling is hidden or the redraw failed.
-     */
+    /** `ovt_jni_surface_resize` (WI-A.400): redraws at the new size; false if detached, hidden or failed. */
     @JvmStatic
     external fun nativeSurfaceChanged(
         session: Long,
@@ -76,10 +73,7 @@ object OvtNative {
     @JvmStatic
     external fun nativeSurfaceDestroyed(session: Long)
 
-    /**
-     * `ovt_jni_set_visible` (WI-A.400 `nativeSetVisible`): the sibling is shown (true) or hidden by the popup rule
-     * (chapter 11 §11.5.5 item 3, R-ARCH-3). Nothing is drawn to the window while it is hidden.
-     */
+    /** `ovt_jni_set_visible` (WI-A.400): shown or hidden by the popup rule (R-ARCH-3); hidden draws nothing. */
     @JvmStatic
     external fun nativeSetVisible(
         session: Long,

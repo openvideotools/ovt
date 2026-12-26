@@ -28,10 +28,8 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 
 /**
- * Instrumentation tests of WI-A.400 (chapter 10 §10.11, chapter 11 §11.5.5): the HDR SurfaceView sibling follows the
- * Picture panel's picture area, and its native window survives rotation and recreation without a leaked reference.
- * Run on an API 36 tablet emulator (`-gpu host`) or in the CI emulator job; command and record in
- * docs/acceptance/wi/WI-A.400.md.
+ * WI-A.400 (§10.11, §11.5.5): the HDR sibling follows the picture area and its window survives rotation and recreation
+ * without a leaked reference. Command and record: docs/acceptance/wi/WI-A.400.md.
  *
  * AT2 "LeakCanary clean": LeakCanary's [ObjectWatcher] (its full install needs resources only the test APK has) watches
  * each destroyed MainActivity and its HdrSurfaceView; after each test, a relaunch (#1646) and a forced GC none may be
@@ -90,9 +88,8 @@ class HdrSurfaceGeometryTest {
             onMain { Choreographer.getInstance().postFrameCallback(recorder) }
             try {
                 if (!dragSplitter(activity, start)) {
-                    // Issue #862: the injected drag did not move the SplitView handle on the emulator, while the same
-                    // drag does on the desktop (tst_android_shell.qml test_splitterDragMovesThePictureSurface). The panel is then resized by narrowing the Qt view one
-                    // step per frame, as free-form window resizing does (§11.5.3), so that the per-frame check runs.
+                    // #862: injected drags do not move the SplitView on the emulator (they do on the desktop), so the
+                    // Qt view narrows one step per frame, as free-form resizing does (§11.5.3), for the per-frame check.
                     Log.w(TAG, "the splitter did not move; resizing the Qt view per frame instead")
                     resizeQtViewPerFrame(activity)
                 }
@@ -154,9 +151,8 @@ class HdrSurfaceGeometryTest {
         assertEquals(0L, stats().let { it.acquired - it.released })
     }
 
-    // Acceptance test 2, recreation (the path of "Don't keep activities" and of a configuration the manifest does not
-    // handle): the surface is destroyed and created again, init() succeeds on the new window and the previous window's
-    // reference has been released.
+    // Acceptance test 2, recreation ("Don't keep activities", unhandled configurations): the surface is recreated,
+    // init() succeeds on the new window and the previous window's reference has been released.
     @Test
     fun recreationReleasesThePreviousWindowAndInitialisesTheNewOne() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

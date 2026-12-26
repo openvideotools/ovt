@@ -1,14 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The window bookkeeping of HdrSurfaceView's native side (WI-A.400; chapter 10 §10.11, chapter 11 §11.5.5), kept free
-// of NDK types so that the host test android/app/src/test/cpp/test_surface_lifecycle.cpp can run it. hdr_surface.cpp
-// owns one instance under its mutex and does exactly what each call returns: release the windows it is handed back,
-// tear down the EGL state of the old window, initialise the new one.
-//
-// Every window arrives with one reference (ANativeWindow_fromSurface in ovt_jni.cpp) and the instance keeps at most
-// one of them: the window of the current surface. `held` is therefore 0 or 1 and acquired - released == held at every
-// point, which instrumentation AT2 (HdrSurfaceGeometryTest) checks after a rotation and a recreation.
+// HdrSurfaceView's native window bookkeeping (WI-A.400, §11.5.5), free of NDK types for the host test
+// test_surface_lifecycle.cpp. hdr_surface.cpp owns one under its mutex and does what each call returns. Every window
+// arrives with one reference (ANativeWindow_fromSurface) and at most the current one is kept: held is 0 or 1 and
+// acquired - released == held throughout, as HdrSurfaceGeometryTest checks after a rotation and a recreation.
 
 #pragma once
 
