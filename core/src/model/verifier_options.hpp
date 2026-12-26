@@ -7,16 +7,16 @@
 #ifndef OVT_CORE_MODEL_VERIFIER_OPTIONS_HPP
 #define OVT_CORE_MODEL_VERIFIER_OPTIONS_HPP
 
-#include <flatbuffers/flatbuffers.h>
+#include <cstddef>
+
+#include "ovt/cxx/model/verifier_options.hpp"
 
 namespace ovt::model::detail {
 
-// A 4K HEVC block tree exceeds the FlatBuffers default max_tables (WI-0.094 notes).
-inline flatbuffers::Verifier::Options verifier_options() {
-  flatbuffers::Verifier::Options opts;
-  opts.max_depth = 64;
-  opts.max_tables = 10'000'000;
-  return opts;
+// SPEC-ASSUMPTION(#1605): the WI-0.094 limits, with max_tables growing with @p size above 10 000 000
+// (ovt/cxx/model/verifier_options.hpp).
+inline flatbuffers::Verifier::Options verifier_options(std::size_t size) noexcept {
+  return ovt::model::verifier_options(size);
 }
 
 }  // namespace ovt::model::detail

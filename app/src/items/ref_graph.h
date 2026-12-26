@@ -41,6 +41,9 @@ class RefGraph : public QQuickPaintedItem {
   Q_PROPERTY(QColor outlineColor READ outline_color WRITE set_outline_color NOTIFY styleChanged)
   // False when no frame of the window carries `dpb_after` ("DPB: not derivable for this codec/plugin").
   Q_PROPERTY(bool dpbKnown READ dpb_known NOTIFY layoutChanged)
+  // True while two fingers are down (TouchHandlers.multiTouch): the first finger's press is then part of a two-finger
+  // drag and selects nothing (#1595).
+  Q_PROPERTY(bool multiTouch READ multi_touch WRITE set_multi_touch NOTIFY multiTouchChanged)
 
  public:
   explicit RefGraph(QQuickItem* parent = nullptr);
@@ -59,6 +62,8 @@ class RefGraph : public QQuickPaintedItem {
   [[nodiscard]] int arrow_count() const noexcept { return static_cast<int>(layout_.arrows.size()); }
   [[nodiscard]] int row_count() const noexcept { return layout_.rows; }
   [[nodiscard]] bool dpb_known() const noexcept { return layout_.dpb_known; }
+  [[nodiscard]] bool multi_touch() const noexcept { return multi_touch_; }
+  void set_multi_touch(bool on);
   [[nodiscard]] QColor text_color() const { return text_color_; }
   void set_text_color(const QColor& c);
   [[nodiscard]] QColor outline_color() const { return outline_color_; }
@@ -78,6 +83,8 @@ class RefGraph : public QQuickPaintedItem {
   // The DPB strip after `decode_index`: [{decodeIndex, label}]; empty when not derivable.
   Q_INVOKABLE [[nodiscard]] QVariantList dpbChips(int decode_index) const;
   Q_INVOKABLE void scrollWindow(int frames);
+  // The width of one column (frame) in item pixels, for turning a drag distance into frames.
+  Q_INVOKABLE [[nodiscard]] double columnWidth() const;
   Q_INVOKABLE void copyFrameList() const;
   Q_INVOKABLE void copySvg() const;
 
@@ -88,6 +95,7 @@ class RefGraph : public QQuickPaintedItem {
   void layoutChanged();
   void styleChanged();
   void selectedFrameChanged();
+  void multiTouchChanged();
   // A click on a node: the frame's decode and display indices.
   void frameClicked(int decodeIndex, int displayIndex);
   // The pointer is over this frame (-1: left the graph).
@@ -95,7 +103,11 @@ class RefGraph : public QQuickPaintedItem {
 
  protected:
   void geometryChange(const QRectF& new_geometry, const QRectF& old_geometry) override;
+  // A node is selected on release, when the press didn't move beyond the drag threshold and no second finger landed.
   void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseUngrabEvent() override;
   void hoverMoveEvent(QHoverEvent* event) override;
   void hoverLeaveEvent(QHoverEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
@@ -114,6 +126,9 @@ class RefGraph : public QQuickPaintedItem {
   int first_column_ = 0;
   int selected_frame_ = -1;
   int hover_frame_ = -1;
+  int press_frame_ = -1;  // the node under the press, until it becomes a click or a drag
+  QPointF press_pos_;
+  bool multi_touch_ = false;
   QColor text_color_{0xDD, 0xDD, 0xDD};
   QColor outline_color_{0xFF, 0xFF, 0xFF};
 };

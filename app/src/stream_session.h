@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "models/analysis_host.h"
+#include "models/diagnostics_model.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
@@ -125,6 +126,8 @@ struct TrackEntry {
 [[nodiscard]] int chooseTrack(const std::vector<TrackEntry>& tracks, int stored);
 // The display name of an ovt.fb.Codec value ("H.264", "H.265", "AV1", ...; "unknown codec" for 0).
 [[nodiscard]] QString codecName(std::uint8_t codec);
+// The lowercase name core's diagnostics use for an ovt.fb.Codec ("h264", "h265", "av1"; "unknown" otherwise).
+[[nodiscard]] QString codecSlug(std::uint8_t codec);
 
 struct StreamHandles;
 class ByteSource;  // models/hex_model.h
@@ -204,6 +207,11 @@ class StreamSession : public QObject {
   [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
   [[nodiscard]] QString errorMessage() const { return error_; }
   [[nodiscard]] bool hasAnalysis() const;
+  // SPEC-ASSUMPTION(#1623): "CODE: message" when this stream's analysis session cannot exist (no plugin for the codec,
+  // DEC-PLUGIN-0001, or a plugin that does not load); empty otherwise, also while opening. Fixed at open.
+  [[nodiscard]] const QString& analysisUnavailable() const { return analysis_unavailable_; }
+  // The same as the user reads it: "No analysis plugin for H.264 is installed", or the load failure's message.
+  [[nodiscard]] QString analysisUnavailableReason() const;
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
@@ -283,6 +291,7 @@ class StreamSession : public QObject {
   QString hdr_unavailable_;
   QByteArray track_info_;
   ContainerBrief brief_;
+  QString analysis_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
@@ -299,6 +308,9 @@ class StreamSessions : public QObject {
   Q_PROPERTY(ovt::app::StreamIndexModel* activeIndex READ activeIndex NOTIFY activeChanged)
   Q_PROPERTY(QString trackText READ trackText NOTIFY activeChanged)
   Q_PROPERTY(QVariantList tracks READ tracks NOTIFY activeChanged)
+  // SPEC-ASSUMPTION(#1623): why the active stream can never be analysed ("No analysis plugin for H.264 is installed");
+  // empty while it can, or while it opens.
+  Q_PROPERTY(QString analysisUnavailableReason READ analysisUnavailableReason NOTIFY activeChanged)
 
  public:
   StreamSessions();
@@ -312,8 +324,13 @@ class StreamSessions : public QObject {
   // Connects to the application's singletons (Main.qml, before the first file opens). Arguments are QObject* so QML
   // can pass the singletons; `selection` and `host` may be null.
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
+  // Where each stream's "no analysis plugin" Warning goes (SPEC-ASSUMPTION(#1623)): one row per stream, source
+  // "<file id>/analysis", added when its index is ready and removed when the file closes.
+  Q_INVOKABLE void setDiagnostics(QObject* diagnostics);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  // The number of open sessions, one per file of the project (the tests check that a closed file left none).
+  Q_INVOKABLE [[nodiscard]] int sessionCount() const { return static_cast<int>(sessions_.size()); }
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
   [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;
@@ -325,6 +342,9 @@ class StreamSessions : public QObject {
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
   [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }
   [[nodiscard]] QVariantList tracks() const;
+  [[nodiscard]] QString analysisUnavailableReason() const {
+    return active_ != nullptr ? active_->analysisUnavailableReason() : QString();
+  }
   // The StreamIndex of the active file (null while none is ready): what the Statistics CSV export needs.
   [[nodiscard]] std::shared_ptr<const StreamIndexHandle> activeHandle() const {
     return active_ != nullptr ? active_->index() : nullptr;
@@ -348,6 +368,7 @@ class StreamSessions : public QObject {
   QPointer<JobsModel> jobs_;
   QPointer<AnalysisHost> host_;
   QPointer<SelectionModel> selection_;
+  QPointer<DiagnosticsModel> diagnostics_;
   QHash<QString, StreamSession*> sessions_;  // children
   QPointer<StreamSession> active_;
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;

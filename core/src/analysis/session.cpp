@@ -30,6 +30,7 @@
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/cxx/model/units.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 
 namespace ovt::analysis {
 namespace {
@@ -170,6 +171,30 @@ flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, c
   fill_vector(fbb, ov, "declared_refs", plugin.declared_refs(), f.declared_refs());
   fill_vector(fbb, ov, "dpb_after", plugin.dpb_after(), f.dpb_after());
   return copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&plugin), ov);
+}
+
+// A1 (#1539, SPEC-ASSUMPTION(#1539)): a cached record keeps the FrameInfo fields A6 took from the index it was analysed
+// against. When the index has changed since (a raw stream re-indexed by a newer builder, §6.7.3 I4b), the record no
+// longer describes the frame: it is a miss, and the frame is analysed again and its record replaced. Compared: the
+// fields A6 sets from the index (id, is_rap) or fills from it (pts, which plugins echo from the push, dts, time base,
+// size_bytes, the first unit; the record holds unit indices, not offsets). Not compared: type and shown, which the
+// plugin reports and A6 keeps (a mock plugin leaves them unset, so every hit would miss).
+bool matches_index(const std::vector<uint8_t>& fa_bytes, const ovt::fb::FrameInfo& f) {
+  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());
+  if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
+    return false;
+  }
+  const ovt::fb::FrameInfo* c = ovt::fb::GetFrameAnalysis(fa_bytes.data())->frame();
+  if (c == nullptr || c->id() == nullptr || f.id() == nullptr) {
+    return false;
+  }
+  const auto first_unit = [](const ovt::fb::FrameInfo& x) -> int64_t {
+    return x.units() == nullptr || x.units()->empty() ? -1 : static_cast<int64_t>(x.units()->Get(0));
+  };
+  return c->id()->decode_index() == f.id()->decode_index() && c->id()->display_index() == f.id()->display_index() &&
+         c->pts() == f.pts() && c->dts() == f.dts() && c->timebase_num() == f.timebase_num() &&
+         c->timebase_den() == f.timebase_den() && c->is_rap() == f.is_rap() && c->size_bytes() == f.size_bytes() &&
+         first_unit(*c) == first_unit(f);
 }
 
 // qp_hist (chapter 6 §6.3, V-028): qp + 128 for H.26x, qindex for AV1 where -1 cells are "not applicable".
@@ -341,7 +366,8 @@ Session::Session(const ovt::io::RandomAccessFile& file, std::span<const uint8_t>
       index_bytes_(stream_index.begin(), stream_index.end()),
       plugin_(plugin),
       options_(std::move(options)) {
-  flatbuffers::Verifier verifier(index_bytes_.data(), index_bytes_.size());
+  flatbuffers::Verifier verifier(index_bytes_.data(), index_bytes_.size(),
+                                 ovt::model::verifier_options(index_bytes_.size()));
   if (index_bytes_.empty() || !verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
     throw std::invalid_argument("StreamIndex buffer fails verification");
   }
@@ -500,6 +526,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   if (options_.cache != nullptr) {
     if (auto hit = options_.cache->lookup(static_cast<uint32_t>(t));
         hit && (hit->stage_mask & stage_mask) == stage_mask &&
+        matches_index(hit->frame_analysis, *index().frames()->Get(static_cast<uint32_t>(t))) &&
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
       return OVT_OK;

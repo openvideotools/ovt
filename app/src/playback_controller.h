@@ -63,8 +63,12 @@ class PlaybackController : public QObject {
   Q_PROPERTY(double frameRate READ frame_rate NOTIFY statsChanged)
   Q_PROPERTY(int presentedFrames READ presented_frames NOTIFY statsChanged)
   Q_PROPERTY(int droppedFrames READ dropped_frames NOTIFY statsChanged)
-  // "Playing 24.0 fps · 0 dropped" while playing, else empty (the status bar).
+  // "Playing 24.0 fps · 0 dropped" while playing, else empty (the status bar); "Playing 25.0 fps (assumed) · …" for
+  // a stream without timing, whose rate is the assumed one of chapter 06 §6.2.6 (#1539).
   Q_PROPERTY(QString statusText READ status_text NOTIFY statsChanged)
+  // True when the current or last run's rate is assumed; rateAssumedReason is the tooltip (SYN-GEN-0104's text).
+  Q_PROPERTY(bool rateAssumed READ rate_assumed NOTIFY statsChanged)
+  Q_PROPERTY(QString rateAssumedReason READ rate_assumed_reason CONSTANT)
 
  public:
   enum class Stop : std::uint8_t { User, End, Navigation, FileChanged };
@@ -98,6 +102,8 @@ class PlaybackController : public QObject {
   [[nodiscard]] int presented_frames() const { return presented_count_; }
   [[nodiscard]] int dropped_frames() const;
   [[nodiscard]] QString status_text() const;
+  [[nodiscard]] bool rate_assumed() const { return rate_assumed_; }
+  [[nodiscard]] static QString rate_assumed_reason();
   // Why the last run stopped.
   [[nodiscard]] Stop lastStop() const { return last_stop_; }
   // Test hook: the interval of the wake-up timer as last armed, in ms.
@@ -123,7 +129,8 @@ class PlaybackController : public QObject {
   QTimer timer_;
   PlaybackSchedule schedule_;
   bool playing_ = false;
-  bool selecting_ = false;  // select() is changing the selection: not a navigation
+  bool rate_assumed_ = false;  // the schedule runs at the assumed rate (#1539)
+  bool selecting_ = false;     // select() is changing the selection: not a navigation
   std::int64_t start_ns_ = 0;
   std::int64_t last_select_ns_ = 0;
   std::size_t current_slot_ = 0;

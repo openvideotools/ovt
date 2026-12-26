@@ -86,15 +86,24 @@ fb::PictureStructure structure_of(h264::Parity p) {
   return fb::PictureStructure::Frame;
 }
 
-// vui_parameters() timing as the elementary-stream time base of chapter 6 §6.2.6: a frame is two ticks.
-std::optional<StreamTiming> stream_timing(const Sps& sps) {
+// vui_parameters() timing as the elementary-stream time base of chapter 6 §6.2.6: a frame is two ticks. The clock
+// tick of H.264 §E.2.1 is defined whenever timing_info_present_flag is 1; fixed_frame_rate_flag = 0 (x264's default)
+// only drops the promise of a constant interval, so the rate is then nominal (Info SYN-H264-0108). Values that fail
+// the plausibility check are recorded in `implausible` for Warning SYN-GEN-0106.
+// SPEC-ASSUMPTION(#1539): §6.2.6 still reads "with fixed_frame_rate_flag" until the ruling is folded in.
+std::optional<StreamTiming> stream_timing(const Sps& sps, std::optional<ImplausibleTiming>& implausible) {
   const VuiParameters& v = sps.vui;
-  constexpr auto kMax = static_cast<uint32_t>(INT32_MAX);
-  if (!sps.vui_parameters_present_flag || !v.timing_info_present_flag || !v.fixed_frame_rate_flag ||
-      v.num_units_in_tick == 0 || v.time_scale == 0 || v.num_units_in_tick > kMax || v.time_scale > kMax) {
+  if (!sps.vui_parameters_present_flag || !v.timing_info_present_flag) {
     return std::nullopt;
   }
-  return StreamTiming{static_cast<int32_t>(v.num_units_in_tick), static_cast<int32_t>(v.time_scale), 2};
+  if (!plausible_timing(v.num_units_in_tick, v.time_scale, 2)) {
+    if (!implausible) {
+      implausible = ImplausibleTiming{v.num_units_in_tick, v.time_scale};
+    }
+    return std::nullopt;
+  }
+  return StreamTiming{static_cast<int32_t>(v.num_units_in_tick), static_cast<int32_t>(v.time_scale), 2,
+                      !v.fixed_frame_rate_flag};
 }
 
 class H264Dispatch final : public CodecDispatch {
@@ -208,7 +217,7 @@ class H264Dispatch final : public CodecDispatch {
         u.parameter_set = true;
         Sps sps = parse_sps(br, sb);
         if (!core.timing) {
-          core.timing = stream_timing(sps);
+          core.timing = stream_timing(sps, core.implausible_timing);
         }
         sets_.put_sps(std::move(sps), rbsp, unit, set_diags_);
         break;

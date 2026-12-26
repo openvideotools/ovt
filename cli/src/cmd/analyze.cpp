@@ -63,6 +63,7 @@
 #include "ovt/analysis.h"
 #include "ovt/container.h"
 #include "ovt/cxx/model/aom_inspect_json.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/cxx/model/yuview_csv.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
@@ -1109,7 +1110,7 @@ AnalyzeOutcome run_stored(const AnalyzeArgs& args, const Globals& g, std::FILE* 
                            [&](const std::string& bad) { return stored_error(args.file, bad); });
     return o;
   }
-  flatbuffers::Verifier v(in.index.data(), in.index.size());
+  flatbuffers::Verifier v(in.index.data(), in.index.size(), ovt::model::verifier_options(in.index.size()));
   const fb::StreamIndex* idx = !in.index.empty() && v.VerifyBuffer<fb::StreamIndex>(nullptr)
                                    ? flatbuffers::GetRoot<fb::StreamIndex>(in.index.data())
                                    : nullptr;
