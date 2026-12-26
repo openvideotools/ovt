@@ -502,10 +502,14 @@ int HexModel::showViewRow(qlonglong view_row) {
       if (moving_window_) {
         return -1;
       }
+      // No model reset: the table has the same number of rows (kWindowRows) before and after, so it keeps its delegates
+      // and its top row and only re-reads the data. A reset makes the TableView walk row by row from its old top row to
+      // the new position (minutes for 2^18 rows in a debug build, WI-1.576).
       moving_window_ = true;
-      beginResetModel();
       window_first_ = next;
-      endResetModel();
+      if (rowCount() > 0) {
+        Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
+      }
       moving_window_ = false;
       Q_EMIT windowChanged();
     }

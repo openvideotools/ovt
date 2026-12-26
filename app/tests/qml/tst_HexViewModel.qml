@@ -24,14 +24,20 @@ TestCase {
     // 2 GiB plus one 64 KiB page, so the last page is a short one and the file is larger than an int32 offset.
     readonly property real fileSize: 2147483648 + 65536 + 37
 
-    // Counts the model resets: a window move is exactly one (a second, nested one is a re-entry, #1649 R1).
+    // Counts the window moves and the model resets: a move is one windowChanged and no reset (a reset makes the
+    // TableView walk every row from its old top row, and a nested move would be a re-entry, #1649 R1).
     property int resets: 0
+    property int moves: 0
 
     Connections {
         target: panel.hex
 
         function onModelReset() {
             ++testCase.resets
+        }
+
+        function onWindowChanged() {
+            ++testCase.moves
         }
     }
 
@@ -246,29 +252,35 @@ TestCase {
         const before = panel.hex.windowFirstRow
         panel.table.contentY = (panel.hex.rowCount() - 20) * panel.rowHeight
         tryVerify(function () { return panel.hex.windowFirstRow > before }, 5000, "the window never followed")
-        verify(panel.topViewRow > 400000)
+        tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow > 400000 }, 5000,
+                  "top view row " + panel.topViewRow)
         verify(!panel.hex.nearWindowEdge(panel.table.topRow, panel.table.bottomRow))
     }
 
-    // #1649 R1: two window moves down and one up. Each is one model reset and ends at the wanted row with nothing pending;
-    // the reset's own contentY = 0 does not start a move of its own.
-    function test_eachWindowMoveIsOneResetAndLandsOnItsRow() {
+    // #1649 R1: two window moves down and one up. Each is one windowChanged and no model reset, ends at the wanted row
+    // with nothing pending, and none of them walks the table's rows (a few hundred ms each, not tens of seconds).
+    function test_eachWindowMoveIsOneMoveWithoutAResetAndLandsOnItsRow() {
         const size = 6 * 1024 * 1024 * 1024
         testSetup.openGeneratedHex(panel.hex, size)
         tryVerify(function () { return panel.table.rows === windowRows(size) })
-        const targets = [60000000, 100000000, 5000000]
+        const resetsBefore = testCase.resets
+        const targets = [60000000, 100000000, 5000000, 133000000, 0]
         for (const target of targets) {
-            const before = testCase.resets
+            const moves = testCase.moves
+            const t0 = Date.now()
             panel.scrollToViewRow(target)
             tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow === target }, 5000,
                       "top row " + panel.topViewRow + " for " + target)
-            compare(testCase.resets - before, 1, "one reset for the move to " + target)
+            compare(testCase.moves - moves, 1, "one window move to " + target)
+            verify(Date.now() - t0 < 3000, "the move to " + target + " took " + (Date.now() - t0) + " ms")
             verify(!panel.resetting)
+            compare(panel.scrollError, "")
         }
-        // A move back inside the window is no reset at all.
-        const before = testCase.resets
-        panel.scrollToViewRow(5000100)
-        tryVerify(function () { return panel.topViewRow === 5000100 })
-        compare(testCase.resets, before)
+        // A move back inside the window is no move at all.
+        const moves = testCase.moves
+        panel.scrollToViewRow(5000)
+        tryVerify(function () { return panel.topViewRow === 5000 })
+        compare(testCase.moves, moves)
+        compare(testCase.resets, resetsBefore, "a window move never resets the model")
     }
 }

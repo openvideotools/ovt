@@ -59,14 +59,20 @@ FocusScope {
             panel.pendingRow = -1
             table.contentY = 0
         }
-        onModelReset: panel.resetting = false
+        onModelReset: {
+            panel.resetting = false
+            panel.justReset = true
+        }
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
             if (row < table.topRow || row > table.bottomRow)
                 panel.positionAt(Math.max(0, row - 2), false)
         }
-        onSourceChanged: panel.pendingRow = -1
+        onSourceChanged: {
+            panel.pendingRow = -1
+            panel.scrollError = ""
+        }
     }
 
     // The first view row on screen, over the whole file: the table holds only a window of the rows (#1547), so its own
@@ -85,24 +91,34 @@ FocusScope {
     property bool pendingExact: false
     property int pendingTries: 0
     property bool resetting: false
+    // True from a model reset until the next timer tick: the table has not rebuilt yet, and positioning it now makes it
+    // walk every row between its old top row and the new one (33 s for 262 144 rows in a debug build).
+    property bool justReset: false
+    // Set when a wanted row could not be reached; shown beside the search status instead of staying on the wrong row.
+    property string scrollError: ""
 
     function positionAt(row, exact) {
         pendingRow = row
         pendingExact = exact
         pendingTries = 0
-        if (!resetting && table.rows > 0)
+        scrollError = ""
+        if (!resetting && !justReset && table.rows > 0)
             table.positionViewAtRow(row, Qt.AlignTop)
     }
 
     function applyPending() {
         if (resetting || pendingRow < 0 || table.rows <= 0)
             return
+        justReset = false
         const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
         const there = pendingExact ? (table.topRow === pendingRow || atEnd)
                                    : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
-        if (there || ++pendingTries > 10)
+        if (there) {
             pendingRow = -1
-        else
+        } else if (++pendingTries > 20) {
+            scrollError = qsTr("Could not scroll to offset %1 (#1547)").arg(hex.offsetText(hex.offsetOfRow(pendingRow)))
+            pendingRow = -1
+        } else
             table.positionViewAtRow(pendingRow, Qt.AlignTop)
     }
 
@@ -223,6 +239,14 @@ FocusScope {
                 objectName: "hexSearchStatus"
                 text: panel.status()
                 color: OvtStyle.textMuted
+            }
+            Label {
+                objectName: "hexScrollError"
+                visible: panel.scrollError !== ""
+                text: panel.scrollError
+                color: OvtStyle.error
+                elide: Text.ElideRight
+                Layout.maximumWidth: 420
             }
             Item {
                 Layout.fillWidth: true
