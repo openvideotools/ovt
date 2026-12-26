@@ -110,8 +110,7 @@ void forget(const void* window) {
 // marks it as going away at once. A window that Qt exposes again after its Activity is gone waits for a surface that
 // its detached QtWindow never gets (OvtQtSurface hands it a stand-in then); a hidden window is not exposed again. The
 // caller never waits: the Qt thread may itself be waiting for the UI thread (a first surface still to be delivered),
-// and the hide then simply runs later. The mark is dropped when the window is deleted (the hide runs before Qt's
-// deleteLater of the window, which is posted after it).
+// and the hide then simply runs later. The mark is dropped when the window is deleted.
 void nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref) {
   auto* window = reinterpret_cast<QWindow*>(window_ref);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   if (window == nullptr) {
@@ -121,14 +120,14 @@ void nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref) {
     const std::scoped_lock lock(goingAwayMutex());
     goingAway().insert(window);
   }
-  const QPointer<QWindow> guarded(window);  // alive now: the caller's view still holds it
-  shell_bridge::runOnQtThread([guarded, window] {
-    if (guarded.isNull()) {
-      forget(window);
-      return;
+  // Connected here, while the caller's view still holds the window, so the mark goes with the window whenever it is
+  // deleted, even before the posted hide runs: an address reused by a later window must not stay marked.
+  QObject::connect(window, &QObject::destroyed, [window] { forget(window); });
+  const QPointer<QWindow> guarded(window);
+  shell_bridge::runOnQtThread([guarded] {
+    if (!guarded.isNull()) {
+      guarded->hide();
     }
-    QObject::connect(guarded.data(), &QObject::destroyed, [window] { forget(window); });
-    guarded->hide();
   });
 }
 

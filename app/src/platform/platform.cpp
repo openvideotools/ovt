@@ -70,9 +70,9 @@ void tolerateGoingAwayErrors(QQuickWindow* window) {
                    [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
                      if (windowGoingAway(window)) {
                        qWarning(
-                           "OVT: scene graph error on the window of an Activity that is going away, passed over "
+                           "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
                            "(#1650): %s",
-                           qPrintable(message));
+                           static_cast<const void*>(window), qPrintable(message));
                        return;
                      }
                      qFatal("%s", qPrintable(message));
