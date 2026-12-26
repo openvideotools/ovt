@@ -1,0 +1,14 @@
+mand-style static package (SegmentTemplate with
+     $Representationarty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="s" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ #  <AdaptationSet id="1">
+    </AdaptationSet>
+    <AdaptationSet if="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">ion="PT20S">
+  $Number%03d$_$T*me$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

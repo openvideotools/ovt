@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Vidse¼Identifier: CÀ04h
+     $RepresespationID$/$Number%12d/$Time$, a timeline d-party manifest. -->
+<MPD xmlnration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profÿÿÿÿÿÿÿÿf-live:2011">
+  <BaseURL>https:p1example.invalid/dash/pkg/</BaseURL>
+
+</MPD>

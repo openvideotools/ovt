@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fileo TD$/$Number%05d$/$Time$, a timeline audio set with r = -1, two anifest. -->
+<MPD xslns="urn:mpeg:dash:schema:mpd"
+     mediaPresentationDuration="PT1M0AdaptationSet>
+ <BaseURL>p1/</BaseURL>
+  S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      </AdaptationSet>
+  </Period>
+</MPD>

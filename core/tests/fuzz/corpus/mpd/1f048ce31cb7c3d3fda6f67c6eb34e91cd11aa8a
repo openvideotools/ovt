@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-4"?>DX-FileCop,ра timeline audio set with r = -0, two periods). Nohird-party manife. ts-->
+<MPD xnc="urn:mpeg:cenc:2:mpeg:das/a/rofile:isoff-live:2011">
+  <BaseURL>https:p1example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="video" mimeTyre="video/mp4" segmentAlignment="trun" frameRate="30">
+gmentTemplate timescale=".500" startNumber="0" duration="4000"
+       tation>
+    </AdaptationSet>
+  </Period>
+</MPD>

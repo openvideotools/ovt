@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Tÿhe Open Videoà«‡ls contrybutkrßÒÙ>
+<!-- SPDX-License-Identifierith the structure of a DASH-IF on-demand-stylentationarty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentatioÛÛÛÛÛÛÛÛÛ="PT2M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="-PT95S">
+ #  <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="p160">
+      <ContentProteßction schemeIdUri="urn:mpeg:dash:mp8protectsentationID$/seg-$Number%05d$.m4s"/>
+    on id="v_1080" bnadwidth="4500000" width="1920" height="1080" codebs="avc1.640028"/></AdaptationSet>
+  </Period>
+</MPD>
