@@ -20,6 +20,8 @@
 #include <QtGlobal>
 
 #include <array>
+#include <mutex>
+#include <set>
 
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
@@ -87,24 +89,55 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
   });
 }
 
-// Issue #1650: hides the Qt Quick window of an Activity that is going away, on the Qt thread, without waiting. A
-// window that Qt exposes again after its Activity is gone waits for a surface that its detached QtWindow never gets
-// (OvtQtSurface hands it a stand-in then); a hidden window is not exposed again. The caller never waits: the Qt thread
-// may itself be waiting for the UI thread (a first surface still to be delivered), and the hide then simply runs later.
+// Issue #1650: the windows of Activities that are going away, until Qt deletes them (platform.cpp lets a scene graph
+// error on such a window pass instead of aborting).
+std::mutex& goingAwayMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+std::set<const void*>& goingAway() {
+  static std::set<const void*> windows;
+  return windows;
+}
+
+void forget(const void* window) {
+  const std::scoped_lock lock(goingAwayMutex());
+  goingAway().erase(window);
+}
+
+// Issue #1650: hides the Qt Quick window of an Activity that is going away, on the Qt thread, without waiting, and
+// marks it as going away at once. A window that Qt exposes again after its Activity is gone waits for a surface that
+// its detached QtWindow never gets (OvtQtSurface hands it a stand-in then); a hidden window is not exposed again. The
+// caller never waits: the Qt thread may itself be waiting for the UI thread (a first surface still to be delivered),
+// and the hide then simply runs later. The mark is dropped when the window is deleted (the hide runs before Qt's
+// deleteLater of the window, which is posted after it).
 void nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref) {
   auto* window = reinterpret_cast<QWindow*>(window_ref);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   if (window == nullptr) {
     return;
   }
+  {
+    const std::scoped_lock lock(goingAwayMutex());
+    goingAway().insert(window);
+  }
   const QPointer<QWindow> guarded(window);  // alive now: the caller's view still holds it
-  shell_bridge::runOnQtThread([guarded] {
-    if (!guarded.isNull()) {
-      guarded->hide();
+  shell_bridge::runOnQtThread([guarded, window] {
+    if (guarded.isNull()) {
+      forget(window);
+      return;
     }
+    QObject::connect(guarded.data(), &QObject::destroyed, [window] { forget(window); });
+    guarded->hide();
   });
 }
 
 }  // namespace
+
+bool windowGoingAway(const void* window) {
+  const std::scoped_lock lock(goingAwayMutex());
+  return goingAway().count(window) != 0;
+}
 
 bool registerShellBridgeNatives() {
   const std::array<JNINativeMethod, 3> methods{{
