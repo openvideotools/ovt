@@ -606,7 +606,8 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
   const auto end = kSixGiB;
   REQUIRE(ovt::app::testing::spin_until([&] { return cell(model, end, HexModel::LoadedRole).toBool(); }, 2000ms));
   REQUIRE(cell(model, end + 4, HexModel::ByteRole).toInt() == HashedByteSource::byte_at(end + 4));
-  REQUIRE(cell(model, end + 5, HexModel::ByteRole).toInt() == -1);
+  // end + 5 is past the file (the view ends there): the cell of that column in the last row has no byte.
+  REQUIRE(model.data(model.index(last, HexModel::ColByte0 + 5), HexModel::ByteRole).toInt() == -1);
 
   // Back to the top: near the start the window sits at 0 again.
   REQUIRE(model.showViewRow(0) == 0);

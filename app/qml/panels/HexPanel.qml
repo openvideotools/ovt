@@ -63,7 +63,9 @@ FocusScope {
 
     // The first view row on screen, over the whole file: the table holds only a window of the rows (#1547), so its own
     // pixel range, scroll bar and topRow never see more than HexModel::kWindowRows rows.
-    readonly property real topViewRow: hex.windowFirstRow + Math.max(0, table.topRow)
+    // (From contentY, which moves at once; topRow follows after the delegates are laid out.)
+    readonly property real tableTopRow: Math.max(0, Math.floor(table.contentY / rowHeight))
+    readonly property real topViewRow: hex.windowFirstRow + tableTopRow
     readonly property real visibleRows: Math.max(1, table.height / rowHeight)
 
     // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
@@ -98,7 +100,8 @@ FocusScope {
 
     // Wheel, keys and flicks stay inside the window; near its edge the window follows, with the same row on top.
     function followWindow() {
-        if (pendingRow < 0 && hex.hasSource && table.topRow >= 0 && hex.nearWindowEdge(table.topRow, table.bottomRow))
+        if (pendingRow < 0 && hex.hasSource && table.rows > 0
+                && hex.nearWindowEdge(tableTopRow, tableTopRow + Math.ceil(visibleRows)))
             scrollToViewRow(topViewRow)
     }
 
@@ -246,6 +249,7 @@ FocusScope {
                 columnWidthProvider: column => panel.columnWidths[column]
                 rowHeightProvider: () => panel.rowHeight
                 onLayoutChanged: panel.applyPending()
+                onContentYChanged: panel.followWindow()
                 onTopRowChanged: panel.followWindow()
                 onBottomRowChanged: panel.followWindow()
 
