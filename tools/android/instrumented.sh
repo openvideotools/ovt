@@ -141,6 +141,8 @@ if grep -Eq 'FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=' "$out
   grep -q 'FATAL EXCEPTION' "$out/instrumentation-logcat.txt"; then
   echo "::error::instrumentation tests failed or the app crashed"
   grep -E 'FATAL EXCEPTION|OVT: (lifecycle|destroyed)' "$out/instrumentation-logcat.txt" | tail -n 30 || true
+  # A native crash: its signal, thread and backtrace, so the job log names the cause without the artifact.
+  grep -E 'Fatal signal|Abort message|F DEBUG|F libc' "$out/instrumentation-logcat.txt" | cut -c1-300 | head -n 60 || true
   exit 1
 fi
 ran="$(sed -nE 's/^OK \(([0-9]+) tests?\)/\1/p' "$out/instrumentation.txt" | tail -n 1)"  # -E: BSD sed has no \?
