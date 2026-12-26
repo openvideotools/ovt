@@ -156,8 +156,14 @@ adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out
 adb shell "run-as $PKG true" > /dev/null 2>&1 || { echo "FAIL: run-as $PKG does not work (not a debuggable build?)" >&2; exit 1; }
 # Start from empty app data on an emulator: cache files left by an older build on a reused emulator must not fail the
 # cache check. Never on a real phone (its app data is not ours to wipe): there a leftover file fails with a hint.
-if [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]; then
+# API 31+ emulator images set ro.boot.qemu, older ones ro.kernel.qemu.
+qemu="$(adb shell getprop ro.boot.qemu | tr -d '\r')"
+[ "$qemu" = 1 ] || qemu="$(adb shell getprop ro.kernel.qemu | tr -d '\r')"
+if [ "$qemu" = 1 ]; then
   adb shell pm clear "$PKG" > /dev/null
+  echo "app data cleared (emulator)"
+else
+  echo "app data kept (not an emulator): a leftover Qt cache file will fail the run"
 fi
 
 for d in $delays; do run_one "$d" fix; done
