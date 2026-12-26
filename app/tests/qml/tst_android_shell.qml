@@ -418,4 +418,169 @@ TestCase {
             shell.insetRight = 0
         }
     }
+
+    // #1616: a phone in landscape (2400 x 1080 px at 420 dpi, 914 x 411 dp). The toolbar, both first-run banners, the
+    // compact bar and the 120 dp timeline strip filled the height and the Picture came out at -131 px. The banners now
+    // take at most a quarter of the shell and scroll, the privacy notice stays whole and dismissible, and the strip
+    // gives way so the Picture keeps its minimum height.
+    function createPhone(width, height) {
+        const shell = createTemporaryObject(shellComponent, host.contentItem, {"width": width, "height": height})
+        verify(shell !== null)
+        // The 48 dp touch targets of the device (§11.5.4), so the chrome is as tall as on the phone.
+        OvtStyle.touch = true
+        shell.shellItem.compactEnabled = true
+        shell.insetTop = 24
+        shell.insetBottom = 16
+        findChild(shell, "firstRunBanners").androidPlatform = true
+        shell.configurationWidthDp = width
+        return shell
+    }
+
+    function resetPhone(shell, privacyWas) {
+        OvtStyle.touch = Qt.platform.os === "android"
+        Platform.widthDp = 1280
+        shell.insetTop = 0
+        shell.insetBottom = 0
+        Settings.setValue("privacy", "first_run_banner_dismissed", privacyWas)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+    }
+
+    // The item lies whole inside the visible part of the banner column.
+    function wholeInBanners(banners, item) {
+        const top = item.mapToItem(banners, 0, 0).y
+        return item.visible && top >= -0.5 && top + item.height <= banners.height + 0.5
+    }
+
+    function test_phoneLandscapeKeepsThePicture_data() {
+        return [{"tag": "two-pane", "width": 914, "height": 411}, {"tag": "vertical", "width": 700, "height": 411}]
+    }
+
+    function test_phoneLandscapeKeepsThePicture(data) {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+        const shell = createPhone(data.width, data.height)
+        try {
+            const banners = findChild(shell, "firstRunBanners")
+            const ws = shell.shellItem.dockWorkspace
+            const group = findChild(ws, "dockGroup_center")
+            verify(findChild(shell, "androidBanner").visible)
+            // Vertical also stacks the tabbed area (60 dp at least) below the strip, so in this short window the
+            // Picture gets what the strip and the tabs leave.
+            const pictureMin = () => data.tag === "vertical"
+                ? Math.min(Math.max(ws.height * 0.5, ws.pictureMinHeight),
+                           ws.height - 60 - 2 * ws.handleSize - ws.stripHeight)
+                : ws.pictureMinHeight
+            tryVerify(() => group.height >= pictureMin() - 0.5, 2000,
+                      "Picture area " + group.height + " px in a " + ws.height + " px workspace")
+            verify(visibleOnScreen(ws.panelItem("timeline")))
+            verify(ws.panelItem("picture").height > 0)
+            // A quarter of the shell at most, but the privacy notice fits whole, with its Dismiss button.
+            // (+1: the layout rounds the height to whole pixels.)
+            verify(banners.height <= Math.max(shell.shellItem.height * 0.25, banners.firstBannerHeight) + 1,
+                   "banners " + banners.height + " of " + shell.shellItem.height)
+            verify(banners.scrolls)
+            verify(wholeInBanners(banners, findChild(shell, "privacyBanner")))
+            verify(wholeInBanners(banners, findChild(shell, "privacyBannerDismiss")))
+            // The Android banner scrolls into view, whole, with its own Dismiss button.
+            const flick = banners.flickable
+            flick.contentY = flick.contentHeight - flick.height
+            verify(wholeInBanners(banners, findChild(shell, "androidBannerDismiss")))
+            flick.contentY = 0
+            mouseClick(findChild(shell, "privacyBannerDismiss"))
+            verify(!findChild(shell, "privacyBanner").visible)
+            // The Android banner moves up and now shows whole.
+            tryVerify(() => wholeInBanners(banners, findChild(shell, "androidBanner")))
+            verify(!banners.scrolls)
+            tryVerify(() => group.height >= pictureMin() - 0.5)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    // Shorter still (a phone in landscape with a large font, or split screen): the strip stops at one 48 dp touch row,
+    // because the Timeline stays visible in every class (FR-AND-008), and the Picture keeps what is left.
+    function test_shortWindowKeepsTheTimelineStripVisible() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        const shell = createPhone(914, 260)
+        try {
+            const ws = shell.shellItem.dockWorkspace
+            const strip = findChild(ws, "dockArea_bottom")
+            const group = findChild(ws, "dockGroup_center")
+            tryVerify(() => ws.stripHeight === ws.stripMinHeight, 2000, "workspace " + ws.height + " px")
+            tryVerify(() => visibleOnScreen(ws.panelItem("timeline")) && Math.abs(strip.height - ws.stripMinHeight) < 1)
+            tryVerify(() => group.height >= ws.height - ws.handleSize - ws.stripMinHeight - 1)
+            verify(group.height > 0)
+            // Room again (taller window): the strip grows back to its 120 dp.
+            shell.height = 600
+            tryVerify(() => Math.abs(strip.height - ws.stripNominalHeight) < 1)
+            tryVerify(() => group.height >= ws.pictureMinHeight)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    // #1616, the emulator run of the first fix: with a file open the Picture panel's own tab header, its two header rows
+    // and its status strip used the whole Picture area, and the frame's rect came out -73 px high. On a short window the
+    // compact bar is now a rail beside the workspace, a Picture alone in its group has no tab header, its header keeps
+    // one row, and the strip gives way until the frame itself has 96 dp. Nothing goes out of reach.
+    // 411 dp is the phone: the frame gets its 96 dp and the strip what is left. At 360 dp there is less room than that:
+    // the strip stops at its 48 dp floor and the frame still gets the rest.
+    function test_phoneLandscapeShowsTheFrame_data() {
+        return [{"tag": "914x411", "height": 411, "full": true}, {"tag": "914x360", "height": 360, "full": false}]
+    }
+
+    function test_phoneLandscapeShowsTheFrame(data) {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", true)
+        Settings.setValue("privacy", "android_banner_dismissed", true)
+        const shell = createPhone(914, data.height)
+        try {
+            Project.openFile(Qt.resolvedUrl("tst_android_shell.qml"))
+            const app = shell.shellItem
+            const ws = app.dockWorkspace
+            verify(app.shortWindow)
+            const picture = ws.panelItem("picture")
+            const frame = findChild(picture, "pictureInput")
+            verify(frame !== null)
+            const frameRect = () => frame.mapToItem(ws, 0, 0, frame.width, frame.height)
+            const center = findChild(ws, "dockGroup_center")
+            const expected = () => data.full ? ws.frameMinHeight
+                                             : ws.height - ws.handleSize - ws.stripMinHeight - center.chromeHeight
+            tryVerify(() => visibleOnScreen(frame) && frame.height >= expected() - 1, 2000)
+            verify(frame.height > 48, "frame " + JSON.stringify(frameRect()) + " in a " + ws.height + " px workspace")
+            if (!data.full)
+                compare(ws.stripHeight, ws.stripMinHeight)
+            // The whole frame lies inside the workspace, above the Timeline strip.
+            const r = frameRect()
+            const strip = findChild(ws, "dockArea_bottom")
+            verify(r.y >= 0 && r.y + r.height <= strip.mapToItem(ws, 0, 0).y + 0.5, JSON.stringify(r))
+            verify(visibleOnScreen(ws.panelItem("timeline")) && strip.height >= ws.stripMinHeight - 0.5)
+            // The rail: the drawer and Menu buttons beside the workspace, both whole and inside the window.
+            const bar = findChild(shell, "compactBar")
+            compare(bar.width, 56)
+            verify(bar.mapToItem(app, 0, 0).x + bar.width <= ws.mapToItem(app, 0, 0).x + 0.5)
+            for (const name of ["drawerButton", "menuButton"]) {
+                const button = findChild(bar, name)
+                const at = button.mapToItem(bar, 0, 0)
+                verify(visibleOnScreen(button) && at.y + button.height <= bar.height && at.x >= 0
+                       && at.x + button.width <= bar.width, name)
+            }
+            // No tab header over the lone Picture; its header keeps one row with every control (the compare controls
+            // scroll sideways).
+            verify(!center.showTabBar)
+            const header = findChild(picture, "pictureHeader")
+            verify(!header.stacked)
+            compare(header.height, header.rowHeight)
+            verify(visibleOnScreen(findChild(picture, "planeSelector")))
+            verify(findChild(picture, "compareCombo").visible)
+            // The Menu button still opens the menus.
+            mouseClick(findChild(bar, "menuButton"))
+            tryVerify(() => bar.parent.mainMenu !== null && bar.parent.mainMenu.opened)
+            bar.parent.mainMenu.close()
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
 }

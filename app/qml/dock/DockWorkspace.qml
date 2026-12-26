@@ -55,6 +55,29 @@ Item {
         ? JSON.stringify(areaPanels("bottom").filter(id => id === "timeline")) : ""
     readonly property real handleSize: Platform.isAndroid ? 12 : 6 // §11.2.2: 6 dip, 12 dip touch area
 
+    // The timeline strip of the two-pane and vertical classes gives way to the Picture on a short window (#1616): on a
+    // phone in landscape the fixed 120 dp strip left the Picture a negative height. The strip shrinks until the
+    // frame itself has `frameMinHeight` (the Picture group's tab bar, header and status strip come on top), but never
+    // below one 48 dp touch row, because the Timeline stays visible in every class (FR-AND-008).
+    // SPEC-ASSUMPTION(#1692): §11.5.2 gives the strip a fixed 120 / 96 dp; it shrinks on a short window.
+    readonly property real frameMinHeight: 96
+    readonly property real pictureMinHeight: frameMinHeight + centerGroup.chromeHeight
+    // Set by AppShell on a short window (a phone in landscape): a Picture alone in its group shows no tab header there,
+    // its title and menu cost 48 dp the frame needs (the Help menu and the drawer still reach everything).
+    property bool shortWindow: false
+    readonly property real stripMinHeight: 48
+    readonly property real stripNominalHeight: layoutClass === "two" ? 120 : 96
+    readonly property real stripHeight: {
+        if (!tabbedArea)
+            return 0
+        // Two-pane: the strip shares the left column, the whole height, with the Picture (the workspace height, not
+        // the column's, which the SplitView sets only on its next layout). Vertical: the Picture, the strip and the
+        // tabbed area (60 dp at least) stack in the whole height.
+        const room = layoutClass === "two" ? height - handleSize - pictureMinHeight
+                                           : height - 60 - 2 * handleSize - pictureMinHeight
+        return Math.max(stripMinHeight, Math.min(stripNominalHeight, room))
+    }
+
     property var panelItems: ({})
     property var groupItems: []
 
@@ -138,12 +161,14 @@ Item {
     // The compact classes size the areas from the window, not from the persisted desktop fractions, which stay as
     // they are for the next time the window is wide.
     function applyCompactSizes() {
-        const timelineHeight = layoutClass === "two" ? 120 : 96
         if (layoutClass === "two")
             rightArea.SplitView.preferredWidth = width * 0.4
-        bottomArea.SplitView.preferredHeight = timelineHeight
-        column.SplitView.preferredHeight = stacked ? height * 0.5 + timelineHeight : -1
+        bottomArea.SplitView.preferredHeight = stripHeight
+        // Vertical: half the height for the Picture, at least its minimum, as far as the tabbed area keeps its 60 dp.
+        const picture = Math.min(Math.max(height * 0.5, pictureMinHeight), height - 60 - 2 * handleSize - stripHeight)
+        column.SplitView.preferredHeight = stacked ? picture + handleSize + stripHeight : -1
     }
+    onStripHeightChanged: if (compact) applySizes()
     // Again once the row's orientation has followed the class: the bindings change in no set order.
     onLayoutClassChanged: {
         applySizes()
@@ -261,6 +286,7 @@ Item {
                 panelIds: info.panelIds
                 currentIndex: info.currentIndex
                 visible: !workspace.single || workspace.singleIndex === 0
+                showTabBar: !(workspace.shortWindow && workspace.tabbedArea && panelIds.length === 1)
                 SplitView.fillHeight: true
                 // Three-pane: the bottom splitter stops at 30 % of the column for the Picture too (#1694).
                 SplitView.minimumHeight: workspace.compact ? 0 : column.height * 0.3
@@ -278,9 +304,9 @@ Item {
                 mergedTabBar: false
                 SplitView.fillHeight: workspace.single
                 SplitView.minimumHeight: workspace.compact && !workspace.single ? 0 : 80
-                SplitView.maximumHeight: workspace.compact && !workspace.single ? preferredHeightCompact : Infinity
-                // The timeline is a fixed strip in the compact classes (120 dp two-pane, 96 dp vertical).
-                readonly property real preferredHeightCompact: workspace.layoutClass === "two" ? 120 : 96
+                // The timeline is a fixed strip in the compact classes (120 dp two-pane, 96 dp vertical), shorter
+                // when the Picture needs the height (workspace.stripHeight).
+                SplitView.maximumHeight: workspace.compact && !workspace.single ? workspace.stripHeight : Infinity
             }
         }
 
