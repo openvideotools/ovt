@@ -46,7 +46,7 @@ uint64_t sse_of(const FramePair& f, int dx, int dy, uint32_t b) noexcept {
   return sse;
 }
 
-// SPEC-ASSUMPTION(#1375): the catalogue text gains the chroma clause when the shift is not a multiple of the chroma
+// Spec rc123 (#1375): the catalogue text gains the chroma clause when the shift is not a multiple of the chroma
 // subsampling (Reviewer D on #1342: the user must learn that chroma values are approximate, #1341 rules out a
 // resample).
 std::string shift_message(int dx, int dy, uint8_t chroma_format) {

@@ -1,8 +1,7 @@
 # WI-1.470 acceptance record
 
 Status: **AT1 automated; AT2 passed on the Mac Mini (2026-12-24, main 9177472).** Playback at 1× in OVT Studio. The
-roadmap block of WI-1.470 lands with a later spec pass; the accepted definition is issue #1368 (SPEC-ASSUMPTION(#1368) in
-the code).
+roadmap block of WI-1.470 is in spec rc122; the accepted definition is issue #1368.
 
 ## AT1: pacing with a fake clock (CI)
 

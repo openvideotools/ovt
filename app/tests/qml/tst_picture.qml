@@ -546,7 +546,7 @@ TestCase {
         panel.host.setRendererStateForTest("", false)
     }
 
-    // ---- WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): a pass the renderer cannot run is a Warning, not an error ----------
+    // ---- WI-A.408a AT3 (Spec rc126 (#1530)): a pass the renderer cannot run is a Warning, not an error ----------
 
     function test_1530_unavailablePassIsOneWarningRow() {
         const panel = errorPanel()

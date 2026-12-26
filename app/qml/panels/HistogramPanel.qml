@@ -5,7 +5,7 @@
 // over the region the Picture panel's view shows, one bin per code value of the bit depth, with the range markers of
 // the picture's effective range. The plane follows the Picture's plane selector (1–5) unless one is pinned here; the
 // count follows every pan, zoom and frame change (HistogramModel). Hover reads the bin under the cursor.
-// SPEC-ASSUMPTION(#1369): a dock panel of its own (id `histogram`) that reads the main window's PictureHost.
+// Spec rc123 (#1369): a dock panel of its own (id `histogram`) that reads the main window's PictureHost.
 
 import QtQuick
 import QtQuick.Controls

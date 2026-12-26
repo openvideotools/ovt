@@ -4,7 +4,7 @@
 // ovt_syntax_parse_unit (chapter 12 §12.3.8; WI-1.513, #1362): stateless parsing of one unit through the same engine
 // as ovt_stream_unit_syntax(): the context units are split with the §7.3.3 scanners and replayed, in order, through a
 // StreamIndexBuilder in re-parse mode (record_only_unit), then the target unit; its recorded tree is the result.
-// SPEC-ASSUMPTION(#1615): `context` is raw units in the codec's own self-delimiting framing (Annex B for H.26x,
+// Spec rc126 (#1615): `context` is raw units in the codec's own self-delimiting framing (Annex B for H.26x,
 // Section 5 OBUs with obu_size for AV1), replayed in stream order so that a later parameter set with the same id
 // replaces an earlier one; the normative definition is equivalence with ovt_stream_unit_syntax() over the units
 // reparse_unit_syntax() replays. A slice / frame header with no context is OVT_E_INVALID_ARG; a target whose own

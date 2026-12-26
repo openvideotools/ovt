@@ -870,7 +870,7 @@ ovt render clip.hevc --frame 0 --overlays F4 --plane y --out mv_overlay.png
 | `ovt/hrd.h` | `ovt_HrdOptions`, `ovt_index_hrd_trace` (chapter 07 §7.4.8) | |
 | `ovt/decode.h` | `ovt_Decoder`, `ovt_Picture` (reference counted: `ovt_picture_ref`/`ovt_picture_release`), `ovt_PlaneView`, `ovt_picture_export_plane`; `ovt_DecoderOptions`, `OVT_FILM_GRAIN_*`, `ovt_decoder_open_ex` (WI-1.507d, #1207) | |
 | `ovt/analysis.h` | `ovt_Analysis`, `ovt_Verify`, `ovt_VerifyOptions`, `OVT_VERIFY_*` (#1289) | |
-| `ovt/color.h` | `ovt_ColorDescription` (§0.5.6), `ovt_hdr_measure` | created by WI-0.087 (chapter 06) with the struct only; the functions are added by their WIs |
+| `ovt/color.h` | `ovt_ColorDescription` (§0.5.6), `ovt_hdr_measure`, `ovt_HdrKind`, `ovt_color_hdr_kind` (WI-1.240d) | created by WI-0.087 (chapter 06) with the struct only; the functions are added by their WIs |
 | `ovt/metrics.h` | `ovt_MetricsJob` (chapter 09 §9.10 job API), `ovt_metrics_push`/`ovt_metrics_finish`, `ovt_bdrate` | |
 | `ovt/cache.h` | process-wide cache control; `ovt_Cache`/`ovt_CacheEntry` object API (chapter 06 §6.7) | |
 | `ovt/plugins.h` | plugin search path, dynamic loading, static registration, listing | |
@@ -1256,6 +1256,8 @@ Loading rules: the file MUST export exactly one of `ovt_analysis_decoder_v1` / `
 /* ovt_ColorDescription is defined in backbone §0.5.6 and lives here. */
 typedef struct ovt_HdrMeasurement { uint32_t struct_size; float max_nits, fall_nits, p99_nits, min_nits, pct_above_threshold; uint32_t histogram[64]; /* 64 equal log-width bins (8 per decade) from 0.0001 to 10 000 nits; out-of-range samples in the end bins (#1295) */ } ovt_HdrMeasurement;
 ovt_status ovt_hdr_measure(const ovt_Picture*, float threshold_nits, ovt_HdrMeasurement* out);   /* CPU twin of chapter 10 §10.7: PQ EOTF; HLG inverse OETF + OOTF at Lw = mdcv_max_luminance else 1000; SDR scaled to 203 nits; chroma repeated; max(R,G,B) basis; OVT_E_UNSUPPORTED for matrices 10–14 and reserved, depths outside 8..16 (#1295). p99_nits = 99th percentile of per-pixel max(R, G, B) in cd/m² (nearest rank, §12.2.11) */
+typedef enum ovt_HdrKind { OVT_HDR_KIND_UNKNOWN = 0, OVT_HDR_KIND_SDR, OVT_HDR_KIND_HDR10, OVT_HDR_KIND_HDR10_PLUS, OVT_HDR_KIND_HLG, OVT_HDR_KIND_DOLBY_VISION, OVT_HDR_KIND_PQ_NO_STATIC } ovt_HdrKind;   /* the values of ovt.fb.HdrKind (chapter 06) */
+ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*);   /* chapter 08 §8.4.6 step 3 on the description: has_dolby_vision, then PQ with has_hdr10plus / any non-zero mdcv_* / neither, HLG, SDR, Unknown; NULL → Unknown; no allocation, clears the last error (WI-1.240d, #1577) */
 ovt_status ovt_color_to_json(const ovt_ColorDescription*, ovt_Buffer* out_text);   /* WI-1.514 (#1362): the §0.5.6 image with exactly the key names of tracks[].color (§12.2.1), compact, all fields */
 ovt_status ovt_color_from_json(const char* json, ovt_ColorDescription* out);      /* accepts that image: missing keys = 0, unknown keys ignored, wrong type or out of range → OVT_E_INVALID_ARG naming the key in last_error; struct_size written 44; round trip byte-exact */
 const char* ovt_color_primaries_name(uint8_t), *ovt_color_transfer_name(uint8_t), *ovt_color_matrix_name(uint8_t);   /* H.273 short names as ovt info prints them ("BT.709", "PQ", "BT.2020-NCL", ...); static NUL-terminated strings, "unspecified" for 2, "reserved" for codes without a name, never NULL */

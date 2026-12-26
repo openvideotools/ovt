@@ -2,8 +2,8 @@
 
 Machine: cloud container, Ubuntu 24.04 x86_64 (4 vCPU), GCC 13.3 debug build, FFmpeg 6.1.1 (libzimg 3.0.5, libx264 164),
 system packages plus flatbuffers 25.2.10 and libvmaf 3.0.0 built from source. Date: 2026-12-25.
-Spec edits: not in this PR; carried as a patch for the spec pass (`SPEC-ASSUMPTION(#1536)`).
-Rulings: spec question #1536 (Reviewer D, comments 8057794883, 8057938702, `SPEC-ASSUMPTION(#1536)` in the tests);
+Spec edits: folded in spec rc126 (#1536).
+Rulings: spec question #1536 (Reviewer D, comments 8057794883, 8057938702; rc126);
 bug #1537 (coded source timing) is open and not fixed here.
 
 ## Acceptance tests
