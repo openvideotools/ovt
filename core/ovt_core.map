@@ -42,6 +42,11 @@ OVT_1.0 {
     ovt_cache_set_enabled;
     ovt_cache_set_max_bytes;
     ovt_check_version;
+    ovt_color_from_json;
+    ovt_color_matrix_name;
+    ovt_color_primaries_name;
+    ovt_color_to_json;
+    ovt_color_transfer_name;
     ovt_container_box_at;
     ovt_container_bytes;
     ovt_container_close;

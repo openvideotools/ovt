@@ -325,3 +325,29 @@ def test_info_plist_lists_the_spec_document_types():
     assert exts == {"mp4", "m4v", "mov", "264", "h264", "265", "hevc", "ivf", "obu", "webm", "mkv", "y4m", "yuv"}
     assert plist["LSMinimumSystemVersion"] == "13.0"
     assert plist["NSHighResolutionCapable"] is True
+
+
+def test_loader_path_reference_is_not_allowed_but_loader_path_rpath_is(tmp_path):
+    e = clean_entries()
+    e["MacOS/ovt"] = {"deps": ["@loader_path/libx.dylib"], "rpaths": ["@loader_path/../Frameworks"]}
+    app, dbp = make_bundle(tmp_path, e)
+    r = run(tmp_path, dbp, app)
+    assert r.returncode == 1
+    assert "forbidden reference @loader_path/libx.dylib" in r.stderr
+    assert "LC_RPATH" not in r.stderr
+
+
+def test_fix_rewrites_an_absolute_reference_to_a_symlinked_library(tmp_path):
+    e = clean_entries()
+    e["MacOS/ovt"] = {"deps": ["/Users/x/build/lib/libovt_core.1.dylib"], "rpaths": []}
+    app, dbp = make_bundle(tmp_path, e)
+    fw = app / "Contents/Frameworks"
+    (fw / "libovt_core.1.2.3.dylib").write_bytes(MACHO)
+    db = json.loads(dbp.read_text())
+    db[str(fw / "libovt_core.1.2.3.dylib")] = {"deps": ["@rpath/libovt_core.1.2.3.dylib"], "rpaths": []}
+    dbp.write_text(json.dumps(db))
+    (fw / "libovt_core.1.dylib").unlink()
+    (fw / "libovt_core.1.dylib").symlink_to("libovt_core.1.2.3.dylib")
+    r = run(tmp_path, dbp, app, "--fix")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(dbp.read_text())[str(app / "Contents/MacOS/ovt")]["deps"] == ["@rpath/libovt_core.1.dylib"]

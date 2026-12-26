@@ -21,6 +21,7 @@
 
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
+#include "container/annexb.hpp"
 #include "container/diagnostics.h"
 #include "container/ebml/matroska_reader.hpp"
 #include "container/isobmff/hdr_summary.h"
@@ -45,6 +46,37 @@ namespace ovt::container {
 
 namespace {
 constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_bytes: one item at most 1 GiB
+
+// Annex B and OBU elementary streams (§8.6.3, §8.6.4): no container tree yet, and the single TrackInfo of §8.5
+// (#1554): index 0, track_id 1, handler Video, the stream's codec, timescale / duration / sample_count 0 and no
+// codec_string (there is no sample entry). Nothing is decoded and no index is built.
+// SPEC-ASSUMPTION(#1554): the record runs ahead of the §8.6.3 / §8.6.4 text until the ruling is folded in.
+class ElementaryReader final : public Reader {
+ public:
+  explicit ElementaryReader(fb::Codec codec) : codec_(codec) {}
+  [[nodiscard]] int track_count() const noexcept override { return 1; }
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index != 0) {
+      return {};
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    const auto handler_fourcc = fbb.CreateString("vide");
+    fb::TrackInfoBuilder tb(fbb);
+    tb.add_index(0);
+    tb.add_track_id(1);
+    tb.add_handler(fb::HandlerType::Video);
+    tb.add_handler_fourcc(handler_fourcc);
+    tb.add_codec(codec_);
+    tb.add_enabled(true);
+    tb.add_in_movie(true);
+    fbb.Finish(tb.Finish());
+    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+    return {bytes.begin(), bytes.end()};
+  }
+
+ private:
+  fb::Codec codec_;
+};
 }  // namespace
 
 bool has_reader(Format f) noexcept {
@@ -84,9 +116,10 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
       return isobmff::make_reader(file, why);
     case Format::Ebml:
       return ebml::make_reader(file, why);
-    case Format::AnnexB:
+    case Format::AnnexB:  // the tree stays empty until the format's reader lands; the track is there (#1554)
+      return std::make_unique<ElementaryReader>(annexb_stream_codec(file));
     case Format::Obu:
-      return std::make_unique<Reader>();  // stub until the format's reader lands
+      return std::make_unique<ElementaryReader>(fb::Codec::AV1);
     case Format::Raw:
       if (why != nullptr) {
         *why = OVT_E_INVALID_ARG;  // headerless: the reader needs a format description (rawyuv.hpp)

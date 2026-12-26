@@ -40,8 +40,11 @@ OVT_API void ovt_version(int* out_major, int* out_minor, int* out_patch) OVT_NOE
 OVT_API const char* ovt_version_string(void) OVT_NOEXCEPT;
 
 /**
- * Build information as a JSON object:
- * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...]}`.
+ * Build information as a JSON object with at least these keys:
+ * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...],
+ *   "third_party":[{"name":"<dep>","version":"<v>"},...]}`. `third_party` lists the libraries this build carries
+ * (a system library's version ends in " (system)"; a library the build lacks is absent). Keys are only added,
+ * never removed or retyped; readers ignore keys they do not know.
  * Never fails. Static string owned by the library; MUST NOT be freed.
  */
 OVT_API const char* ovt_build_info_json(void) OVT_NOEXCEPT;
