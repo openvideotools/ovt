@@ -451,6 +451,14 @@ std::shared_ptr<const std::vector<std::uint8_t>> at4_analysis(int w, int h) {
           fb::BlockT* cu = block(ctu, fb::BlockKind::CU, fb::Rect(x + dx, y + dy, 32, 32), 2);
           cu->pred = ((x + dx + y + dy) / 32) % 2 == 0 ? fb::PredKind::Intra : fb::PredKind::Inter;
           cu->qp = static_cast<std::int16_t>(20 + (((x + dx) / 32 + (y + dy) / 32) % 20));
+          if (cu->pred == fb::PredKind::Inter) {
+            // WI-A.408b: one L0 vector per inter CU, 16 samples to the right of its centre.
+            auto mv = std::make_unique<fb::MotionVectorT>();
+            mv->block_id = cu->id;
+            mv->rect = std::make_unique<fb::Rect>(*cu->rect);
+            mv->mv_x = 16 * 16;  // 1/16 luma samples
+            fa->mvs.push_back(std::move(mv));
+          }
         }
       }
     }
@@ -503,14 +511,14 @@ QString pass_names(quint32 bits) {
   return names.isEmpty() ? QStringLiteral("none") : names.join(QLatin1Char(','));
 }
 
-// Whether `a` and `b` differ by more than 2 in R, G or B anywhere in the 3x3 texels around (x, y) (RGBA, top row
-// first).
-bool differs_near(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int x, int y) {
+// Whether `a` and `b` differ by more than 2 in R, G or B anywhere in the texels within `r` of (x, y) (RGBA, top row
+// first): the 3x3 around it by default.
+bool differs_near(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int x, int y, int r = 1) {
   if (a.size() != b.size() || a.empty()) {
     return false;
   }
-  for (int dy = -1; dy <= 1; ++dy) {
-    for (int dx = -1; dx <= 1; ++dx) {
+  for (int dy = -r; dy <= r; ++dy) {
+    for (int dx = -r; dx <= r; ++dx) {
       const int px = std::clamp(x + dx, 0, kAt4Width - 1);
       const int py = std::clamp(y + dy, 0, kAt4Height - 1);
       const std::size_t i = ((static_cast<std::size_t>(py) * kAt4Width) + static_cast<std::size_t>(px)) * 4U;
@@ -524,11 +532,11 @@ bool differs_near(const std::vector<std::uint8_t>& a, const std::vector<std::uin
   return false;
 }
 
-// AT4: with the fill, lines and misc overlays on, a shown frame raises no renderer error (RND-0002), none of those
-// three passes is unavailable (RND-0080), and each one visibly draws: against the same frame with no overlay, the
-// fill-only render differs inside a CU, the lines-only render on a CTU grid line, and the misc-only render on the
-// selection's edge (passes fail lazily, so a frame alone proves nothing). Arrows, labels and the id buffer are
-// WI-A.408b's: reported, not judged here (smoke.sh holds their fixed allow-list until then).
+// AT4: with the overlays on, a shown frame raises no renderer error (RND-0002), no overlay pass is unavailable
+// (RND-0080; the id buffer is drawn with every overlay frame), and each pass visibly draws: against the same frame with
+// no overlay, the fill-only render differs inside a CU, the lines-only render on a CTU grid line, the misc-only render
+// on the selection's edge, the arrows-only render on an arrow's shaft and the labels-only render around a CU's QP
+// label (passes fail lazily, so a frame alone proves nothing). Only the measurements stay allowed (#1534, WI-A.409).
 void run_at4() {
   const std::shared_ptr<PictureFrame> frame =
       make_frame(kAt4Width, kAt4Height, 8, [](std::uint32_t x, std::uint32_t y) { return 16U + ((x + y) % 220U); });
@@ -556,6 +564,10 @@ void run_at4() {
     config.layers = bits;
     config.heatmap = (bits & static_cast<std::uint32_t>(OverlayLayer::Heatmap)) != 0 ? ovt::render::HeatmapSource::QP
                                                                                      : ovt::render::HeatmapSource::None;
+    // QP labels at 1:1 (4 px cells): the threshold at the cell size, so every 32x32 CU carries its label.
+    config.label = (bits & static_cast<std::uint32_t>(OverlayLayer::Labels)) != 0 ? ovt::render::LabelContent::QP
+                                                                                  : ovt::render::LabelContent::None;
+    config.label_zoom_threshold = 4.0F;
     overlays.set(config, bits != 0 ? analysis : nullptr);
     harness.host().set_selection_rect(selection ? QRect(70, 38, 100, 60) : QRect());
     harness.host().update();
@@ -567,20 +579,23 @@ void run_at4() {
   const std::vector<std::uint8_t> fill = render(layers({OverlayLayer::PredFill, OverlayLayer::Heatmap}), false);
   const std::vector<std::uint8_t> lines = render(layers({OverlayLayer::GridCU, OverlayLayer::GridCTU}), false);
   const std::vector<std::uint8_t> misc = render(layers({OverlayLayer::DeblockEdges}), true);
-  const bool fill_drawn = differs_near(plain, fill, 16, 16);     // the centre of the first CU
-  const bool lines_drawn = differs_near(plain, lines, 64, 112);  // the vertical grid line at x = 64, mid-CU in y
-  const bool misc_drawn = differs_near(plain, misc, 70, 52);     // the selection's left edge, off every CU edge
+  const std::vector<std::uint8_t> arrows = render(layers({OverlayLayer::MvL0}), false);
+  const std::vector<std::uint8_t> labels = render(layers({OverlayLayer::Labels}), false);
+  const bool fill_drawn = differs_near(plain, fill, 16, 16);         // the centre of the first CU
+  const bool lines_drawn = differs_near(plain, lines, 64, 112);      // the vertical grid line at x = 64, mid-CU in y
+  const bool misc_drawn = differs_near(plain, misc, 70, 52);         // the selection's left edge, off every CU edge
+  const bool arrows_drawn = differs_near(plain, arrows, 54, 16);     // the shaft of CU (32, 0)'s arrow, from (48, 16)
+  const bool labels_drawn = differs_near(plain, labels, 16, 16, 6);  // the first CU's "20", centred on (16, 16)
   const quint32 unavailable = harness.host().renderer_unavailable_passes();
-  constexpr quint32 kJudged = static_cast<quint32>(ovt::render::OverlayPass::Fill) |
-                              static_cast<quint32>(ovt::render::OverlayPass::Lines) |
-                              static_cast<quint32>(ovt::render::OverlayPass::Misc);
   const QString error = harness.host().last_error();
-  const bool pass = fill_drawn && lines_drawn && misc_drawn && error.isEmpty() && (unavailable & kJudged) == 0;
+  const bool pass =
+      fill_drawn && lines_drawn && misc_drawn && arrows_drawn && labels_drawn && error.isEmpty() && unavailable == 0;
   qInfo(
-      "OVT: picture-selftest AT4 device=\"%s\" interop=%s fill_drawn=%d lines_drawn=%d misc_drawn=%d unavailable=%s "
-      "error=\"%s\" result=%s",
+      "OVT: picture-selftest AT4 device=\"%s\" interop=%s fill_drawn=%d lines_drawn=%d misc_drawn=%d arrows_drawn=%d "
+      "labels_drawn=%d unavailable=%s error=\"%s\" result=%s",
       qPrintable(harness.device()), qPrintable(harness.host().interop()), fill_drawn ? 1 : 0, lines_drawn ? 1 : 0,
-      misc_drawn ? 1 : 0, qPrintable(pass_names(unavailable)), qPrintable(error), pass ? "PASS" : "FAIL");
+      misc_drawn ? 1 : 0, arrows_drawn ? 1 : 0, labels_drawn ? 1 : 0, qPrintable(pass_names(unavailable)),
+      qPrintable(error), pass ? "PASS" : "FAIL");
   harness.host().set_overlay_source(nullptr);
 }
 

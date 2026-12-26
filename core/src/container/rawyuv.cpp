@@ -739,12 +739,15 @@ class RawReader final : public Reader {
 
   // At most kMaxSamplesPerTable samples per call (count 0 = as many as that); page with `first`.
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override {
-    if (track_index != 0 || first > count_) {
+    if (track_index != 0) {
       return {};
     }
-    const uint64_t left = count_ - first;
+    // Clamped to the table (#1671): a slice past the end is an empty table here; the entry point rejects it.
+    const uint64_t begin = std::min<uint64_t>(first, count_);
+    const uint64_t left = count_ - begin;
     const uint64_t want = count == 0 ? left : std::min<uint64_t>(count, left);
-    return build_sample_table(first, static_cast<size_t>(std::min<uint64_t>(want, kMaxSamplesPerTable)));
+    return build_sample_table(static_cast<uint32_t>(begin),
+                              static_cast<size_t>(std::min<uint64_t>(want, kMaxSamplesPerTable)));
   }
 
  private:

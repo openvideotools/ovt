@@ -17,6 +17,7 @@ add_executable(
   models/test_selection_model.cpp
   models/test_log_sink.cpp
   models/test_diagnostics_model.cpp
+  models/test_file_diagnostics.cpp
   models/test_project.cpp
   models/test_series_aggregator.cpp
   models/test_stream_index_model.cpp
@@ -111,6 +112,7 @@ add_executable(
   ../src/models/selection_model.cpp
   ../src/models/log_sink.cpp
   ../src/models/diagnostics_model.cpp
+  ../src/models/file_diagnostics.cpp
   ../src/models/series_aggregator.cpp
   ../src/models/frame_table.cpp
   ../src/models/stream_index_adapter.cpp
@@ -222,7 +224,8 @@ ovt_studio_add_qml_module(ovt_tests_app_qml)
 # core/tests: the in-memory MP4 builder of the Container panel test (header only).
 target_include_directories(ovt_tests_app_qml PRIVATE . ../../core/tests)
 target_link_libraries(ovt_tests_app_qml PRIVATE Qt6::QuickTest)
-target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\"")
+target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\""
+                                                     "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_qml "GPL-3.0-or-later")
 qt_finalize_executable(ovt_tests_app_qml)
 ovt_studio_silence_generated(ovt_tests_app_qml)
@@ -232,7 +235,11 @@ if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
   add_dependencies(ovt_tests_app_qml ${_ovt_mock_plugins})
   set(_ovt_qml_plugin_env "OVT_PLUGIN_PATH=${OVT_MOCK_PLUGIN_ROOT}/mock")
 endif()
-set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT
+# TIMEOUT: the whole suite is one binary and needs 42 to 50 s in CI (build-linux-x64 47 s, gui 49.5 s, macOS 42 s on
+# 12-26), and timed out at 60.03 s on #1659 with every case passing, so 60 s leaves no room for runner variance.
+# Splitting the suite per file is the follow-up on #1666: until then 180 s, and the limit goes back down with that
+# split.
+set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 180 ENVIRONMENT
                                                   "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
 
 # ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
@@ -274,6 +281,17 @@ target_compile_definitions(ovt_tests_app_display_density PRIVATE QT_NO_KEYWORDS)
 ovt_set_license(ovt_tests_app_display_density "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_display_density)
 ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
+# ---- Pointer input log (WI-0.054): the right-click and wheel lines a window logs (Android reads them from logcat) --
+add_executable(ovt_tests_app_pointer_log models/test_pointer_log.cpp ../src/platform/pointer_log.cpp
+                                         ../src/platform/pointer_log.h)
+target_include_directories(ovt_tests_app_pointer_log PRIVATE ../src)
+target_link_libraries(ovt_tests_app_pointer_log PRIVATE Qt6::Core Qt6::Gui Qt6::Test ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_pointer_log PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_pointer_log "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_pointer_log)
+ovt_catch_discover_tests(ovt_tests_app_pointer_log EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
                          "QT_QPA_PLATFORM=set:offscreen")
 
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------

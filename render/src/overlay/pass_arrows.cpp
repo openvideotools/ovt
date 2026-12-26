@@ -17,6 +17,7 @@
 
 #include <libplacebo/gpu.h>
 
+#include "overlay/pass_dialect.h"
 #include "ovt/render/overlay_set.h"
 #include "shaders/arrows_glsl.h"
 
@@ -32,45 +33,50 @@ constexpr uint32_t bit(OverlayLayer l) {
   return static_cast<uint32_t>(l);
 }
 
-// Push constants, samplers and outputs shared by both stages (the std430 offsets are those of ArrowPassConstants).
-constexpr const char* kPrelude = R"glsl(
-layout(binding = 0) uniform sampler2D geom;
-layout(binding = 1) uniform usampler2D attr;
-layout(binding = 2) uniform sampler2D palette;
-layout(std430, push_constant) uniform PushC {
-  vec2 viewport_half;
-  vec2 pan;
-  vec4 clip;
-  float zoom;
-  float dpr;
-  float min_px;
-  uint mode;
-  int first;
-  int tex_w;
-} pc;
-)glsl";
+// The constants block `pc` (ArrowPassConstants) of both stages; one source for both dialects (pass_dialect.h, #1530).
+constexpr std::array<ConstantField, 9> kFields = {{
+    {"viewport_half", PL_VAR_FLOAT, 2, offsetof(ArrowPassConstants, viewport_half)},
+    {"pan", PL_VAR_FLOAT, 2, offsetof(ArrowPassConstants, pan)},
+    {"clip", PL_VAR_FLOAT, 4, offsetof(ArrowPassConstants, clip)},
+    {"zoom", PL_VAR_FLOAT, 1, offsetof(ArrowPassConstants, zoom)},
+    {"dpr", PL_VAR_FLOAT, 1, offsetof(ArrowPassConstants, dpr)},
+    {"min_px", PL_VAR_FLOAT, 1, offsetof(ArrowPassConstants, min_px)},
+    {"mode", PL_VAR_UINT, 1, offsetof(ArrowPassConstants, mode)},
+    {"first", PL_VAR_SINT, 1, offsetof(ArrowPassConstants, first)},
+    {"tex_w", PL_VAR_SINT, 1, offsetof(ArrowPassConstants, tex_w)},
+}};
 
-std::string vertex_source() {
-  return std::string("#version 450\n#define OVT_VERTEX 1\n") + kPrelude + shaders::kArrows;
-}
-
-// `ids`: the id-buffer variant (WI-2.435), writing a uint into an r32u target.
-std::string fragment_source(bool ids) {
-  if (ids) {
-    return std::string("#version 450\n#define OVT_ID_OUTPUT 1\n") + kPrelude +
-           "layout(location = 0) out uint out_id;\n" + shaders::kArrows;
+// The prelude of a stage: constants, samplers, the instance fetches and, per stage, the corner or the output.
+// `ids`: the id-buffer variant (WI-2.435), writing a uint id unblended.
+std::string stage_source(const PassDialect& dialect, bool vertex, bool ids) {
+  std::string src = dialect.header(kFields);
+  src += dialect.wide_sampler(0, "geom", "ovt_geom", true);
+  src += dialect.wide_sampler(1, "attr", "ovt_attr", false);
+  src += dialect.sampler(2, "sampler2D palette");
+  if (vertex) {
+    src += "#define OVT_VERTEX 1\n";
+    // Vulkan reads the corner attribute; GL takes the vertex index (its attribute is a float, ArrowPass::run).
+    src += dialect.vulkan() ? "layout(location = 0) in uint corner;\n#define OVT_CORNER int(corner)\n"
+                            : "layout(location = 0) in float corner;\n#define OVT_CORNER (VID % 9)\n";
+  } else if (ids) {
+    src += "#define OVT_ID_OUTPUT 1\n" + dialect.id_output();
+  } else {
+    src += "layout(location = 0) out vec4 out_color;\n";
   }
-  return std::string("#version 450\n") + kPrelude + "layout(location = 0) out vec4 out_color;\n" + shaders::kArrows;
+  src += shaders::kArrows;
+  return src;
 }
 
-pl_tex make_instance_texture(pl_gpu gpu, const char* fmt_name, int w, int h, const void* data, std::string& err) {
+// `w` instances of 16 bytes per row; `factor` texels per instance (2 on GL, PassDialect::wide_sampler).
+pl_tex make_instance_texture(pl_gpu gpu, const char* fmt_name, int w, int factor, int h, const void* data,
+                             std::string& err) {
   pl_fmt fmt = pl_find_named_fmt(gpu, fmt_name);
   if (fmt == nullptr || (fmt->caps & PL_FMT_CAP_SAMPLEABLE) == 0) {
     err = std::string("arrow instance format ") + fmt_name + " is not sampleable";
     return nullptr;
   }
   struct pl_tex_params params = {};
-  params.w = w;
+  params.w = w * factor;
   params.h = h;
   params.format = fmt;
   params.sampleable = true;
@@ -82,7 +88,7 @@ pl_tex make_instance_texture(pl_gpu gpu, const char* fmt_name, int w, int h, con
   }
   struct pl_tex_transfer_params tp = {};
   tp.tex = tex;
-  tp.row_pitch = static_cast<size_t>(w) * 16;  // both formats are 16 bytes per texel
+  tp.row_pitch = static_cast<size_t>(w) * 16;  // 16 bytes per instance in every format
   tp.ptr = const_cast<void*>(data);            // NOLINT(cppcoreguidelines-pro-type-const-cast): upload only reads it
   if (!pl_tex_upload(gpu, &tp)) {
     pl_tex_destroy(gpu, &tex);
@@ -144,7 +150,7 @@ bool ArrowPass::upload(pl_gpu gpu, const ArrowInstances& inst, std::string& err)
   if (n == 0) {
     return true;
   }
-  const int w = std::min(kInstanceTexWidth, static_cast<int>(gpu->limits.max_tex_2d_dim));
+  const int w = std::min(kInstanceTexWidth, static_cast<int>(gpu->limits.max_tex_2d_dim) / (gpu->glsl.vulkan ? 1 : 2));
   const size_t rows = (n + static_cast<size_t>(w) - 1) / static_cast<size_t>(w);
   if (rows > size_t{gpu->limits.max_tex_2d_dim}) {
     err = std::to_string(n) + " arrow instances exceed the instance texture size";
@@ -156,9 +162,13 @@ bool ArrowPass::upload(pl_gpu gpu, const ArrowInstances& inst, std::string& err)
   std::vector<uint32_t> attr(texels * 4, 0U);
   std::copy(inst.geom.begin(), inst.geom.end(), geom.begin());
   std::copy(inst.attr.begin(), inst.attr.end(), attr.begin());
-  geom_ = make_instance_texture(gpu, "rgba32f", w, static_cast<int>(rows), geom.data(), err);
-  attr_ =
-      geom_ != nullptr ? make_instance_texture(gpu, "rgba32u", w, static_cast<int>(rows), attr.data(), err) : nullptr;
+  // RGBA32F / RGBA32UI; on GL the same bytes as RGBA16UI twice as wide (PassDialect::wide_sampler, #1530).
+  const bool vk = gpu->glsl.vulkan;
+  const int factor = vk ? 1 : 2;
+  geom_ = make_instance_texture(gpu, vk ? "rgba32f" : "rgba16u", w, factor, static_cast<int>(rows), geom.data(), err);
+  attr_ = geom_ != nullptr ? make_instance_texture(gpu, vk ? "rgba32u" : "rgba16u", w, factor, static_cast<int>(rows),
+                                                   attr.data(), err)
+                           : nullptr;
   if (attr_ == nullptr) {
     pl_tex_destroy(gpu, &geom_);
     return false;
@@ -205,21 +215,23 @@ bool ArrowPass::ensure_pass(pl_gpu gpu, pl_fmt target_format, bool ids, std::str
   if (pass != nullptr) {
     return true;
   }
-  if (!gpu->glsl.vulkan) {
-    err = "the arrow pass needs libplacebo's Vulkan backend";
+  PassDialect& dialect = ids ? id_dialect_ : dialect_;
+  if (!PassDialect::of(gpu, dialect, err)) {
     return false;
   }
-  if (gpu->limits.max_pushc_size < sizeof(ArrowPassConstants)) {
+  if (dialect.vulkan() && gpu->limits.max_pushc_size < sizeof(ArrowPassConstants)) {
     err = "the arrow pass needs " + std::to_string(sizeof(ArrowPassConstants)) + " bytes of push constants";
     return false;
   }
-  corner_fmt_ = find_corner_fmt(gpu);
+  // GL: a float per vertex streamed from host memory (libplacebo's GLES backend has no pl_buf, #1530), unused by the
+  // shader, which takes VID % 9.
+  corner_fmt_ = dialect.vulkan() ? find_corner_fmt(gpu) : pl_find_vertex_fmt(gpu, PL_FMT_FLOAT, 1);
   if (corner_fmt_ == nullptr) {
-    err = "no integer vertex format for the arrow corners";
+    err = dialect.vulkan() ? "no integer vertex format for the arrow corners" : "no float vertex format for the arrows";
     return false;
   }
-  const std::string vertex = vertex_source();
-  const std::string fragment = fragment_source(ids);
+  const std::string vertex = stage_source(dialect, true, ids);
+  const std::string fragment = stage_source(dialect, false, ids);
 
   std::array<struct pl_desc, 3> descs = {};
   const std::array<const char*, 3> names = {"geom", "attr", "palette"};
@@ -245,7 +257,7 @@ bool ArrowPass::ensure_pass(pl_gpu gpu, pl_fmt target_format, bool ids, std::str
   params.type = PL_PASS_RASTER;
   params.descriptors = descs.data();
   params.num_descriptors = static_cast<int>(descs.size());
-  params.push_constants_size = sizeof(ArrowPassConstants);
+  dialect.set_constants(params, kFields, sizeof(ArrowPassConstants));
   params.glsl_shader = fragment.c_str();
   params.vertex_type = PL_PRIM_TRIANGLE_LIST;
   params.vertex_attribs = &attrib;
@@ -265,6 +277,12 @@ bool ArrowPass::ensure_pass(pl_gpu gpu, pl_fmt target_format, bool ids, std::str
 
 // Step 2: the static corner buffer, corner = vertex % 9, grown (never shrunk) to the largest draw.
 bool ArrowPass::ensure_corners(pl_gpu gpu, size_t vertices, std::string& err) {
+  if (!gpu->glsl.vulkan) {
+    if (corner_data_.size() < vertices * corner_fmt_->texel_size) {
+      corner_data_.assign(vertices * corner_fmt_->texel_size, 0);
+    }
+    return true;
+  }
   if (corners_ != nullptr && corner_capacity_ >= vertices) {
     return true;
   }
@@ -304,7 +322,7 @@ bool ArrowPass::run(pl_gpu gpu, pl_tex target, pl_tex palette, ArrowPassConstant
   }
   pc.first = static_cast<int32_t>(first);
   pc.mode = mode;
-  pc.tex_w = geom_->params.w;
+  pc.tex_w = geom_->params.w / (gpu->glsl.vulkan ? 1 : 2);  // instances per row
   std::array<struct pl_desc_binding, 3> bindings = {};
   const std::array<pl_tex, 3> texs = {geom_, attr_, palette};
   for (size_t i = 0; i < bindings.size(); ++i) {
@@ -315,10 +333,14 @@ bool ArrowPass::run(pl_gpu gpu, pl_tex target, pl_tex palette, ArrowPassConstant
   struct pl_pass_run_params r = {};
   r.pass = ids ? id_pass_ : pass_;
   r.desc_bindings = bindings.data();
-  r.push_constants = &pc;
+  (ids ? id_dialect_ : dialect_).bind_constants(r, &pc);
   r.target = target;
-  r.vertex_buf = corners_;
-  r.buf_offset = 0;
+  if (corners_ != nullptr) {
+    r.vertex_buf = corners_;
+    r.buf_offset = 0;
+  } else {
+    r.vertex_data = corner_data_.data();
+  }
   r.vertex_count = static_cast<int>(vertices);
   pl_pass_run(gpu, &r);
   return true;
@@ -379,6 +401,7 @@ void ArrowPass::destroy(pl_gpu gpu) {
   drop_textures(gpu);
   pl_buf_destroy(gpu, &corners_);
   corner_capacity_ = 0;
+  corner_data_.clear();
   pl_pass_destroy(gpu, &pass_);
   pl_pass_destroy(gpu, &id_pass_);
   corner_fmt_ = nullptr;

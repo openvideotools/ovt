@@ -16,6 +16,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
@@ -71,6 +72,13 @@ class MainActivity : AppCompatActivity() {
 
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
+
+    /** Changes of the window's display, watched while started (WI-0.054, §13.4.7 external displays). */
+    private val displayWatcher by lazy {
+        DisplayWatcher(this, { currentDisplay().displayId }) {
+            reevaluateDisplay("display changed", onlyIfChanged = true)
+        }
+    }
     private var lastFontScale = 0f
     private lateinit var surfaceParams: FrameLayout.LayoutParams
 
@@ -151,6 +159,24 @@ class MainActivity : AppCompatActivity() {
     private var qtWindowHidden = false
 
     /**
+     * Issue #1652: [activityStops] when this instance created its Qt view. A MainActivity stopped since then (this one
+     * or another: any onStop can suspend Qt, process-wide) is what lets a window that never drew rebuild itself.
+     */
+    @Volatile
+    private var stopsAtViewCreation = 0
+
+    /** Issue #1652: true once this instance has asked to rebuild for a lost scene graph (at most once). */
+    @Volatile
+    private var rebuildAsked = false
+
+    /** Issue #1652: the rebuild waits for the next onResume (UI thread). */
+    private var rebuildWhenResumed = false
+
+    /** Issue #1652 test seam: the next MainActivity onStop replayed this Activity's held expose with Qt stopped. */
+    @Volatile
+    private var exposeReplayedForTest = false
+
+    /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
      */
@@ -194,12 +220,19 @@ class MainActivity : AppCompatActivity() {
             Os.setenv("OVT_NO_EXPOSE_FIX", "1", true)
         }
         super.onCreate(savedInstanceState)
+        synchronized(liveInstances) { liveInstances.add(this) }
         if (logKeys && !statesTraced) {
             statesTraced = true
             OvtQtResume.traceStates("OVT_QT")
         }
         // Issue #1464: the two lines of a recreation differ in the field that caused it.
-        Log.i(TAG, "OVT: lifecycle onCreate recreated=${savedInstanceState != null} config=${resources.configuration}")
+        // WI-0.054 AT1/AT3: the count stays 1 while a free-form window is resized (configChanges, no recreation).
+        createCount += 1
+        Log.i(
+            TAG,
+            "OVT: lifecycle onCreate count=$createCount recreated=${savedInstanceState != null} " +
+                "config=${resources.configuration}",
+        )
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
         pendingRestore = savedInstanceState?.getString(KEY_UI_STATE)
@@ -285,11 +318,15 @@ class MainActivity : AppCompatActivity() {
 
         // Re-bind to the handles of the process (WI-A.450). The launch intent is handled on a fresh start only: a
         // recreated Activity gets the same intent again, and opening it would replace (and re-index) the file that
-        // OvtSession still holds. After process death OvtSession is empty, so the intent's file is opened again.
+        // OvtSession still holds, or open it twice while the first open is still running (#1652: the rebuild after
+        // Home during the launch comes that early). A new Activity (no saved state) always opens its intent, also in
+        // a process Android kept after Back. After process death OvtSession is empty and nothing has handled an intent
+        // in the new process, so the intent's file is opened again.
         OvtSession.bind(sessionListener)
-        if (savedInstanceState == null || OvtSession.current == null) {
+        if (savedInstanceState == null || (OvtSession.current == null && !launchIntentHandled)) {
             filePicker.handleIntent(intent)
         }
+        launchIntentHandled = true
 
         Log.i(TAG, "OVT: native ${OvtNative.version()}")
     }
@@ -369,6 +406,25 @@ class MainActivity : AppCompatActivity() {
      * early attach therefore lost the root window, and the QML root never loaded, whenever Qt started slowly (#581).
      */
     private fun addQtView(host: FrameLayout) {
+        // Debuggable builds: Qt also logs the right-clicks and wheel events a window gets (ovt.pointer, WI-0.054 AT2),
+        // next to the rules set in onCreate. Before the first QtQuickView: Qt reads the rules when it starts.
+        if (logKeys) {
+            val rules = Os.getenv("QT_LOGGING_RULES").orEmpty()
+            if (!rules.contains(POINTER_LOG_RULE)) {
+                val joined = if (rules.isEmpty()) POINTER_LOG_RULE else "$rules;$POINTER_LOG_RULE"
+                Os.setenv("QT_LOGGING_RULES", joined, true)
+            }
+        }
+        stopsAtViewCreation = activityStops
+        // Issue #1652 test seam, debuggable builds only: the native side holds the window's exposes until the next
+        // onStop of any MainActivity (this one at Home, or the previous one finishing after a CLEAR_TASK launch). A
+        // test arms it for the next Qt view only: an intent extra would also arm the Activity that recreate() rebuilds.
+        if (logKeys && holdNextQtExposesForTest) {
+            holdNextQtExposesForTest = false
+            heldExposeOwner = java.lang.ref.WeakReference(this)
+            ShellBridgeNative.holdExposesForTest = true
+            gateFirstDrawForTest()
+        }
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
         // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
@@ -399,6 +455,48 @@ class MainActivity : AppCompatActivity() {
                 overlay?.bringToFront() // the WI-0.051 debug overlay stays above the Qt view
             }
         }
+    }
+
+    /**
+     * Issue #1687 test seam (QtViewWindowRaceTest), debuggable builds: when the Qt thread is held just before Qt calls
+     * this Activity's QtView.addQtWindow (the view has no window reference yet), lets it go and waits, 2 s at most,
+     * until addQtWindow has stored the window and posted its runnable. The destroy that follows then detaches the view
+     * before that runnable runs, as when an Activity is destroyed while Qt builds its window.
+     */
+    private fun releaseHeldQtWindowForTest() {
+        if (QtViewNative.windowSeamStateForTest() != QtViewNative.HELD || OvtQtResume.windowReferenceOf(qtView) != 0L) {
+            return
+        }
+        QtViewNative.releaseWindowForTest()
+        val deadline = SystemClock.uptimeMillis() + SEAM_ADD_WINDOW_WAIT_MS
+        while (OvtQtResume.windowReferenceOf(qtView) == 0L && SystemClock.uptimeMillis() < deadline) Thread.sleep(5L)
+        Thread.sleep(30L) // addQtWindow stores the parent's reference and posts its runnable right after
+        val added = OvtQtResume.windowReferenceOf(qtView) != 0L
+        Log.w(TAG, "OVT: test seam: destroying with addQtWindow's runnable pending, window added=$added")
+    }
+
+    /**
+     * Issue #1652 test seam: holds this Activity's first draw until its QML root is ready and its held Qt window is
+     * shown (exposable), DRAW_GATE_CAP_MS at most. Android stops (and destroys) the Activity a CLEAR_TASK launch
+     * replaces only once the new one's window has drawn, so the older Activity's onStop comes after this window can
+     * race, however slowly the machine loads the QML. The UI thread is never blocked: a pre-draw that returns false
+     * only puts the draw off to the next frame.
+     */
+    private fun gateFirstDrawForTest() {
+        val decor = window.decorView
+        val since = SystemClock.uptimeMillis()
+        val gate =
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val waited = SystemClock.uptimeMillis() - since
+                    val ready = isShellReady && ShellBridgeNative.heldWindowReadyForTest()
+                    if (!ready && waited < DRAW_GATE_CAP_MS && !isFinishing) return false
+                    decor.viewTreeObserver.removeOnPreDrawListener(this)
+                    Log.w(TAG, "OVT: test seam: first draw let through after $waited ms, window ready=$ready (#1652)")
+                    return true
+                }
+            }
+        decor.viewTreeObserver.addOnPreDrawListener(gate)
     }
 
     /** Called on the UI thread whenever the QML root's status changes (QtQmlStatusChangeListener). */
@@ -662,6 +760,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumedInstance = java.lang.ref.WeakReference(this)
+        if (rebuildWhenResumed) {
+            rebuildWhenResumed = false
+            rebuildForLostSceneGraph()
+        }
         if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
     }
 
@@ -689,24 +791,36 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        // §10.4.3: the live headroom (API 34+) for DisplayTarget.headroom.
-        val current = currentDisplay()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && current.isHdrSdrRatioAvailable) {
-            current.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
-            headroomDisplay = current
-            OvtNative.setHeadroom(hdrSurface.session, current.hdrSdrRatio)
-        }
+        watchHeadroom(currentDisplay())
+        // §13.4.7 external displays (WI-0.054): a change of the display the window is on (its HDR mode, or a move).
+        displayWatcher.start()
     }
 
     override fun onStop() {
+        activityStops += 1 // #1652: before super.onStop, where Qt suspends
         dropQtStartupWhenGoingAway("stopping")
         hideQtWindowWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
+        displayWatcher.stop()
+        unwatchHeadroom()
+        // Issue #1652 test seam (debuggable builds, armed by a test): the Qt thread queues the held expose now, while
+        // Qt is Inactive, and processes it only after super.onStop has stopped Qt (see shell_bridge_android.cpp). The
+        // held window may be another Activity's (the newer one of a relaunch): its render thread then fails in the
+        // moment before the #1464 restore below, so the restore waits until the expose has been processed.
+        val heldOwner = heldExposeOwner?.get()
+        var releaseAfterStop = false
+        if (heldOwner != null) {
+            heldExposeOwner = null
+            releaseAfterStop = ShellBridgeNative.armHeldExposeForTest()
+            heldOwner.exposeReplayedForTest = releaseAfterStop
+            Log.i(TAG, "OVT: test seam: held Qt expose queued, Qt thread waiting for onStop: $releaseAfterStop")
         }
-        headroomDisplay = null
         super.onStop()
+        if (releaseAfterStop) {
+            Log.i(TAG, "OVT: test seam: releasing the Qt thread after super.onStop, ${OvtQtResume.describe()}")
+            ShellBridgeNative.releaseHeldExposeForTest(OvtQtResume.isSuspended())
+            ShellBridgeNative.awaitHeldExposeProcessedForTest()
+        }
         // Issue #1464: Qt's delegate of THIS Activity sets the process-wide Qt state to Suspended in its
         // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
         // the new one resumes before the old one stops) that leaves Qt Suspended under a visible Activity for good: the
@@ -717,6 +831,22 @@ class MainActivity : AppCompatActivity() {
             Log.i(TAG, "OVT: stopped while another MainActivity is resumed, Qt back to Active")
             OvtQtResume.activityAlreadyResumed()
         }
+    }
+
+    /** §10.4.3: the live headroom (API 34+) of [display] for DisplayTarget.headroom. */
+    private fun watchHeadroom(display: Display) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && display.isHdrSdrRatioAvailable) {
+            display.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
+            headroomDisplay = display
+            OvtNative.setHeadroom(hdrSurface.session, display.hdrSdrRatio)
+        }
+    }
+
+    private fun unwatchHeadroom() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
+        }
+        headroomDisplay = null
     }
 
     /** The display the Activity is on (Context.getDisplay needs API 30; minSdk is 28). */
@@ -736,6 +866,13 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        // WI-0.054: a free-form resize, a split-screen change or a move to another display arrives here, never as a
+        // recreation; the Qt view and the HDR surface are MATCH_PARENT children of ovt_host and follow the new size.
+        Log.i(
+            TAG,
+            "OVT: window resized to ${newConfig.screenWidthDp}x${newConfig.screenHeightDp} dp " +
+                "without recreation (onCreate count=$createCount, multiWindow=$isInMultiWindowMode)",
+        )
         // #1416: locale, layout direction, font scale, mcc/mnc and colour mode no longer recreate the Activity. The
         // line names what arrived, so a crash report shows which change fired.
         Log.i(
@@ -749,15 +886,49 @@ class MainActivity : AppCompatActivity() {
             overlay?.applyFontScale() // a TextView keeps the pixel size it resolved at creation
         }
         // The shell's strings come from QML and the dialogs use system strings, so a locale change needs nothing more.
+        reevaluateDisplay("configuration")
+    }
+
+    /**
+     * §13.4.7 (WI-0.054): split-screen or free-form windowing switched on or off. Android sends the new
+     * Configuration here as well as to [onConfigurationChanged]; the window width goes to the shell from either.
+     */
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        val size = "${newConfig.screenWidthDp}x${newConfig.screenHeightDp}"
+        Log.i(TAG, "OVT: multi-window mode $isInMultiWindowMode, $size dp")
+        pushWindowWidth(newConfig)
+    }
+
+    /**
+     * Re-reads what the window's display can show (§10.4.3, §13.4.7 external displays) after a configuration change
+     * or a change of the display itself ([displayWatcher]): a move to an external monitor, or an HDR mode switched on
+     * or off. The headroom listener follows the window to its new display. [onlyIfChanged]: a display reports many
+     * changes (a variable refresh rate switches modes all the time); nothing is pushed unless what it can show changed.
+     */
+    private fun reevaluateDisplay(
+        reason: String,
+        onlyIfChanged: Boolean = false,
+    ) {
         val before = displayCaps
         if (before != null && ::hdrSurface.isInitialized) {
-            val now = DisplayCaps.query(currentDisplay())
+            val display = currentDisplay()
+            if (headroomDisplay != null && headroomDisplay?.displayId != display.displayId) {
+                Log.i(TAG, "OVT: window moved to display ${display.displayId} ($reason)")
+                unwatchHeadroom()
+                watchHeadroom(display)
+            }
+            val now = DisplayCaps.query(display)
+            if (onlyIfChanged && now.toString() == before.toString()) return
             displayCaps = now
             if (now.hdrCapable != before.hdrCapable) {
                 // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). Nor setFormat on
                 // the live view: from API 31 it can arrive as surfaceChanged, which keeps the old dataspace. Re-attach
                 // instead: the launch path (configure before attach) with its detach/attach ordering.
-                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now; $reason)")
                 window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
                 val host = findViewById<FrameLayout>(R.id.ovt_host)
                 host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
@@ -905,6 +1076,37 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * Issue #1652, on the Qt thread: Qt could not create the scene graph of [windowRef], a window that has drawn
+     * nothing. Qt 6.8.3 gives a window no EGL surface while it is suspended, and its render thread asks for its first
+     * one on its own, so a stop that suspends Qt during the launch can come first: Home on this Activity, or the
+     * previous MainActivity stopping while this one starts (a CLEAR_TASK relaunch; Qt is Suspended until the #1464
+     * restore). Qt then never tries again for that window. When this Activity owns the window and a MainActivity has
+     * stopped since it created its Qt view, it rebuilds itself with recreate() (at once when resumed, else at the next
+     * onResume), at most once: the new window is made while Qt runs, and it may rebuild again only after a later stop.
+     * Returns whether the error is taken care of; false leaves it fatal (a genuine graphics failure).
+     */
+    private fun onSceneGraphLost(windowRef: Long): Boolean {
+        if (!::qtView.isInitialized || OvtQtResume.windowReferenceOf(qtView) != windowRef) return false
+        if (activityStops == stopsAtViewCreation || rebuildAsked) return false
+        rebuildAsked = true
+        if (exposeReplayedForTest) forcedSceneGraphLosses += 1
+        runOnUiThread {
+            when {
+                isFinishing || isDestroyed -> Unit // going away: nothing to rebuild
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> rebuildForLostSceneGraph()
+                else -> rebuildWhenResumed = true
+            }
+        }
+        return true
+    }
+
+    private fun rebuildForLostSceneGraph() {
+        sceneGraphRebuilds += 1
+        Log.i(TAG, "OVT: the Qt window lost its scene graph before its first frame, recreating the Activity (#1652)")
+        recreate()
+    }
+
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
@@ -924,13 +1126,16 @@ class MainActivity : AppCompatActivity() {
             Log.i(TAG, "OVT: destroyed before Qt started, finishing=$isFinishing")
             OvtQtResume.dropStartupActionsOf(this)
         }
+        if (logKeys && qtStarted && ::qtView.isInitialized) releaseHeldQtWindowForTest()
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
         copyPrompt.cancel()
         recentFiles.removeListener(recentListener)
-        OvtSession.unbind(sessionListener)
-        if (isFinishing) OvtSession.close()
+        // Only the bound Activity's finish closes the file: in a CLEAR_TASK relaunch the old Activity is destroyed after
+        // the new one has bound (and maybe opened its own file), which must stay open (#1677).
+        val wasBound = OvtSession.unbind(sessionListener)
+        if (isFinishing && wasBound) OvtSession.close()
         hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
@@ -942,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
         if (::qtView.isInitialized) releaseQt(qtView)
+        synchronized(liveInstances) { liveInstances.remove(this) }
     }
 
     /**
@@ -973,8 +1179,52 @@ class MainActivity : AppCompatActivity() {
         /** Debuggable builds: Qt's state changes are logged once per process (#1464). */
         private var statesTraced = false
 
+        /** onCreate calls of MainActivity in this process (WI-0.054: a resize must not add one); UI thread only. */
+        internal var createCount = 0
+            private set
+
+        /** Qt logging rule of the pointer lines (app/src/platform/pointer_log.cpp). */
+        const val POINTER_LOG_RULE = "ovt.pointer.info=true"
+
         /** The MainActivity that is resumed now, if any (UI thread only; #1464). */
         private var resumedInstance: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** The MainActivity instances between onCreate and onDestroy (#1652; any thread, synchronized on itself). */
+        private val liveInstances: MutableSet<MainActivity> =
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+        /** Issue #1652: how many MainActivity onStop calls this process has had (UI thread writes, Qt thread reads). */
+        @Volatile
+        private var activityStops = 0
+
+        /** Issue #1652 test seam: the Activity whose Qt window holds its exposes for the next onStop (UI thread). */
+        private var heldExposeOwner: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** True once an Activity of this process has handled its launch intent (#1652: opened once, not per rebuild). */
+        private var launchIntentHandled = false
+
+        /** Issue #1652: how many Activities of this process rebuilt themselves for a lost scene graph (tests). */
+        @Volatile
+        @VisibleForTesting
+        var sceneGraphRebuilds = 0
+
+        /** Issue #1652: how many of [sceneGraphRebuilds] were asked by an Activity whose onStop ran the test seam. */
+        @Volatile
+        @VisibleForTesting
+        var forcedSceneGraphLosses = 0
+
+        /**
+         * Issue #1652 test seam (debuggable builds; set by instrumented tests, UI thread): the next MainActivity to
+         * create its Qt view holds that window's exposes until the next MainActivity onStop. Taken once.
+         */
+        @VisibleForTesting
+        var holdNextQtExposesForTest = false
+
+        /** ShellBridgeNative.sceneGraphLost (Qt thread): asks the Activity that owns [windowRef] to rebuild. */
+        fun sceneGraphLost(windowRef: Long): Boolean {
+            val owners = synchronized(liveInstances) { liveInstances.toList() }
+            return owners.any { it.onSceneGraphLost(windowRef) }
+        }
 
         /**
          * Test seam of StartupRecreationTest (#1464): called on the UI thread right after the QtQuickView is created, so
@@ -989,8 +1239,15 @@ class MainActivity : AppCompatActivity() {
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
 
+        /** Issue #1687 test seam: the longest onDestroy waits for Qt's addQtWindow after letting the Qt thread go. */
+        const val SEAM_ADD_WINDOW_WAIT_MS = 2_000L
+
         /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
         const val SHELL_HEADER_FRACTION = 0.25f
+
+        // Issue #1652 test seam: the longest a held window's Activity puts its first draw off (Android itself stops the
+        // replaced Activity after 10 s of waiting).
+        const val DRAW_GATE_CAP_MS = 8_000L
 
         /** Height of the shell's status bar on touch (§11.5.4 hit height), kept clear by the debug overlay. */
         const val STATUS_BAR_DP = 56

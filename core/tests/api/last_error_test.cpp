@@ -98,3 +98,28 @@ TEST_CASE("last error: every guarded entry point clears it on entry", "[fast][ap
     REQUIRE(json() == "null");
   }
 }
+
+// SPEC-ASSUMPTION(#1671): the §12.3.7 slice rule names both numbers in the last error.
+TEST_CASE("last error: a sample-table slice past the last sample is INVALID_ARG and names the counts", "[fast][api]") {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / ("ovt-last-error-slice-" + std::to_string(getpid()) + ".y4m");
+  {
+    std::ofstream out(path, std::ios::binary);
+    const std::string_view frame = "FRAME\n\x10\x10\x10\x10\x80\x80";
+    out << "YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420\n" << frame << frame;
+  }
+  ovt_File* file = nullptr;
+  REQUIRE(ovt_file_open(path.string().c_str(), &file) == OVT_OK);
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open(file, &c) == OVT_OK);
+  ovt_Buffer table{};
+  REQUIRE(ovt_container_sample_table(c, 0, 3, 0, &table) == OVT_E_INVALID_ARG);
+  REQUIRE(table.data == nullptr);
+  REQUIRE(json().find("first3ispastthetrack's2samples") != std::string::npos);  // json() strips spaces
+  REQUIRE(ovt_container_sample_table(c, 0, 2, 0, &table) == OVT_OK);  // at the end: empty table, last error cleared
+  ovt_buffer_free(&table);
+  REQUIRE(json() == "null");
+  ovt_container_close(c);
+  ovt_file_close(file);
+  std::filesystem::remove(path);
+}

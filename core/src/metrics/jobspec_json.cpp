@@ -7,6 +7,7 @@
 
 #include "container/raw_frames.h"
 #include "container/rawyuv.hpp"
+#include "metrics/pool/grouping.h"
 
 #include <nlohmann/json.hpp>
 
@@ -14,8 +15,10 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ovt::metrics {
 
@@ -64,15 +67,48 @@ bool parse_frame_range(const std::string& s, int& begin, int& end) {
   return end >= begin;
 }
 
-}  // namespace
+// One `--group-by` entry (chapter 12 §12.2.9) to its pool::kGroupBy* bit; 0 when unknown.
+uint32_t group_by_bit(std::string_view entry) noexcept {
+  if (entry == "type") {
+    return pool::kGroupByType;
+  }
+  if (entry == "tid") {
+    return pool::kGroupByTid;
+  }
+  if (entry == "scene") {
+    return pool::kGroupByScene;
+  }
+  return 0;
+}
 
+// "group_by": ["type","tid","scene"] (SPEC-ASSUMPTION(#1621) 3a: the array form only; a repeated entry is harmless).
+std::optional<R> parse_group_by(const json& value, uint32_t& bits) {
+  if (!value.is_array()) {
+    return field_error("group_by", R"(must be an array of "type", "tid", "scene")");
+  }
+  std::size_t i = 0;
+  for (const auto& e : value) {
+    const std::string where = "group_by[" + std::to_string(i++) + "]";
+    if (!e.is_string()) {
+      return field_error(where, "must be a string");
+    }
+    const uint32_t bit = group_by_bit(e.get_ref<const std::string&>());
+    if (bit == 0) {
+      return field_error(where, R"(must be "type", "tid" or "scene")");
+    }
+    bits |= bit;
+  }
+  return std::nullopt;
+}
+
+// The body of both overloads; `available_ids` empty = no VQ-JOB-0002 check.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one branch per JobSpec key, kept in one place
-R parse_job_spec(std::string_view text) {
+R parse_job_spec_impl(std::string_view text, std::span<const std::string> available_ids) {
   json doc;
   try {
     doc = json::parse(text);
   } catch (const json::exception& e) {
-    return R::error(OVT_E_INVALID_ARG, std::string("JobSpec is not valid JSON: ") + e.what());
+    return field_error("<root>", std::string("not valid JSON: ") + e.what());
   }
   if (!doc.is_object()) {
     return field_error("<root>", "must be a JSON object");
@@ -93,7 +129,9 @@ R parse_job_spec(std::string_view text) {
       } else if (value.is_array() && value.size() == 1 && value.at(0).is_string()) {
         spec.dist_path = value.at(0).get<std::string>();
       } else if (value.is_array() && value.size() > 1) {
-        return R::error(OVT_E_UNSUPPORTED, "JobSpec field distorted: more than one distorted stream (WI-3.312)");
+        // SPEC-ASSUMPTION(#1621) 3d: one job scores one distorted stream; the CLI loops (WI-3.530 step 2).
+        return R::error(OVT_E_UNSUPPORTED,
+                        "JobSpec field distorted: more than one distorted stream (one job per stream; WI-3.530)");
       } else {
         return field_error(key, "must be a path or an array of one path");
       }
@@ -182,12 +220,27 @@ R parse_job_spec(std::string_view text) {
       if (!as_int(value, spec.threads) || spec.threads < 0) {
         return field_error(key, "must be an integer >= 0");
       }
+    } else if (key == "group_by") {
+      if (std::optional<R> err = parse_group_by(value, spec.group_by); err) {
+        return std::move(*err);
+      }
     } else {
       return field_error(key, "unknown key");
     }
   }
   if (spec.dist_path.empty()) {
     return field_error("distorted", "missing");
+  }
+  if (!available_ids.empty()) {
+    for (const MetricRequest& req : spec.metrics) {
+      if (std::find(available_ids.begin(), available_ids.end(), req.id) == available_ids.end()) {
+        std::string ids;
+        for (const std::string& id : available_ids) {
+          ids += ids.empty() ? id : ", " + id;
+        }
+        return R::error(OVT_E_INVALID_ARG, "VQ-JOB-0002 unknown metric id " + req.id + "; available: " + ids);
+      }
+    }
   }
   if (max_frames > 0) {
     const int begin = spec.frame_begin.value_or(0);
@@ -209,6 +262,28 @@ R parse_job_spec(std::string_view text) {
   }
   spec.normalization_json = normalize.dump();
   return R::ok(std::move(spec));
+}
+
+}  // namespace
+
+R parse_job_spec(std::string_view text) {
+  std::vector<JobSpecDiagnostic> ignored;
+  return parse_job_spec(text, ignored);
+}
+
+R parse_job_spec(std::string_view text, std::vector<JobSpecDiagnostic>& diagnostics,
+                 std::span<const std::string> available_ids) {
+  R r = parse_job_spec_impl(text, available_ids);
+  if (!r) {
+    constexpr std::string_view kUnknownId = "VQ-JOB-0002 ";
+    const std::string& m = r.message();
+    if (m.starts_with(kUnknownId)) {
+      diagnostics.push_back(JobSpecDiagnostic{"VQ-JOB-0002", m.substr(kUnknownId.size())});
+    } else {
+      diagnostics.push_back(JobSpecDiagnostic{"VQ-JOB-0001", m});
+    }
+  }
+  return r;
 }
 
 }  // namespace ovt::metrics

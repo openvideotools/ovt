@@ -197,6 +197,8 @@ class Project : public QObject {
   void dirtyChanged();
   void filesChanged();
   void diagnosticsChanged();
+  // Every raise(): the Diagnostics panel's GUI-PROJ-* rows (WI-1.453b). `severity` is "Error" or "Warning".
+  void diagnosticRaised(const QString& code, const QString& severity, const QString& message);
   // A file entered the project (also every readable file of a loaded project); its stream session opens on it.
   void fileOpened(const QString& id);
   // A file is about to leave the project (removed, replaced, closed or a project loaded over it): its stream

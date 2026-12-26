@@ -28,6 +28,7 @@
 #endif
 #include <QByteArray>
 #include <QColor>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -622,6 +623,150 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   };
   check_png(hdr, 16, {9, 16, 0, 1});
   check_png(sdr, 8, {1, 13, 0, 1});
+}
+
+// D1 on WI-1.454e: a Frame as PNG request that its caller gave up on, or made before another file's pictures were
+// shown (Switch File, Close File, Compare > Swap A/B), never writes the path, and a file already there keeps its
+// bytes. Within one file (playback, stepping, a colour override) the request is written as before. The real renderer.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file writes nothing", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 8;
+  color.chroma_format = 1;
+  color.primaries = 1;
+  color.transfer = 1;
+  color.matrix = 1;
+  color.full_range = 0;
+  color.chroma_siting = 1;
+  const auto picture = [&color] {
+    std::shared_ptr<PictureFrame> f = ovt::app::make_picture_frame(64, 32, color);
+    REQUIRE(f != nullptr);
+    return std::shared_ptr<const PictureFrame>(std::move(f));
+  };
+  Harness harness;
+  REQUIRE(harness.init(QSize(64, 32)).empty());
+  PictureHost& host = harness.host();
+  host.set_picture(picture());
+  static_cast<void>(harness.frame());
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString existing = dir.filePath(QStringLiteral("existing.png"));
+  const QString fresh = dir.filePath(QStringLiteral("fresh.png"));
+  const QByteArray kept("the user's own file");
+  {
+    QFile f(existing);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    REQUIRE(f.write(kept) == kept.size());
+  }
+  const auto bytes_of = [](const QString& path) {
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    return f.readAll();
+  };
+  const auto no_part_files = [&dir] {
+    return QDir(dir.path()).entryList({QStringLiteral("*.part")}, QDir::Files).isEmpty();
+  };
+  const QSignalSpy spy(&host, &PictureHost::pngExported);
+  // Renders until request `id` is reported; its {ok, error}.
+  const auto rendered = [&](quint64 id) {
+    const qsizetype before = spy.size();
+    for (int i = 0; i < 4 && spy.size() == before; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    REQUIRE(spy.size() == before + 1);
+    REQUIRE(spy.at(before).at(0).toULongLong() == id);
+    return std::pair{spy.at(before).at(1).toBool(), spy.at(before).at(2).toString()};
+  };
+
+  // Withdrawn before the renderer took it (the caller's timeout, or its file closed): nothing is written or reported.
+  for (const QString& path : {existing, fresh}) {
+    const quint64 id = host.requestPngExport(path, 1);
+    REQUIRE(id != 0);
+    CHECK(host.cancelPngExport(id));
+    for (int i = 0; i < 3; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    CHECK(spy.empty());
+  }
+  CHECK(bytes_of(existing) == kept);
+  CHECK_FALSE(QFile::exists(fresh));
+
+  // Another file's picture before the next frame (the decode feed's stream changed, or the picture was cleared): the
+  // renderer refuses to write it.
+  for (const QString& path : {existing, fresh}) {
+    const quint64 id = host.requestPngExport(path, 1);
+    REQUIRE(id != 0);
+    host.beginPictureSource();
+    host.set_picture(picture());
+    const auto [ok, error] = rendered(id);
+    CHECK_FALSE(ok);
+    CHECK(error.contains(QStringLiteral("another file")));
+    CHECK_FALSE(host.cancelPngExport(id));  // reported: nothing left to withdraw
+  }
+  // Compare > Swap A/B: slot A shows the other picture, and the message says so.
+  host.set_picture_b(picture());
+  static_cast<void>(harness.frame());
+  {
+    const quint64 id = host.requestPngExport(fresh, 1);
+    REQUIRE(id != 0);
+    host.swapAB();
+    const auto [ok, error] = rendered(id);
+    CHECK_FALSE(ok);
+    CHECK(error.contains(QStringLiteral("Swap A/B")));
+  }
+  host.clearB();
+
+  // Switch File: the feed begins the new source while the previous file's picture is still shown. Until the new
+  // file's first picture arrives no export is accepted, so the old frame can't be written under the new file's name.
+  {
+    static_cast<void>(harness.frame());
+    CHECK(host.export_blocker().isEmpty());
+    const QSignalSpy changed(&host, &PictureHost::pictureChanged);
+    host.beginPictureSource();
+    CHECK(changed.size() == 1);
+    CHECK(host.has_picture());  // the old picture is still on screen
+    CHECK(host.property("exportBlocker").toString().contains(QStringLiteral("still decoding")));
+    CHECK(host.requestPngExport(fresh, 1) == 0);
+    CHECK(host.exportPlane(0, QStringLiteral("pgm"), fresh).contains(QStringLiteral("still decoding")));
+    for (int i = 0; i < 3; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    host.set_picture(picture());  // the new file's first picture
+    CHECK(host.export_blocker().isEmpty());
+  }
+  CHECK(bytes_of(existing) == kept);
+  CHECK_FALSE(QFile::exists(fresh));
+  CHECK(no_part_files());
+
+  // Playback or stepping within the file: the next picture of the same source is shown before the write, and the
+  // export is still written (as before this check; the exact clicked frame is issue #1662's).
+  {
+    const quint64 id = host.requestPngExport(fresh, 1);
+    REQUIRE(id != 0);
+    host.set_picture(picture());
+    const auto [ok, error] = rendered(id);
+    INFO(error.toStdString());
+    CHECK(ok);
+    CHECK(QFile::exists(fresh));
+    CHECK_FALSE(host.cancelPngExport(id));  // written: a cancel now says so
+  }
+  CHECK(no_part_files());
+}
+
+// ExportActions reaches PictureHost by name (PictureHost is compiled only with libovt-render): pin the names and
+// argument types it invokes.
+TEST_CASE("Frame as PNG: PictureHost has the invokables ExportActions calls by name", "[fast][gui]") {
+  const QMetaObject& meta = PictureHost::staticMetaObject;
+  CHECK(meta.indexOfMethod("requestPngExport(QString,int)") >= 0);
+  CHECK(meta.indexOfMethod("cancelPngExport(quint64)") >= 0);
+  CHECK(meta.indexOfSignal("pngExported(quint64,bool,QString)") >= 0);
+  const int cancel = meta.indexOfMethod("cancelPngExport(quint64)");
+  REQUIRE(cancel >= 0);
+  CHECK(meta.method(cancel).returnType() == QMetaType::Bool);
 }
 
 // ---- WI-1.472a: the colour override (FR-HDR-005) ----------------------------------------------------------------

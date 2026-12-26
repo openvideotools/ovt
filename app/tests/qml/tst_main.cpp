@@ -6,6 +6,7 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QEvent>
@@ -25,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariant>
+#include <QtEndian>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -139,6 +141,9 @@ class Setup : public QObject {
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
     engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
+    // The Reference graph's DPB strip (tst_ref_graph.qml, #1617): 40 frames, each with a full 16-frame DPB.
+    dpb_model_.setIndex(StreamIndexHandle::adopt(dpb_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testDpbIndex"), &dpb_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -236,6 +241,36 @@ class Setup : public QObject {
     if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
       jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
+  }
+
+  // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
+  // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
+  QString writeMp4(const QString& name, bool text) {
+    QFile out(config_dir_.filePath(name));
+    if (!out.open(QIODevice::WriteOnly)) {
+      return {};
+    }
+    if (text) {
+      out.write("this is not a media file\n");
+      return out.fileName();
+    }
+    QFile in(QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4"));
+    if (!in.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    QByteArray bytes = in.readAll();
+    qsizetype cut = -1;
+    for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
+      const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.mid(pos, 4).constData()));
+      if (bytes.mid(pos + 4, 4) == "mdat") {
+        cut = pos + 8 + (size - 8) / 2;
+      }
+      pos += size;
+    }
+    bytes.truncate(cut);
+    bytes.append(QByteArray(4, '\0'));
+    out.write(bytes);
+    return out.fileName();
   }
 
   // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
@@ -431,6 +466,25 @@ class Setup : public QObject {
     return nullptr;
   }
 
+  static std::vector<std::uint8_t> dpb_index() {
+    using namespace ovt::fb;
+    constexpr int kFrames = 40;
+    constexpr int kDpb = 16;
+    const std::vector<std::uint8_t> bytes =
+        ovt::app::testing::build_index(ovt::app::testing::gop60(kFrames, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    for (int i = 0; i < kFrames; ++i) {
+      auto& dpb = index->frames[static_cast<std::size_t>(i)]->dpb_after;
+      for (int f = std::max(0, i - kDpb + 1); f <= i; ++f) {
+        dpb.push_back(f);
+      }
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
   static std::vector<std::uint8_t> syntax_index() {
     using namespace ovt::fb;
     const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
@@ -470,6 +524,7 @@ class Setup : public QObject {
   std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
+  ovt::app::StreamIndexModel dpb_model_;
   std::unique_ptr<ovt::app::StreamIndexModel> large_index_;  // tst_TimelineModel.qml
 };
 

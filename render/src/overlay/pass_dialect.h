@@ -46,6 +46,23 @@ class PassDialect {
   // `uniform <decl>;` with layout(binding = `binding`) on Vulkan.
   [[nodiscard]] std::string sampler(int binding, const char* decl) const;
 
+  // 32-bit instance data (WI-A.408b). GLES 3.0 samples no 32-bit float or integer texture through libplacebo (its
+  // GL format table has no RGBA32UI, and RGBA32F only where float textures are filterable), so on GL a texel of 4 x 32
+  // bits is two RGBA16UI texels side by side, holding the same bytes: the host data is uploaded unchanged into a
+  // texture twice as wide. `wide_sampler` declares the sampler and `<fn>(ivec2 t)` returning the texel t (of the
+  // RGBA32F / RGBA32UI layout) as a vec4 (`as_float`) or uvec4, bit for bit.
+  [[nodiscard]] std::string wide_sampler(int binding, const char* name, const char* fn, bool as_float) const;
+  // 32-bit ids (WI-2.435). The block-id texture, which is only sampled, is R32UI on Vulkan and RG16UI on GL holding
+  // the same little-endian bytes (low half in R): GLES has no sampleable R32UI in libplacebo. `id_fetch` declares
+  // `uint <fn>(ivec2 t)` reading it.
+  [[nodiscard]] std::string id_fetch(const char* fn, const char* sampler) const;
+  // The fragment output of an id run and OVT_WRITE_ID(v), which stores the uint v. The id buffer is R32UI on Vulkan
+  // and RGBA8 on GL holding the id's 4 little-endian bytes as (k + 0.25) / 255, which stores k whether the driver
+  // rounds or truncates (GL_DITHER is off, offscreen.cpp): GLES guarantees the readback
+  // of RGBA / UNSIGNED_BYTE only, and libplacebo marks other renderable formats host-readable only where the driver
+  // reads R8 back losslessly (review of WI-A.408b).
+  [[nodiscard]] std::string id_output() const;
+
   // The pass's constants: a push-constant block of `size` bytes on Vulkan, pl_var variables on GL. Call before
   // pl_pass_create; `params` keeps pointers into this object, which must outlive the call.
   void set_constants(struct pl_pass_params& params, std::span<const ConstantField> fields, std::size_t size);
