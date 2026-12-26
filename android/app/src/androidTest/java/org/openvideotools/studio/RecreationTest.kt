@@ -49,6 +49,10 @@ class RecreationTest {
     private val recreations =
         InstrumentationRegistry.getArguments().getString("ovt.recreations")?.toInt() ?: RECREATIONS
 
+    // Issue #1673: with -e ovt.stallHoldMs N (instrumented.sh --stall-dumps, also in CI) a stall is held N ms before
+    // the test fails, so that the stacks of every thread of the live process can be taken.
+    private val stallHoldMs = InstrumentationRegistry.getArguments().getString("ovt.stallHoldMs")?.toLong() ?: 0L
+
     @After
     fun finishTheLast() =
         onMain {
@@ -276,6 +280,10 @@ class RecreationTest {
                         } ?: "none resumed"
                     }
                 Log.e(TAG, "OVT: recreation stalled: $what, $state ${OvtQtResume.describe()}")
+                if (stallHoldMs > 0) {
+                    Log.e(TAG, "OVT: stall: holding $stallHoldMs ms for a thread dump (#1673)")
+                    Thread.sleep(stallHoldMs)
+                }
                 error("timed out waiting until $what has a ready QML root ($state)")
             }
             Thread.sleep(20L)
