@@ -134,6 +134,7 @@ TestCase {
         compare(DiagnosticsModel.warningCount, 0)
     }
 
+    // SPEC-ASSUMPTION(#1660): the one Error row is GUI-PROJ-0003 with the core's code and message inside it.
     function test_refusedFileShowsOneErrorAndTheBadge() {
         const window = openThroughShell(testSetup.writeMp4("text.mp4", true))
         tryCompare(DiagnosticsModel, "errorCount", 1, 15000)

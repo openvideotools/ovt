@@ -812,18 +812,20 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
 
 void StreamSessions::bindDiagnostics(QObject* diagnostics) {
   diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+  disconnect(diagnostics_connection_);  // a second call must not double the GUI-PROJ rows
   if (diagnostics_ != nullptr && project_ != nullptr) {
-    connect(project_, &Project::diagnosticRaised, this,
-            [this](const QString& code, const QString& severity, const QString& message) {
-              if (diagnostics_ != nullptr) {
-                diagnostics_->addGui(severity == QLatin1String("Warning") ? 1 : 2, code, message);
-              }
-            });
+    diagnostics_connection_ =
+        connect(project_, &Project::diagnosticRaised, this,
+                [this](const QString& code, const QString& severity, const QString& message) {
+                  if (diagnostics_ != nullptr) {
+                    diagnostics_->addGui(severity == QLatin1String("Warning") ? 1 : 2, code, message);
+                  }
+                });
   }
 }
 
 void StreamSessions::publish_container(const StreamSession* session) {
-  if (diagnostics_ != nullptr && session != nullptr && !session->containerDiagnostics().empty()) {
+  if (diagnostics_ != nullptr && session != nullptr) {  // an empty list clears the source too
     diagnostics_->setSource(session->owner() + QStringLiteral("/container"), session->containerDiagnostics());
   }
 }
@@ -894,6 +896,7 @@ void StreamSessions::on_failed(const QString& id, int code) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   if (file != nullptr && session != nullptr && code != OVT_E_CANCELLED) {
     // §11.7: the file chip shows the error with the core diagnostic; the project stays open.
+    // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's "CODE: message"; no second row of its own.
     project_->setFileError(id, QStringLiteral("GUI-PROJ-0003"),
                            QStringLiteral("cannot open %1: %2").arg(file->path, session->errorMessage()));
   }

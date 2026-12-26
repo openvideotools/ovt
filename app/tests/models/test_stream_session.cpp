@@ -584,6 +584,7 @@ TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core
   fx.sessions->bindDiagnostics(&diagnostics);
   fx.core->container_diags = {container_entry("CNT-0105", "moov")};
   fx.core->stream_open_status = OVT_E_UNSUPPORTED;
+  // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
   CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
   CHECK(rows_with_code(diagnostics, QStringLiteral("CNT-0105")) == 1);
   REQUIRE(rows_with_code(diagnostics, QStringLiteral("GUI-PROJ-0003")) == 1);
@@ -593,6 +594,25 @@ TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core
       CHECK(diagnostics.entry(row).message.contains(QStringLiteral("CNT-0003: no unit map")));
     }
   }
+}
+
+TEST_CASE("StreamSession: WI-1.453b a clean reopen clears the old container rows, and a second bind adds none",
+          "[fast][gui][open][diagnostics]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->bindDiagnostics(&diagnostics);
+  fx.sessions->bindDiagnostics(&diagnostics);  // a second call (QML reload, a second shell) connects nothing new
+  fx.core->container_diags = {container_entry("CNT-0201", "moov/trak[1]/stsz")};
+  const QString path = fx.file("a.265");
+  REQUIRE(fx.open_ready(path) != nullptr);
+  CHECK(rows_with_code(diagnostics, QStringLiteral("CNT-0201")) == 1);
+  fx.project.closeAll();
+  fx.core->container_diags.clear();  // the same file, now with a clean container
+  REQUIRE(fx.open_ready(path) != nullptr);
+  CHECK(diagnostics.rowCount() == 0);
+  fx.project.closeAll();
+  fx.project.openFile(fx.dir.filePath(QStringLiteral("gone.mp4")));
+  CHECK(rows_with_code(diagnostics, QStringLiteral("GUI-PROJ-0003")) == 1);  // one row, not two
 }
 
 TEST_CASE("StreamSession: WI-1.453b AT6 a project file that is missing raises GUI-PROJ-0003 in the panel",

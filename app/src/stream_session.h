@@ -355,6 +355,7 @@ class StreamSessions : public QObject {
 
   std::shared_ptr<StreamCoreApi> api_;
   QPointer<DiagnosticsModel> diagnostics_;
+  QMetaObject::Connection diagnostics_connection_;  // Project::diagnosticRaised -> the model
   QPointer<Project> project_;
   QPointer<JobsModel> jobs_;
   QPointer<AnalysisHost> host_;
