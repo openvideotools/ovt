@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -35,19 +34,26 @@ constexpr std::string_view kDiagNoParameterSets = "SYN-GEN-0102";      // Warnin
 constexpr std::string_view kDiagNotInOperatingPoint = "SYN-AV1-0002";  // Info, §7.3.6 row 1 / §7.4.3
 
 // timing_info() as the elementary-stream time base of chapter 6 §6.2.6: pts = display_index *
-// (num_ticks_per_picture_minus_1 + 1) with equal_picture_interval, else 1/1.
-std::optional<StreamTiming> stream_timing(const SequenceHeader& seq) {
+// (num_ticks_per_picture_minus_1 + 1) with equal_picture_interval, else 1/1. With equal_picture_interval, values
+// that fail the plausibility check give no timing (the 1/1 fallback with SYN-GEN-0104) and are recorded in
+// `implausible` for Warning SYN-GEN-0106.
+// SPEC-ASSUMPTION(#1539): §6.2.6 names no plausibility range until the ruling is folded in.
+std::optional<StreamTiming> stream_timing(const SequenceHeader& seq, std::optional<ImplausibleTiming>& implausible) {
   if (!seq.timing_info_present_flag) {
     return std::nullopt;
   }
   const TimingInfo& t = seq.timing_info;
-  constexpr auto kMax = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
-  if (!t.equal_picture_interval || t.num_units_in_display_tick == 0 || t.time_scale == 0 ||
-      t.num_units_in_display_tick > kMax || t.time_scale > kMax) {
+  if (!t.equal_picture_interval) {
     return StreamTiming{};
   }
-  return StreamTiming{static_cast<int32_t>(t.num_units_in_display_tick), static_cast<int32_t>(t.time_scale),
-                      int64_t{t.num_ticks_per_picture_minus_1} + 1};
+  const int64_t ticks = int64_t{t.num_ticks_per_picture_minus_1} + 1;
+  if (!plausible_timing(t.num_units_in_display_tick, t.time_scale, ticks)) {
+    if (!implausible) {
+      implausible = ImplausibleTiming{t.num_units_in_display_tick, t.time_scale};
+    }
+    return std::nullopt;
+  }
+  return StreamTiming{static_cast<int32_t>(t.num_units_in_display_tick), static_cast<int32_t>(t.time_scale), ticks};
 }
 
 // AV1 §7.18 / §7.3.6 row 1: OperatingPointIdc of the selected operating point; one beyond the list selects 0.
@@ -113,7 +119,7 @@ class Av1Dispatch final : public CodecDispatch {
         slots_.set_sequence(seq_->enable_order_hint, seq_->OrderHintBits);
         operating_point_idc_ = selected_idc(*seq_, operating_point_);
         if (!core.timing) {
-          core.timing = stream_timing(*seq_);
+          core.timing = stream_timing(*seq_, core.implausible_timing);
         }
         return true;
       case ObuType::TemporalDelimiter:

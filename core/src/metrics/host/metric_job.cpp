@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -31,11 +32,13 @@
 #include "metrics/host/sequence_combine.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "metrics/pool/pooling.h"
 #include "metrics/pool/scene_cut.h"
 #include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
@@ -257,7 +260,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
       for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
-        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+        t->pts_seconds[i] = static_cast<double>(i) / ovt::model::kAssumedFrameRate.fps();
       }
     }
   }
@@ -370,7 +373,9 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
   resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
   const std::string normalization = resolved.dump();
   results_.clear();
-  sequences_.clear();
+  groups_.clear();
+  const std::vector<pool::FrameTag> tags =
+      spec_.group_by != 0 && dist_ ? dist_->frame_tags() : std::vector<pool::FrameTag>{};
   for (ScoredMetric& m : scored) {
     ovt::fb::MetricsResultT r;
     r.descriptor.reset(m.plugin->descriptor()->UnPack());
@@ -396,12 +401,13 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
       r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
     }
     pool::pool_result(r);  // §9.8.1 fixed statistics
-    // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
-    if (m.sequence) {
-      r.sequence = std::make_unique<ovt::fb::FrameScoreT>(*m.sequence);
+    if (spec_.group_by != 0) {
+      auto rows = pool::pooling_groups(r, static_cast<uint32_t>(results_.size()), tags, r.scenes, spec_.group_by);
+      std::move(rows.begin(), rows.end(), std::back_inserter(groups_));
     }
+    // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
+    r.sequence = std::move(m.sequence);
     results_.push_back(std::move(r));
-    sequences_.push_back(std::move(m.sequence));
   }
 }
 
@@ -582,8 +588,8 @@ const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexc
   return maps_;
 }
 
-const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
-  return sequences_;
+const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& MetricJob::groups() const noexcept {
+  return groups_;
 }
 
 const std::vector<ovt::fb::MetricsResultT>& MetricJob::results() const noexcept {

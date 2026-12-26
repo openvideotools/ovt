@@ -5,17 +5,19 @@
 
 #include "metrics/host/coded_frame_source.h"
 
+#include "metrics/pool/grouping.h"
+
 #include <flatbuffers/flatbuffers.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "ovt/container.h"
+#include "ovt/cxx/model/frame_rate.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/status.h"
@@ -95,11 +97,13 @@ class CodedFrameSource final : public FrameSource {
     // core/src/status.cpp).
     delete[] index.data;  // NOLINT(cppcoreguidelines-owning-memory)
     const ovt_Buffer kept = ovt_stream_index(s);
-    flatbuffers::Verifier verifier(kept.data, kept.size);
+    flatbuffers::Verifier verifier(kept.data, kept.size, ovt::model::verifier_options(kept.size));
     if (kept.data == nullptr || !verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
       return Result<void>::error(OVT_E_INTERNAL, "the StreamIndex of '" + path + "' does not verify");
     }
-    read_slots(*flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data));
+    const auto* index_root = flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data);
+    read_slots(*index_root);
+    tags_ = pool::frame_tags(*index_root);
     ovt_Decoder* d = nullptr;
     if (const ovt_status st = ovt_decoder_open(s, 0, &d); st != OVT_OK) {  // prefer_hw = 0 (§9.2.3)
       return failed<void>(st, "no software decoder for", path);
@@ -118,6 +122,8 @@ class CodedFrameSource final : public FrameSource {
     }
     return Result<StreamTiming>::ok(std::move(t));
   }
+
+  [[nodiscard]] std::vector<pool::FrameTag> frame_tags() const override { return tags_; }
 
   [[nodiscard]] std::vector<uint32_t> rap_display_indices() const override {
     std::vector<uint32_t> raps;
@@ -171,17 +177,10 @@ class CodedFrameSource final : public FrameSource {
   }
 
  private:
-  // The index times a stream without usable stream timing in the 1/1 frame-count base of §6.2.6 and says so with
-  // SYN-GEN-0104. That base is a frame count, not a rate (#1537).
-  static bool frame_count_base(const ovt::fb::StreamIndex& idx) {
-    const auto* diags = idx.diagnostics();
-    return diags != nullptr && std::ranges::any_of(*diags, [](const ovt::fb::Diagnostic* d) {
-             return d->code() != nullptr && std::string_view(d->code()->c_str(), d->code()->size()) == "SYN-GEN-0104";
-           });
-  }
-
   void read_slots(const ovt::fb::StreamIndex& idx) {
-    const bool counted = frame_count_base(idx);
+    // The index times a stream without usable stream timing in the 1/1 frame-count base of §6.2.6 (SYN-GEN-0104).
+    // That base is a frame count, not a rate (#1537); the shared rule of #1539 says which frames it covers.
+    const bool counted = ovt::model::has_frame_count_base(idx);
     const auto* frames = idx.frames();
     const auto* order = idx.display_order();
     const size_t n = order != nullptr ? order->size() : 0;
@@ -193,11 +192,11 @@ class CodedFrameSource final : public FrameSource {
       // A frame with no timebase, or one in the index's frame-count base (an elementary stream without stream timing,
       // #1537), is timed at 25 fps, the raw reader's default, and the rate is marked assumed (#1394 point 5d: the job
       // then pairs by index).
-      s.pts_seconds = static_cast<double>(k) / 25.0;
+      s.pts_seconds = static_cast<double>(k) / ovt::model::kAssumedFrameRate.fps();
       if (frames != nullptr && decode >= 0 && static_cast<flatbuffers::uoffset_t>(decode) < frames->size()) {
         const ovt::fb::FrameInfo* fi = frames->Get(static_cast<flatbuffers::uoffset_t>(decode));
         s.is_rap = fi->is_rap();
-        const bool counted_frame = counted && fi->timebase_num() == 1 && fi->timebase_den() == 1;
+        const bool counted_frame = ovt::model::is_frame_count_base(counted, fi->timebase_num(), fi->timebase_den());
         if (fi->timebase_num() > 0 && fi->timebase_den() > 0 && !counted_frame) {
           s.pts_seconds = static_cast<double>(fi->pts()) * fi->timebase_num() / fi->timebase_den();
         } else {
@@ -252,7 +251,8 @@ class CodedFrameSource final : public FrameSource {
   FrameSourceInfo info_;
   std::shared_ptr<ovt_Picture> last_;
   uint64_t last_index_ = 0;
-  uint64_t next_index_ = 0;  // the display index the decoder outputs next
+  std::vector<pool::FrameTag> tags_;  // §9.8.3 grouping input (WI-3.312)
+  uint64_t next_index_ = 0;           // the display index the decoder outputs next
 };
 
 }  // namespace

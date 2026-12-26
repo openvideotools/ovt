@@ -155,7 +155,7 @@ TEST_CASE("render_test_pick_hlg_reference_white", "[fast][render][pick]") {
 
 // ---- pick() on the GPU ------------------------------------------------------------------------------------------
 
-TEST_CASE("render_test_pick_mv_index_at_arrow_tip (AT1)", "[fast][vulkan][render][pick]") {
+TEST_CASE("render_test_pick_mv_index_at_arrow_tip (AT1)", "[fast][vulkan][gles][render][pick]") {
   // §10.9.2 synthetic MV fixture (rotation field); near the centre the arrows are shorter than a cell, so at zoom 8 a
   // tip is covered by its own arrow only.
   constexpr uint32_t kW = 3840;
@@ -189,10 +189,23 @@ TEST_CASE("render_test_pick_mv_index_at_arrow_tip (AT1)", "[fast][vulkan][render
     // Tip snapped to the pixel centre as in arrows.glsl; 2 px back along the shaft is inside the head triangle.
     const double tx = std::floor(ox + (vx * zoom)) + 0.5 - (2.0 * vx * zoom / len);
     const double ty = std::floor(oy + (vy * zoom)) + 0.5 - (2.0 * vy * zoom / len);
-    const Pick p = surface->pick(static_cast<int>(std::floor(tx)), static_cast<int>(std::floor(ty)));
+    const int px = static_cast<int>(std::floor(tx));
+    const int py = static_cast<int>(std::floor(ty));
+    const Pick p = surface->pick(px, py);
     INFO("cell " << x4 << "," << y4 << " tip pixel " << tx << "," << ty);
     CHECK(p.hit);
-    CHECK(p.mv_index == synthetic_mv_index(kW, x4, y4));
+    const int32_t index = synthetic_mv_index(kW, x4, y4);
+    CHECK(p.mv_index == index);
+    // The raw id, byte for byte (review of WI-A.408b: GL stores it as four unorm8 bytes). These indices are about
+    // 0x3F6xx, so with the arrow bit all four bytes are neither 0 nor 0xFF and three differ from 0x80.
+    const auto id = static_cast<uint32_t>(index) | 0x80000000U;
+    for (int b = 0; b < 3; ++b) {
+      const uint32_t byte = (id >> (8 * b)) & 0xFFU;
+      REQUIRE(byte != 0U);
+      REQUIRE(byte != 0x80U);
+      REQUIRE(byte != 0xFFU);
+    }
+    CHECK(ovt::render::detail::id_buffer_at(*surface, px, py) == id);
     ++checked;
   }
   CHECK(checked == 4);
@@ -231,7 +244,7 @@ TEST_CASE("render_test_pick_pq_1000_nits (AT2)", "[fast][vulkan][render][pick]")
   CHECK(p.mv_index == -1);
 }
 
-TEST_CASE("render_test_pick_block_id_and_codes", "[fast][vulkan][render][pick]") {
+TEST_CASE("render_test_pick_block_id_and_codes", "[fast][vulkan][gles][render][pick]") {
   // make_synthetic: block 0 for cx < cells_w / 2, block 1 elsewhere; the CPU lookup works with every layer hidden.
   auto surface = surface_or_skip(128, 128);
   const ovt::render::test::SyntheticOptions opts;
@@ -278,7 +291,7 @@ TEST_CASE("render_test_pick_block_id_and_codes", "[fast][vulkan][render][pick]")
   CHECK(far.code[0] == ((ifar[0] + ifar[1]) & 0xFF));
 }
 
-TEST_CASE("render_test_pick_readback_lifecycle", "[fast][vulkan][render][pick]") {
+TEST_CASE("render_test_pick_readback_lifecycle", "[fast][vulkan][gles][render][pick]") {
   constexpr uint32_t kW = 256;
   constexpr uint32_t kH = 256;
   auto surface = surface_or_skip(256, 256);
@@ -314,6 +327,29 @@ TEST_CASE("render_test_pick_readback_lifecycle", "[fast][vulkan][render][pick]")
   surface->set_overlays(nullptr);
   surface->render(view);
   CHECK(surface->pick(34, 34).mv_index == -1);
+}
+
+TEST_CASE("render_test_pick_outside_the_picture_after_a_pan", "[fast][vulkan][gles][render][pick]") {
+  // Review of WI-A.408b: the id buffer is cleared as a whole every frame, so an arrow's id does not survive where the
+  // picture no longer is after a pan.
+  constexpr uint32_t kW = 256;
+  constexpr uint32_t kH = 256;
+  auto surface = surface_or_skip(256, 256);
+  const OwnedPicture pic = grey(kW, kH);
+  surface->set_frame(pic.pic);
+  OverlayConfig cfg;
+  cfg.layers = bit(OverlayLayer::MvL0);
+  set_overlays(*surface, ovt::render::test::make_synthetic_mv(kW, kH), cfg);
+  render_and_wait(*surface, view_at(1.0, kW / 2.0, kH / 2.0));
+  REQUIRE(surface->pick(34, 34).mv_index >= 0);  // on the shaft of cell (8, 8)'s arrow, as in the lifecycle case
+  REQUIRE(ovt::render::detail::id_buffer_at(*surface, 34, 34) != 0);
+  // Pan by 200 samples up and left: device (34, 34) is now image (-166, -166), outside the picture, where pick() does
+  // not look; the buffer itself must hold no id there.
+  render_and_wait(*surface, view_at(1.0, (kW / 2.0) - 200.0, (kH / 2.0) - 200.0));
+  const Pick outside = surface->pick(34, 34);
+  CHECK_FALSE(outside.hit);
+  CHECK(outside.mv_index == -1);
+  CHECK(ovt::render::detail::id_buffer_at(*surface, 34, 34) == 0);
 }
 
 TEST_CASE("render_test_pick_region_fallback", "[fast][vulkan][render][pick]") {

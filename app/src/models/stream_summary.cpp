@@ -15,6 +15,8 @@
 #include <span>
 #include <string_view>
 
+#include "ovt/cxx/model/frame_rate.hpp"
+
 namespace ovt::app {
 
 namespace {
@@ -205,17 +207,6 @@ QString yes_no(bool v) {
 
 namespace {
 
-constexpr std::string_view kNoTimingCode = "SYN-GEN-0104";
-
-bool has_diagnostic(const fb::StreamIndex& idx, std::string_view code) {
-  if (idx.diagnostics() == nullptr) {
-    return false;
-  }
-  return std::ranges::any_of(*idx.diagnostics(), [code](const fb::Diagnostic* d) {
-    return d->code() != nullptr && d->code()->string_view() == code;
-  });
-}
-
 // What the frame loop gathers beyond the totals of StreamSummary.
 struct Scan {
   std::vector<Timed> shown;
@@ -286,7 +277,8 @@ double resolve_tick(StreamSummary& s, const fb::StreamIndex& idx) {
   double tick = tick_seconds(idx);
   s.rate_assumed = s.timing_assumed;
   if (s.timing_assumed && tick == 1.0) {  // the frame counter stands in for time: one tick per frame
-    const double fps = s.container_fps ? *s.container_fps : (s.vui_fps ? *s.vui_fps : kAssumedFrameRate);
+    const double fps =
+        s.container_fps ? *s.container_fps : (s.vui_fps ? *s.vui_fps : ovt::model::kAssumedFrameRate.fps());
     tick = 1.0 / fps;
     s.rate_assumed = !s.container_fps && !s.vui_fps;
   }
@@ -322,7 +314,7 @@ StreamSummary summarize_stream(const fb::StreamIndex& index, const fb::TrackInfo
     return s;
   }
   s.has_index = true;
-  s.timing_assumed = has_diagnostic(index, kNoTimingCode);
+  s.timing_assumed = ovt::model::has_frame_count_base(index);
   const double tick = resolve_tick(s, index);
   Scan sc;
   s.min_frame_bytes = std::numeric_limits<std::uint64_t>::max();
@@ -379,7 +371,7 @@ QString rate_text(const StreamSummary& s) {
   if (s.vui_fps) {
     return QStringLiteral("%1 (stream timing only)").arg(fps_text(*s.vui_fps));
   }
-  return s.rate_assumed ? QStringLiteral("%1 (assumed)").arg(fps_text(kAssumedFrameRate)) : QString();
+  return s.rate_assumed ? QStringLiteral("%1 (assumed)").arg(fps_text(ovt::model::kAssumedFrameRate.fps())) : QString();
 }
 
 QString type_counts_text(const StreamSummary& s) {

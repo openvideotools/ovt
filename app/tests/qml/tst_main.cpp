@@ -6,6 +6,7 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QEvent>
@@ -25,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariant>
+#include <QtEndian>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -139,6 +141,9 @@ class Setup : public QObject {
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
     engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
+    // The Reference graph's DPB strip (tst_ref_graph.qml, #1617): 40 frames, each with a full 16-frame DPB.
+    dpb_model_.setIndex(StreamIndexHandle::adopt(dpb_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testDpbIndex"), &dpb_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -238,16 +243,66 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
+  // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
+  QString writeMp4(const QString& name, bool text) {
+    QFile out(config_dir_.filePath(name));
+    if (!out.open(QIODevice::WriteOnly)) {
+      return {};
+    }
+    if (text) {
+      out.write("this is not a media file\n");
+      return out.fileName();
+    }
+    QFile in(QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4"));
+    if (!in.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    QByteArray bytes = in.readAll();
+    qsizetype cut = -1;
+    for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
+      const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.mid(pos, 4).constData()));
+      if (bytes.mid(pos + 4, 4) == "mdat") {
+        cut = pos + 8 + (size - 8) / 2;
+      }
+      pos += size;
+    }
+    bytes.truncate(cut);
+    bytes.append(QByteArray(4, '\0'));
+    out.write(bytes);
+    return out.fileName();
+  }
+
   // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
   // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
   // directory. The test engine never holds the shell's objects: Qt 6.8's garbage collector then crashes once the
   // shell's engine is gone (marking compilation units of the deleted engine), so the shell is driven from here.
-  bool launchShell() {
+  // `initial_file` is the command line's file (Main.initialFile), e.g. a project (WI-1.454d).
+  bool launchShell(const QString& initial_file = QString()) {
     shell_engine_ = std::make_unique<QQmlApplicationEngine>();
     shell_engine_->addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);
-    shell_engine_->setInitialProperties({{QStringLiteral("title"), QStringLiteral("OVT Studio")}});
+    if (auto* project = singleton<ovt::app::Project>(shell_engine_.get(), "Project")) {
+      project->setAutosaveIntervalMs(kNoAutosaveMs);
+    }
+    shell_engine_->setInitialProperties(
+        {{QStringLiteral("title"), QStringLiteral("OVT Studio")}, {QStringLiteral("initialFile"), initial_file}});
     shell_engine_->load(QUrl(QStringLiteral("qrc:/qt/qml/OvtStudio/Main.qml")));
     return !shell_engine_->rootObjects().isEmpty();
+  }
+  // The relaunched shell's Bookmarks.bookmarkCount, or -1 without a shell.
+  int shellBookmarkCount() const {
+    auto* bookmarks = shell_engine_ != nullptr ? singleton<QObject>(shell_engine_.get(), "Bookmarks") : nullptr;
+    return bookmarks == nullptr ? -1 : bookmarks->property("bookmarkCount").toInt();
+  }
+  // Whether the relaunched shell shows its recovery prompt, and the prompt's choice (Recover or Discard).
+  bool shellRecoveryShown() const {
+    const QObject* prompt = shellRecoveryPrompt();
+    return prompt != nullptr && prompt->property("opened").toBool();
+  }
+  void shellChooseRecovery(bool recover) const {
+    if (QObject* prompt = shellRecoveryPrompt()) {
+      QMetaObject::invokeMethod(prompt, "choose", Q_ARG(QVariant, QVariant(recover)));
+    }
   }
   // The item texts of the relaunched shell's File ▸ Open Recent, as the submenu shows them when it opens.
   QStringList shellRecentTitles() const {
@@ -367,6 +422,21 @@ class Setup : public QObject {
   }
 
  private:
+  // Autosave stays off in a relaunched shell (its timer would write the autosave the next shell then offers); the
+  // tests that need one call autosaveNow(). The test engine's own Project keeps the 60 s default, which the QML
+  // runner's 60 s ctest timeout never reaches.
+  static constexpr int kNoAutosaveMs = 24 * 60 * 60 * 1000;
+
+  template <typename T>
+  static T* singleton(QQmlEngine* engine, const char* name) {
+    return engine->singletonInstance<T*>(qmlTypeId("OvtStudio", 1, 0, name));
+  }
+  [[nodiscard]] QObject* shellRecoveryPrompt() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    return shell_engine_->rootObjects().constFirst()->property("recoveryItem").value<QObject*>();
+  }
   [[nodiscard]] QObject* shellActions() const {
     if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
       return nullptr;
@@ -394,6 +464,25 @@ class Setup : public QObject {
       }
     }
     return nullptr;
+  }
+
+  static std::vector<std::uint8_t> dpb_index() {
+    using namespace ovt::fb;
+    constexpr int kFrames = 40;
+    constexpr int kDpb = 16;
+    const std::vector<std::uint8_t> bytes =
+        ovt::app::testing::build_index(ovt::app::testing::gop60(kFrames, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    for (int i = 0; i < kFrames; ++i) {
+      auto& dpb = index->frames[static_cast<std::size_t>(i)]->dpb_after;
+      for (int f = std::max(0, i - kDpb + 1); f <= i; ++f) {
+        dpb.push_back(f);
+      }
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
   }
 
   static std::vector<std::uint8_t> syntax_index() {
@@ -435,6 +524,7 @@ class Setup : public QObject {
   std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
+  ovt::app::StreamIndexModel dpb_model_;
   std::unique_ptr<ovt::app::StreamIndexModel> large_index_;  // tst_TimelineModel.qml
 };
 

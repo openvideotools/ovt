@@ -17,7 +17,9 @@
 #include <vector>
 
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "ovt/color.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/cxx/result.hpp"
 
 namespace ovt::metrics {
@@ -29,8 +31,8 @@ struct FrameSourceInfo {
   InputKind kind = InputKind::Coded;
   uint32_t width = 0;
   uint32_t height = 0;
-  uint32_t fps_num = 25;
-  uint32_t fps_den = 1;
+  uint32_t fps_num = static_cast<uint32_t>(ovt::model::kAssumedFrameRate.num);
+  uint32_t fps_den = static_cast<uint32_t>(ovt::model::kAssumedFrameRate.den);
   bool rate_assumed = false;  // the input states no frame rate; fps_num/fps_den are the 25/1 default
   uint64_t frame_count = 0;   // pictures in display order; 0 = unknown (a coded source before it is indexed)
   uint8_t chroma_format = 1;
@@ -70,6 +72,11 @@ class FrameSource {
   // Display indices of the random access points, ascending (§9.3.1 step 7 realign_per_gop reads them from
   // StreamIndex.frames[].is_rap). Empty for a source without an index (raw and Y4M), so no GOP is re-aligned.
   [[nodiscard]] virtual std::vector<uint32_t> rap_display_indices() const { return {}; }
+
+  // The frame type and temporal id of every shown picture, sorted by display index (pool::frame_tags of the
+  // StreamIndex), for the §9.8.3 `--group-by type,tid` rows (WI-3.312). Empty for a source without an index
+  // (raw and Y4M), so no type or tid row is produced.
+  [[nodiscard]] virtual std::vector<pool::FrameTag> frame_tags() const { return {}; }
 };
 
 // The raw YUV / Y4M source. `raw_format` is the optional `WxH:pix_fmt[:fps]` string (JobSpec ref_raw_format /

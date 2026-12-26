@@ -104,6 +104,8 @@ OVT_1.0 {
     ovt_last_error;
     ovt_last_error_json;
     ovt_log_write;
+    ovt_metrics_export_csv;
+    ovt_metrics_export_fb;
     ovt_metrics_job_alignment;
     ovt_metrics_job_create;
     ovt_metrics_job_release;

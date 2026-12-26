@@ -12,6 +12,7 @@
 #include "models/frame_table.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "stream_session.h"
 
 namespace ovt::app {
@@ -117,7 +118,15 @@ QString PlaybackController::status_text() const {
   if (!playing_) {
     return {};
   }
+  if (rate_assumed_) {
+    return tr("Playing %1 fps (assumed) · %2 dropped").arg(frame_rate(), 0, 'f', 1).arg(dropped_frames());
+  }
   return tr("Playing %1 fps · %2 dropped").arg(frame_rate(), 0, 'f', 1).arg(dropped_frames());
+}
+
+QString PlaybackController::rate_assumed_reason() {
+  return QString::fromUtf8(model::kFrameCountBaseMessage.data(),
+                           static_cast<qsizetype>(model::kFrameCountBaseMessage.size()));
 }
 
 bool PlaybackController::activate(const QString& action_id) {
@@ -171,6 +180,7 @@ void PlaybackController::play() {
   const std::int64_t den = table.timebase_den();
   schedule_ = PlaybackSchedule(
       std::vector<PlaybackFrame>(frames.begin() + static_cast<std::ptrdiff_t>(first), frames.end()), num, den);
+  rate_assumed_ = table.rate_assumed();
   presented_.assign(schedule_.size(), 0);
   selected_at_.assign(schedule_.size(), 0);
   skipped_by_tick_ = 0;
