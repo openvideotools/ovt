@@ -101,6 +101,11 @@ QString CoreFrameDecoder::decoder_id() const {
 }
 
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
+  return decode_wanted(display_index, out, error, [] { return false; });
+}
+
+ovt_status CoreFrameDecoder::decode_wanted(int display_index, std::shared_ptr<PictureFrame>& out, QString& error,
+                                           const std::function<bool()>& abandoned) {
   out = nullptr;
   std::unique_lock<std::timed_mutex> lock(decode_mutex_, std::defer_lock);
   if (!lock.try_lock()) {
@@ -110,6 +115,9 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
       if (closing_.load(std::memory_order_acquire)) {
         error = QStringLiteral("the decoder is closing");
+        return OVT_E_CANCELLED;
+      }
+      if (abandoned()) {  // a newer request replaced this one while it waited: no picture, no error (#1576)
         return OVT_E_CANCELLED;
       }
     }
@@ -215,6 +223,7 @@ struct PictureDecodeFeed::Result {
   int display_index = -1;
   std::shared_ptr<PictureFrame> frame;
   QString error;
+  std::atomic<bool> outdated{false};  // a newer request replaced this one (set on the GUI thread, read by the job)
 };
 
 PictureDecodeFeed::PictureDecodeFeed(QObject* parent) : QObject(parent) {}
@@ -369,6 +378,9 @@ void PictureDecodeFeed::request(int decode_index, int display_index) {
       pending_clock_.start();
     }
     pending_ = display_index;  // supersedes the request that waited
+    if (result_ != nullptr) {
+      result_->outdated.store(true, std::memory_order_release);  // the running one gives up if it is still waiting
+    }
   } else {
     start(display_index);
   }
@@ -390,7 +402,9 @@ void PictureDecodeFeed::start(int display_index) {
         }
         ovt_status status = OVT_E_CANCELLED;
         if (!ctx.cancelled()) {
-          status = decoder->decode(result->display_index, result->frame, result->error);
+          status = decoder->decode_wanted(result->display_index, result->frame, result->error, [&ctx, &result] {
+            return ctx.cancelled() || result->outdated.load(std::memory_order_acquire);
+          });
         }
         stats->in_flight.fetch_sub(1);
         return status;
