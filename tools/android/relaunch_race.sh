@@ -13,11 +13,13 @@
 #      HDR test pattern behind it).
 # When the wait runs out it prints what was missing and the last OVT lines.
 #
-#   tools/android/relaunch_race.sh --out <dir> [--delays "ms ..."] [--nofix-delays "ms ..."] [--late-delays "ms ..."]
+#   tools/android/relaunch_race.sh --out <dir> [--delays "ms ..."] [--nofix-delays "ms ..."]
 #
 # Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
 # The output directory receives race-<n>-<label>-<delay>.logcat.txt and .xml per run (n counts the runs).
-# The delays sweep 200 to 380 ms: the unfixed build failed at 300 ms on the emulator (#1478) and SystemUI relaunched
+# The delays sweep 200 to 380 ms (the first Activity has not attached its Qt view yet) and 600 to 1400 ms (it has: the
+# Pixel Fold relaunch of #1561 came 0.12 s after "Qt started, attaching"; fixed by #1647/#1650, so any failure in the
+# late runs is a regression). The unfixed build failed at 300 ms on the emulator (#1478) and SystemUI relaunched
 # after about 280 ms on a Pixel Fold. For every run the script prints whether the second start made a second
 # Activity (if not: "no race", the run is no evidence either way) and whether the fix's log lines appeared (the fix
 # window was reached). The end line gives how many fix runs reached it, with a warning, not a failure, when it is 0.
@@ -29,11 +31,8 @@ set -euo pipefail
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="200 260 300 340 360 380"
+delays="200 260 300 340 360 380 600 800 1000 1200 1400"
 nofix_delays="300 360"
-# The late relaunch (#1561): the first Activity has attached its Qt view (the Pixel Fold relaunch came 0.12 s after
-# "Qt started, attaching"). The fix for it is not in yet, so these runs are information only, like the nofix ones.
-late_delays="600 800 1000 1200 1400"
 out=""
 
 while [ $# -gt 0 ]; do
@@ -41,7 +40,6 @@ while [ $# -gt 0 ]; do
     --out) out="$2"; shift 2 ;;
     --delays) delays="$2"; shift 2 ;;
     --nofix-delays) nofix_delays="$2"; shift 2 ;;
-    --late-delays) late_delays="$2"; shift 2 ;;
     *) echo "relaunch_race.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -64,8 +62,6 @@ failures=0
 n=0
 fix_runs=0
 fired=0
-late_runs=0
-late_failed=0
 
 # run_race <delay ms> <label: fix|nofix> [extra am start args...]
 # A "fix" run counts: any failure fails the script. A "nofix" run (the fix switched off, debuggable builds) only
@@ -75,7 +71,6 @@ run_race() {
   shift 2
   n=$((n + 1))
   if [ "$label" = fix ]; then fix_runs=$((fix_runs + 1)); fi
-  if [ "$label" = late ]; then late_runs=$((late_runs + 1)); fi
   local tag="$n-$label-$d"
   local log="$out/race-$tag.logcat.txt"
   echo "== relaunch race ($label), second start after $d ms"
@@ -136,16 +131,13 @@ run_race() {
     if [ "$label" = fix ]; then
       echo "FAIL ($label) after $d ms:$bad"
       failures=$((failures + 1))
-    elif [ "$label" = late ]; then
-      late_failed=$((late_failed + 1))
-      echo "info: late relaunch (#1561), after $d ms:$bad (known open bug; never fails the job)"
     else
       echo "info: fix off, after $d ms:$bad (expected on a build without the fix; never fails the job)"
     fi
     # What was missing and the last app lines: tells a slow emulator from a hang (#1525). Lifecycle and Qt state per
     # Activity, status callbacks with their receiver.
     echo "---- missing: UI node found=$found, QML root ready lines=$ready, Activities created=$activities ----"
-    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|QtView|not creating|destroyed before|(pausing|stopping) before|finish)|OVT: .*(Welcome page|layout )|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
+    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|not creating|destroyed before|(pausing|stopping) before|finish)|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
       cut -c1-230 | tail -n 90 || true
   else
     echo "ok ($label) after $d ms (one QML root, UI found)"
@@ -154,8 +146,6 @@ run_race() {
 
 for d in $delays; do run_race "$d" fix; done
 for d in $nofix_delays; do run_race "$d" nofix --ez ovt_no_race_fix true; done
-for d in $late_delays; do run_race "$d" late; done
-echo "relaunch race: the late relaunch (#1561, information only) failed in $late_failed of $late_runs runs"
 
 echo "relaunch race: the fix window was reached in $fired of $fix_runs fix runs (a run that did not reach it passes the checks but proves nothing about the race)"
 if [ "$fired" = 0 ]; then
