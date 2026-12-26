@@ -61,8 +61,7 @@ The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on
 
 ## AT3 (part b): `lacing_xiph.webm` frames equal `mkvinfo -v -v -z`
 
-Status: **passed locally against the pinned `mkvinfo` v82.0 on the fixed `mkv_test` files (2026-12-25); the lacing file
-is still the stand-in, and the nightly still skips the test.** The test
+Status: **passed in the nightly of 2026-12-26 with the pinned `mkvinfo` v82.0 (job 160542945670).** The test
 `corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` needs `mkvinfo`, which only the oracle image has,
 so it skips in the CI lanes that lack that image. It runs where both the corpus file and `mkvinfo` exist.
 
@@ -115,4 +114,18 @@ The three cases are the track listing of every Matroska test file, the frames of
 `8` and the lacing file, and the damaged `test7`. WI-4.203 adds the same comparison as committed goldens
 (`tests/golden/ebml/mkv_test*.mkvinfo-frames.txt`), which run without `mkvinfo` in every lane.
 
-Still owed for a full close: one nightly with the `mkvinfo` wrapper, on the manifest's `syn_webm_lacing_xiph` file.
+Nightly run 51925661955 (schedule, 2026-12-26, main at `1f67976f`), job `corpora-linux` (160542945670), after #1641
+put `mkvinfo` and `mediainfo` from the oracle image on `PATH` (`mkvinfo v82.0`, `MediaInfoLib - v24.01` in the step
+log).
+The tests that skipped on 12-25 now run and pass:
+
+- `#896 the model of every Matroska test file lists the tracks mkvinfo lists ... Passed` (was `#313`, Skipped)
+- `#965 the Matroska test files' frames equal the mkvinfo listing ... Passed` (was `#491`, Skipped)
+- `#503 lacing_xiph.webm frames equal the mkvinfo -v -v -z listing ... Passed` (was `#928`, Skipped), on the file the
+  oracle image generated, not the stand-in
+- `#793 test7 (damaged file) equals mkvinfo on every element it reports as valid ... Passed`
+- `#689 hdr10.mkv MaxCLL and MaxFALL equal mediainfo --Output=JSON ... Passed`, now with the oracle `mediainfo` 24.01
+- `#579` and the `mkvinfo goldens` cases (WI-4.203) `... Passed`
+
+AT3 is closed. The job itself is red for other tests (ISOBMFF corpus, metrics and syntax cases); none is a Matroska or
+demux test.
