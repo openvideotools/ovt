@@ -70,12 +70,9 @@ object ShellBridgeNative {
     )
 
     /**
-     * Hides the Qt window [windowRef] (a QWindow pointer, OvtQtResume.windowReferenceOf) on the Qt thread and waits
-     * up to [timeoutMs] for it; true when it was hidden in time (issue #1650).
+     * Posts a hide of the Qt window [windowRef] (a QWindow pointer, OvtQtResume.windowReferenceOf) to the Qt thread,
+     * without waiting for it (issue #1650).
      */
     @JvmStatic
-    external fun hideWindow(
-        windowRef: Long,
-        timeoutMs: Int,
-    ): Boolean
+    external fun hideWindow(windowRef: Long)
 }

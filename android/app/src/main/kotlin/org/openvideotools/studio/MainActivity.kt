@@ -878,28 +878,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Issue #1650: hides this Activity's Qt window before Qt suspends (Qt's onActivityStopped, inside super.onStop())
-     * when the Activity is being finished or recreated. Qt only deleteLater's the window at onDestroy, while its event
-     * loop is stopped; a window still visible then is exposed again when the next Activity makes Qt active, and its
-     * render thread waits for ever for a surface that its detached QtWindow never gets: a blank app, or Qt's "Failed to
-     * initialize graphics backend for OpenGL" abort. Called from onPause and onStop (an Activity paused earlier and
-     * finished later gets no second onPause); the wait is bounded, so a busy Qt thread cannot hold up the lifecycle.
-     * A hide that timed out is tried again at the next phase. onDestroy calls it for every destroy, also one that the
-     * system makes while the Activity was only stopped ("Don't keep activities", memory pressure), which onPause and
-     * onStop cannot tell from going to the background: Qt is suspended by then, so it posts the hide without waiting,
-     * and Qt runs it, in posting order, before anything the next Activity posts.
+     * Issue #1650: hides this Activity's Qt window, on the Qt thread, when the Activity is being finished or recreated
+     * (from onPause, or onStop for an Activity paused earlier and finished later) and at every destroy (also one that
+     * the system makes while the Activity was only stopped, which onPause and onStop cannot tell from going to the
+     * background). Qt only deleteLater's the window after onDestroy; a window still visible then can be exposed again
+     * and wait for ever for a surface. The hide is posted once, without waiting: the Qt thread may be waiting for the UI
+     * thread itself (a window's first surface still to be delivered), and a wait here would only hold that up. When the
+     * wait for a first surface can never end, OvtQtSurface gives Qt a stand-in surface instead.
      */
     private fun hideQtWindowWhenGoingAway(phase: String) {
         val destroying = phase == DESTROYING
         if (qtWindowHidden || !::qtView.isInitialized || !(destroying || isFinishing || isChangingConfigurations)) return
         val window = OvtQtResume.windowReferenceOf(qtView)
         if (window == 0L) return
-        val hidden = ShellBridgeNative.hideWindow(window, if (destroying) 0 else HIDE_TIMEOUT_MS)
-        qtWindowHidden = hidden || destroying
+        qtWindowHidden = true
+        ShellBridgeNative.hideWindow(window)
         Log.i(
             TAG,
-            "OVT: $phase and going away, Qt window ${java.lang.Long.toHexString(window)} " +
-                (if (destroying && !hidden) "hide posted" else "hidden=$hidden") + " finishing=$isFinishing",
+            "OVT: $phase and going away, Qt window ${java.lang.Long.toHexString(window)} hide posted " +
+                "finishing=$isFinishing",
         )
     }
 
@@ -981,11 +978,8 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
 
-        /** The phase of [hideQtWindowWhenGoingAway] that onDestroy passes: posts the hide without waiting. */
+        /** The phase of [hideQtWindowWhenGoingAway] that onDestroy passes: hides at every destroy. */
         const val DESTROYING = "destroying"
-
-        /** Longest wait for Qt to hide the window of an Activity that is going away (#1650). */
-        const val HIDE_TIMEOUT_MS = 500
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L

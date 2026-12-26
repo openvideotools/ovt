@@ -27,6 +27,9 @@ import org.qtproject.qt.android.OvtQtResume
  * window before Qt suspends. On main the emulator stalled within the first two of 20 back-to-back recreations.
  * A ready root is not enough on its own (the accessibility tree can be there with nothing drawn), so each new
  * Activity must also hold a Qt surface view (QtSurface or QtTextureView) with a valid surface.
+ * [aFinishBeforeTheFirstSurfaceDoesNotBlockTheNext] makes the case that stalled the emulator deterministic: the
+ * Activity goes away while its Qt window still waits for its first surface (here withheld by the debug switch of
+ * #1386), so Qt's main thread would wait for good; OvtQtSurface hands it a stand-in surface instead.
  * Runs in the CI emulator job (tools/android/instrumented_classes.txt); `ovt.recreations` sets the count (default 10).
  */
 @RunWith(AndroidJUnit4::class)
@@ -51,6 +54,33 @@ class RecreationTest {
             onMain { resumedActivity()!!.recreate() }
             waitForReady("recreation ${n + 1} of $recreations") { System.identityHashCode(it) != before }
             Log.i(TAG, "OVT: recreation ${n + 1} of $recreations ready")
+        }
+    }
+
+    @Test
+    fun aFinishBeforeTheFirstSurfaceDoesNotBlockTheNext() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra(QtSurfaceSwitches.EXTRA_DROP_FIRST_SURFACE, true)
+                .putExtra(QtSurfaceSwitches.EXTRA_NO_SURFACE_RECOVERY, true),
+        )
+        // Qt has started and created its window, which now waits for the surface that the switch withholds.
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { it.qtStarted && it.hasQtView } ?: false }) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the first MainActivity started Qt" }
+            Thread.sleep(20L)
+        }
+        Thread.sleep(WITHHELD_MS)
+        val first = onMain { resumedActivity()!!.also { it.finish() } }
+        val firstId = System.identityHashCode(first)
+        // #614: a new MainActivity in the same process, with no switches, must still reach a ready, drawn root.
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the MainActivity after one closed before its first surface") {
+            System.identityHashCode(it) != firstId
         }
     }
 
@@ -107,6 +137,7 @@ class RecreationTest {
         const val QT_SURFACE = "org.qtproject.qt.android.QtSurface"
         const val QT_TEXTURE_VIEW = "org.qtproject.qt.android.QtTextureView"
         const val RECREATIONS = 10
+        const val WITHHELD_MS = 3_000L // past the window's first createSurface()
         const val READY_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
     }
 }
