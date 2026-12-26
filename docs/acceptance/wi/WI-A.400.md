@@ -25,7 +25,8 @@ zero at the end. `ovt_tests_android_hdr`: all passed (112 assertions in 12 test 
 Emulator (each test also runs the leak check below): `rotationKeepsExactlyOneWindowAndAReadySurface`
 (`UiAutomation.setRotation`: held == 1, acquired − released == 1, ready, bounds equal the report; held == 0 after
 finish) and `recreationReleasesThePreviousWindowAndInitialisesTheNewOne` (`ActivityScenario.recreate()`: old window
-released, new one taken, inits up, native visible; balanced after finish). Guard: `SurfaceOwnershipTest` (#1464).
+released, new one taken, inits up, native visible; balanced after finish). Guard: `SurfaceOwnershipTest` (#1464);
+`reattachingTheSiblingKeepsItsPictureArea` (#1626 re-attach, after run 5).
 
 ## Emulator runs
 

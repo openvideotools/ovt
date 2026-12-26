@@ -179,6 +179,30 @@ class HdrSurfaceGeometryTest {
         assertEquals(0L, stats().let { it.acquired - it.released })
     }
 
+    // #1626 re-attaches the sibling with its layout params when the display's HDR capability changes (MainActivity
+    // reevaluateDisplay): the re-attached surface keeps the picture area and is ready again.
+    @Test
+    fun reattachingTheSiblingKeepsItsPictureArea() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val activity = activityOf(scenario)
+            waitForVisibleSibling(activity)
+            assertSurfaceMatchesReport(activity)
+            val view = activity.hdrSurfaceView
+            val (area, params) = onMain { Rect(view.appliedRect) to view.layoutParams }
+            val before = stats()
+            onMain {
+                val host = view.parent as ViewGroup
+                host.removeView(view)
+                host.addView(view, 0, params)
+            }
+            waitUntil("the re-attached surface is ready") { stats().ready }
+            assertSurfaceMatchesReport(activity)
+            assertEquals("the applied area", area, onMain { Rect(view.appliedRect) })
+            assertTrue("the same layout params", onMain { view.layoutParams === params })
+            assertOneWindow(stats(), before)
+        }
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------------------
 
     /** One Choreographer frame: the area reported by then and the surface's bounds as laid out (window pixels). */
