@@ -43,15 +43,16 @@ Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (x86_64 is not
   `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching.
 - Run 5 (2026-12-25, main e3630e3 + the #1652 relaunch fix + #854; `/mnt/project-files/wi-A.400-drag-rerun-result.md`,
   load ~45): the drag test alone twice, OK each; then ActivityReleaseTest, RelaunchScaleTest and HdrSurfaceGeometryTest
-  in one process, 6 of 6 OK. Leak check lines: `activities=1 views=1 retained=0` (drag runs); `activities=2 views=2
-  retained=0`, `activities=1 views=1 retained=0` twice (CI order). An earlier run on d543614 alone failed the drag test:
-  a relaunch laid the root out 2560 wide before Qt fitted it (#1272 again; the fix is under #1652).
+  in one process, 6 of 6 OK, every leak check `retained=0`. An earlier run on d543614 failed the drag test (#1272).
+- Run 6 (2026-12-26, #1696 11447fa + #854 a7dd6f8; `/mnt/project-files/wi-A.400-final-run-result.md`, load 50): the
+  class 3 times at 1080x2400 @420 and twice at 2560x1600 @320, all OK (4 tests), every leak check `retained=0`; the
+  recreation check took gc=6, 3, 7 (native) and 3, 1 (tablet) rounds: one sample after 5 rounds would have failed.
 
-Leak check: clean in run 5 (runs 1 to 4 watched nothing; `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
+Leak check: clean in runs 5 and 6 (1 to 4 watched nothing: `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
 `ObjectWatcher` watches each destroyed MainActivity and its `HdrSurfaceView`; after each test a new MainActivity reaches
-a ready QML root (Qt frees the last closed one only then, #1646), and after a forced GC at least one of each was watched
-and none is reachable (checked on a desktop JVM first: a still-referenced object counted as retained, a released one did
-not). At faa53e8 it found N recreations retaining N+1 activities, fixed by #1647.
+a ready QML root (Qt frees the last closed one only then, #1646), and after GC until none is retained (10 s at most) at
+least one of each was watched and none is reachable (checked on a desktop JVM first: a still-referenced object counted
+as retained, a released one did not). At faa53e8 N recreations kept N+1 activities (fixed by #1647).
 
 One Activity per process is exempt, accepted as bounded (#1622, #1647): Qt 6.8.3 builds its `QtClipboardManager` once,
 at the platform plugin's start, from the first Activity (`QtAndroidPrivate::context()`). Its primary-clip listener keeps
