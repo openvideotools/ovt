@@ -70,7 +70,8 @@ class RelaunchScaleTest {
                 if (abs(root - view) <= 1.0) break
                 Thread.sleep(POLL_MS)
             }
-            if (abs(root - view) > 1.0) {
+            // Negated comparisons: a read that timed out gives NaN, which must fail, not pass.
+            if (!(abs(root - view) <= 1.0)) {
                 failures += "launch ${n + 1}: the QML root is $root wide, the Qt view $view dp " +
                     "(a ratio of ${root / view})"
             }
@@ -80,8 +81,10 @@ class RelaunchScaleTest {
             // The measure itself must have seen the window (Window.width reads 0 until the root is in one): a widest
             // window below the final size would let a wrong layout pass unseen.
             Log.i(TAG, "OVT: relaunch scale launch ${n + 1} relaunch=$relaunch root=$root view=$view widest=$widest")
-            if (widest < view - 1.0) failures += "launch ${n + 1}: widestLayout $widest never reached the $view dp view"
-            if (relaunch && widest > view + 1.0) {
+            if (!(widest >= view - 1.0)) {
+                failures += "launch ${n + 1}: widestLayout $widest never reached the $view dp view"
+            }
+            if (relaunch && !(widest <= view + 1.0)) {
                 failures += "launch ${n + 1}: the QML root's window was $widest wide before it fitted the " +
                     "$view dp view (a ratio of ${widest / view})"
             }
