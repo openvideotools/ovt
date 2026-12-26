@@ -36,6 +36,11 @@ _ovt_cache_set_dir
 _ovt_cache_set_enabled
 _ovt_cache_set_max_bytes
 _ovt_check_version
+_ovt_color_from_json
+_ovt_color_matrix_name
+_ovt_color_primaries_name
+_ovt_color_to_json
+_ovt_color_transfer_name
 _ovt_container_box_at
 _ovt_container_bytes
 _ovt_container_close

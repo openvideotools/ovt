@@ -20,6 +20,9 @@ ApplicationWindow {
     readonly property var openAsDialogItem: shell.openAsDialogItem
     // The file chooser of File ▸ Open…, for tests.
     readonly property var fileChooserItem: shell.fileChooserItem
+    // The File menu's prompts (Close File's confirmation, the recovery prompt), for tests.
+    readonly property var closeConfirmItem: shell.closeConfirmItem
+    readonly property var recoveryItem: shell.recoveryItem
 
     width: 1280
     height: 800
@@ -61,6 +64,7 @@ ApplicationWindow {
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)
+        shell.offerRecovery()  // an autosave of the project just loaded, or of the untitled one (WI-1.454d)
     }
 
     menuBar: OvtMenuBar {

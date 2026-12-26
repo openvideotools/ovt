@@ -111,7 +111,7 @@ class StreamCoreApi {
 struct TrackEntry {
   int index = 0;
   bool video = false;
-  bool elementary = false;  // an elementary stream (Annex B, OBU, IVF): one track, no TrackInfo
+  bool elementary = false;  // an elementary stream (Annex B, OBU): one track, no container clock
   std::uint8_t codec = 0;   // ovt.fb.Codec
   QString fourcc;           // sample entry ("avc1", "hvc1", "av01", "mp4a"); empty for an elementary stream
   int width = 0;
@@ -329,6 +329,8 @@ class StreamSessions : public QObject {
   Q_INVOKABLE void setDiagnostics(QObject* diagnostics);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  // The number of open sessions, one per file of the project (the tests check that a closed file left none).
+  Q_INVOKABLE [[nodiscard]] int sessionCount() const { return static_cast<int>(sessions_.size()); }
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
   [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;

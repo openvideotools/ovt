@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A small SidecarMetric for test_protocol.py: MSE of the first plane, a map of block MSEs, stray prints.
 
-``toy_sidecar.py [mode]``: ``mse`` (default), ``refuse`` (configure fails), ``flaky`` (frame 1 raises).
+``toy_sidecar.py [mode]``: ``mse`` (default), ``refuse`` (configure fails), ``flaky`` (frame 1 raises),
+``longengine`` (an engine string over 1 KiB, #1520).
 """
 
 import sys
@@ -41,6 +42,9 @@ class Toy(SidecarMetric):
         if self.mode == "refuse":
             raise ConfigureError("unsupported_geometry", "toy refuses")
         super().configure(config)
+
+    def engine(self):
+        return "\u00e9" * 600 if self.mode == "longengine" else None  # 1200 bytes of UTF-8
 
     def score(self, ref, dist):
         print(f"toy: scoring {self.current['frame']}")

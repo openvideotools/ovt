@@ -3113,7 +3113,8 @@
             "PromoteToReference",
             "PromoteToDistorted",
             "PromoteTo16",
-            "KeepIfEqualElseError"
+            "KeepIfEqualElseError",
+            "Fixed"
           ]
         },
         {
@@ -7988,7 +7989,8 @@
             "Lanczos",
             "Spline36",
             "Bilinear",
-            "Point"
+            "Point",
+            "Area"
           ]
         },
         {
@@ -9095,6 +9097,40 @@
             "required": [
               "t_ms",
               "bps"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "key_rotation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kid": {
+                "type": "string",
+                "pattern": "^([0-9a-f]{32})?$"
+              },
+              "first_sample": {
+                "$ref": "#/$defs/_UInt64"
+              },
+              "last_sample": {
+                "$ref": "#/$defs/_UInt64"
+              },
+              "sample_count": {
+                "$ref": "#/$defs/_UInt64"
+              }
+            },
+            "required": [
+              "track_id",
+              "kid",
+              "first_sample",
+              "last_sample",
+              "sample_count"
             ],
             "additionalProperties": false
           }

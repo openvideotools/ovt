@@ -82,6 +82,28 @@ void set_env(const char* name, const char* value) {
   }
 }
 
+// Spins until `ready()` holds. False once 60 s have passed without it, so that a test waiting on another thread
+// fails instead of hanging.
+template <class Ready>
+bool spin_until(const Ready& ready) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+  while (!ready()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      return false;
+    }
+    std::this_thread::yield();
+  }
+  return true;
+}
+
+// Tells the worker threads to stop and joins them.
+void stop_threads(std::atomic<bool>& stop, std::vector<std::thread>& threads) {
+  stop.store(true);
+  for (auto& t : threads) {
+    t.join();
+  }
+}
+
 }  // namespace
 
 TEST_CASE("test_cache: hex encodes and parse_hex decodes a source hash", "[cache][fast]") {
@@ -290,7 +312,9 @@ TEST_CASE("test_cache: concurrent readers see whole records while a writer adds 
   std::atomic<bool> stop{false};
   std::atomic<int> failures{0};
   std::atomic<std::uint64_t> reads{0};
+  std::atomic<int> started{0};
   auto reader = [&] {
+    started.fetch_add(1);
     while (!stop.load()) {
       for (std::uint32_t i = 0; i < kTotal; ++i) {
         const auto got = entry->get_frame(i);
@@ -312,15 +336,23 @@ TEST_CASE("test_cache: concurrent readers see whole records while a writer adds 
   for (int t = 0; t < 4; ++t) {
     readers.emplace_back(reader);
   }
+  // The writes must overlap the reads: on a loaded runner the writer could finish before any reader ran, and the test
+  // then checked nothing (reads == 0). Start writing once every reader runs, and stop once a full pass was read. Each
+  // wait has a deadline, so that a reader that never gets there fails the test instead of hanging it.
+  if (!spin_until([&] { return started.load() == 4; })) {
+    stop_threads(stop, readers);
+    FAIL("not every reader started within 60 s (started " << started.load() << ")");
+  }
   for (std::uint32_t i = kInitial; i < kTotal; ++i) {
     entry->put_frame(i, frames[i]);
     entry->put_frame(i % kInitial, frames[i % kInitial]);  // replace an existing file with the same bytes
     entry->put_index(index);
   }
-  stop.store(true);
-  for (auto& t : readers) {
-    t.join();
+  if (!spin_until([&] { return reads.load() > 0; })) {
+    stop_threads(stop, readers);
+    FAIL("no reader completed a pass within 60 s (failures " << failures.load() << ")");
   }
+  stop_threads(stop, readers);
   CHECK(failures.load() == 0);
   CHECK(reads.load() > 0);
   for (std::uint32_t i = 0; i < kTotal; ++i) {

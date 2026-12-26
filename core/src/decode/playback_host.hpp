@@ -14,6 +14,7 @@
 #ifndef OVT_DECODE_PLAYBACK_HOST_HPP
 #define OVT_DECODE_PLAYBACK_HOST_HPP
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -46,6 +47,8 @@ struct HostOptions {
   bool want_dav1d = false;                    // ovt_decoder_open_with("dav1d"): AV1 only
   bool skip_film_grain = false;               // OVT_FILM_GRAIN_SKIP (WI-1.507d, #1207): AV1 only, a no-op elsewhere
   int threads = 0;                            // 0 = libavcodec's choice
+  // Tests: decode through this table instead of the builtin or the plugin's (never set by ovt_decoder_open*).
+  const ovt_PlaybackDecoderApi* table = nullptr;
 };
 
 // True when `table` declares OVT_PLAYBACK_CAP_NO_FILM_GRAIN: its struct_size covers `caps` (a v1 table's does not) and
@@ -68,8 +71,11 @@ class PlaybackHost {
   PlaybackHost(PlaybackHost&&) = delete;
   PlaybackHost& operator=(PlaybackHost&&) = delete;
 
-  // "ffmpeg:h264", "ffmpeg:hevc_videotoolbox", "dav1d" (ovt_decoder_id).
-  [[nodiscard]] const std::string& id() const noexcept { return id_; }
+  // "ffmpeg:h264", "ffmpeg:hevc_videotoolbox", "dav1d" (ovt_decoder_id). A hardware path that libavcodec rejected after
+  // open (VideoToolbox refusing the stream: the table falls back to software by itself) is named for what decodes, so
+  // the id changes from "ffmpeg:h264_videotoolbox" to "ffmpeg:h264" at the first picture (#1550). Both strings live as
+  // long as the host, so a pointer ovt_decoder_id returned earlier stays valid.
+  [[nodiscard]] const std::string& id() const noexcept { return fell_back_.load() ? soft_id_ : id_; }
   // §7.6.3 Seeking: the next next() returns display_index. OVT_E_INVALID_ARG outside the stream, OVT_E_UNSUPPORTED
   // (DEC-PLAY-0002) without a random access point before it.
   ovt_status seek(int display_index, HostError* err);
@@ -95,12 +101,16 @@ class PlaybackHost {
   [[nodiscard]] bool wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out);
   void drop_ready() noexcept;
   void load_stream_color() noexcept;
+  void note_fallback() noexcept;
 
   ovt_Stream* stream_ = nullptr;
   const ovt::io::RandomAccessFile* file_ = nullptr;
   const ovt_PlaybackDecoderApi* api_ = nullptr;
   ovt_PlaybackDecoder* dec_ = nullptr;
-  std::string id_;
+  std::string id_;                      // what open() chose
+  std::string soft_id_;                 // the software decoder of the same codec: id() after a hardware fallback
+  bool hw_ = false;                     // the table reported a hardware path at open
+  std::atomic<bool> fell_back_{false};  // the table dropped to software after open (#1550)
   std::string codec_name_;
   std::vector<uint8_t> packet_;         // the access unit being assembled
   std::vector<uint32_t> prefix_units_;  // parameter sets to send ahead of the current RAP's units

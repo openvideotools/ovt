@@ -66,6 +66,7 @@ std::vector<std::uint8_t> track_info(ovt::fb::HandlerType handler, ovt::fb::Code
   info.sample_entry_fourcc = fourcc;
   info.coded_width = width;
   info.coded_height = height;
+  info.timescale = 90000;  // a container track has a clock; timescale 0 is the elementary record (#1554)
   flatbuffers::FlatBufferBuilder fbb;
   fbb.Finish(ovt::fb::TrackInfo::Pack(fbb, &info));
   const auto bytes = fbb.GetBufferSpan();
@@ -329,7 +330,7 @@ TEST_CASE("StreamSession: AT1 over the library on an H.265 Annex B clip", "[gui]
 }
 
 TEST_CASE("StreamSession: AT1 over the library on an AV1 IVF clip", "[gui][open][needs-corpus]") {
-  open_corpus_clip("aom_av1_1_b8_01_size_66x66", QStringLiteral("Track 0 · AV1"));
+  open_corpus_clip("aom_av1_1_b8_01_size_66x66", QStringLiteral("Track 0 · AV1 (AV01) · 66×66"));
 }
 
 TEST_CASE("StreamSession: AT2 the first H264/H265/AV1 track is chosen and the track list shows both",

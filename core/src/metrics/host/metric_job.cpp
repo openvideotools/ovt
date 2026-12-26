@@ -36,6 +36,7 @@
 #include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
@@ -257,7 +258,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
       for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
-        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+        t->pts_seconds[i] = static_cast<double>(i) / ovt::model::kAssumedFrameRate.fps();
       }
     }
   }
@@ -378,7 +379,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.frames = std::move(m.frames);
     r.alignment_offset_frames = alignment_.offset_frames;
     r.alignment_confidence = alignment_.confidence;
-    r.engine = engine_of(*m.plugin);
+    r.engine = m.engine.empty() ? engine_of(*m.plugin) : m.engine;  // a sidecar's own (#1520)
     r.schema_version = 1;
     // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
     // frames_scored < frames_total only when frames were lost.

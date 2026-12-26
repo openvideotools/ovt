@@ -20,6 +20,7 @@
 #include <QPointer>
 #include <QQuickImageProvider>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
@@ -136,8 +137,13 @@ class Project : public QObject {
   Q_INVOKABLE void openAs(const QString& path_or_url, int choice);
   // Adds a raw YUV file with the format chosen in the Raw format dialog (first file: single; else distorted).
   Q_INVOKABLE void addRaw(const QString& path, int width, int height, const QString& chroma, int bit_depth, double fps);
-  // "New window": starts another instance of this program on `path` (desktop only; false elsewhere).
+  // "New window": starts another instance of this program on `path`, or on no file when `path` is empty (File ▸ New
+  // Window, WI-1.454d). Desktop only; false elsewhere.
   Q_INVOKABLE static bool launchNewWindow(const QString& path_or_url);
+  // How launchNewWindow starts the process: QProcess::startDetached unless a test installs its own (an empty function
+  // restores the default).
+  using WindowLauncher = std::function<bool(const QString& program, const QStringList& arguments)>;
+  static void setWindowLauncher(WindowLauncher launcher);
   Q_INVOKABLE void closeAll();
 
   // The sections the panels own: "layout", "panel_state", "view" (objects), "bookmarks", "comments",
@@ -178,8 +184,10 @@ class Project : public QObject {
   // <config>/untitled.ovtproj.autosave for an unsaved project), removed on a successful save.
   [[nodiscard]] QString autosavePath() const;
   Q_INVOKABLE bool autosaveNow();
-  [[nodiscard]] bool hasRecovery() const;
+  Q_INVOKABLE [[nodiscard]] bool hasRecovery() const;
   Q_INVOKABLE bool recover();
+  // Deletes the autosave (the recovery prompt's Discard, and closing an unsaved project), so it is not offered again.
+  Q_INVOKABLE void discardRecovery() const;
   void setAutosaveIntervalMs(int ms);
 
   static constexpr int kDefaultAutosaveMs = 60'000;
