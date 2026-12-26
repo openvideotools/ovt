@@ -1,0 +1,42 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;_hash": "name": "TRAIL_R",
+      "layer_id": 0,
+      "temporal_id": 0,
+      "frame": {
+        "decode_index": 1,
+        "display_index": 1
+      },
+      "sample_index": -1
+    }
+  ],
+  "frames": [
+    {
+      "id": {
+        "decode_index": 0,
+        "display_index": 0
+      },
+      "type!: "I",
+      "shown": true,
+      "show_existing_of":   ref0    "timebase_den": 90000,
+      "size_bytes": 147,
+      "units": [
+        1
+      ],
+      "coded_size": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "chroma_format": 0,
+      "bit_depth_luma": 0,
+      "bit_depth_chroma": 0,
+      "qp_baInt: 32,
+      "declared_refs": [
+        0  "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

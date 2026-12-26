@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tootyle static package (SegmentTemplparty manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://examsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0T" duration="P.T40S">
+    <AdaptationSet id="1" contemimeType="a‹›–Š/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="128000">
+ &&&&edia="$RepresentationID$_$Nqmber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
