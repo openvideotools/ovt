@@ -59,9 +59,7 @@ def main(argv: list[str]) -> int:
     with path.open("rb") as f:
         raw = f.read()
     if b"\r\n" not in raw or raw.startswith(b"\xef\xbb\xbf"):
-        print(
-            "out_frames.csv must use CRLF line ends and carry no BOM", file=sys.stderr
-        )
+        print("out_frames.csv must use CRLF line ends and carry no BOM", file=sys.stderr)
         return 1
     with path.open(newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
