@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc125 — 2026-12-25
+
+MINOR-level (FlatBuffers schema, additive): the schema half of WI-3.321 part d, per the Fable reviewer's ruling on `spec-question` #1435 (comment 8024821461). Two trailing enum values in `core/schema/ovt_metrics.fbs` within `schema_version` 1; no field added or renumbered, no new diagnostic code, no CLI grammar change. The V-030 rewording and the §9.2.4 sentence named in the ruling come with the next spec-amendment pass.
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block and prose (#1435 points 1 to 3): `ScaleFilter.Area = 5` (the box filter of `scale.kernel = "area"`; `scale_filter` records the kernel applied, so an area upscale is `Bicubic`); `BitDepthPolicy.Fixed = 4` (every `bit_depth.rule = "fixed"`, 16 bits included; `PromoteTo16` and `KeepIfEqualElseError` are never written by OVT); the `AutoPsnrSearch` comment now reads "automatic content-similarity search (the §9.3.3 luma-signature correlation; the name is historical)". New reader rule: an unknown `ScaleFilter`, `AlignmentMode` or `BitDepthPolicy` value is "other", the exact setting comes from the `normalization` JSON, and the buffer is never rejected. `docs/spec/schemas/MetricsResult.schema.json`, `MetricsReport.schema.json` and `ovt-cli-1.schema.json` regenerated — WI-3.321, WI-3.312, WI-3.450
+
 ## 1.0.0-rc124 — 2026-12-23
 
 PATCH-level: records two accepted `spec-question` answers (#1394 and #1392, Reviewer D) and the work item #1394 implies (new WI-3.323, S, M3.1: the public half, `MetricsResult.sequence`, `FrameScore.ref_frame` and display-order scoring in `metric_v1.h` rule 2, Fable reviewer; WI-3.312, WI-3.316, WI-3.530 and WI-3.450 depend on it). No schema, public header, ABI or CLI-grammar change; three new diagnostic codes, `CNT-RAW-0003` (Warning), `CNT-RAW-0004` (Info) and `VQ-JOB-0004` (Warning), assigned here; its `diag_codes.inc` row lands with the WI-3.321 PR. §9.2.2 rule 2 (public ABI text) is left for WI-3.323's PR. Counts 3 → 38 (total 503). Also a wording correction to WI-1.472a AT2 (Reviewer D on PR #1374). Also a landed-code note on WI-4.201b (Reviewer C on PR #1396). Plugin ABI policy: `OVT_METRIC_ABI_VERSION` changes only for layout or signature changes (Fable reviewer on PR #1397).

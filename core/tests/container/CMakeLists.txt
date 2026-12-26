@@ -61,6 +61,7 @@ add_executable(
   mpegts_pes_test.cpp
   tr101290_test.cpp
   test_container_isobmff_views.cpp
+  track_info_readers_test.cpp
   tracks_test.cpp
   ts_packets_robustness_test.cpp
   ts_packets_test.cpp
