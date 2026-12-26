@@ -245,12 +245,32 @@ class Setup : public QObject {
   // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
   // directory. The test engine never holds the shell's objects: Qt 6.8's garbage collector then crashes once the
   // shell's engine is gone (marking compilation units of the deleted engine), so the shell is driven from here.
-  bool launchShell() {
+  // `initial_file` is the command line's file (Main.initialFile), e.g. a project (WI-1.454d).
+  bool launchShell(const QString& initial_file = QString()) {
     shell_engine_ = std::make_unique<QQmlApplicationEngine>();
     shell_engine_->addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);
-    shell_engine_->setInitialProperties({{QStringLiteral("title"), QStringLiteral("OVT Studio")}});
+    if (auto* project = singleton<ovt::app::Project>(shell_engine_.get(), "Project")) {
+      project->setAutosaveIntervalMs(kNoAutosaveMs);
+    }
+    shell_engine_->setInitialProperties(
+        {{QStringLiteral("title"), QStringLiteral("OVT Studio")}, {QStringLiteral("initialFile"), initial_file}});
     shell_engine_->load(QUrl(QStringLiteral("qrc:/qt/qml/OvtStudio/Main.qml")));
     return !shell_engine_->rootObjects().isEmpty();
+  }
+  // The relaunched shell's Bookmarks.bookmarkCount, or -1 without a shell.
+  int shellBookmarkCount() const {
+    auto* bookmarks = shell_engine_ != nullptr ? singleton<QObject>(shell_engine_.get(), "Bookmarks") : nullptr;
+    return bookmarks == nullptr ? -1 : bookmarks->property("bookmarkCount").toInt();
+  }
+  // Whether the relaunched shell shows its recovery prompt, and the prompt's choice (Recover or Discard).
+  bool shellRecoveryShown() const {
+    const QObject* prompt = shellRecoveryPrompt();
+    return prompt != nullptr && prompt->property("opened").toBool();
+  }
+  void shellChooseRecovery(bool recover) const {
+    if (QObject* prompt = shellRecoveryPrompt()) {
+      QMetaObject::invokeMethod(prompt, "choose", Q_ARG(QVariant, QVariant(recover)));
+    }
   }
   // The item texts of the relaunched shell's File ▸ Open Recent, as the submenu shows them when it opens.
   QStringList shellRecentTitles() const {
@@ -370,6 +390,21 @@ class Setup : public QObject {
   }
 
  private:
+  // Autosave stays off in a relaunched shell (its timer would write the autosave the next shell then offers); the
+  // tests that need one call autosaveNow(). The test engine's own Project keeps the 60 s default, which the QML
+  // runner's 60 s ctest timeout never reaches.
+  static constexpr int kNoAutosaveMs = 24 * 60 * 60 * 1000;
+
+  template <typename T>
+  static T* singleton(QQmlEngine* engine, const char* name) {
+    return engine->singletonInstance<T*>(qmlTypeId("OvtStudio", 1, 0, name));
+  }
+  [[nodiscard]] QObject* shellRecoveryPrompt() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    return shell_engine_->rootObjects().constFirst()->property("recoveryItem").value<QObject*>();
+  }
   [[nodiscard]] QObject* shellActions() const {
     if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
       return nullptr;

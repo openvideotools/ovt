@@ -107,6 +107,10 @@ class Cvvdp(SidecarMetric):
 
         self.version = version("cvvdp")
 
+    def engine(self) -> str | None:
+        display = getattr(self, "display", "")
+        return f"cvvdp {self.version} {display.removeprefix('cvvdp ')}".strip()
+
     def descriptor(self) -> dict[str, Any]:
         return {
             "id": "cvvdp",
@@ -169,7 +173,8 @@ class Cvvdp(SidecarMetric):
             raise ConfigureError("unsupported_display", str(e)) from e
         self.photometry = photometry
         # #1514: the effective display, with the numbers really used, never a bare ColorVideoVDP display name.
-        # SPEC-ASSUMPTION(#1520): stderr only (the host logs it) until WI-4.304c's configure "engine" key.
+        # SPEC-ASSUMPTION(#1520): also the configure reply's "engine" (engine() below), so it reaches
+        # MetricsResult.engine; the stderr line stays for the job log.
         self.display = (
             f"cvvdp display={dm.get('preset', 'custom')} (peak {peak:g} cd/m², black {black:g} cd/m², "
             f"contrast {peak / black:.0f}:1, ambient+geometry from {name})"
