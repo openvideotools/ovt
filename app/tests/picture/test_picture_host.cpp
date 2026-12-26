@@ -700,14 +700,14 @@ TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file wr
   for (const QString& path : {existing, fresh}) {
     const quint64 id = host.requestPngExport(path, 1);
     REQUIRE(id != 0);
-    host.begin_picture_source();
+    host.beginPictureSource();
     host.set_picture(picture());
     const auto [ok, error] = rendered(id);
     CHECK_FALSE(ok);
     CHECK(error.contains(QStringLiteral("another file")));
     CHECK_FALSE(host.cancelPngExport(id));  // reported: nothing left to withdraw
   }
-  // Compare > Swap A/B: slot A shows the other picture.
+  // Compare > Swap A/B: slot A shows the other picture, and the message says so.
   host.set_picture_b(picture());
   static_cast<void>(harness.frame());
   {
@@ -716,9 +716,28 @@ TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file wr
     host.swapAB();
     const auto [ok, error] = rendered(id);
     CHECK_FALSE(ok);
-    CHECK(error.contains(QStringLiteral("another file")));
+    CHECK(error.contains(QStringLiteral("Swap A/B")));
   }
   host.clearB();
+
+  // Switch File: the feed begins the new source while the previous file's picture is still shown. Until the new
+  // file's first picture arrives no export is accepted, so the old frame can't be written under the new file's name.
+  {
+    static_cast<void>(harness.frame());
+    CHECK(host.export_blocker().isEmpty());
+    const QSignalSpy changed(&host, &PictureHost::pictureChanged);
+    host.beginPictureSource();
+    CHECK(changed.size() == 1);
+    CHECK(host.has_picture());  // the old picture is still on screen
+    CHECK(host.property("exportBlocker").toString().contains(QStringLiteral("still decoding")));
+    CHECK(host.requestPngExport(fresh, 1) == 0);
+    CHECK(host.exportPlane(0, QStringLiteral("pgm"), fresh).contains(QStringLiteral("still decoding")));
+    for (int i = 0; i < 3; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    host.set_picture(picture());  // the new file's first picture
+    CHECK(host.export_blocker().isEmpty());
+  }
   CHECK(bytes_of(existing) == kept);
   CHECK_FALSE(QFile::exists(fresh));
   CHECK(no_part_files());

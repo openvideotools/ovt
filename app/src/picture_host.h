@@ -134,6 +134,7 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int flickerPeriodMs READ flicker_period_ms WRITE set_flicker_period_ms NOTIFY compareChanged)
   Q_PROPERTY(bool hasPictureB READ has_picture_b NOTIFY compareChanged)
   Q_PROPERTY(bool hasPicture READ has_picture NOTIFY pictureChanged)
+  Q_PROPERTY(QString exportBlocker READ export_blocker NOTIFY pictureChanged)
   Q_PROPERTY(int pictureWidth READ picture_width NOTIFY pictureChanged)
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
@@ -290,18 +291,23 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
-  // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
+  // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
+  // on the GUI thread.
   Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
   // Withdraws a Frame as PNG request whose export failed on the caller's side (timeout, another file active, file
   // closed). true: the file is not written and never will be; false: it was already written (or `id` is unknown), and
   // its pngExported() is on its way. pngExported() may still follow a cancelled request, with an error.
   Q_INVOKABLE bool cancelPngExport(quint64 id);
   // The source of the pictures: bumped when the pictures that follow come from another file or none
-  // (begin_picture_source(), a cleared picture, Compare ▸ Swap A/B, another followed host). A Frame as PNG request
+  // (beginPictureSource(), a cleared picture, Compare ▸ Swap A/B, another followed host). A Frame as PNG request
   // is written only while the epoch is the one it was made in.
   [[nodiscard]] std::uint64_t pictureEpoch() const { return picture_epoch_; }
-  // Called by the decode feed when its stream changes (Switch File, Close File): the next picture is another file's.
-  void begin_picture_source();
+  // Called by the decode feed (by name) when its stream changes (Switch File, Close File): the next picture is another
+  // file's. Until it arrives the old file's picture stays on screen, and exportBlocker says why nothing exports.
+  Q_INVOKABLE void beginPictureSource();
+  // Why Frame as PNG and Plane cannot export now although a picture is shown, "" when they can: the active file
+  // changed and its first picture is still decoding (the one shown is the previous file's).
+  [[nodiscard]] QString export_blocker() const;
   // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
@@ -419,7 +425,9 @@ class PictureHost : public QQuickRhiItem {
   QHash<quint64, std::shared_ptr<PngExportTicket>> png_taken_;   // taken by the renderer, not yet reported
   quint64 next_png_export_ = 0;
   std::uint64_t picture_epoch_ = 0;
-  std::uint64_t follow_epoch_ = 0;  // the followed host's pictureEpoch() last seen (set_follow)
+  int epoch_reason_ = 0;                  // why picture_epoch_ last moved: 0 another source, 1 Compare > Swap A/B
+  bool awaiting_source_picture_ = false;  // beginPictureSource() called, the new source's first picture not yet set
+  std::uint64_t follow_epoch_ = 0;        // the followed host's pictureEpoch() last seen (set_follow)
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;
   QMetaObject::Connection overlay_connection_;

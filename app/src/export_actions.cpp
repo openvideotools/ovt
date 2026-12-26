@@ -217,7 +217,11 @@ QString ExportActions::unavailableReason(const QString& id) const {
     if (picture_host_ == nullptr) {
       return tr("No Picture panel.");
     }
-    return picture_host_->property("hasPicture").toBool() ? QString() : tr("No picture is shown.");
+    if (!picture_host_->property("hasPicture").toBool()) {
+      return tr("No picture is shown.");
+    }
+    // After Switch File the previous file's picture stays until the new one's first is decoded (D on #1661).
+    return picture_host_->property("exportBlocker").toString();
   }
   if (id == kStatisticsCsv) {
     if (statistics_ == nullptr) {
