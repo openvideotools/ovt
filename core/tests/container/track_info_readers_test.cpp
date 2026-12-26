@@ -141,6 +141,52 @@ TEST_CASE("track_info: an MPEG-TS has one record per PES PID", "[container][trac
   CHECK(ovt_container_track_info(o.container, 2, &b) == OVT_E_INVALID_ARG);
 }
 
+// #1668: the MXF placeholder (§8.6.7, libavformat-backed) lists one TrackInfo per stream in its tree, and track_info(i)
+// serves that same record; it used to answer OVT_E_UNSUPPORTED for every index.
+TEST_CASE("track_info: an MXF file serves the tracks its tree lists", "[container][tracks][c_api][mxf][fast]") {
+  Opened o(read_data("mxf/op1a_mpeg2_pcm.mxf"));
+  const ovt_Buffer tree_bytes = ovt_container_tree(o.container);
+  REQUIRE(tree_bytes.data != nullptr);
+  flatbuffers::Verifier v(tree_bytes.data, tree_bytes.size);
+  REQUIRE(v.VerifyBuffer<fb::ContainerTree>(nullptr));
+  const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(tree_bytes.data);
+  REQUIRE(tree->format() != nullptr);
+  CHECK(tree->format()->string_view() == "mxf");
+  REQUIRE(tree->tracks() != nullptr);
+  REQUIRE(tree->tracks()->size() == 2);
+  REQUIRE(ovt_container_track_count(o.container) == 2);
+  for (flatbuffers::uoffset_t i = 0; i < tree->tracks()->size(); ++i) {
+    INFO("track " << i);
+    const fb::TrackInfo* in_tree = tree->tracks()->Get(i);
+    const Info info = track_info(o.container, static_cast<int>(i));
+    const fb::TrackInfo* served = info.get();
+    CHECK(served->index() == i);
+    CHECK(in_tree->index() == served->index());
+    CHECK(in_tree->track_id() == served->track_id());
+    CHECK(in_tree->handler() == served->handler());
+    CHECK(in_tree->codec() == served->codec());
+    CHECK(in_tree->timescale() == served->timescale());
+    CHECK(in_tree->duration() == served->duration());
+    CHECK(in_tree->width() == served->width());
+    CHECK(in_tree->height() == served->height());
+    CHECK(in_tree->sample_rate() == served->sample_rate());
+    CHECK(in_tree->channel_count() == served->channel_count());
+  }
+  const Info video = track_info(o.container, 0);
+  CHECK(video.get()->handler() == fb::HandlerType::Video);
+  CHECK(video.get()->coded_width() == 64);
+  CHECK(video.get()->coded_height() == 48);
+  const Info audio = track_info(o.container, 1);
+  CHECK(audio.get()->handler() == fb::HandlerType::Audio);
+  CHECK(audio.get()->sample_rate() == 48000);
+  ovt_Buffer b{};
+  CHECK(ovt_container_track_info(o.container, 2, &b) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_track_info(o.container, -1, &b) == OVT_E_INVALID_ARG);
+  // fuzz_isobmff_tree expands every node of the tree: the root of the placeholder is a no-op, nothing else exists.
+  CHECK(ovt_container_expand(o.container, 0) == OVT_OK);
+  CHECK(ovt_container_expand(o.container, 16) == OVT_E_INVALID_ARG);
+}
+
 // fuzz_isobmff_tree's invariant: ovt_container_track_count() equals tree.tracks.size() for every opened file. The
 // elementary readers once listed their track but serialised a tree without one, and a mutated ISOBMFF seed that the
 // sniffer took for Annex B aborted the fuzz-smoke lane (CI run 51902305456 on #1657). The crash input is now the seed
