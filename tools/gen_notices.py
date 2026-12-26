@@ -112,6 +112,9 @@ ALIASES = {
     "spirv": "glslang",
     "spirv_tools_opt": "spirv_tools",
     "lcms2": "lcms",
+    # The NDK's C++ runtime, packaged in the Android APK (android/app/src/main/cpp/CMakeLists.txt, #1645); its text
+    # is kept in third_party/system-licenses/libcxx/.
+    "c_shared": "libcxx",
     # System zlib, linked by the FFmpeg flavours; its text is kept in third_party/system-licenses/zlib/.
     "z": "zlib",
     # vcpkg's curl port exports CURL::libcurl; its share/curl/copyright holds the texts (core/CMakeLists.txt).

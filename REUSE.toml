@@ -229,6 +229,14 @@ path = "third_party/system-licenses/zlib/zlib-Zlib.txt"
 SPDX-FileCopyrightText = "1995-2023 Jean-loup Gailly and Mark Adler"
 SPDX-License-Identifier = "Zlib"
 
+# The NDK's C++ runtime (#1645): the Android APK packages libc++_shared.so (ANDROID_STL=c++_shared), so
+# THIRD_PARTY_NOTICES.md lists it with LLVM's libcxx/LICENSE.TXT (llvm-project llvmorg-18.1.8, the LLVM 18 line of
+# the pinned NDK 27's clang). Owner OK to add the licence texts: 2026-12-26.
+[[annotations]]
+path = "third_party/system-licenses/libcxx/libcxx-Apache-2.0-WITH-LLVM-exception.txt"
+SPDX-FileCopyrightText = "LLVM Project contributors"
+SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
+
 # UVQ (WI-3.314): the YouTube-8M class names exported from google/uvq's contentnet_labels.csv (the "Name"
 # column, one per line) are upstream data, Apache-2.0 like the rest of that repository (chapter 9 §9.6.1).
 [[annotations]]

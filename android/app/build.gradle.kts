@@ -551,8 +551,9 @@ val ovtNativeComponents =
         "^lib(Qt6\\w+|plugins_.+|qml_.+)\\.so$" to "qt",
         "^lib(avcodec|avformat|avutil|swscale|swresample)(_ovt)?\\.so$" to "ffmpeg",
         "^libdav1d\\.so$" to "dav1d",
+        "^libc\\+\\+_shared\\.so$" to "libcxx",
     )
-val ovtNativeOpenItems = mapOf("libc++_shared.so" to "#1645: NDK C++ runtime, Apache-2.0 WITH LLVM-exception")
+val ovtNativeOpenItems = mapOf<String, String>()
 
 abstract class OvtCheckApkNativeLibs : DefaultTask() {
     @get:InputDirectory
@@ -586,6 +587,7 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
             n == "qt" || Regex("^(qt6?|wrap[a-z0-9]*)::").containsMatchIn(n) -> "qt"
             "ffmpeg" in n -> "ffmpeg"
             "dav1d" in n -> "dav1d"
+            n == "libcxx" || n == "c++_shared" -> "libcxx"
             else -> n.substringAfterLast("::")
         }
     }
