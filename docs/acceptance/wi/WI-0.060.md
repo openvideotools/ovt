@@ -80,7 +80,14 @@ QtQuick3D: it predates `qtquick3d` in `tools/install_qt.py` (WI-2.485b, 2026-12-
 `$RUNNER_TEMP/Qt` with the script, so it has it), so `--qt-lib` had nothing to copy. The script now names a framework
 that is needed and absent from Qt's lib directory. `tools/install_qt.py --target desktop` installs it (the kit marker
 lists the modules, so the old kit is installed again); that changes the Mini and waits for the owner. The `ovt doctor`
-probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is killed). Run 4 is pending.
+probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is killed); when it is skipped (unsigned, or
+no libMoltenVK.dylib) `bundle.sh` prints `doctor skipped (reason)` and fails if `OVT_BUNDLE_REQUIRE_GPU=1`. Run 4 is
+pending.
+
+**AT1 is not met yet, and WI-0.060 is not Done, until a Qt that has qtquick3d makes `bundle.sh` and `fix_rpaths.py` exit
+0.** Run 4 on the Mini's current Qt can only show: none of the 11 `@loader_path` problems, no problem except QtGraphs'
+QtQuick3D references, every remaining problem tied to a `QtQuick3D...framework is needed by the bundle and is not in
+<qt lib>` line, and identical `fix_rpaths.py` output when it is run twice.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

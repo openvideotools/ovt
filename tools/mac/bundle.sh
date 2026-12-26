@@ -207,10 +207,19 @@ fi
 "$contents/MacOS/OVT Studio" --version
 # Vulkan from the finished bundle: `ovt doctor` probes MoltenVK and libplacebo in a child process (chapter 12 §12.2.16).
 # A machine without a usable GPU (a hosted VM) must not fail the bundle, so a failed probe is only reported, unless
-# OVT_BUNDLE_REQUIRE_GPU=1 (the Mini sets it) makes it fatal.
+# OVT_BUNDLE_REQUIRE_GPU=1 (the Mini sets it) makes it fatal, and so is skipping it.
 # The probe runs the bundle's own binary, which install_name_tool and strip left unsigned (an unsigned arm64 binary is
 # killed, rc 137), so it needs the ad-hoc signature of step 9.
-if [ -e "$contents/Frameworks/libMoltenVK.dylib" ] && [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" = 1 ]; then
+doctor_skip=""
+if [ ! -e "$contents/Frameworks/libMoltenVK.dylib" ]; then
+  doctor_skip="the bundle has no libMoltenVK.dylib"
+elif [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" != 1 ]; then
+  doctor_skip="the bundle is not ad-hoc signed (OVT_BUNDLE_ADHOC_SIGN=${OVT_BUNDLE_ADHOC_SIGN:-1})"
+fi
+if [ -n "$doctor_skip" ]; then
+  echo "bundle.sh: doctor skipped ($doctor_skip): Vulkan is not verified" >&2
+  [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" != 1 ] || die "ovt doctor skipped ($doctor_skip) and OVT_BUNDLE_REQUIRE_GPU=1"
+else
   doctor_args=(doctor)
   [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" = 1 ] && doctor_args+=(--strict)
   if ! "$contents/MacOS/ovt" "${doctor_args[@]}"; then
