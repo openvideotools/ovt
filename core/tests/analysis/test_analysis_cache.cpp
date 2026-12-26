@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -516,4 +517,73 @@ TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never re
   CHECK(fa->frame()->id()->display_index() == 6);
   REQUIRE(fa->qp_hist() != nullptr);
   CHECK(fa->qp_hist()->size() == 256);
+}
+
+// #1539 (SPEC-ASSUMPTION(#1539)): a record analysed against an index whose frame fields have changed since (a raw
+// stream re-indexed by a newer builder) is a miss: the frame is analysed again with the index's values and the stored
+// record is replaced. An unchanged record still hits.
+TEST_CASE("#1539: a cached record whose frame differs from the index is analysed again and replaced",
+          "[analysis][cache][session][fast]") {
+  const TempRoot root("analysis_cache_retimed");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  const LoadedPlugin plugin = plane_plugin();
+  const auto script = h264_script(30, 30);
+  {
+    FrameCache cache(disk.get());
+    SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
+    Served a(*script, plugin, &seam);
+    REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+    CHECK(as_fa(a.out)->frame()->pts() == 5000);
+  }
+  const auto stored_pts = [&] {
+    const auto rec = disk->entry(session_key("1.0.0").source_hash)->get_frame(5);
+    REQUIRE(rec.has_value());
+    return as_fa(*rec)->frame()->pts();
+  };
+  REQUIRE(stored_pts() == 5000);
+
+  // The same frames, re-indexed: a real clock (two ticks a frame in 1/50), or one other index-derived field.
+  const std::string change = GENERATE("timing", "size_bytes", "dts");
+  std::unique_ptr<ovt::fb::StreamIndexT> edited(
+      flatbuffers::GetRoot<ovt::fb::StreamIndex>(script->index.data())->UnPack());
+  for (const auto& f : edited->frames) {
+    f->pts = static_cast<int64_t>(f->id->display_index()) * (change == "timing" ? 2 : 1000);
+    if (change == "timing") {
+      f->timebase_num = 1;
+      f->timebase_den = 50;
+    } else if (change == "size_bytes") {
+      f->size_bytes += 1;
+    } else {
+      f->dts = static_cast<int64_t>(f->id->decode_index()) * 7;
+    }
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::StreamIndex::Pack(fbb, edited.get()));
+  script->index.assign(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+  INFO(change);
+
+  g_spy.pushes = 0;
+  {
+    FrameCache cache(disk.get());
+    SessionFrameCache seam(cache, session_key("1.0.0"), true);
+    Served b(*script, plugin, &seam);
+    REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+    CHECK(g_spy.pushes > 0);  // analysed again
+    const auto* fi = as_fa(b.out)->frame();
+    const auto* want = flatbuffers::GetRoot<ovt::fb::StreamIndex>(script->index.data())->frames()->Get(5);
+    CHECK(fi->pts() == want->pts());
+    CHECK(fi->timebase_den() == want->timebase_den());
+    CHECK(fi->size_bytes() == want->size_bytes());
+    CHECK(fi->dts() == want->dts());
+  }
+  CHECK(stored_pts() == (change == "timing" ? 10 : 5000));  // the disk record was replaced
+
+  // The replaced record now matches the index: a new process hits without decoding.
+  g_spy.pushes = 0;
+  FrameCache cache2(disk.get());
+  SessionFrameCache seam2(cache2, session_key("1.0.0"), true);
+  Served c(*script, plugin, &seam2);
+  REQUIRE(c.session->frame(5, kRecon, nullptr, c.out) == OVT_OK);
+  CHECK(g_spy.pushes == 0);
+  CHECK(cache2.stats().disk_hits == 1);
 }
