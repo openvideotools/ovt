@@ -394,8 +394,8 @@ TEST_CASE("WI-3.592 AT2: syn_align_drop7 aligns to +7, and to -7 with the stream
     CHECK(a.ref_frames == 60);
     CHECK(a.dist_frames == 53);
     // FR-VQ-003 pairing: 53 scored pairs. ref_frames == dist_frames + offset (60 == 53 + 7), so VQ-ALIGN-0003 (counts
-    // differ after alignment, §9.3.3) is correctly absent. The coded source times this Annex B stream as an assumed
-    // 25 fps since #1540 (#1537).
+    // differ after alignment, §9.3.3) is correctly absent. The coded source times this Annex B stream by its VUI clock
+    // (30 fps; x264 writes fixed_frame_rate_flag 0, so SYN-H264-0108) since #1539; before that, an assumed 25 fps.
     CHECK(r.frames_scored == 53);
     CHECK_FALSE(has_diag(r, "VQ-ALIGN-0003"));
   }

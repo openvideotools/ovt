@@ -140,3 +140,73 @@ TEST_CASE("track_info: an MPEG-TS has one record per PES PID", "[container][trac
   ovt_Buffer b{};
   CHECK(ovt_container_track_info(o.container, 2, &b) == OVT_E_INVALID_ARG);
 }
+
+// fuzz_isobmff_tree's invariant: ovt_container_track_count() equals tree.tracks.size() for every opened file. The
+// elementary readers once listed their track but serialised a tree without one, and a mutated ISOBMFF seed that the
+// sniffer took for Annex B aborted the fuzz-smoke lane (CI run 51902305456 on #1657). The crash input is now the seed
+// core/tests/fuzz/corpus/isobmff_tree/seed_regress_annexb_sniffed_track_count.bin.
+TEST_CASE("tree.tracks of an elementary stream lists the one track that track_info() serves",
+          "[container][tracks][c_api][fast]") {
+  struct Case {
+    const char* name;
+    Bytes data;
+    const char* format;  // nullptr: sniffed
+    std::string_view tree_format;
+    fb::Codec codec;
+  };
+  const auto cases = std::vector<Case>{
+      {"hdr_pq.265 (sniffed)", read_data("hdr/hdr_pq.265"), nullptr, "annexb", fb::Codec::H265},
+      {"h264.264 (sniffed)", read_data("container_stream/h264.264"), nullptr, "annexb", fb::Codec::H264},
+      {"temporal delimiter OBU", Bytes{0x12, 0x00}, "obu", "obu", fb::Codec::AV1},
+      // 60 zero bytes then a start code: what the fuzz mutation made of an ISOBMFF seed, sniffed as Annex B
+      {"zero-padded start code (sniffed)",
+       [] {
+         Bytes b(60, 0);
+         const Bytes start_code_and_type = {0x00, 0x00, 0x01, 0x72, 0x6d, 0x64, 0x69, 0x61};
+         b.insert(b.end(), start_code_and_type.begin(), start_code_and_type.end());
+         return b;
+       }(),
+       nullptr, "annexb", fb::Codec::Unknown},
+  };
+  for (const Case& c : cases) {
+    INFO(c.name);
+    Opened o(c.data, c.format);
+    const ovt_Buffer tree_bytes = ovt_container_tree(o.container);
+    REQUIRE(tree_bytes.data != nullptr);
+    flatbuffers::Verifier v(tree_bytes.data, tree_bytes.size);
+    REQUIRE(v.VerifyBuffer<fb::ContainerTree>(nullptr));
+    const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(tree_bytes.data);
+    REQUIRE(tree->format() != nullptr);
+    CHECK(tree->format()->string_view() == c.tree_format);
+    CHECK(tree->root() == nullptr);  // no box walk for an elementary stream yet
+    REQUIRE(tree->tracks() != nullptr);
+    REQUIRE(tree->tracks()->size() == 1);
+    CHECK(static_cast<int>(tree->tracks()->size()) == ovt_container_track_count(o.container));
+    const fb::TrackInfo* in_tree = tree->tracks()->Get(0);
+    const Info info = track_info(o.container, 0);
+    const fb::TrackInfo* served = info.get();
+    CHECK(in_tree->index() == served->index());
+    CHECK(in_tree->track_id() == served->track_id());
+    CHECK(in_tree->handler() == served->handler());
+    CHECK(in_tree->codec() == served->codec());
+    CHECK(in_tree->codec() == c.codec);
+    CHECK(in_tree->timescale() == 0);
+  }
+}
+
+TEST_CASE("tree of an OBU stream keeps the detection finding beside its track", "[container][tracks][c_api][fast]") {
+  // A temporal delimiter with obu_has_size_field, framed so that the Annex B parse also succeeds: §8.6.4 step 3
+  // reports CNT-OBU-0002 on the tree, and the track is still there.
+  const Bytes both = {0x02, 0x01, 0x12, 0x00};
+  Opened o(both, "obu");
+  const ovt_Buffer tree_bytes = ovt_container_tree(o.container);
+  REQUIRE(tree_bytes.data != nullptr);
+  const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(tree_bytes.data);
+  REQUIRE(tree->tracks() != nullptr);
+  CHECK(tree->tracks()->size() == 1);
+  if (const auto* diags = tree->diagnostics(); diags != nullptr) {
+    for (const fb::Diagnostic* d : *diags) {
+      CHECK(d->code()->string_view() == "CNT-OBU-0002");  // the only root-level finding of an OBU open (§8.6.4)
+    }
+  }
+}

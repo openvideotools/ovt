@@ -19,6 +19,7 @@
 #include "metrics/normalize/pipeline.h"
 #include "metrics/pool/grouping.h"
 #include "ovt/color.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/cxx/result.hpp"
 
 namespace ovt::metrics {
@@ -30,8 +31,8 @@ struct FrameSourceInfo {
   InputKind kind = InputKind::Coded;
   uint32_t width = 0;
   uint32_t height = 0;
-  uint32_t fps_num = 25;
-  uint32_t fps_den = 1;
+  uint32_t fps_num = static_cast<uint32_t>(ovt::model::kAssumedFrameRate.num);
+  uint32_t fps_den = static_cast<uint32_t>(ovt::model::kAssumedFrameRate.den);
   bool rate_assumed = false;  // the input states no frame rate; fps_num/fps_den are the 25/1 default
   uint64_t frame_count = 0;   // pictures in display order; 0 = unknown (a coded source before it is indexed)
   uint8_t chroma_format = 1;

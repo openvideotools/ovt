@@ -30,6 +30,7 @@
 #include "common.hpp"
 #include "ovt/analysis.h"
 #include "ovt/cxx/model/tree.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/cxx/model/yuview_csv.hpp"
 #include "ovt_model_generated.h"
 
@@ -201,7 +202,7 @@ template <typename T, typename VerifyFn>
 const T* verified_root(const py::buffer& b, VerifyFn verify, const char* what) {
   const py::buffer_info info = b.request();
   const auto size = static_cast<size_t>(info.size * info.itemsize);
-  flatbuffers::Verifier v(static_cast<const uint8_t*>(info.ptr), size);
+  flatbuffers::Verifier v(static_cast<const uint8_t*>(info.ptr), size, ovt::model::verifier_options(size));
   if (!verify(v)) {
     throw py::value_error(std::string("not a valid ") + what + " FlatBuffer");
   }

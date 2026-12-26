@@ -139,9 +139,6 @@ class MetricJob {
   // state() == Done.
   [[nodiscard]] const std::vector<ovt::fb::MetricsResultT>& results() const noexcept;
   [[nodiscard]] const AlignmentReport& alignment() const noexcept;
-  // The sequence-level FrameScore of each MetricRequest (finish() without `frame`, §9.2.2 rule 3; APSNR for psnr),
-  // nullptr when the metric has none; parallel to results(). SPEC-ASSUMPTION(#1394): MetricsResult has no field for it.
-  [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& sequence_scores() const noexcept;
   // The MetricsReport.groups rows of JobSpec.group_by (§9.8.3, grouping.h; WI-3.312, SPEC-ASSUMPTION(#1621) 3a):
   // type and tid rows need the distorted input's StreamIndex, scene rows the §9.8.2 segments. Empty when
   // group_by is 0 or nothing matched; filled when state() == Done.
@@ -197,7 +194,6 @@ class MetricJob {
   AlignmentReport alignment_;
   uint32_t domains_ = 0;
   std::vector<ovt::fb::MetricsResultT> results_;
-  std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> sequences_;
   std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>> groups_;
   // Run state (WI-3.321): the opened inputs, the frame pairs to score and the job's diagnostics.
   std::unique_ptr<FrameSource> ref_, dist_;

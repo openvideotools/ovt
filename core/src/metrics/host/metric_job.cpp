@@ -38,6 +38,7 @@
 #include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
@@ -259,7 +260,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
       for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
-        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+        t->pts_seconds[i] = static_cast<double>(i) / ovt::model::kAssumedFrameRate.fps();
       }
     }
   }
@@ -372,7 +373,6 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
   resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
   const std::string normalization = resolved.dump();
   results_.clear();
-  sequences_.clear();
   groups_.clear();
   const std::vector<pool::FrameTag> tags =
       spec_.group_by != 0 && dist_ ? dist_->frame_tags() : std::vector<pool::FrameTag>{};
@@ -406,11 +406,8 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
       std::move(rows.begin(), rows.end(), std::back_inserter(groups_));
     }
     // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
-    if (m.sequence) {
-      r.sequence = std::make_unique<ovt::fb::FrameScoreT>(*m.sequence);
-    }
+    r.sequence = std::move(m.sequence);
     results_.push_back(std::move(r));
-    sequences_.push_back(std::move(m.sequence));
   }
 }
 
@@ -589,10 +586,6 @@ Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> Me
 
 const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexcept {
   return maps_;
-}
-
-const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
-  return sequences_;
 }
 
 const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& MetricJob::groups() const noexcept {
