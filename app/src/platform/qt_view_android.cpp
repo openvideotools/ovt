@@ -89,7 +89,7 @@ void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view
 struct EmbeddedWindows {
   std::mutex mutex;
   std::map<const void*, const void*> parentOf;  // embedded window -> its parent (QtView's root window)
-  std::set<const void*> doomed;                  // parents queued for deletion by deleteWindow
+  std::set<const void*> doomed;                 // parents queued for deletion by deleteWindow
 };
 
 EmbeddedWindows& embedded() {
