@@ -96,6 +96,14 @@ QtQuick3D, QtQuick3DRuntimeRender and QtQuick3DUtils, each with an `is needed by
 line. None of the 11 `@loader_path` plugin problems is left (17 before), no `cannot rewrite` line, and the
 `fix_rpaths.py` lines of the repeat run are identical. AT1 stays **not met**: it needs a Qt with qtquick3d and exit 0.
 
+**Run 5** (2026-12-25, Mini, 4d1f1be, a Qt kit with qtquick3d at `~/Qt/ovt-quick3d`, installed by `tools/install_qt.py`).
+`fix_rpaths.py` copied the 11 QtQuick3D frameworks from the new kit, and run 4's 6 QtGraphs problems were gone. One problem
+was left (141 Mach-O files): `QtQuick3DAssetUtils` links `QtQuickTimeline`, an add-on module the kit does not have. Cause:
+macdeployqt copies the whole QtQuick3D QML directory, including the `QtQuick3D.AssetUtils` module (RuntimeLoader). Nothing in
+`app/` imports it (Studio imports QtQuick, Controls, Layouts, Window, Shapes, Dialogs, QtGraphs for `StatisticsCharts.qml`).
+Fix: `bundle.sh` removes `Resources/qml/QtQuick3D/AssetUtils` and `QtQuick3DAssetUtils.framework` after macdeployqt, so the
+bundle needs no QtQuickTimeline. Run 6 on the same kit must give exit 0 for `bundle.sh` and `fix_rpaths.py`.
+
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
 

@@ -141,6 +141,11 @@ done
 # macdeployqt copies Qt's SQL driver plugins, which link client libraries outside the bundle (Postgres.app's libpq,
 # libiodbc, libmimerapi). OVT does not use QtSql, so they go before fix_rpaths.py checks the bundle.
 rm -rf "$contents/PlugIns/sqldrivers"
+# QtGraphs imports QtQuick3D, and macdeployqt copies the whole QtQuick3D QML directory with it, including the
+# QtQuick3D.AssetUtils module (RuntimeLoader, which loads 3D assets at run time; OVT never imports it). AssetUtils
+# links QtQuickTimeline, a separate Qt add-on (GPL-3.0-only or commercial) that tools/install_qt.py does not install and the
+# bundle does not need, so the module and its framework go before fix_rpaths.py checks the bundle.
+rm -rf "$contents/Resources/qml/QtQuick3D/AssetUtils" "$contents/Frameworks/QtQuick3DAssetUtils.framework"
 
 # Bundle icon: best effort, from app/resources/icons/ovt-studio.svg (a bundle without it shows the generic icon).
 if command -v rsvg-convert >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
