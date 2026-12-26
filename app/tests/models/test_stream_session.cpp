@@ -511,7 +511,7 @@ QString broken_mp4(const QTemporaryDir& dir) {
   QByteArray bytes = in.readAll();
   qsizetype cut = -1;
   for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
-    const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.constData() + pos));
+    const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.mid(pos, 4).constData()));
     if (bytes.mid(pos + 4, 4) == "mdat") {
       cut = pos + 8 + (size - 8) / 2;
     }
