@@ -234,6 +234,8 @@ TEST_CASE("tree.tracks of an elementary stream lists the one track that track_in
     CHECK(in_tree->codec() == served->codec());
     CHECK(in_tree->codec() == c.codec);
     CHECK(in_tree->timescale() == 0);
+    CHECK(in_tree->duration_seconds() == -1.0);  // unknown (#1669), so the Tracks tab says so instead of 0.000 s
+    CHECK(served->duration_seconds() == -1.0);
   }
 }
 
