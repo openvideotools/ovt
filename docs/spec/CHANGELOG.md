@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc130 — 2026-12-26
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312c folds in addendum 5 of the Fable reviewer's ruling on `spec-question` #1621 (comment 8074414027). Three fields appended at the end of `table FrameScore` in `core/schema/ovt_metrics.fbs`; `schema_version` stays 1; no public C header or ABI change; the plugin ABI is untouched (the host fills the fields after the copy, §9.2.2 rule 4).
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block: `FrameScore.frame_type:FrameType = Unknown`, `temporal_id:ubyte`, `pts_seconds:double = nan`, the distorted picture's type, temporal id and presentation time, set by the job where it sets `ref_frame` from the distorted `StreamIndex`; a source without an index (raw, Y4M, push) and the sequence-level score keep the defaults. `docs/spec/schemas/MetricsReport.schema.json`, `MetricsResult.schema.json` and `ovt-cli-1.schema.json` regenerated.
+- `09-metrics.md` WI-3.312 split sentence and WI-3.312c step 4: the `SPEC-ASSUMPTION(#1621)` note in `csv.cpp` is gone; `_frames.csv` columns `frame_type`, `temporal_id` and `pts_seconds` carry the fields (`Unknown`, `0` and empty when absent or NaN).
+
 ## 1.0.0-rc127 — 2026-12-26
 
 MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312 folds in the Fable reviewer's ruling on `spec-question` #1621 (comment 8073528249). One field appended to `core/schema/ovt_metrics.fbs`; two functions added to `ovt/metrics.h` (`ovt_metrics_export_json` and the §9.9.2 wrapper rules follow with WI-3.312b); no field renumbering, no new diagnostic code, no CLI grammar change.
