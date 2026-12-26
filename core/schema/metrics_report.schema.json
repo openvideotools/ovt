@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://ovt.dev/schema/metrics_report.schema.json",
+  "title": "ovt metrics --format json (chapter 9 §9.9.2)",
+  "description": "The document ovt_metrics_export_json writes (WI-3.312, spec-question #1621): the FlatBuffers → JSON reflection of ovt.fb.MetricsReport (chapter 06 §6.8.1; its results[] entries follow the generated docs/spec/schemas/MetricsResult.schema.json, with NaN and the infinities as null) wrapped with the job metadata the report carries.",
+  "type": "object",
+  "required": ["ovt_metrics", "engine_versions"],
+  "additionalProperties": false,
+  "properties": {
+    "ovt_metrics": { "const": 1 },
+    "engine_versions": {
+      "description": "\"ovt\" from MetricsReport.ovt_version, one key per distinct MetricsResult.engine string (name → version).",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "spec": {
+      "description": "MetricsReport.spec_json re-parsed: the MetricsJobSpec as given to ovt_metrics_job_create (chapter 12 §12.3.13). Absent when the report carries none.",
+      "type": "object"
+    },
+    "normalization": {
+      "description": "results[0].normalization parsed: the resolved NormalizationConfig with `applied` and `alignment` (chapter 9 §9.2.4). Absent without results.",
+      "type": "object"
+    },
+    "schema_version": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "results": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/MetricsResult" }
+    },
+    "bd_rates": { "type": "array", "items": { "type": "object" } },
+    "groups": {
+      "description": "MetricsReport.groups[] (chapter 9 §9.8.3): one pooled row per `type:<T>`, `tid:<n>` or `scene:<index>` of a result.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/PoolingGroup" }
+    },
+    "reference_name": { "type": "string" },
+    "distorted_name": { "type": "string" },
+    "ovt_version": { "type": "string" },
+    "diagnostics": { "type": "array", "items": { "$ref": "#/definitions/Diagnostic" } },
+    "scenes": {
+      "description": "Present when results[0].scenes is not empty.",
+      "type": "object",
+      "required": ["cuts", "segments"],
+      "additionalProperties": false,
+      "properties": {
+        "cuts": { "type": "array", "items": { "type": "integer" } },
+        "segments": { "type": "array", "items": { "type": "object" } },
+        "threshold": { "type": "number" },
+        "source": { "type": "string" }
+      }
+    }
+  },
+  "definitions": {
+    "Float": {
+      "description": "A double of the FlatBuffer; NaN and the infinities print as null.",
+      "type": ["number", "null"]
+    },
+    "FloatVector": { "type": "array", "items": { "$ref": "#/definitions/Float" } },
+    "FrameId": {
+      "type": "object",
+      "required": ["decode_index", "display_index"],
+      "properties": {
+        "decode_index": { "type": "integer" },
+        "display_index": { "type": "integer" }
+      }
+    },
+    "FrameScore": {
+      "type": "object",
+      "required": ["values"],
+      "properties": {
+        "frame": { "$ref": "#/definitions/FrameId" },
+        "values": { "$ref": "#/definitions/FloatVector" },
+        "map_blob_id": { "type": "string" },
+        "map_block_size": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "ref_frame": { "$ref": "#/definitions/FrameId" },
+        "frame_type": { "type": ["string", "integer"], "description": "ovt.fb.FrameType name (Unknown without a StreamIndex; WI-3.312c)." },
+        "temporal_id": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "pts_seconds": { "$ref": "#/definitions/Float", "description": "Presentation time of the distorted picture; null without a StreamIndex." }
+      }
+    },
+    "MetricsResult": {
+      "description": "The reflected ovt.fb.MetricsResult; the generated docs/spec/schemas/MetricsResult.schema.json is the full definition, this one checks the keys the exporters read.",
+      "type": "object",
+      "required": ["descriptor", "frames", "pooled_mean", "pooled_harmonic", "pooled_min", "pooled_p1", "pooled_p5", "pooled_std", "engine", "frames_total", "frames_scored"],
+      "properties": {
+        "descriptor": {
+          "type": "object",
+          "required": ["id"],
+          "properties": { "id": { "type": "string" }, "outputs": { "type": "array", "items": { "type": "string" } } }
+        },
+        "normalization": { "type": "string" },
+        "frames": { "type": "array", "items": { "$ref": "#/definitions/FrameScore" } },
+        "pooled_mean": { "$ref": "#/definitions/FloatVector" },
+        "pooled_harmonic": { "$ref": "#/definitions/FloatVector" },
+        "pooled_min": { "$ref": "#/definitions/FloatVector" },
+        "pooled_p1": { "$ref": "#/definitions/FloatVector" },
+        "pooled_p5": { "$ref": "#/definitions/FloatVector" },
+        "pooled_std": { "$ref": "#/definitions/FloatVector" },
+        "alignment_offset_frames": { "type": "integer" },
+        "alignment_confidence": { "$ref": "#/definitions/Float" },
+        "engine": { "type": "string" },
+        "scenes": { "type": "array", "items": { "type": "object" } },
+        "sequence": { "$ref": "#/definitions/FrameScore" },
+        "frames_total": { "type": "integer", "minimum": 0 },
+        "frames_scored": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PoolingGroup": {
+      "type": "object",
+      "required": ["key", "result_index", "frame_count"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^(type:[A-Za-z]+|tid:[0-9]+|scene:[0-9]+)$" },
+        "result_index": { "type": "integer", "minimum": 0 },
+        "frame_count": { "type": "integer", "minimum": 0 },
+        "pooled_mean": { "$ref": "#/definitions/FloatVector" },
+        "pooled_harmonic": { "$ref": "#/definitions/FloatVector" },
+        "pooled_min": { "$ref": "#/definitions/FloatVector" },
+        "pooled_p1": { "$ref": "#/definitions/FloatVector" },
+        "pooled_p5": { "$ref": "#/definitions/FloatVector" },
+        "pooled_std": { "$ref": "#/definitions/FloatVector" }
+      }
+    },
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "severity": { "type": ["string", "integer"] },
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "span": { "type": "object" },
+        "spec_ref": { "type": "string" }
+      }
+    }
+  }
+}

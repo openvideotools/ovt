@@ -13,6 +13,7 @@
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json-schema.hpp>
 #include <nlohmann/json.hpp>
 
 #include <cmath>
@@ -229,10 +230,43 @@ std::vector<uint8_t> pack_plain(const ovt::fb::MetricsReportT& rep, bool identif
   return {fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize()};
 }
 
+std::string buffer_text(const ovt_Buffer& b) {
+  return {reinterpret_cast<const char*>(b.data), b.size};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+}
+
 // ovt_buffer_free() lives in ovt_core only (core/src/status.cpp); the module tests release the way it does.
 void free_buffer(ovt_Buffer& b) {
   delete[] b.data;  // NOLINT(cppcoreguidelines-owning-memory)
   b = ovt_Buffer{nullptr, 0};
+}
+
+nlohmann::json load_json(const fs::path& p) {
+  std::ifstream in(p);
+  REQUIRE(in.good());
+  return nlohmann::json::parse(in);
+}
+
+// `doc` with every null replaced by the string "nan": the §12.1.4 spelling of the generated schemas
+// (SPEC-ASSUMPTION(#1726)).
+nlohmann::json nulls_as_nan(const nlohmann::json& doc) {
+  if (doc.is_null()) {
+    return "nan";
+  }
+  if (doc.is_array()) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const auto& item : doc) {
+      out.push_back(nulls_as_nan(item));
+    }
+    return out;
+  }
+  if (doc.is_object()) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [key, value] : doc.items()) {
+      out[key] = nulls_as_nan(value);
+    }
+    return out;
+  }
+  return doc;
 }
 
 }  // namespace
@@ -359,6 +393,99 @@ TEST_CASE("WI-3.312: the FlatBuffers export re-emits a size-prefixed OVTR buffer
     // A truncated buffer never verifies.
     CHECK(ovt_metrics_export_fb(prefixed.data(), prefixed.size() / 2, 0, &out) == OVT_E_CORRUPT);
   }
+}
+
+TEST_CASE("WI-3.312 AT2: the JSON export validates against metrics_report.schema.json and MetricsResult.schema.json",
+          "[metrics][export][fast]") {
+  const std::vector<uint8_t> buf = pack_prefixed(report());
+  ovt_Buffer out{};
+  REQUIRE(ovt_metrics_export_json(buf.data(), buf.size(), /*pretty=*/1, &out) == OVT_OK);
+  REQUIRE(out.data != nullptr);
+  CHECK(out.data[out.size] == 0);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the documented terminator
+  const std::string text = buffer_text(out);
+  free_buffer(out);
+  CHECK(text.ends_with("}\n"));
+  const nlohmann::json doc = nlohmann::json::parse(text);
+
+  nlohmann::json_schema::json_validator wrapper(
+      load_json(fs::path(OVT_TEST_SOURCE_DIR) / "core/schema/metrics_report.schema.json"));
+  CHECK_NOTHROW(wrapper.validate(doc));
+  // SPEC-ASSUMPTION(#1726): the generated schema spells NaN as the string "nan" (§12.1.4) while this document
+  // writes null (§9.9.2); every results[] entry validates once each null is read as "nan".
+  nlohmann::json_schema::json_validator result_schema(
+      load_json(fs::path(OVT_TEST_SOURCE_DIR) / "docs/spec/schemas/MetricsResult.schema.json"));
+  REQUIRE(doc.at("results").size() == 2);
+  for (const auto& r : doc.at("results")) {
+    CHECK(r.at("frames")[0].at("pts_seconds").is_null());  // the fixture has no StreamIndex: NaN → null
+    CHECK_NOTHROW(result_schema.validate(nulls_as_nan(r)));
+  }
+
+  // The wrapper keys of §9.9.2 (#1621 3b).
+  CHECK(doc.at("ovt_metrics") == 1);
+  CHECK(doc.at("engine_versions") == nlohmann::json({{"ovt", "0.3.0+gabcdef"}, {"ovt-kernels", "1.0"}}));
+  CHECK(doc.at("spec").at("group_by") == nlohmann::json::array({"scene"}));
+  CHECK(doc.at("normalization").at("applied").at("subsample") == 1);
+  CHECK(doc.at("groups").size() == 2);
+  CHECK(doc.at("groups")[1].at("key") == "scene:1");
+  CHECK(doc.at("groups")[1].at("result_index") == 0);
+  CHECK(doc.at("scenes").at("cuts") == nlohmann::json::array({4}));
+  CHECK(doc.at("scenes").at("segments").size() == 2);
+  CHECK_FALSE(doc.at("scenes").contains("threshold"));
+  CHECK(doc.at("reference_name") == "ref.y4m");
+  CHECK(doc.at("diagnostics")[0].at("code") == "VQ-NORM-0001");
+  CHECK_FALSE(doc.contains("spec_json"));
+  CHECK(doc.at("results")[0].at("sequence").at("values")[0] == 41.5);
+  CHECK(doc.at("results")[0].at("frames")[0].at("ref_frame").at("display_index") == 0);
+  CHECK_FALSE(doc.at("results")[1].contains("sequence"));
+  // Keys in schema order: the reflected report starts with schema_version, a result with descriptor.
+  const auto first_key = [](const std::string& s, std::string_view after) {
+    const size_t pos = s.find(after);
+    REQUIRE(pos != std::string::npos);
+    const size_t q = s.find('"', pos + after.size());
+    return s.substr(q + 1, s.find('"', q + 1) - q - 1);
+  };
+  CHECK(first_key(text, "\"results\": [\n    {\n      ") == "descriptor");
+  CHECK(text.find("\"schema_version\": 1") < text.find("\"results\""));
+  CHECK(text.find("\"ovt_metrics\"") < text.find("\"engine_versions\""));
+}
+
+TEST_CASE("WI-3.312: JSON compact form, NaN and infinities as null, scene options from the spec",
+          "[metrics][export][fast]") {
+  ovt::fb::MetricsReportT rep = report(/*with_nan=*/true);
+  rep.results[1]->pooled_min[0] = std::numeric_limits<double>::infinity();
+  rep.results[1]->pooled_p1[0] = -std::numeric_limits<double>::infinity();
+  rep.results[1]->descriptor->display_name = "nan";  // a string that spells a token stays a string
+  rep.spec_json =
+      R"({"distorted":"d.mp4","metrics":[{"id":"scdet","options":{"threshold":12.5,"source":"ovt_scdet"}}]})";
+  const std::vector<uint8_t> buf = pack_prefixed(rep);
+  ovt_Buffer out{};
+  REQUIRE(ovt_metrics_export_json(buf.data(), buf.size(), /*pretty=*/0, &out) == OVT_OK);
+  const std::string text = buffer_text(out);
+  free_buffer(out);
+  CHECK(text.find('\n') == std::string::npos);
+  const nlohmann::json doc = nlohmann::json::parse(text);
+  CHECK(doc.at("results")[0].at("frames")[3].at("values")[0].is_null());
+  CHECK(doc.at("results")[0].at("pooled_std")[0].is_null());
+  CHECK(doc.at("results")[1].at("pooled_min")[0].is_null());
+  CHECK(doc.at("results")[1].at("pooled_p1")[0].is_null());
+  CHECK(doc.at("results")[1].at("descriptor").at("display_name") == "nan");
+  CHECK(doc.at("scenes").at("threshold") == 12.5);
+  CHECK(doc.at("scenes").at("source") == "ovt_scdet");
+  nlohmann::json_schema::json_validator wrapper(
+      load_json(fs::path(OVT_TEST_SOURCE_DIR) / "core/schema/metrics_report.schema.json"));
+  CHECK_NOTHROW(wrapper.validate(doc));
+
+  // Without spec_json and without results: no spec, normalization or scenes key.
+  ovt::fb::MetricsReportT empty;
+  empty.schema_version = 1;
+  const auto plain = pack_plain(empty, true);
+  const nlohmann::json bare =
+      nlohmann::json::parse(exporter::json_document(exporter::verify_report(plain).value(), false));
+  CHECK_FALSE(bare.contains("spec"));
+  CHECK_FALSE(bare.contains("normalization"));
+  CHECK_FALSE(bare.contains("scenes"));
+  CHECK(bare.at("engine_versions") == nlohmann::json::object());
+  CHECK_NOTHROW(wrapper.validate(bare));
 }
 
 TEST_CASE("WI-3.312: buffers shorter than a root offset plus identifier are OVT_E_CORRUPT, not read past",
@@ -570,6 +697,24 @@ TEST_CASE("WI-3.312: the job fills MetricsReport.groups scene rows from a raw pa
     CHECK(frames[1][2] == "Unknown");
     CHECK(frames[1][3] == "0");
     CHECK(frames[1][4].empty());
+
+    // The §9.9.2 document of the same report: `spec` is spec_json re-parsed, `groups` the two scene rows, and the
+    // raw pair's NaN pts is null; the whole validates against the hand-written schema.
+    ovt_Buffer json{};
+    REQUIRE(ovt_metrics_export_json(report.data, report.size, /*pretty=*/0, &json) == OVT_OK);
+    const nlohmann::json doc = nlohmann::json::parse(buffer_text(json));
+    free_buffer(json);
+    CHECK(doc.at("spec") == nlohmann::json::parse(spec_json));
+    CHECK(doc.at("spec").at("group_by") == nlohmann::json::array({"scene", "tid"}));
+    CHECK(doc.at("groups").size() == 2);
+    CHECK(doc.at("groups")[1].at("key") == "scene:1");
+    CHECK(doc.at("scenes").at("cuts") == nlohmann::json::array({5}));
+    CHECK(doc.at("results")[0].at("frames")[0].at("frame_type") == "Unknown");
+    CHECK(doc.at("results")[0].at("frames")[0].at("pts_seconds").is_null());
+    CHECK(doc.at("engine_versions").contains("ovt"));
+    nlohmann::json_schema::json_validator wrapper(
+        load_json(fs::path(OVT_TEST_SOURCE_DIR) / "core/schema/metrics_report.schema.json"));
+    CHECK_NOTHROW(wrapper.validate(doc));
     free_buffer(report);
   }
 }

@@ -3,14 +3,15 @@
 //
 // Fuzz target of the §9.9 exporters (chapter 14 §14.1.2 item 3; WI-3.312). The input is a MetricsReport buffer as
 // the C API accepts it (size-prefixed or plain). A buffer the verifier rejects is OVT_E_CORRUPT and nothing else
-// runs; one it accepts must go through the CSV tables and the `.ovtm` re-emission without a crash or a throw other
-// than std::bad_alloc (part b adds the JSON document).
+// runs; one it accepts must go through the CSV tables, the §9.9.2 JSON document and the `.ovtm` re-emission without
+// a crash or a throw other than std::bad_alloc.
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "metrics/export/export.h"
@@ -28,6 +29,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const auto tables = ovt::metrics::exporter::csv_tables(report.value().root());
     if (tables.frames.empty() || tables.summary.empty()) {
       std::abort();  // both carry at least their header row
+    }
+    const std::string json = ovt::metrics::exporter::json_document(report.value(), false);
+    if (json.empty() || json.front() != '{' || json.back() != '}') {
+      std::abort();  // one JSON object on one line
     }
     const std::vector<uint8_t> fb = ovt::metrics::exporter::fb_document(report.value(), 0);
     const auto again = ovt::metrics::exporter::verify_report(fb);

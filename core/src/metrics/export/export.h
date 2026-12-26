@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // The exporters behind the ovt_metrics_export_* functions of ovt/metrics.h (chapter 9 §9.9; WI-3.312): the pure
-// functions that turn a verified MetricsReport into CSV text or the `.ovtm` bytes (the §9.9.2 JSON document is part
-// b), so that the tests and the fuzz target reach them without the C boundary or the file system. Internal header of
-// the metrics module (not installed).
+// functions that turn a verified MetricsReport into CSV text, the §9.9.2 JSON document or the `.ovtm` bytes, so that
+// the tests and the fuzz target reach them without the C boundary or the file system. Internal header of the metrics
+// module (not installed).
 
 #ifndef OVT_SRC_METRICS_EXPORT_EXPORT_H
 #define OVT_SRC_METRICS_EXPORT_EXPORT_H
@@ -47,6 +47,11 @@ struct CsvTables {
 
 // The §9.9.3 bytes: the size-prefixed form, zstd-compressed as one frame when `zstd_level` != 0.
 [[nodiscard]] std::vector<uint8_t> fb_document(const VerifiedReport& report, int zstd_level);
+
+// The §9.9.2 document (WI-3.312b): the reflected report wrapped with `ovt_metrics`, `engine_versions`, `spec`,
+// `normalization` and `scenes`; NaN and the infinities as null. Pretty: two-space indent and a trailing newline;
+// else one line. Keys in schema order.
+[[nodiscard]] std::string json_document(const VerifiedReport& report, bool pretty);
 
 }  // namespace ovt::metrics::exporter
 
