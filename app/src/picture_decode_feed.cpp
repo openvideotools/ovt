@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMetaObject>
 
 #include <algorithm>
 #include <chrono>
@@ -316,6 +317,11 @@ void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
   decoder_ = decoder;
   owner_ = owner;
   index_ = std::move(index);
+  // Another file (or none): a Frame as PNG asked for on the previous file's picture must not get this file's frame,
+  // and none is accepted until this file's first picture is shown (PictureHost::beginPictureSource, by name).
+  if (host_ != nullptr) {
+    QMetaObject::invokeMethod(host_.data(), "beginPictureSource", Qt::DirectConnection);
+  }
   // A job of the previous stream finishes on its own (its session waits for it); its picture is not shown. So on a file
   // switch two jobs can run at once for a moment, each on its own stream's decoder: the one-in-flight rule is per
   // decoder (an ovt_Decoder is used by one thread at a time), not per feed.
