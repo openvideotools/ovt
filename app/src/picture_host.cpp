@@ -1360,17 +1360,17 @@ bool PictureHost::cancelPngExport(quint64 id) {
     png_exports_.erase(queued);  // the renderer never sees it
     return true;
   }
-  const auto taken = png_taken_.find(id);
-  if (taken == png_taken_.end()) {
+  // Taken out of the map: this owns the ticket (and its mutex) for the lock below. A written request's report then
+  // finds nothing to forget, which is harmless.
+  const std::shared_ptr<PngExportTicket> ticket = png_taken_.take(id);
+  if (ticket == nullptr) {
     return false;
   }
-  const std::shared_ptr<PngExportTicket> ticket = taken.value();
   const std::scoped_lock lock(ticket->mutex);
   if (ticket->written) {
     return false;
   }
   ticket->cancelled = true;
-  png_taken_.erase(taken);
   return true;
 }
 
