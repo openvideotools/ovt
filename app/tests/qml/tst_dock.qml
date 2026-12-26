@@ -162,9 +162,8 @@ TestCase {
         wait(50)
         verify(!menu.opened, "a tap opened the tab menu")
         t.press(0, tab, tab.width / 2, tab.height / 2).commit()
-        wait(700)
+        tryVerify(() => menu.opened, 3000, "a long-press opens the tab menu")  // opens while the finger is down
         t.release(0, tab, tab.width / 2, tab.height / 2).commit()
-        tryVerify(() => menu.opened, 1000, "a long-press opens the tab menu")
         menu.close()
         tryVerify(() => !menu.visible)
         mouseClick(tab, tab.width / 2, tab.height / 2, Qt.RightButton)

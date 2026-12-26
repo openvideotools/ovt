@@ -350,9 +350,9 @@ TestCase {
         t.release(0, box, 150, 50).commit()
         compare(box.requests, 0, "a drag asked for the menu")
         t.press(0, box, 60, 40).commit()
-        wait(300)
+        tryCompare(box, "requests", 1, 2000, "a long-press didn't ask for the menu")  // fires while the finger is down
         t.release(0, box, 60, 40).commit()
-        compare(box.requests, 1, "a long-press didn't ask for the menu")
+        compare(box.requests, 1)
         fuzzyCompare(box.last.x, 60, 1)
         fuzzyCompare(box.last.y, 40, 1)
         mouseClick(box, 120, 30, Qt.RightButton)
