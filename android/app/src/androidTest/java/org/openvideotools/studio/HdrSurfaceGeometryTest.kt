@@ -212,9 +212,9 @@ class HdrSurfaceGeometryTest {
                 host.addView(view, 0, params)
             }
             waitUntil("the re-attached surface is ready") { stats().ready }
+            assertEquals("the settled report is unchanged", report, waitForStableReport(activity)) // CI: Qt relays out
             assertSurfaceMatchesReport(activity)
-            assertEquals("the report did not change meanwhile", report, activity.reportedPictureGeometry)
-            assertEquals("the applied area", area, onMain { Rect(view.appliedRect) })
+            assertEquals("the applied area (report ${activity.reportedPictureGeometry})", area, onMain { Rect(view.appliedRect) })
             assertTrue("the same layout params", onMain { view.layoutParams === params })
             assertOneWindow(stats(), before)
         }
