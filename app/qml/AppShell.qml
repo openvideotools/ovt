@@ -35,6 +35,14 @@ Item {
     readonly property alias openAsDialogItem: openAsDialog
     // The file chooser of File ▸ Open… (for tests).
     readonly property var fileChooserItem: dialogs.fileChooser
+    // The File menu's prompts (WI-1.454d), for tests.
+    readonly property var closeConfirmItem: dialogs.closeConfirm
+    readonly property var recoveryItem: dialogs.recovery
+
+    // Offers an autosave of the project for recovery (Main.qml calls it at start-up, WI-1.454d).
+    function offerRecovery() {
+        dialogs.offerRecovery()
+    }
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
     // True while a modal dialog of Dialogs.qml is open (the Keymap's shortcuts wait), for tests.

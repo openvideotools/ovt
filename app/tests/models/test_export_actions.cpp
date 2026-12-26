@@ -250,6 +250,13 @@ class FakePictureHost : public QObject {
                                             : "YUV4MPEG2 W1 H1 F25:1 Ip A0:0 Cmono\nFRAME\n\x40");
     return {};
   }
+  // PictureHost::cancelPngExport: records the call; `cancel_result` false stands for a request already written.
+  QList<quint64> cancelled;
+  bool cancel_result = true;
+  Q_INVOKABLE bool cancelPngExport(quint64 id) {
+    cancelled.append(id);
+    return cancel_result;
+  }
   void finish(bool ok, const QString& error) { Q_EMIT pngExported(next, ok, error); }
 
  Q_SIGNALS:
@@ -531,6 +538,38 @@ TEST_CASE("ExportActions: a Frame as PNG request fails when the host goes, is re
   CHECK_FALSE(f.actions.busy());
   second.finish(true, QString());
   CHECK(spy.size() == 3);
+}
+
+// D1 on WI-1.454e: a request ExportActions reports failed is withdrawn from the host first, so the renderer can't write
+// it later (test_picture_host.cpp checks the host side with a real renderer). One the host already wrote is not
+// reported failed on a timeout: its own report completes it.
+TEST_CASE("ExportActions: a failed Frame as PNG request is withdrawn from the Picture host", "[fast][gui][export]") {
+  Fixture f;
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  FakePictureHost first;
+  FakePictureHost second;
+  f.actions.setPictureHost(&first);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  f.actions.setPictureHost(&second);  // another view takes over
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(first.cancelled == QList<quint64>{first.next});
+
+  f.actions.setPngTimeout(50);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  REQUIRE(spin_until([&] { return spy.size() == 2; }, 5s));
+  CHECK(spy.at(1).at(3).toString().contains(QStringLiteral("not rendered")));
+  CHECK(second.cancelled == QList<quint64>{second.next});
+
+  second.cancel_result = false;  // the renderer wrote the file just before the timeout
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("c.png")), QStringLiteral("sdr")));
+  REQUIRE(spin_until([&] { return second.cancelled.size() == 2; }, 5s));
+  CHECK(spy.size() == 2);  // not reported failed
+  CHECK(f.actions.busy());
+  second.finish(true, QString());  // its report arrives
+  REQUIRE(spy.size() == 3);
+  CHECK(spy.at(2).at(2).toBool());
+  CHECK_FALSE(f.actions.busy());
 }
 
 namespace {

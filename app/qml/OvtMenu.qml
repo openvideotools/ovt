@@ -40,6 +40,8 @@ Menu {
             required property var entry
 
             implicitHeight: OvtStyle.hitHeight(menuItem)
+            // SPEC-ASSUMPTION(#1623): screen readers get the reason of a disabled item too (TalkBack, VoiceOver).
+            Accessible.description: menuItem.enabled ? "" : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
             // the shortcut layer owns the keys, so a rebinding in keymap.json changes both, WI-1.466).
@@ -54,10 +56,27 @@ Menu {
                     visible: indicatorWidth > 0
                     Layout.preferredWidth: Math.max(0, indicatorWidth + menuItem.spacing - OvtStyle.spacing * 2)
                 }
-                Label {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: menuItem.text
-                    color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    spacing: 0
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: menuItem.text
+                        color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    }
+                    // SPEC-ASSUMPTION(#1623): why a disabled item cannot run, as a second line (no hover on touch).
+                    Label {
+                        readonly property string reason: menuItem.enabled ? ""
+                            : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
+
+                        objectName: "menuItemReason"
+                        Layout.fillWidth: true
+                        visible: reason !== ""
+                        text: reason
+                        color: OvtStyle.textMuted
+                        font.pixelSize: Math.round(menuItem.font.pixelSize * 0.85)
+                    }
                 }
                 Label {
                     readonly property string keys: (Keymap.revision, menu?.actions.shortcutText(menuItem.entry.id) ?? "")

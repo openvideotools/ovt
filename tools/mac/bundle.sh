@@ -17,19 +17,21 @@
 #   OVT_THIRD_PARTY_PREFIX    prefix of the third_party builds (default build/third_party/<preset>, as cmake/OvtOptions.cmake)
 #   OVT_BUNDLE_ADHOC_SIGN     1 (default) signs ad hoc at the end, because an arm64 Mach-O must carry a signature to
 #                             run at all. Real signing, entitlements and notarisation are WI-0.061.
+#   OVT_BUNDLE_REQUIRE_GPU    1 makes a failed or skipped `ovt doctor --strict` (the GPU/MoltenVK probe) and a failed or
+#                             skipped QtGraphs QML check (check_bundle_qml.sh) of the finished bundle fatal
 #   PYTHON                    interpreter for fix_rpaths.py (default python3)
 #
 # Steps: (1) copy the built .app skeleton; (2) build the notices and `cmake --install` into Contents/; (3) move the
 # install tree to the bundle layout; (4) add the licence notices, PATENTS and MoltenVK; (5) macdeployqt, with every
 # plugin passed as -executable because macdeployqt does not see libraries that are only dlopen'ed; (6)
 # fix_rpaths.py --fix; (7) strip.sh with the dSYM archive (release only); (8) fix_rpaths.py verification; (9) ad-hoc
-# signature; (10) smoke test of both executables. Nothing here uploads or publishes anything.
+# signature; (10) smoke test of both executables, `ovt doctor` and the QtGraphs QML check. Nothing here uploads or publishes anything.
 # Written for the macOS system bash 3.2: no mapfile, no associative arrays.
 
 set -euo pipefail
 
 die() { echo "bundle.sh: $*" >&2; exit 1; }
-usage() { sed -n "5,25p" "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n "5,29p" "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 preset=""
 out=""
@@ -140,6 +142,18 @@ done
 # macdeployqt copies Qt's SQL driver plugins, which link client libraries outside the bundle (Postgres.app's libpq,
 # libiodbc, libmimerapi). OVT does not use QtSql, so they go before fix_rpaths.py checks the bundle.
 rm -rf "$contents/PlugIns/sqldrivers"
+# QtGraphs imports QtQuick3D, and macdeployqt copies the whole QtQuick3D QML directory with it, including the
+# QtQuick3D.AssetUtils module (RuntimeLoader, which loads 3D assets at run time; OVT never imports it): its QML plugin
+# (PlugIns/quick/libqtquick3dassetutilsplugin.dylib, and the copy under Resources/qml) and its framework. AssetUtils
+# links QtQuickTimeline, a separate Qt add-on (GPL-3.0-only or commercial) that tools/install_qt.py does not install
+# and the bundle does not need, so everything of it goes before fix_rpaths.py checks the bundle. The name is matched
+# in any letter case, and no_assetutils fails the build if fix_rpaths.py copies a framework back in.
+find "$contents" -iname '*assetutils*' -prune -exec rm -rf {} +
+no_assetutils() {
+  local left
+  left=$(find "$contents" -iname '*assetutils*' -o -iname '*quicktimeline*')
+  [ -z "$left" ] || die "AssetUtils or QuickTimeline is still in the bundle ($1): $left"
+}
 
 # Bundle icon: best effort, from app/resources/icons/ovt-studio.svg (a bundle without it shows the generic icon).
 if command -v rsvg-convert >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
@@ -156,7 +170,14 @@ else
 fi
 
 # ---- (6) rpaths ---------------------------------------------------------------------------------------------------
-"$py" -I "$repo/tools/mac/fix_rpaths.py" "$app" --fix
+# macdeployqt leaves out frameworks that Qt's own frameworks need in some cases (QtGraphs needs QtQuick3D, which the
+# Mini run of 2026-12-25 did not get): --qt-lib copies what the bundle refers to as @rpath/X.framework and lacks, from
+# Qt's lib directory next to macdeployqt. The notices name Qt as one component, whichever of its modules ship.
+qt_lib=$(cd "$(dirname "$macdeployqt")/../lib" 2>/dev/null && pwd) || qt_lib=""
+fix_args=(--fix)
+if [ -n "$qt_lib" ] && [ -d "$qt_lib" ]; then fix_args+=(--qt-lib "$qt_lib"); fi
+"$py" -I "$repo/tools/mac/fix_rpaths.py" "$app" "${fix_args[@]}"
+no_assetutils "after fix_rpaths.py --fix"
 
 # ---- (7) strip with dSYM archive (release only) ------------------------------------------------------------------
 case "$preset" in
@@ -172,6 +193,7 @@ esac
 
 # ---- (8) verification: AT1 of WI-0.060 ----------------------------------------------------------------------------
 "$py" -I "$repo/tools/mac/fix_rpaths.py" "$app"
+no_assetutils "at verification"
 
 # Licence notices must name what the bundle ships (FFmpeg, MoltenVK and Qt are the ones with obligations).
 check_notice() { # <file in Frameworks> <grep -i pattern of the notices heading or name>
@@ -198,5 +220,42 @@ fi
 # ---- (10) smoke test ----------------------------------------------------------------------------------------------
 "$contents/MacOS/ovt" --version
 "$contents/MacOS/OVT Studio" --version
+# Vulkan from the finished bundle: `ovt doctor` probes MoltenVK and libplacebo in a child process (chapter 12 §12.2.16).
+# A machine without a usable GPU (a hosted VM) must not fail the bundle, so a failed probe is only reported, unless
+# OVT_BUNDLE_REQUIRE_GPU=1 (the Mini sets it) makes it fatal, and so is skipping it.
+# The probe runs the bundle's own binary, which install_name_tool and strip left unsigned (an unsigned arm64 binary is
+# killed, rc 137), so it needs the ad-hoc signature of step 9.
+doctor_skip=""
+if [ ! -e "$contents/Frameworks/libMoltenVK.dylib" ]; then
+  doctor_skip="the bundle has no libMoltenVK.dylib"
+elif [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" != 1 ]; then
+  doctor_skip="the bundle is not ad-hoc signed (OVT_BUNDLE_ADHOC_SIGN=${OVT_BUNDLE_ADHOC_SIGN:-1})"
+fi
+if [ -n "$doctor_skip" ]; then
+  echo "bundle.sh: doctor skipped ($doctor_skip): Vulkan is not verified" >&2
+  [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" != 1 ] || die "ovt doctor skipped ($doctor_skip) and OVT_BUNDLE_REQUIRE_GPU=1"
+else
+  doctor_args=(doctor)
+  [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" = 1 ] && doctor_args+=(--strict)
+  if ! "$contents/MacOS/ovt" "${doctor_args[@]}"; then
+    [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" != 1 ] || die "ovt doctor failed in the finished bundle (MoltenVK/GPU probe)"
+    echo "bundle.sh: WARNING: ovt doctor failed: Vulkan is not verified on this machine" >&2
+  fi
+fi
+
+# The Statistics panel's QtGraphs QML module, resolved from the bundle alone (tools/mac/check_bundle_qml.sh). It loads
+# the bundle's plugins, so like doctor it needs the ad-hoc signature, and the Qt install's `qml` tool.
+qml_skip=""
+if [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" != 1 ]; then
+  qml_skip="the bundle is not ad-hoc signed"
+elif [ ! -x "${QT_ROOT_DIR:-/nonexistent}/macos/bin/qml" ] && ! command -v qml >/dev/null 2>&1; then
+  qml_skip="no qml tool: set QT_ROOT_DIR"
+fi
+if [ -n "$qml_skip" ]; then
+  echo "bundle.sh: QtGraphs QML check skipped ($qml_skip)" >&2
+  [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" != 1 ] || die "QtGraphs QML check skipped ($qml_skip) and OVT_BUNDLE_REQUIRE_GPU=1"
+else
+  "$repo/tools/mac/check_bundle_qml.sh" "$app"
+fi
 
 echo "bundle.sh: $app ($arch, $version)"

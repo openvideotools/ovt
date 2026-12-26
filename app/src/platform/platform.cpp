@@ -29,6 +29,7 @@
 #include <memory>
 
 #include "platform/qt_android_pin.h"
+#include "platform/shell_bridge_android.h"
 #endif
 
 namespace ovt::app {
@@ -57,6 +58,33 @@ void reportFirstFrame(QQuickWindow* window) {
             reinterpret_cast<jobject>(window->winId()));
       },
       Qt::DirectConnection);
+}
+
+// #1650: a Qt Quick window whose first expose comes after Qt has suspended (its Activity recreated or finished right
+// after its QML root was ready, the expose still queued behind a busy Qt thread) gets no EGL surface, so Qt cannot
+// create its QRhi and, with no handler connected, aborts with "Failed to initialize graphics backend for OpenGL". For
+// a window whose Activity is going away (ShellBridgeNative.hideWindow ran for it) that window is never shown again, so
+// the error is logged and passed over; for any other window it stays fatal, with Qt's own message.
+void tolerateGoingAwayErrors(QQuickWindow* window) {
+  QObject::connect(window, &QQuickWindow::sceneGraphError, window,
+                   [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
+                     if (windowGoingAway(window)) {
+                       qWarning(
+                           "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
+                           "(#1650): %s",
+                           static_cast<const void*>(window), qPrintable(message));
+                       return;
+                     }
+                     qFatal("%s", qPrintable(message));
+                   });
+}
+
+void watchShellWindow(QQuickWindow* window) {
+  if (window == nullptr) {
+    return;
+  }
+  tolerateGoingAwayErrors(window);
+  reportFirstFrame(window);
 }
 #endif
 
@@ -135,13 +163,13 @@ void Platform::attachShell(QObject* root) {
 #if defined(Q_OS_ANDROID)
   if (auto* item = qobject_cast<QQuickItem*>(root)) {
     if (item->window() != nullptr) {
-      reportFirstFrame(item->window());
+      watchShellWindow(item->window());
     } else {  // QQuickView sets the window after the root's Component.onCompleted
       auto connection = std::make_shared<QMetaObject::Connection>();
       *connection = QObject::connect(item, &QQuickItem::windowChanged, item, [connection](QQuickWindow* window) {
         if (window != nullptr) {
           QObject::disconnect(*connection);
-          reportFirstFrame(window);
+          watchShellWindow(window);
         }
       });
     }

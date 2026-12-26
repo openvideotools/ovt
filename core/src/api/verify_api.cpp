@@ -48,6 +48,7 @@
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/plane.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/cxx/rbsp.hpp"
 #include "ovt/cxx/syntax/h265/nal_header.hpp"
 #include "ovt/cxx/syntax/h265/sei.hpp"
@@ -546,7 +547,8 @@ OVT_API ovt_status ovt_verify_open(ovt_Analysis* primary, ovt_Analysis* oracle, 
     if ((checks & OVT_VERIFY_HASH_SEI) != 0 && stream != nullptr && stream->codec == ovt::fb::Codec::H265 &&
         stream->container != nullptr && stream->container->file != nullptr &&
         stream->container->file->file != nullptr) {
-      flatbuffers::Verifier verifier(stream->index.data(), stream->index.size());
+      flatbuffers::Verifier verifier(stream->index.data(), stream->index.size(),
+                                     ovt::model::verifier_options(stream->index.size()));
       if (verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
         handle->hash_sei = std::make_unique<HashSeiSource>(
             *flatbuffers::GetRoot<ovt::fb::StreamIndex>(stream->index.data()), *stream->container->file->file);

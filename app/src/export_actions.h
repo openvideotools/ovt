@@ -139,7 +139,10 @@ class ExportActions : public QObject {
   bool run_png(const QString& path, const QString& option);
   // "" or the error: the host writes a sibling temporary file that replaces `path` once complete.
   QString export_plane(const QString& path, const QString& option);
-  // Fails every pending Frame as PNG request with `error` (the host went, or another replaced it).
+  // Withdraws a Frame as PNG request from the picture host: true when the file is not written and never will be.
+  bool cancel_png(quint64 request);
+  // Fails every pending Frame as PNG request with `error` (the host went, or another replaced it), withdrawing each
+  // from the host first.
   void fail_png(const QString& error);
   bool run_session(const QString& id, const QString& path);
   // "" or the error.

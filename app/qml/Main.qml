@@ -20,6 +20,9 @@ ApplicationWindow {
     readonly property var openAsDialogItem: shell.openAsDialogItem
     // The file chooser of File ▸ Open…, for tests.
     readonly property var fileChooserItem: shell.fileChooserItem
+    // The File menu's prompts (Close File's confirmation, the recovery prompt), for tests.
+    readonly property var closeConfirmItem: shell.closeConfirmItem
+    readonly property var recoveryItem: shell.recoveryItem
 
     width: 1280
     height: 800
@@ -52,6 +55,7 @@ ApplicationWindow {
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        StreamSessions.setDiagnostics(DiagnosticsModel)  // SPEC-ASSUMPTION(#1623): the "no analysis plugin" rows
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
@@ -60,6 +64,7 @@ ApplicationWindow {
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)
+        shell.offerRecovery()  // an autosave of the project just loaded, or of the untitled one (WI-1.454d)
     }
 
     menuBar: OvtMenuBar {
@@ -83,6 +88,8 @@ ApplicationWindow {
 
     footer: StatusBar {
         id: statusBar
+
+        actions: shell.actions
     }
 
     // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).

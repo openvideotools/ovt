@@ -25,11 +25,6 @@
 
 namespace ovt::app {
 
-// The frame rate shown for a stream that states no timing (the index then carries the 1/1 base and SYN-GEN-0104,
-// #1539), labelled "(assumed)". SPEC-ASSUMPTION(#1539): defined here until the shared constant of the #1539 fix
-// (`ovt index`, metrics, playback) lands; the fix replaces this definition with that one and nothing else changes.
-inline constexpr double kAssumedFrameRate = 25.0;
-
 // What the open job reads from the container beside the chosen TrackInfo (§11.3.8 Container group).
 struct ContainerBrief {
   bool valid = false;
@@ -101,7 +96,8 @@ struct StreamSummary {
   bool has_index = false;
   // The index carries SYN-GEN-0104: the stream states no timing (#1539).
   bool timing_assumed = false;
-  // The rate behind duration and bit rates is kAssumedFrameRate (or an unknown base): they are labelled "(assumed)".
+  // The rate behind duration and bit rates is ovt::model::kAssumedFrameRate (or an unknown base): they are labelled
+  // "(assumed)".
   bool rate_assumed = false;
 };
 
