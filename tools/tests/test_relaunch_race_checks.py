@@ -1,0 +1,201 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Tests of the log checks of tools/android/relaunch_race.sh (issue #1561): ready_lines and frame_lines.
+
+The script runs on an emulator in CI, so its pass condition is tested here on logcat excerpts: a clean relaunch after
+the first Activity was ready passes, and every real fault still fails (a second root in either Activity, a first root
+that only appears after the second Activity was created, a root that never draws).
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "tools" / "android" / "relaunch_race.sh"
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("awk") is None,
+    reason="needs bash and awk",
+)
+
+
+def _function(name: str) -> str:
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.MULTILINE | re.DOTALL)
+    assert match, f"{name}() not found in {SCRIPT}"
+    return match.group(0)
+
+
+def _run(function: str, log: str) -> int:
+    done = subprocess.run(
+        ["bash", "-c", f"{_function(function)}\n{function}"],
+        input=log,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return int(done.stdout.strip())
+
+
+def _roots(log: str) -> int:
+    return _run("ready_lines", log)
+
+
+def _frames(log: str) -> int:
+    return _run("frame_lines", log)
+
+
+CREATE = "OVT: lifecycle onCreate count={n} recreated=false"
+ATTACH = "OVT: Qt started, attaching the QtQuickView id={id}"
+READY = "OVT: QML root status READY receiver={id} current=true destroyed=false"
+TITLE = "OVT: QML root ready, title 'OVT Studio'"
+FRAME = "OVT: first Qt frame 54 ms after Qt's surface"
+
+
+def _log(*lines: str) -> str:
+    return "".join(
+        f"07:28:{17 + i // 10:02d}.{i % 10 * 100:03d} 17093 17093 I OVT     : {line}\n"
+        for i, line in enumerate(lines)
+    )
+
+
+# The Pixel Fold, main aab48a5, 1000 ms, try 1 of the closing run: the first Activity's root turned READY 22 ms after the
+# script's marker and 76 ms before the second Activity was created; one root in each Activity, both drew.
+FOLD_TRY_1 = """\
+07:28:16.802 17093 17093 I OVT     : OVT: lifecycle onCreate count=1 recreated=false
+07:28:17.091 17093 17093 I OVT     : OVT: Qt started, attaching the QtQuickView id=c07ed3d
+07:28:17.723 17093 17093 I OVT     : OVT: QML root status READY receiver=c07ed3d current=true destroyed=false
+07:28:17.792 17093 17093 I OVT     : OVT: pausing and going away, Qt window hide posted finishing=true
+07:28:17.796 17093 17093 I OVT     : OVT: first Qt frame 54 ms after Qt's surface
+07:28:17.800 17093 17093 I OVT     : OVT: lifecycle onCreate count=2 recreated=false
+07:28:17.885 17093 17093 I OVT     : OVT: QML root ready, title 'OVT Studio'
+07:28:17.885 17093 17093 I OVT     : OVT: Qt started, attaching the QtQuickView id=d157d1a
+07:28:18.301 17093 17093 I OVT     : OVT: lifecycle onDestroy finishing=true
+07:28:18.340 17093 17093 I OVT     : OVT: QML root status READY receiver=d157d1a current=true destroyed=false
+07:28:18.429 17093 17093 I OVT     : OVT: first Qt frame 64 ms after Qt's surface
+07:28:18.513 17093 17093 I OVT     : OVT: QML root ready, title 'OVT Studio'
+"""
+
+
+def test_a_late_relaunch_with_one_root_in_each_activity_passes() -> None:
+    assert _roots(FOLD_TRY_1) == 1
+    assert _frames(FOLD_TRY_1) == 1
+
+
+def test_a_single_activity_start_passes() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        FRAME,
+    )
+    assert (_roots(log), _frames(log)) == (1, 1)
+
+
+def test_the_early_race_where_the_first_activity_never_gets_a_root_passes() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        CREATE.format(n=2),
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+        FRAME,
+    )
+    assert (_roots(log), _frames(log)) == (1, 1)
+
+
+def test_a_first_root_that_comes_after_the_second_activity_was_created_fails() -> None:
+    # The relaunch raced the first Activity (the look of #1478): two roots, the first only after the second onCreate.
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        CREATE.format(n=2),
+        READY.format(id="aa1"),
+        TITLE,
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+        FRAME,
+    )
+    assert _roots(log) > 1
+
+
+def test_a_second_root_in_the_last_activity_fails() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        FRAME,
+    )
+    assert _roots(log) > 1
+
+
+def test_a_second_root_in_the_first_activity_fails() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        CREATE.format(n=2),
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+        FRAME,
+    )
+    assert _roots(log) > 1
+
+
+def test_more_title_lines_than_roots_fails() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        TITLE,
+        FRAME,
+    )
+    assert _roots(log) > 1
+
+
+def test_a_last_activity_without_a_root_yet_is_zero() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        CREATE.format(n=2),
+        ATTACH.format(id="bb2"),
+    )
+    assert _roots(log) == 0
+
+
+def test_a_root_that_never_draws_fails_the_frame_check() -> None:
+    # Both roots are fine (one each, the first before the second onCreate) but the last Activity logged no first frame;
+    # the first Activity's frame line comes before the last onCreate and does not count for it.
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        FRAME,
+        CREATE.format(n=2),
+        TITLE,
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+    )
+    assert _roots(log) == 1
+    assert _frames(log) == 0
+
+
+def test_nothing_logged_is_zero() -> None:
+    assert (_roots(""), _frames("")) == (0, 0)

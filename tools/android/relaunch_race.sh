@@ -9,7 +9,8 @@
 # the app's "QML root ready" line; a slow emulator is not a failure) that
 #   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
 #   2. every Activity made at most one QML root, the last one exactly one (see ready_lines: one root in each of two
-#      Activities is correct, a second root in any Activity fails);
+#      Activities is correct when the first came before the last Activity was created, a second root in any Activity
+#      fails), and the last Activity's window drew a first frame (`OVT: first Qt frame`);
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it).
 # When the wait runs out it prints what was missing and the last OVT lines.
@@ -62,16 +63,18 @@ adb_ready() {
 # How many roots this log shows, from a logcat dump on stdin. Every Activity logs `QML root status READY receiver=<id>
 # current=true destroyed=false` once for its root and, after an async read, one `QML root ready` line. A relaunch after
 # the first Activity was already ready (the late delays) makes one root in each of two Activities, which is correct, but
-# ONLY when the first root came before the marker the script logs just before the second start (`OVT_RACE: second
-# start`): a first root that appears after it means the second start raced the first Activity, as #1478 did.
-# Prints 0 when the last Activity (the id of the last `diag Qt view created`) has no root yet or no title line was
+# ONLY when the first root came before the last Activity's `lifecycle onCreate`: a first root that appears after that line
+# means the relaunch raced the first Activity, as #1478 did. (The boundary is the last onCreate and not a marker logged
+# by the script: `adb shell log` runs some tens of ms before the second Activity exists, and on the Fold a first root
+# turned READY in that gap in 11 of 60 tries, each with one root per Activity.)
+# Prints 0 when the last Activity (the id of the last `diag Qt view created` or `Qt started, attaching` line) has no root yet or no title line was
 # logged, 1 when it has exactly one and nothing is wrong, and more than 1 when ANY Activity made a second root, an
-# earlier Activity's root came after the marker, or there are more title lines than roots. Grouped by the receiver id,
-# not by position.
+# earlier Activity's root came after the last onCreate, or there are more title lines than roots. Grouped by the
+# receiver id, not by position.
 ready_lines() {
   awk '
-    /diag Qt view created id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
-    /OVT_RACE: second start/ { for (i in roots) before[i] = 1 }
+    /(diag Qt view created|Qt started, attaching the QtQuickView) id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
+    /OVT: lifecycle onCreate/ { delete before; for (i in roots) before[i] = 1 }
     /QML root status READY receiver=/ && /current=true destroyed=false/ {
       match($0, /receiver=[0-9a-f]+/); roots[substr($0, RSTART + 9, RLENGTH - 9)]++
     }
@@ -88,6 +91,12 @@ ready_lines() {
       else if (titles == 0) print 0
       else print roots[last] + 0
     }'
+}
+
+# The `OVT: first Qt frame` lines (logged by OvtQtSurface when Qt's window swaps its first frame on the surface it
+# received) since the last Activity was created: 0 means the last Activity's root never drew, whatever else it logged.
+frame_lines() {
+  awk '/OVT: lifecycle onCreate/ { n = 0 } /OVT: first Qt frame/ { n++ } END { print n + 0 }'
 }
 
 # Android shows "Android App Compatibility" (a system dialog, package android) over a debuggable app whose native libraries are
@@ -128,12 +137,11 @@ run_race() {
   adb logcat -c
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
-  adb shell log -t OVT_RACE "second start $PKG" # ready_lines: a root made before this marker may stand beside the next one
   adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null
 
   # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
   # after the UI is visible, most of all on a slow emulator): reading the log once was a false alarm (#1525).
-  local found=0 ready=0 deadline=$((SECONDS + 40))
+  local found=0 ready=0 drawn=0 dump deadline=$((SECONDS + 40))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
     adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
@@ -143,8 +151,10 @@ run_race() {
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
     fi
-    ready="$(adb logcat -d 2> /dev/null | ready_lines)"
-    if [ "$found" = 1 ] && [ "$ready" -ge 1 ]; then
+    dump="$(adb logcat -d 2> /dev/null || true)"
+    ready="$(ready_lines <<< "$dump")"
+    drawn="$(frame_lines <<< "$dump")"
+    if [ "$found" = 1 ] && [ "$ready" -ge 1 ] && [ "$drawn" -ge 1 ]; then
       break
     fi
   done
@@ -156,6 +166,8 @@ run_race() {
   if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
   ready="$(ready_lines < "$log")"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  drawn="$(frame_lines < "$log")"
+  if [ "$drawn" -lt 1 ]; then bad="$bad no-qt-frame(the last Activity logged no \"first Qt frame\")"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
 
   # Did the second start make a second Activity, and did the fix's code run?
