@@ -85,11 +85,12 @@ FocusScope {
     // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
     // position set meanwhile and reporting its old topRow / bottomRow until it has rebuilt (WI-1.576). So the position is
     // set at once, and then checked on a timer: a tick is long after the rebuild, applies it again when the row is not
-    // there yet, and gives up after a few tries. Nothing here is driven by the table's own layout signals, so it cannot
+    // there yet, and gives up after pendingLimitMs. Nothing here is driven by the table's own layout signals, so it cannot
     // feed back into itself.
     property int pendingRow: -1
     property bool pendingExact: false
-    property int pendingTries: 0
+    property real pendingSince: 0  // Date.now() when the wanted row was set; it is given up after pendingLimitMs
+    readonly property int pendingLimitMs: 5000
     property bool resetting: false
     // True from a model reset until the next timer tick: the table has not rebuilt yet, and positioning it now makes it
     // walk every row between its old top row and the new one (33 s for 262 144 rows in a debug build).
@@ -100,7 +101,7 @@ FocusScope {
     function positionAt(row, exact) {
         pendingRow = row
         pendingExact = exact
-        pendingTries = 0
+        pendingSince = Date.now()
         scrollError = ""
         if (!resetting && !justReset && table.rows > 0)
             table.positionViewAtRow(row, Qt.AlignTop)
@@ -115,7 +116,7 @@ FocusScope {
                                    : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
         if (there) {
             pendingRow = -1
-        } else if (++pendingTries > 20) {
+        } else if (Date.now() - pendingSince > pendingLimitMs) {
             scrollError = qsTr("Could not scroll to offset %1 (#1547)").arg(hex.offsetText(hex.offsetOfRow(pendingRow)))
             pendingRow = -1
         } else

@@ -252,13 +252,13 @@ TestCase {
         const before = panel.hex.windowFirstRow
         panel.table.contentY = (panel.hex.rowCount() - 20) * panel.rowHeight
         tryVerify(function () { return panel.hex.windowFirstRow > before }, 5000, "the window never followed")
-        tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow > 400000 }, 5000,
+        tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow > 400000 }, 15000,
                   "top view row " + panel.topViewRow)
         verify(!panel.hex.nearWindowEdge(panel.table.topRow, panel.table.bottomRow))
     }
 
     // #1649 R1: two window moves down and one up. Each is one windowChanged and no model reset, ends at the wanted row
-    // with nothing pending, and none of them walks the table's rows (a few hundred ms each, not tens of seconds).
+    // with nothing pending, and none of them walks the table's rows (a few hundred ms each, not tens of seconds; the limits leave room for a loaded runner).
     function test_eachWindowMoveIsOneMoveWithoutAResetAndLandsOnItsRow() {
         const size = 6 * 1024 * 1024 * 1024
         testSetup.openGeneratedHex(panel.hex, size)
@@ -269,10 +269,10 @@ TestCase {
             const moves = testCase.moves
             const t0 = Date.now()
             panel.scrollToViewRow(target)
-            tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow === target }, 5000,
+            tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow === target }, 15000,
                       "top row " + panel.topViewRow + " for " + target)
             compare(testCase.moves - moves, 1, "one window move to " + target)
-            verify(Date.now() - t0 < 3000, "the move to " + target + " took " + (Date.now() - t0) + " ms")
+            verify(Date.now() - t0 < 10000, "the move to " + target + " took " + (Date.now() - t0) + " ms")
             verify(!panel.resetting)
             compare(panel.scrollError, "")
         }

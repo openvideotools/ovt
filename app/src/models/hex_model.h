@@ -350,7 +350,7 @@ class HexModel : public QAbstractTableModel {
   [[nodiscard]] std::uint64_t view_origin_row() const { return view_begin_ / kBytesPerRow; }
   std::uint64_t view_begin_ = 0;
   qlonglong window_first_ = 0;  // the view row shown by table row 0
-  bool moving_window_ = false;  // showViewRow is inside its model reset
+  bool moving_window_ = false;  // showViewRow is moving the window (its dataChanged is being emitted)
   std::uint64_t view_end_ = 0;
   Highlight highlight_;
 
