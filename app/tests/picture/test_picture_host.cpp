@@ -28,6 +28,7 @@
 #endif
 #include <QByteArray>
 #include <QColor>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -622,6 +623,98 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   };
   check_png(hdr, 16, {9, 16, 0, 1});
   check_png(sdr, 8, {1, 13, 0, 1});
+}
+
+// D1 on WI-1.454e: a Frame as PNG request that its caller gave up on, or whose picture was replaced before the next
+// frame (Switch File, Close File), never writes the path, and a file already there keeps its bytes. The real
+// renderer: the request is withdrawn before the renderer takes it, or the renderer refuses another picture.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("Frame as PNG: a withdrawn or overtaken request writes nothing", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 8;
+  color.chroma_format = 1;
+  color.primaries = 1;
+  color.transfer = 1;
+  color.matrix = 1;
+  color.full_range = 0;
+  color.chroma_siting = 1;
+  const std::shared_ptr<PictureFrame> first = ovt::app::make_picture_frame(64, 32, color);
+  const std::shared_ptr<PictureFrame> second = ovt::app::make_picture_frame(64, 32, color);
+  REQUIRE(first != nullptr);
+  REQUIRE(second != nullptr);
+  Harness harness;
+  REQUIRE(harness.init(QSize(64, 32)).empty());
+  harness.host().set_picture(first);
+  static_cast<void>(harness.frame());
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString existing = dir.filePath(QStringLiteral("existing.png"));
+  const QString fresh = dir.filePath(QStringLiteral("fresh.png"));
+  const QByteArray kept("the user's own file");
+  {
+    QFile f(existing);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    REQUIRE(f.write(kept) == kept.size());
+  }
+  const auto bytes_of = [](const QString& path) {
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    return f.readAll();
+  };
+  const auto no_part_files = [&dir] {
+    return QDir(dir.path()).entryList({QStringLiteral("*.part")}, QDir::Files).isEmpty();
+  };
+  const QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+
+  // Withdrawn before the renderer took it (the caller's timeout, or its file closed): nothing is written or reported.
+  for (const QString& path : {existing, fresh}) {
+    const quint64 id = harness.host().requestPngExport(path, 1);
+    REQUIRE(id != 0);
+    CHECK(harness.host().cancelPngExport(id));
+    for (int i = 0; i < 3; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    CHECK(spy.empty());
+  }
+  CHECK(bytes_of(existing) == kept);
+  CHECK_FALSE(QFile::exists(fresh));
+
+  // Another picture replaces the requested one before the next frame: the renderer refuses to write it.
+  for (const QString& path : {existing, fresh}) {
+    harness.host().set_picture(first);
+    static_cast<void>(harness.frame());
+    const qsizetype before = spy.size();
+    const quint64 id = harness.host().requestPngExport(path, 1);
+    REQUIRE(id != 0);
+    harness.host().set_picture(second);
+    for (int i = 0; i < 4 && spy.size() == before; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    REQUIRE(spy.size() == before + 1);
+    CHECK(spy.at(before).at(0).toULongLong() == id);
+    CHECK_FALSE(spy.at(before).at(1).toBool());
+    CHECK(spy.at(before).at(2).toString().contains(QStringLiteral("picture changed")));
+    CHECK_FALSE(harness.host().cancelPngExport(id));  // reported: nothing left to withdraw
+  }
+  CHECK(bytes_of(existing) == kept);
+  CHECK_FALSE(QFile::exists(fresh));
+  CHECK(no_part_files());
+
+  // The same picture still shown: the export writes, and a cancel after the write says so.
+  const quint64 id = harness.host().requestPngExport(fresh, 1);
+  REQUIRE(id != 0);
+  const qsizetype before = spy.size();
+  for (int i = 0; i < 4 && spy.size() == before; ++i) {
+    static_cast<void>(harness.frame());
+  }
+  REQUIRE(spy.size() == before + 1);
+  CHECK(spy.at(before).at(1).toBool());
+  CHECK(QFile::exists(fresh));
+  CHECK_FALSE(harness.host().cancelPngExport(id));
 }
 
 // ---- WI-1.472a: the colour override (FR-HDR-005) ----------------------------------------------------------------

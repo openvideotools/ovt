@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -305,11 +306,19 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       return;
     }
     for (PngExportRequest& r : todo_exports_) {
-      if (surface_ == nullptr || state_.frame == nullptr) {
+      // Held for the whole write, so a cancel on the GUI thread either comes first (nothing is written) or finds the
+      // file written.
+      const std::scoped_lock lock(r.ticket->mutex);
+      if (r.ticket->cancelled) {
+        r.error = QStringLiteral("the export was cancelled");
+      } else if (surface_ == nullptr || state_.frame == nullptr) {
         r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
+      } else if (r.frame.lock() != state_.frame) {
+        r.error = QStringLiteral("the picture changed before the frame was exported");
       } else {
         r.error = write_png(r);
         r.ok = r.error.isEmpty();
+        r.ticket->written = r.ok;
       }
     }
     PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
@@ -885,6 +894,7 @@ class PngExportRelay final : public QObject {
     }
     const auto* pe = static_cast<const PngExportEvent*>(e);
     if (pe->host != nullptr) {
+      pe->host->forget_png_exports(pe->done);
       for (const PngExportRequest& r : pe->done) {
         Q_EMIT pe->host->pngExported(r.id, r.ok, r.error);
       }
@@ -1298,9 +1308,30 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   r.id = ++next_png_export_;
   r.path = path;
   r.kind = kind;
+  r.frame = frame_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;
+}
+
+bool PictureHost::cancelPngExport(quint64 id) {
+  const auto queued = std::ranges::find(png_exports_, id, &PngExportRequest::id);
+  if (queued != png_exports_.end()) {
+    png_exports_.erase(queued);  // the renderer never sees it
+    return true;
+  }
+  const auto taken = png_taken_.find(id);
+  if (taken == png_taken_.end()) {
+    return false;
+  }
+  const std::shared_ptr<PngExportTicket> ticket = taken.value();
+  const std::scoped_lock lock(ticket->mutex);
+  if (ticket->written) {
+    return false;
+  }
+  ticket->cancelled = true;
+  png_taken_.erase(taken);
+  return true;
 }
 
 QString PictureHost::exportPlane(int plane, const QString& format, const QString& path) const {
@@ -1320,7 +1351,16 @@ QString PictureHost::exportPlane(int plane, const QString& format, const QString
 }
 
 std::vector<PngExportRequest> PictureHost::take_png_exports() {
+  for (const PngExportRequest& r : png_exports_) {
+    png_taken_.insert(r.id, r.ticket);
+  }
   return std::exchange(png_exports_, {});
+}
+
+void PictureHost::forget_png_exports(const std::vector<PngExportRequest>& done) {
+  for (const PngExportRequest& r : done) {
+    png_taken_.remove(r.id);
+  }
 }
 
 void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done) {

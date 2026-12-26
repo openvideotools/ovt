@@ -27,6 +27,7 @@
 
 #include <QtQml/qqmlregistration.h>
 #include <QColor>
+#include <QHash>
 #include <QMetaObject>
 #include <QPoint>
 #include <QPointer>
@@ -39,6 +40,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -76,10 +78,23 @@ struct PictureHostStats {
 
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
 // frame and reported back with `ok` and `error` through a queued pngExported().
+// Shared by the GUI thread (cancelPngExport) and the render thread (the write): under `mutex`, the renderer writes only
+// while `cancelled` is false and sets `written` once the file is in place, so a cancel that returns true means the file
+// is never written.
+struct PngExportTicket {
+  std::mutex mutex;
+  bool cancelled = false;
+  bool written = false;
+};
+
 struct PngExportRequest {
   quint64 id = 0;
   QString path;
   int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
+  // The picture shown when the request was made: the renderer refuses to write another one (another file became the
+  // active one, or the file closed, before the next frame).
+  std::weak_ptr<const PictureFrame> frame;
+  std::shared_ptr<PngExportTicket> ticket = std::make_shared<PngExportTicket>();
   bool ok = false;
   QString error;
 };
@@ -276,6 +291,10 @@ class PictureHost : public QQuickRhiItem {
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
   Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
+  // Withdraws a Frame as PNG request whose export failed on the caller's side (timeout, another file active, file
+  // closed). true: the file is not written and never will be; false: it was already written (or `id` is unknown), and
+  // its pngExported() is on its way. pngExported() may still follow a cancelled request, with an error.
+  Q_INVOKABLE bool cancelPngExport(quint64 id);
   // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
@@ -320,6 +339,8 @@ class PictureHost : public QQuickRhiItem {
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
   static void report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done);
+  // On the GUI thread, when the finished requests arrive: forgets their tickets.
+  void forget_png_exports(const std::vector<PngExportRequest>& done);
 
  Q_SIGNALS:
   void viewChanged();
@@ -388,6 +409,7 @@ class PictureHost : public QQuickRhiItem {
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
   std::optional<std::pair<quint32, bool>> test_caps_;            // setRendererCapsForTest(): passes, measurements
   std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
+  QHash<quint64, std::shared_ptr<PngExportTicket>> png_taken_;   // taken by the renderer, not yet reported
   quint64 next_png_export_ = 0;
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;
