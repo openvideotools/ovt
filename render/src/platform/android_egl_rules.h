@@ -6,21 +6,24 @@
 // metadata. The decisions live here, portable, so the host tests run them against a fake EGL; android_egl.cpp is the
 // real EGL + ANativeWindow backend and is compiled for Android only. Internal to libovt-render.
 //
-// SPEC-ASSUMPTION(#1630): GL targets get their own seam, GlNativeOutput, next to the Vulkan-only NativeOutput of
-// native_target.h; the VideoSurface swapchain on top of it (libplacebo's OpenGL backend) is the second part of the
-// split.
+// §10.4.3, #1630: GL targets get their own seam, GlNativeOutput, next to the Vulkan-only NativeOutput of
+// native_target.h; the VideoSurface swapchain on top of it is libplacebo's OpenGL one (video_surface_impl.cpp).
 
 #ifndef OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
 #define OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "ovt/render/display_caps.h"
 #include "ovt/render/render_api.h"
 #include "ovt/render/video_surface.h"
+
+struct pl_hdr_metadata;
 
 namespace ovt::render::detail {
 
@@ -94,6 +97,9 @@ struct HdrStaticMetadata {
   float max_cll = 0.0F, max_fall = 0.0F;
 };
 
+// libplacebo's static HDR metadata in these units.
+HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr);
+
 struct EglAttrib {
   std::int32_t attrib = 0;
   std::int32_t value = 0;
@@ -135,6 +141,9 @@ class EglBackend {
   virtual void release_current() = 0;
   virtual bool swap_buffers() = 0;
   virtual void log(Level level, const char* tag, const std::string& line) = 0;
+  // The EGLDisplay and EGLContext for libplacebo's pl_opengl_params (null in the rules tests' fake).
+  [[nodiscard]] virtual void* egl_display() const { return nullptr; }
+  [[nodiscard]] virtual void* egl_context() const { return nullptr; }
 };
 
 // HDR output disabled for the rest of the process (§10.4.3 "for this session"): after an RND-0050, or when no 10-bit
@@ -145,7 +154,11 @@ OVT_RENDER_API std::string android_hdr_disabled_reason();
 OVT_RENDER_API void android_reset_hdr_disabled_for_test();
 void disable_hdr(const char* reason);
 
-// One Android NATIVE window (SPEC-ASSUMPTION(#1630)): owns its EGL objects through the backend and mirrors
+// The Display panel's side of the above (§10.4.5): once HDR output is disabled, the probed caps are not HDR capable and
+// carry the disable reason, so the host asks for EMBEDDED Srgb8 next time. Caps are unchanged while HDR is available.
+OVT_RENDER_API void apply_android_hdr_disabled(DisplayCaps& caps);
+
+// One Android NATIVE window (§10.4.3, #1630): owns its EGL objects through the backend and mirrors
 // NativeOutput's configure() / set_content_metadata(); libplacebo's OpenGL backend uses make_current(),
 // release_current() and swap_buffers(). Exported for the render tests.
 class OVT_RENDER_API GlNativeOutput {
@@ -181,9 +194,13 @@ class OVT_RENDER_API GlNativeOutput {
   [[nodiscard]] int width() const { return width_; }
   [[nodiscard]] int height() const { return height_; }
 
+  // libplacebo's OpenGL callbacks. make_current() keeps the context current before it (Qt's on the render thread)
+  // and release_current() makes that one current again.
   bool make_current();
   void release_current();
   bool swap_buffers();
+  [[nodiscard]] void* egl_display() const { return backend_->egl_display(); }
+  [[nodiscard]] void* egl_context() const { return backend_->egl_context(); }
 
  private:
   bool build(OutputEncoding encoding, std::string& error);
@@ -202,6 +219,16 @@ class OVT_RENDER_API GlNativeOutput {
   bool have_metadata_ = false;
   std::vector<std::int32_t> sent_;  // the metadata attributes set on the current surface
 };
+
+// The GlNativeOutput of a Kind::AndroidWindow target (§10.4.3, #1630): create_android_gl_output() on its
+// ANativeWindow on Android; elsewhere the factory a GLES render test installed, else nullptr with `why`.
+std::unique_ptr<GlNativeOutput> make_gl_native_output(const DisplayTarget& target, std::string& why);
+// Whether make_gl_native_output() can make one (Android, or a test factory is installed).
+bool gl_native_available();
+// The GLES render tests' stand-in for the window (a pbuffer backend); an empty function removes it. Exported for the
+// render tests only.
+using GlNativeFactory = std::function<std::unique_ptr<GlNativeOutput>(const DisplayTarget&)>;
+OVT_RENDER_API void set_gl_native_factory_for_test(GlNativeFactory factory);
 
 }  // namespace ovt::render::detail
 

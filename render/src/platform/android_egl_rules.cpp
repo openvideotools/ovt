@@ -4,6 +4,11 @@
 // Portable rules of the Android NATIVE target (chapter 10 §10.4.3, WI-A.401); see android_egl_rules.h.
 
 #include "platform/android_egl_rules.h"
+#include "platform/display_caps_rules.h"
+
+#if defined(__ANDROID__)
+#include "platform/android_egl.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +17,8 @@
 #include <mutex>
 #include <string_view>
 #include <utility>
+
+#include <libplacebo/colorspace.h>
 
 namespace ovt::render::detail {
 
@@ -143,6 +150,15 @@ void disable_hdr(const char* reason) {
     g_hdr_reason = reason;  // the first reason stays
   }
   g_hdr_disabled.store(true);
+}
+
+void apply_android_hdr_disabled(DisplayCaps& caps) {
+  if (!android_hdr_disabled()) {
+    return;
+  }
+  caps.hdr_capable = false;
+  caps.hdr_active = false;
+  copy_text(caps.reason, android_hdr_disabled_reason());
 }
 
 GlNativeOutput::GlNativeOutput(std::unique_ptr<EglBackend> backend) : backend_(std::move(backend)) {}
@@ -314,6 +330,58 @@ void GlNativeOutput::release_current() {
 
 bool GlNativeOutput::swap_buffers() {
   return has_surface_ && backend_->swap_buffers();
+}
+
+HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {
+  HdrStaticMetadata m;
+  m.red_x = hdr.prim.red.x;
+  m.red_y = hdr.prim.red.y;
+  m.green_x = hdr.prim.green.x;
+  m.green_y = hdr.prim.green.y;
+  m.blue_x = hdr.prim.blue.x;
+  m.blue_y = hdr.prim.blue.y;
+  m.white_x = hdr.prim.white.x;
+  m.white_y = hdr.prim.white.y;
+  m.max_luma = hdr.max_luma;
+  m.min_luma = hdr.min_luma;
+  m.max_cll = hdr.max_cll;
+  m.max_fall = hdr.max_fall;
+  return m;
+}
+
+namespace {
+GlNativeFactory& test_factory() {
+  static GlNativeFactory factory;
+  return factory;
+}
+}  // namespace
+
+std::unique_ptr<GlNativeOutput> make_gl_native_output(const DisplayTarget& target, std::string& why) {
+  if (const GlNativeFactory& factory = test_factory()) {
+    return factory(target);
+  }
+#if defined(__ANDROID__)
+  std::unique_ptr<GlNativeOutput> out = create_android_gl_output(static_cast<ANativeWindow*>(target.native));
+  if (out == nullptr) {
+    why = "a Kind::AndroidWindow target needs its ANativeWindow* in DisplayTarget.native";
+  }
+  return out;
+#else
+  why = "no NATIVE GL target on this platform";
+  return nullptr;
+#endif
+}
+
+bool gl_native_available() {
+#if defined(__ANDROID__)
+  return true;
+#else
+  return static_cast<bool>(test_factory());
+#endif
+}
+
+void set_gl_native_factory_for_test(GlNativeFactory factory) {
+  test_factory() = std::move(factory);
 }
 
 }  // namespace ovt::render::detail
