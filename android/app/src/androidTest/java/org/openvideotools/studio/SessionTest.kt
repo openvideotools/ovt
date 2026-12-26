@@ -124,6 +124,24 @@ class SessionTest {
         }
     }
 
+    // #1652: the launch intent is handled once per process across recreations, but a new MainActivity (no saved state)
+    // in the same process still opens its own VIEW intent: the user left with Back, then used "Open with" on another
+    // file while Android kept the process.
+    @Test
+    fun aNewActivityInTheSameProcessOpensItsOwnViewIntent() {
+        val first = writeY4m("first_launch.y4m")
+        ActivityScenario.launch<MainActivity>(viewIntent(first)).use {
+            waitUntil("the first launch's file is open") { OvtSession.current?.displayName == "first_launch.y4m" }
+        } // finishes the Activity, which closes the session; the process stays
+        onMain { assertNull(OvtSession.current) }
+        val opens = onMain { OvtSession.openCount }
+        val second = writeY4m("second_launch.y4m")
+        ActivityScenario.launch<MainActivity>(viewIntent(second)).use {
+            waitUntil("the second launch's file is open") { OvtSession.current?.displayName == "second_launch.y4m" }
+            onMain { assertEquals("the second file was not opened exactly once", opens + 1, OvtSession.openCount) }
+        }
+    }
+
     private fun viewIntent(file: File): Intent =
         Intent(Intent.ACTION_VIEW)
             .setClass(context, MainActivity::class.java)
