@@ -32,6 +32,7 @@
 
 #include "cmd/record_io.h"  // inflate_if_zstd
 #include "output/fb_writer.h"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/io.h"
 #include "ovt/validate.h"
 
@@ -155,7 +156,7 @@ std::optional<std::array<std::uint8_t, 32>> entry_hash(const fs::path& dir, cons
       return h;
     }
   }
-  flatbuffers::Verifier v(index.data(), index.size());
+  flatbuffers::Verifier v(index.data(), index.size(), ovt::model::verifier_options(index.size()));
   const auto* sh = !index.empty() && v.VerifyBuffer<fb::StreamIndex>(nullptr)
                        ? flatbuffers::GetRoot<fb::StreamIndex>(index.data())->source_hash()
                        : nullptr;

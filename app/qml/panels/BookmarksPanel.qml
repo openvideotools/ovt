@@ -120,9 +120,8 @@ Item {
                 objectName: "bookmarkRow"
                 onClicked: Bookmarks.goToBookmark(id)
                 onDoubleClicked: nameEdit.visible = true
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: menu.popup()
+                ContextMenuArea {
+                    onRequested: (x, y) => menu.popup()
                 }
 
                 contentItem: RowLayout {
@@ -209,9 +208,8 @@ Item {
                 height: 28
                 objectName: "commentRow"
                 onClicked: Bookmarks.goToComment(id)
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: cmenu.popup()
+                ContextMenuArea {
+                    onRequested: (x, y) => cmenu.popup()
                 }
 
                 contentItem: RowLayout {

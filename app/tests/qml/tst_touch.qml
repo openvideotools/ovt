@@ -52,6 +52,29 @@ TestCase {
         }
     }
 
+    // #1602: ContextMenuArea on its own, over a plain item, in a window of its own (as `handlers` above).
+    Window {
+        width: 200
+        height: 100
+        visible: true
+
+        Rectangle {
+            id: menuBox
+
+            property int requests: 0
+            property point last
+
+            anchors.fill: parent
+            ContextMenuArea {
+                longPressMs: 200  // short, to keep the suite fast; the 600 ms default is checked in tst_dock
+                onRequested: (x, y) => {
+                    menuBox.requests += 1
+                    menuBox.last = Qt.point(x, y)
+                }
+            }
+        }
+    }
+
     Component {
         id: panelComponent
 
@@ -308,6 +331,35 @@ TestCase {
         wait(Qt.styleHints.mouseDoubleClickInterval + 50)
         mouseDoubleClickSequence(input, input.width / 2, input.height / 2)
         verify(c.fit)
+    }
+
+    // #1602 (§11.4.4): a touch tap or a touch drag never asks for the context menu; a long-press and a right-click do.
+    function test_contextMenuAreaGestures() {
+        const box = menuBox
+        box.requests = 0
+        const t = touchEvent(box)
+        t.press(0, box, 50, 50).commit()
+        t.release(0, box, 50, 50).commit()
+        wait(50)
+        compare(box.requests, 0, "a tap asked for the menu")
+        t.press(0, box, 50, 50).commit()
+        for (let i = 1; i <= 5; ++i) {
+            wait(60)
+            t.move(0, box, 50 + 20 * i, 50).commit()
+        }
+        t.release(0, box, 150, 50).commit()
+        compare(box.requests, 0, "a drag asked for the menu")
+        t.press(0, box, 60, 40).commit()
+        tryCompare(box, "requests", 1, 2000, "a long-press didn't ask for the menu")  // fires while the finger is down
+        t.release(0, box, 60, 40).commit()
+        compare(box.requests, 1)
+        fuzzyCompare(box.last.x, 60, 1)
+        fuzzyCompare(box.last.y, 40, 1)
+        mouseClick(box, 120, 30, Qt.RightButton)
+        compare(box.requests, 2, "a right-click didn't ask for the menu")
+        fuzzyCompare(box.last.x, 120, 1)
+        mouseClick(box, 120, 30, Qt.LeftButton)
+        compare(box.requests, 2)
     }
 
     // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the

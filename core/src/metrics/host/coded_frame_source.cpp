@@ -15,6 +15,7 @@
 
 #include "ovt/container.h"
 #include "ovt/cxx/model/frame_rate.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/status.h"
@@ -94,7 +95,7 @@ class CodedFrameSource final : public FrameSource {
     // core/src/status.cpp).
     delete[] index.data;  // NOLINT(cppcoreguidelines-owning-memory)
     const ovt_Buffer kept = ovt_stream_index(s);
-    flatbuffers::Verifier verifier(kept.data, kept.size);
+    flatbuffers::Verifier verifier(kept.data, kept.size, ovt::model::verifier_options(kept.size));
     if (kept.data == nullptr || !verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
       return Result<void>::error(OVT_E_INTERNAL, "the StreamIndex of '" + path + "' does not verify");
     }
