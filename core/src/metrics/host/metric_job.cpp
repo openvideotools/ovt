@@ -370,7 +370,6 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
   resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
   const std::string normalization = resolved.dump();
   results_.clear();
-  sequences_.clear();
   for (ScoredMetric& m : scored) {
     ovt::fb::MetricsResultT r;
     r.descriptor.reset(m.plugin->descriptor()->UnPack());
@@ -397,11 +396,8 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     }
     pool::pool_result(r);  // §9.8.1 fixed statistics
     // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
-    if (m.sequence) {
-      r.sequence = std::make_unique<ovt::fb::FrameScoreT>(*m.sequence);
-    }
+    r.sequence = std::move(m.sequence);
     results_.push_back(std::move(r));
-    sequences_.push_back(std::move(m.sequence));
   }
 }
 
@@ -580,10 +576,6 @@ Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> Me
 
 const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexcept {
   return maps_;
-}
-
-const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
-  return sequences_;
 }
 
 const std::vector<ovt::fb::MetricsResultT>& MetricJob::results() const noexcept {

@@ -136,9 +136,6 @@ class MetricJob {
   // state() == Done.
   [[nodiscard]] const std::vector<ovt::fb::MetricsResultT>& results() const noexcept;
   [[nodiscard]] const AlignmentReport& alignment() const noexcept;
-  // The sequence-level FrameScore of each MetricRequest (finish() without `frame`, §9.2.2 rule 3; APSNR for psnr),
-  // nullptr when the metric has none; parallel to results(). SPEC-ASSUMPTION(#1394): MetricsResult has no field for it.
-  [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& sequence_scores() const noexcept;
 
   // The map blobs (.ovtmap images, §9.4.7) the kernels wrote in Scoring, keyed by their pair key
   // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c; storing them is WI-3.316's MapStore).
@@ -190,7 +187,6 @@ class MetricJob {
   AlignmentReport alignment_;
   uint32_t domains_ = 0;
   std::vector<ovt::fb::MetricsResultT> results_;
-  std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> sequences_;
   // Run state (WI-3.321): the opened inputs, the frame pairs to score and the job's diagnostics.
   std::unique_ptr<FrameSource> ref_, dist_;
   std::unique_ptr<PairingPlan> plan_;
