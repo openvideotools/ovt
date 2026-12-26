@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "ovt/render/display_caps.h"
 #include "ovt/render/render_api.h"
 #include "ovt/render/video_surface.h"
 
@@ -144,6 +145,10 @@ OVT_RENDER_API bool android_hdr_disabled();
 OVT_RENDER_API std::string android_hdr_disabled_reason();
 OVT_RENDER_API void android_reset_hdr_disabled_for_test();
 void disable_hdr(const char* reason);
+
+// The Display panel's side of the above (§10.4.5): once HDR output is disabled, the probed caps are not HDR capable and
+// carry the disable reason, so the host asks for EMBEDDED Srgb8 next time. Caps are unchanged while HDR is available.
+OVT_RENDER_API void apply_android_hdr_disabled(DisplayCaps& caps);
 
 // One Android NATIVE window (SPEC-ASSUMPTION(#1630)): owns its EGL objects through the backend and mirrors
 // NativeOutput's configure() / set_content_metadata(); libplacebo's OpenGL backend uses make_current(),

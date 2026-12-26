@@ -21,6 +21,7 @@
 
 namespace {
 
+using ovt::render::DisplayCaps;
 using ovt::render::DisplayTarget;
 using ovt::render::detail::android_dataspace;
 using ovt::render::detail::android_dataspace_name;
@@ -405,4 +406,29 @@ TEST_CASE("render_android_dataspace: when the SDR build fails too, configure fai
   CHECK(r.count_call("context 8") == 1);
   CHECK_FALSE(out->make_current());
   CHECK_FALSE(out->swap_buffers());
+}
+
+TEST_CASE("render_android_dataspace: the HDR-unavailable reason reaches DisplayCaps", "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  DisplayCaps caps = {};
+  caps.hdr_capable = true;
+  caps.hdr_active = true;
+  caps.supports_pq = true;
+  caps.reason[0] = '\0';
+  d::apply_android_hdr_disabled(caps);
+  CHECK(caps.hdr_capable);  // HDR still available: the caps are left alone
+  CHECK(caps.reason[0] == '\0');
+
+  Record r;
+  FakeOptions o;
+  o.ten_bit = false;
+  auto out = make_output(r, o);
+  std::string error;
+  REQUIRE(out->configure(Enc::Pq10, 100, 100, error));
+  d::apply_android_hdr_disabled(caps);
+  CHECK_FALSE(caps.hdr_capable);
+  CHECK_FALSE(caps.hdr_active);
+  CHECK(caps.supports_pq);  // the display's own report stays
+  CHECK(std::string(&caps.reason[0]) == d::kHdrReason10Bit);
+  android_reset_hdr_disabled_for_test();
 }

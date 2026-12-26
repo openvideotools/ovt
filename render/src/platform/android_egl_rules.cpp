@@ -4,6 +4,7 @@
 // Portable rules of the Android NATIVE target (chapter 10 §10.4.3, WI-A.401); see android_egl_rules.h.
 
 #include "platform/android_egl_rules.h"
+#include "platform/display_caps_rules.h"
 
 #include <algorithm>
 #include <atomic>
@@ -143,6 +144,15 @@ void disable_hdr(const char* reason) {
     g_hdr_reason = reason;  // the first reason stays
   }
   g_hdr_disabled.store(true);
+}
+
+void apply_android_hdr_disabled(DisplayCaps& caps) {
+  if (!android_hdr_disabled()) {
+    return;
+  }
+  caps.hdr_capable = false;
+  caps.hdr_active = false;
+  copy_text(caps.reason, android_hdr_disabled_reason());
 }
 
 GlNativeOutput::GlNativeOutput(std::unique_ptr<EglBackend> backend) : backend_(std::move(backend)) {}
