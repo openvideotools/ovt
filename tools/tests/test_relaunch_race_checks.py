@@ -60,8 +60,7 @@ FRAME = "OVT: first Qt frame 54 ms after Qt's surface"
 
 def _log(*lines: str) -> str:
     return "".join(
-        f"07:28:{17 + i // 10:02d}.{i % 10 * 100:03d} 17093 17093 I OVT     : {line}\n"
-        for i, line in enumerate(lines)
+        f"07:28:{17 + i // 10:02d}.{i % 10 * 100:03d} 17093 17093 I OVT     : {line}\n" for i, line in enumerate(lines)
     )
 
 
