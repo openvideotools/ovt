@@ -498,9 +498,15 @@ int HexModel::showViewRow(qlonglong view_row) {
     const qlonglong next =
         std::clamp<qlonglong>(view_row - kWindowRows / 2, 0, std::max<qlonglong>(0, total - kWindowRows));
     if (next != window_first_) {
+      // A reset handler that asks for another window move (the panel's followWindow) gets -1, never a nested reset.
+      if (moving_window_) {
+        return -1;
+      }
+      moving_window_ = true;
       beginResetModel();
       window_first_ = next;
       endResetModel();
+      moving_window_ = false;
       Q_EMIT windowChanged();
     }
   }

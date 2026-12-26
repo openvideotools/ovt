@@ -586,7 +586,11 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
 
   // showViewRow moves the window so that the row is inside it, and returns its table row.
   const qlonglong deep = static_cast<qlonglong>(kSixGiB / 16) - 100;
+  const QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
   const int row = model.showViewRow(deep);
+  REQUIRE(resets.count() == 1);  // one move, one reset
+  REQUIRE(model.showViewRow(deep + 1) == row + 1);
+  REQUIRE(resets.count() == 1);  // inside the window: none
   REQUIRE(row >= HexModel::kWindowMargin);
   REQUIRE(row < HexModel::kWindowRows);  // at the end of the file the window cannot centre the row
   REQUIRE(model.window_first_row() + row == deep);

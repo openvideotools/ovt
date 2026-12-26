@@ -51,7 +51,15 @@ FocusScope {
         // across a model reset and then walks row by row from there to the new position, which takes minutes past a
         // few million rows (WI-1.576); scrolling to the top while the old rows still exist avoids the walk. A reveal
         // after the reset positions the view again.
-        onModelAboutToBeReset: table.contentY = 0
+        // `resetting` keeps followWindow / applyPending out while the model resets: setting contentY here moves the view
+        // and must not start a second window move inside this one. A wanted row does not outlive a reset either; the
+        // code that caused the reset sets it again after it.
+        onModelAboutToBeReset: {
+            panel.resetting = true
+            panel.pendingRow = -1
+            table.contentY = 0
+        }
+        onModelReset: panel.resetting = false
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
@@ -71,6 +79,7 @@ FocusScope {
     // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
     // position set meanwhile (WI-1.576), so the position is applied again at each layout until the row is there.
     property int pendingRow: -1
+    property bool resetting: false
     property bool pendingExact: false
 
     function positionAt(row, exact) {
@@ -80,7 +89,7 @@ FocusScope {
     }
 
     function applyPending() {
-        if (pendingRow < 0 || table.rows <= 0)
+        if (resetting || pendingRow < 0 || table.rows <= 0)
             return
         const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
         const done = pendingExact ? (table.topRow === pendingRow || atEnd)
@@ -100,7 +109,7 @@ FocusScope {
 
     // Wheel, keys and flicks stay inside the window; near its edge the window follows, with the same row on top.
     function followWindow() {
-        if (pendingRow < 0 && hex.hasSource && table.rows > 0
+        if (!resetting && pendingRow < 0 && hex.hasSource && table.rows > 0
                 && hex.nearWindowEdge(tableTopRow, tableTopRow + Math.ceil(visibleRows)))
             scrollToViewRow(topViewRow)
     }
@@ -249,6 +258,8 @@ FocusScope {
                 columnWidthProvider: column => panel.columnWidths[column]
                 rowHeightProvider: () => panel.rowHeight
                 onLayoutChanged: panel.applyPending()
+                // The user takes the view over (wheel, drag, flick): a position the panel was still applying is dropped.
+                onMovementStarted: panel.pendingRow = -1
                 onContentYChanged: panel.followWindow()
                 onTopRowChanged: panel.followWindow()
                 onBottomRowChanged: panel.followWindow()

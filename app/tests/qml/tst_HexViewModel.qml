@@ -24,6 +24,17 @@ TestCase {
     // 2 GiB plus one 64 KiB page, so the last page is a short one and the file is larger than an int32 offset.
     readonly property real fileSize: 2147483648 + 65536 + 37
 
+    // Counts the model resets: a window move is exactly one (a second, nested one is a re-entry, #1649 R1).
+    property int resets: 0
+
+    Connections {
+        target: panel.hex
+
+        function onModelReset() {
+            ++testCase.resets
+        }
+    }
+
     Window {
         id: stage
 
@@ -237,5 +248,27 @@ TestCase {
         tryVerify(function () { return panel.hex.windowFirstRow > before }, 5000, "the window never followed")
         verify(panel.topViewRow > 400000)
         verify(!panel.hex.nearWindowEdge(panel.table.topRow, panel.table.bottomRow))
+    }
+
+    // #1649 R1: two window moves down and one up. Each is one model reset and ends at the wanted row with nothing pending;
+    // the reset's own contentY = 0 does not start a move of its own.
+    function test_eachWindowMoveIsOneResetAndLandsOnItsRow() {
+        const size = 6 * 1024 * 1024 * 1024
+        testSetup.openGeneratedHex(panel.hex, size)
+        tryVerify(function () { return panel.table.rows === windowRows(size) })
+        const targets = [60000000, 100000000, 5000000]
+        for (const target of targets) {
+            const before = testCase.resets
+            panel.scrollToViewRow(target)
+            tryVerify(function () { return panel.pendingRow === -1 && panel.topViewRow === target }, 5000,
+                      "top row " + panel.topViewRow + " for " + target)
+            compare(testCase.resets - before, 1, "one reset for the move to " + target)
+            verify(!panel.resetting)
+        }
+        // A move back inside the window is no reset at all.
+        const before = testCase.resets
+        panel.scrollToViewRow(5000100)
+        tryVerify(function () { return panel.topViewRow === 5000100 })
+        compare(testCase.resets, before)
     }
 }
