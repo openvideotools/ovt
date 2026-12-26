@@ -84,8 +84,8 @@ probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is k
 no libMoltenVK.dylib) `bundle.sh` prints `doctor skipped (reason)` and fails if `OVT_BUNDLE_REQUIRE_GPU=1`. Run 4 is
 below.
 
-**AT1 is not met yet, and WI-0.060 is not Done, until a Qt that has qtquick3d makes `bundle.sh` and `fix_rpaths.py` exit
-0.** Run 4 on the Mini's current Qt can only show: none of the 11 `@loader_path` problems, no problem except QtGraphs'
+**AT1 was not met in runs 1 to 10 and is met by run 11 below (a Qt kit with qtquick3d, exit 0).** Run 4 on the Mini's
+first Qt showed what was left on the way: none of the 11 `@loader_path` problems, no problem except QtGraphs'
 QtQuick3D references, every remaining problem tied to a `QtQuick3D...framework is needed by the bundle and is not in
 <qt lib>` line, and identical `fix_rpaths.py` output when it is run twice.
 
@@ -94,7 +94,7 @@ full log in the coordinator's run file `wi-0.060-bundle-result-4.md`). `bundle.s
 `fix_rpaths.py` reported 122 Mach-O files and 6 problems, all QtGraphs and `libgraphsplugin.dylib` references to
 QtQuick3D, QtQuick3DRuntimeRender and QtQuick3DUtils, each with an `is needed by the bundle and is not in <qt lib>`
 line. None of the 11 `@loader_path` plugin problems is left (17 before), no `cannot rewrite` line, and the
-`fix_rpaths.py` lines of the repeat run are identical. AT1 stays **not met**: it needs a Qt with qtquick3d and exit 0.
+`fix_rpaths.py` lines of the repeat run are identical. AT1 was not met on that Qt (it has no qtquick3d).
 
 **Run 5** (2026-12-25, Mini, 4d1f1be) used a Qt kit with qtquick3d at `~/Qt/ovt-quick3d`, installed by
 `tools/install_qt.py` with Karl's OK ("Yes, you can install a new copy of Qt.", 2026-12-26 02:04Z,
@@ -132,6 +132,15 @@ only prints what each source gives. Run 10: the probe listed 444 images, all 20 
 check passed; the proof failed only because `vmmap` and `lsof` write the scratch folder differently (`/var/...` against
 `/private/var/...`). All paths are now compared without a leading `/private` before `/var`, `/tmp` or `/etc`, the bundle's
 and the Qt install's paths included. Run 11 repeats the check and then one full run.
+
+**Run 11** (2026-12-25, Mini, #1648 head 2151099 plus patches 0001 to 0005, kit `~/Qt/ovt-quick3d/6.8.3`) passed both
+parts. `check_bundle_qml.sh` on run 7's bundle: rc=0 and its pass line. One full `bundle.sh macos-arm64-release` with
+`OVT_BUNDLE_REQUIRE_GPU=1`: rc=0; `fix_rpaths.py` reported 139 Mach-O files and 0 problems twice (after `--fix` and at
+the final check) with 10 `copied` frameworks (QtQuick3D and its dependencies); nothing named AssetUtils or Timeline in the
+bundle; `ovt --version` printed OVT Studio 0.1.0, Qt 6.8.3 and all plugins; `ovt doctor --strict` found Apple M4, Vulkan
+1.2.296 through MoltenVK; the QtGraphs QML check passed; `codesign --verify --deep --strict` rc=0; size 255 MB. The
+output of `fix_rpaths.py` was identical on the repeat in runs 4 to 7. AT1 is met on this machine and Qt kit. Still open:
+AT2 (a clean macOS 13 VM), and no Mac bundle may be handed out until the Qt-embedded notices of #1644 are in.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
