@@ -42,8 +42,13 @@ Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (x86_64 is not
 - Runs 1 and 2 (ec45322, 10884fd): rotation failed (now `UiAutomation.setRotation`); injected drags did nothing (#862).
 - Run 3 (ae3b3b3, `/mnt/project-files/wiA400-pr854-ae3b3b3-*`): all 3 PASS; resize 1459 → 1455 → 1451 … every frame
   matching. Run 4 (1c1d87d, `/mnt/project-files/wi-a400-result.md`): all 3 PASS, after resetting the freeform settings.
+- Run 5 (2026-12-25, main e3630e3 + the #1652 relaunch fix + #854; `/mnt/project-files/wi-A.400-drag-rerun-result.md`,
+  load ~45): the drag test alone twice, OK each; then ActivityReleaseTest, RelaunchScaleTest and HdrSurfaceGeometryTest
+  in one process, 6 of 6 OK. Leak check lines: `activities=1 views=1 retained=0` (drag runs); `activities=2 views=2
+  retained=0`, `activities=1 views=1 retained=0` twice (CI order). An earlier run on d543614 alone failed the drag test:
+  a relaunch laid the root out 2560 wide before Qt fitted it (#1272 again; the fix is under #1652).
 
-Leak check: owed (runs 1 to 4 watched nothing; `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
+Leak check: clean in run 5 (runs 1 to 4 watched nothing; `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
 `ObjectWatcher` watches each destroyed MainActivity and its `HdrSurfaceView`; after each test a new MainActivity reaches
 a ready QML root (Qt frees the last closed one only then, #1646), and after a forced GC at least one of each was watched
 and none is reachable (checked on a desktop JVM first: a still-referenced object counted as retained, a released one did
