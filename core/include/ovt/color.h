@@ -6,8 +6,8 @@
  *
  * ovt_ColorDescription (WI-0.087; ovt/decode.h embeds it in ovt_Picture) and ovt_HdrMeasurement (WI-1.511) are
  * declared; ovt_hdr_measure (WI-3.532) is declared and exported. The other functions of §12.3.12 (ovt_color_to_json,
- * ovt_color_from_json and the three H.273 name lookups) are declared, and added to core/ovt_core.map, by the colour
- * mapping items that implement them, so that no header declares a symbol the library does not export.
+ * ovt_color_from_json and the three H.273 name lookups) are declared, and added to core/ovt_core.map, by WI-1.514
+ * (#1362), the item that implements them, so that no header declares a symbol the library does not export.
  */
 /* SPEC-ASSUMPTION(#156): no work item produces ovt/color.h; WI-0.087 creates it with the §0.5.6
    struct only, because ovt_Picture (chapter 12 §12.3.9) contains an ovt_ColorDescription. */

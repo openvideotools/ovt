@@ -1352,14 +1352,22 @@ table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON 
 // ch. 6 additions
 // =====================================================================================
 
-enum ScaleFilter : ubyte { Bicubic = 0, Lanczos = 1, Spline36 = 2, Bilinear = 3, Point = 4 }   // zimg resize filters
+// A reader MUST treat an unknown ScaleFilter, AlignmentMode or BitDepthPolicy value (a newer writer's) as "other" and
+// take the exact setting from MetricsResult.normalization (the JSON); it MUST NOT reject the buffer (#1435).
+enum ScaleFilter : ubyte { Bicubic = 0, Lanczos = 1, Spline36 = 2, Bilinear = 3, Point = 4,
+                           Area = 5 }         // zimg resize filters; Area = the box filter of scale.kernel "area" (#1435)
+// AutoPsnrSearch = automatic content-similarity search (OVT: §9.3.3 luma-signature correlation; the name is historical);
+// AutoHashSearch is reserved for an exact-hash search (#1435).
 enum AlignmentMode : ubyte { NoAlignment = 0, FixedOffset = 1, AutoPsnrSearch = 2, AutoHashSearch = 3 }
-enum BitDepthPolicy : ubyte { PromoteToReference = 0, PromoteToDistorted = 1, PromoteTo16 = 2, KeepIfEqualElseError = 3 }
+// Fixed = bit_depth.rule "fixed", bit_depth_out = fixed_depth (16 included); PromoteTo16 is kept for readers and never
+// written by OVT; KeepIfEqualElseError is never written (#1435).
+enum BitDepthPolicy : ubyte { PromoteToReference = 0, PromoteToDistorted = 1, PromoteTo16 = 2, KeepIfEqualElseError = 3,
+                              Fixed = 4 }
 
 // Describes how reference and distorted frames were brought into the metric's WorkingDomain (ch. 9 normalisation stage).
 table NormalizationConfig {
   target_width:uint; target_height:uint;       // 0,0 = reference size
-  scale_filter:ScaleFilter = Lanczos;          // used when distorted size != target
+  scale_filter:ScaleFilter = Lanczos;          // the kernel applied when distorted size != target (area on an upscale: Bicubic, #1435)
   scale_which:ubyte;                           // 0 scale distorted to reference, 1 scale reference to distorted, 2 both to target
   crop_reference:Rect; crop_distorted:Rect;    // applied before scaling (w = h = 0 => none); coded coordinates
   chroma_format_out:ubyte;                     // 0 400, 1 420, 2 422, 3 444 (444 when the metric needs full chroma)
@@ -1446,7 +1454,9 @@ file_identifier "OVTR";
 file_extension "fm";
 ```
 
-`MetricsResult.normalization` (JSON string, backbone) is the resolved chapter 09 §9.2.4 object (the resolved `NormalizationConfig` plus `applied`, `display_model` and `alignment`), and `normalization_config` is its structured form: the two describe the same configuration under the §9.2.4 → table mapping (#1435; rule V-030 checks it). Readers MUST treat an unknown `ScaleFilter`, `BitDepthPolicy` or `AlignmentMode` value as "other" and fall back to `normalization` for the exact setting, and MUST NOT reject the buffer; `schema_version` stays 1 when trailing values are added (#1435, Fable reviewer).
+**Enum values added later (#1435).** `ScaleFilter.Area = 5` and `BitDepthPolicy.Fixed = 4` were appended within `schema_version` 1, so a reader built before them can meet an out-of-range value. A reader MUST treat an unknown `ScaleFilter`, `AlignmentMode` or `BitDepthPolicy` value as "other" and take the exact setting from the `normalization` JSON; it MUST NOT reject the buffer. OVT writes `Fixed` for every `bit_depth.rule = "fixed"` (16 bits included) and never writes `PromoteTo16` or `KeepIfEqualElseError`; `AutoPsnrSearch` is the §9.3.3 content-similarity search.
+
+`MetricsResult.normalization` (JSON string, backbone) is the resolved chapter 09 §9.2.4 object (the resolved `NormalizationConfig` plus `applied`, `display_model` and `alignment`), and `normalization_config` is its structured form: the two describe the same configuration under the §9.2.4 → table mapping (#1435; rule V-030 checks it). `schema_version` stays 1 when trailing enum values are added (#1435, Fable reviewer).
 
 ---
 
