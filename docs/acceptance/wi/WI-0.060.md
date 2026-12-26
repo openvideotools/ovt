@@ -114,7 +114,12 @@ letter case) under the bundle, and fails if anything named AssetUtils or QuickTi
 The Statistics panel's QtGraphs QML is checked without a click by `tools/mac/check_bundle_qml.sh`: Qt's own `qml` tool,
 copied to a scratch folder and pointed at the bundle's Frameworks, loads `tools/mac/bundle_qml_check.qml` (GraphsView with
 bar, pie and scatter series) with `QML_IMPORT_TRACE=1`, `QT_PLUGIN_PATH` and `QML_IMPORT_PATH` set to the bundle's folders;
-it fails if a plugin cannot load or a file outside the bundle is used. Run 7 must show both.
+it fails if a plugin cannot load or a file outside the bundle is used. Run 7 passed the bundle (0 problems twice, no
+AssetUtils or Timeline, signed, doctor OK) and failed only in `check_bundle_qml.sh`: Qt's `qml` is a universal binary, so
+its rpath was listed once per architecture and the second `-delete_rpath` failed. The script now thins the copy to the
+host architecture, lists each rpath once, keeps spaces in paths (the app is named "OVT Studio.app"), re-signs after the
+edits, and creates its charts under a window-less QtObject root. Run 8 checks the script alone on run 7's bundle, then
+one full run.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

@@ -6,8 +6,9 @@
 import QtQuick
 import QtGraphs
 
-Item {
-    GraphsView {
+// A QtObject root: qml then creates no window, and the three charts are created as plain objects without one.
+QtObject {
+    property var barChart: GraphsView {
         axisX: BarCategoryAxis { categories: ["a", "b"] }
         axisY: ValueAxis { min: 0; max: 100; titleText: "%" }
 
@@ -15,10 +16,10 @@ Item {
             BarSet { values: [10, 20] }
         }
     }
-    GraphsView {
+    property var pieChart: GraphsView {
         PieSeries { PieSlice { label: "x"; value: 1 } }
     }
-    GraphsView {
+    property var scatterChart: GraphsView {
         axisX: ValueAxis { min: -64; max: 64 }
         axisY: ValueAxis { min: -64; max: 64 }
 

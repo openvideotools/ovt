@@ -24,21 +24,41 @@ fi
 here=$(cd "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-cp "$qml_tool" "$scratch/qml"
-# Resolve Qt's frameworks from the bundle, not from the Qt install the tool came from.
+
+# Qt's `qml` is a universal binary: thin the copy to the slice that runs here and that the bundle has, so that every
+# LC_RPATH is listed once and the tool loads the bundle's frameworks of the same architecture.
+arch=$(uname -m)
+case "$arch" in arm64 | x86_64) ;; *) die "unknown architecture $arch" ;; esac
+bundle_archs=$(lipo -archs "$contents/MacOS/ovt")
+case " $bundle_archs " in *" $arch "*) ;; *) die "the bundle has no $arch slice (it has: $bundle_archs)" ;; esac
+tool_archs=$(lipo -archs "$qml_tool")
+case " $tool_archs " in *" $arch "*) ;; *) die "$qml_tool has no $arch slice (it has: $tool_archs)" ;; esac
+if [ "$tool_archs" != "$arch" ]; then
+  lipo -thin "$arch" "$qml_tool" -output "$scratch/qml"
+else
+  cp "$qml_tool" "$scratch/qml"
+fi
+chmod u+w "$scratch/qml"
+
+# Resolve Qt's frameworks from the bundle, not from the Qt install the tool came from. Each path once (sort -u); the
+# path is the rest of the line, so a path with spaces stays whole. The edits invalidate the signature (install_name_tool
+# warns, and an unsigned arm64 binary is killed), so the copy is signed again after the last edit.
 while IFS= read -r rp; do
-  install_name_tool -delete_rpath "$rp" "$scratch/qml"
-done < <(otool -l "$scratch/qml" | awk '$1 == "cmd" && $2 == "LC_RPATH" { f = 1 } f && $1 == "path" { print $2; f = 0 }')
-install_name_tool -add_rpath "$contents/Frameworks" "$scratch/qml"
-codesign --force -s - "$scratch/qml" >/dev/null 2>&1
+  [ -n "$rp" ] || continue
+  install_name_tool -delete_rpath "$rp" "$scratch/qml" 2>/dev/null || die "cannot remove the rpath $rp from the copy of qml"
+done < <(otool -l "$scratch/qml" | awk '
+  $1 == "cmd" && $2 == "LC_RPATH" { f = 1; next }
+  f && $1 == "path" { sub(/^[ \t]*path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print; f = 0 }' | sort -u)
+install_name_tool -add_rpath "$contents/Frameworks" "$scratch/qml" 2>/dev/null || die "cannot add the bundle's rpath to the copy of qml"
+codesign --force -s - "$scratch/qml" >/dev/null 2>&1 || die "cannot sign the copy of qml"
 
 log="$scratch/trace.log"
 set +e
 # perl's alarm bounds the run: macOS has no timeout(1).
 env -i HOME="$scratch" PATH="/usr/bin:/bin" TMPDIR="$scratch" \
   QML_IMPORT_PATH="$contents/Resources/qml" QT_PLUGIN_PATH="$contents/PlugIns" \
-  QML_IMPORT_TRACE=1 QT_DEBUG_PLUGINS=1 QT_QPA_PLATFORM=offscreen \
-  perl -e 'alarm 120; exec @ARGV' "$scratch/qml" --apptype core "$here/bundle_qml_check.qml" >"$log" 2>&1
+  QML_IMPORT_TRACE=1 QT_DEBUG_PLUGINS=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  perl -e 'alarm 120; exec @ARGV' "$scratch/qml" --apptype gui "$here/bundle_qml_check.qml" >"$log" 2>&1
 rc=$?
 set -e
 
@@ -48,9 +68,12 @@ if grep -Eiq 'is not installed|plugin cannot be loaded|cannot load library|Libra
   grep -Ei 'is not installed|plugin cannot be loaded|cannot load library|Library not loaded|failed to load' "$log" >&2
   die "a QML plugin or library could not be loaded from the bundle"
 fi
-# Every Qt file the trace names must lie inside the bundle (system libraries are fine).
-outside=$(grep -Eo '/[^ "'"'"':]+\.(dylib|qml|qmltypes|framework)' "$log" | sort -u \
-  | grep -Ev "^$contents/|^/usr/lib/|^/System/|^$scratch/" || true)
+# Every Qt file the trace names must lie inside the bundle (system libraries are fine). The bundle's own path may hold
+# spaces ("OVT Studio.app", also written %20 in URLs), so it is replaced by a token before the paths are cut at spaces.
+outside=$(perl -pe 'BEGIN { $c = shift; ($e = $c) =~ s/ /%20/g } s/\Q$c\E\//\@BUNDLE\@\//g; s/\Q$e\E\//\@BUNDLE\@\//g' \
+  "$contents" "$log" \
+  | grep -Eo '(@BUNDLE@)?/[^ "'"'"':]+\.(dylib|qml|qmltypes|framework)' | sort -u \
+  | grep -Ev '^/usr/lib/|^/System/|@BUNDLE@' | grep -Fv "$scratch/" || true)
 if [ -n "$outside" ]; then
   echo "$outside" >&2
   die "the QtGraphs check loaded files from outside the bundle"
