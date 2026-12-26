@@ -24,6 +24,16 @@ namespace {
 
 constexpr int kZstdMaxLevel = 22;
 
+// flatbuffers::BufferHasIdentifier reads the four identifier bytes without a length check (a heap-buffer-overflow
+// on a 1-byte input, found by fuzz_metrics_export), so look only when the buffer can hold a root offset, the
+// optional size prefix and the identifier.
+bool has_identifier(std::span<const uint8_t> buf, bool size_prefixed) {
+  const size_t prefix = size_prefixed ? sizeof(flatbuffers::uoffset_t) : 0;
+  const size_t needed = prefix + sizeof(flatbuffers::uoffset_t) + flatbuffers::kFileIdentifierLength;
+  return buf.size() >= needed &&
+         flatbuffers::BufferHasIdentifier(buf.data(), ovt::fb::MetricsReportIdentifier(), size_prefixed);
+}
+
 }  // namespace
 
 const ovt::fb::MetricsReport& VerifiedReport::root() const noexcept {
@@ -67,14 +77,14 @@ Result<VerifiedReport> verify_report(std::span<const uint8_t> buf) {
   }
   {
     flatbuffers::Verifier verifier(buf.data(), buf.size());
-    const bool has_id = flatbuffers::BufferHasIdentifier(buf.data(), ovt::fb::MetricsReportIdentifier(), true);
+    const bool has_id = has_identifier(buf, true);
     if (verifier.VerifySizePrefixedBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier()
                                                                          : nullptr)) {
       return R::ok(VerifiedReport{buf, true});
     }
   }
   flatbuffers::Verifier verifier(buf.data(), buf.size());
-  const bool has_id = flatbuffers::BufferHasIdentifier(buf.data(), ovt::fb::MetricsReportIdentifier(), false);
+  const bool has_id = has_identifier(buf, false);
   if (verifier.VerifyBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier() : nullptr)) {
     return R::ok(VerifiedReport{buf, false});
   }

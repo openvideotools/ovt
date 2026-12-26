@@ -361,6 +361,19 @@ TEST_CASE("WI-3.312: the FlatBuffers export re-emits a size-prefixed OVTR buffer
   }
 }
 
+TEST_CASE("WI-3.312: buffers shorter than a root offset plus identifier are OVT_E_CORRUPT, not read past",
+          "[metrics][export][fast]") {
+  // fuzz_metrics_export found a heap-buffer-overflow on the 1-byte input "$": BufferHasIdentifier has no length check.
+  for (size_t n = 1; n <= 12; ++n) {
+    std::vector<uint8_t> tiny(n, uint8_t{0x24});
+    INFO("length " << n);
+    CHECK_FALSE(exporter::verify_report(tiny).has_value());
+    ovt_Buffer out{};
+    CHECK(ovt_metrics_export_fb(tiny.data(), tiny.size(), 0, &out) == OVT_E_CORRUPT);
+    CHECK(out.data == nullptr);
+  }
+}
+
 TEST_CASE("WI-3.312 AT4: an export cut off before the rename leaves only the .tmp file and the old table intact",
           "[metrics][export][fast]") {
   const TempDir dir;
