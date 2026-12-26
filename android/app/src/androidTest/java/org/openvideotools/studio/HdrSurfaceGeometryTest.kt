@@ -244,13 +244,16 @@ class HdrSurfaceGeometryTest {
         return false
     }
 
-    /** Narrows the QtQuickView by [DRAG_PX] in [DRAG_STEPS] steps, one per frame, then gives it its width back. */
+    /** Narrows the QtQuickView by [DRAG_PX] in [DRAG_STEPS] steps, one per report, then gives it its width back. */
     private fun resizeQtViewPerFrame(activity: MainActivity) {
         val view = onMain { activity.hdrSurfaceView.qtOrigin!! }
         val full = onMain { view.width }
         for (step in 1..DRAG_STEPS) {
+            val before = activity.reportedPictureGeometry
             onMain { view.layoutParams = view.layoutParams.apply { width = full - DRAG_PX * step / DRAG_STEPS } }
-            SystemClock.sleep(FRAME_MS)
+            // The next step waits for this one's report, not for a fixed time: a loaded machine renders fewer frames.
+            val deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MS
+            while (activity.reportedPictureGeometry == before && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(POLL_MS)
         }
         SystemClock.sleep(SETTLE_MS)
         onMain { view.layoutParams = view.layoutParams.apply { width = ViewGroup.LayoutParams.MATCH_PARENT } }
@@ -415,6 +418,7 @@ class HdrSurfaceGeometryTest {
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
         const val FRAME_MS = 16L
+        const val STEP_TIMEOUT_MS = 2_000L // one resize step's report
         const val DRAG_STEPS = 40
         const val DRAG_PX = 240
         const val HANDLE_UNITS = 12 // DockWorkspace.handleSize on Android (§11.2.2: 12 dip touch area)
