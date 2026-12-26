@@ -2,6 +2,22 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc131 — 2026-12-26
+
+PATCH-level: spec-amendment pass 95 folds accepted spec-question answers into the specification: #1719 (`ovt_container_validate_ex` with a validation level and a cancellable job, Fable reviewer; new WI-1.224h) and the WI-1.224g Produces correction from PR #1722. Public C header text changes in prose only (`ovt/container.h`: one new enum and function, landing with WI-1.224h's PR); no schema changes.
+
+- `12-cli-and-api.md` §12.3.7 `ovt_ValidationLevel` enum, `ovt_container_validate_ex` declaration and contract (accepted `spec-question` #1719, Fable reviewer comment 8100667696): `QUICK` = §8.5 groups 0/1 as a cheaper run, `STANDARD` = `ovt_container_validate`'s list byte for byte, `DEEP` = Standard plus the Deep rows; OBU and MPEG-TS return the Standard list at every level; nullable job, `OVT_E_CANCELLED` with `*out` `{NULL, 0}`, progress by boxes then rule passes (ISOBMFF) or walked bytes (OBU); cap and `CNT-0112` at every level; level outside 0..2 `OVT_E_INVALID_ARG`; §12.2.2 `--validate-level` maps onto the level (the `deep` `CLI-0012` stub and the `quick` filter end with WI-1.224h); §12.4 `Container.validate(level="standard")`.
+- `08-container.md` §8.5 finding cap at every level; WI-1.224g Produces names `core/src/container/validate_list.cpp` as built (PR #1722, Fable reviewer comment 8100667474) and records #1719 as the answer to its spec question; **new WI-1.224h** (M, phase 1, M1.3, depends on WI-1.224g, not a gate item): the enum and function, `run_rules(level)` and the job, probe mapping, Studio job, Python binding or note, four acceptance tests (quick ⊂ standard ⊂ deep; cancelled job; `_ex(STANDARD, NULL)` bytes equal `ovt_container_validate`; `--validate-level deep` exit 5 without `CLI-0012`). `11-gui.md` WI-1.460f Notes. `16-roadmap-and-work-items.md` row, M1.3 list, counts 1 → 183, total 536.
+- `10-rendering-and-hdr.md` WI-A.401b Produces and Steps annotated per delivery part (Fable reviewer's early review of part 1, option (a); no new WI number): part 1 = the GL NATIVE path, the `retarget()` rebuild and the host GLES tests; part 2 = `HdrSurfaceTest.kt` and the device runs of acceptance tests 1 to 3 (`[needs-android-hdr]`); Done only with the device records.
+
+
+## 1.0.0-rc130 — 2026-12-26
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312c folds in addendum 5 of the Fable reviewer's ruling on `spec-question` #1621 (comment 8074414027). Three fields appended at the end of `table FrameScore` in `core/schema/ovt_metrics.fbs`; `schema_version` stays 1; no public C header or ABI change; the plugin ABI is untouched (the host fills the fields after the copy, §9.2.2 rule 4).
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block: `FrameScore.frame_type:FrameType = Unknown`, `temporal_id:ubyte`, `pts_seconds:double = nan`, the distorted picture's type, temporal id and presentation time, set by the job where it sets `ref_frame` from the distorted `StreamIndex`; a source without an index (raw, Y4M, push) and the sequence-level score keep the defaults. `docs/spec/schemas/MetricsReport.schema.json`, `MetricsResult.schema.json` and `ovt-cli-1.schema.json` regenerated.
+- `09-metrics.md` WI-3.312 split sentence and WI-3.312c step 4: the `SPEC-ASSUMPTION(#1621)` note in `csv.cpp` is gone; `_frames.csv` columns `frame_type`, `temporal_id` and `pts_seconds` carry the fields (`Unknown`, `0` and empty when absent or NaN).
+
 ## 1.0.0-rc129 — 2026-12-26
 
 PATCH-level: spec-amendment pass 94 folds accepted spec-question answers into the specification: #1631 (hash-only verify, Reviewer C and the Fable reviewer; WI-4.109 three-way split), the Fable reviewer's #1636 rulings for WI-1.514 (colour JSON shape, limits, H.273 short names), the #1369 / PR #1370 `--version` leftovers, #1655 (WI-4.305 / WI-3.530 / WI-3.316 acceptance moves), #1660 (one `GUI-PROJ-0003` row), #1671 (container slice status rule, Fable reviewer), #1679 (recipe 81 at 32×32), #1692 and #1695 (short windows, dock size sums; Reviewer D), the WI-A.401 Mali note (#1630) and the #1621 leftovers after WI-3.312 part a. Public C header text changes in prose only (`ovt/analysis.h` `ovt_VerifyOptions.md5_path` and the relaxed `ovt_verify_open` contract land with WI-4.109c's PR; `ovt/color.h` and `ovt/container.h` comment text); no schema changes.

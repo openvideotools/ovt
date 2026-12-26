@@ -8,7 +8,9 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +19,7 @@
 
 #include "metrics/host/job_maps.h"
 #include "metrics/host/scene_feed.h"
+#include "metrics/pool/grouping.h"
 #if !defined(__ANDROID__)
 #define OVT_METRICS_SIDECARS 1
 #include "metrics/sidecar/sidecar_metric.h"
@@ -84,20 +87,27 @@ void store_score(const ScoreInput& in, Dispatch& x, uint32_t at, std::unique_ptr
 }
 
 // FrameScore.ref_frame is the host's, never a plugin's (#1394, §9.3.3): the reference picture of the pair each score
-// was claimed for. A job without a reference leaves it absent, and so does the sequence score.
+// was claimed for. A job without a reference leaves it absent, and so does the sequence score. The same pass fills
+// the distorted picture's frame_type, temporal_id and pts_seconds (#1621 addendum 5, WI-3.312c) from the distorted
+// StreamIndex (FrameSource::frame_tags); a source without an index keeps the defaults Unknown, 0 and NaN.
 class RefFrames {
  public:
   RefFrames(const ScoreInput& in, const std::vector<ScoredMetric>& metrics)
-      : ids_(in.ref != nullptr ? in.pairs.size() : 0) {
+      : ids_(in.ref != nullptr ? in.pairs.size() : 0),
+        tags_(in.dist != nullptr ? in.dist->frame_tags() : std::vector<pool::FrameTag>{}),
+        dist_(tags_.empty() ? 0 : in.pairs.size()) {
     first_new_.reserve(metrics.size());
     for (const ScoredMetric& m : metrics) {
       first_new_.push_back(m.frames.size());  // the metric's frames from this call start here
     }
   }
 
-  void note(uint32_t at, const SourcePicture& ref) {
+  void note(uint32_t at, const SourcePicture& ref, const SourcePicture& dist) {
     if (at < ids_.size()) {
       ids_[at] = ref.id;
+    }
+    if (at < dist_.size()) {
+      dist_[at] = {dist.id.display_index, dist.pts_seconds};
     }
   }
 
@@ -108,6 +118,9 @@ class RefFrames {
         const uint32_t q = sm.pair_of[f];
         sm.frames[f]->ref_frame =
             q < ids_.size() ? std::make_unique<ovt::fb::FrameId>(ids_[q].decode_index, ids_[q].display_index) : nullptr;
+        if (q < dist_.size()) {
+          tag_frame(*sm.frames[f], dist_[q]);
+        }
       }
       if (sm.sequence) {
         sm.sequence->frame.reset();
@@ -117,7 +130,25 @@ class RefFrames {
   }
 
  private:
+  struct DistPicture {
+    int32_t display_index = -1;
+    double pts_seconds = std::numeric_limits<double>::quiet_NaN();
+  };
+
+  void tag_frame(ovt::fb::FrameScoreT& score, const DistPicture& d) const {
+    const auto it = std::lower_bound(tags_.begin(), tags_.end(), d.display_index,
+                                     [](const pool::FrameTag& t, int32_t v) { return t.display_index < v; });
+    if (it == tags_.end() || it->display_index != d.display_index) {
+      return;  // not a shown picture of the index: keep the defaults
+    }
+    score.frame_type = it->type;
+    score.temporal_id = it->temporal_id;
+    score.pts_seconds = d.pts_seconds;
+  }
+
   std::vector<ovt_FrameId> ids_;
+  std::vector<pool::FrameTag> tags_;  // sorted by display index
+  std::vector<DistPicture> dist_;     // empty without an index
   std::vector<size_t> first_new_;
 };
 
@@ -352,7 +383,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
     if (!pics) {
       return R::error(pics.status(), pics.message());
     }
-    ref_frames.note(at, pics.value().first);
+    ref_frames.note(at, pics.value().first, pics.value().second);
     const PictureView& ref_view = pics.value().first.view;
     const PictureView& dist_view = pics.value().second.view;
     if (const Result<void> ob = observe_pair(in, callbacks, kept, pics.value(), r, d, last_counted); !ob) {
