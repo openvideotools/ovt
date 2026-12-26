@@ -610,7 +610,7 @@ Canonical JSON families used below:
 | Item | Value |
 |---|---|
 | Validates | box fields for CMAF/fragmented/encrypted files (`tfdt`, `trun` flags and per-sample arrays, `senc` IVs and subsamples, `saiz/saio`, `sgpd/sbgp` `seig`, `pssh`, `emsg`, `prft`, `sidx` references). |
-| Obtain | `go install github.com/Eyevinn/mp4ff/cmd/mp4ff-info@v0.48.0` (pin). MIT. |
+| Obtain | `go install github.com/Eyevinn/mp4ff/cmd/mp4ff-info@v0.48.0` (pin). MIT. For a `senc` under `moov/trak`, which this version leaves unparsed, the in-house `tests/oracles/mp4ff_senc` program (Go, WI-1.221, PR #1003; the same library pinned by `go.mod`/`go.sum`; built in the `mp4ff` stage, oracle image only) dumps the parsed IVs and subsamples; goldens `tests/golden/cenc/<id>.mp4ff-senc.json` (WI-1.571b, #1376). |
 | Command | `mp4ff-info -l all:1 <in>.mp4 > <id>.mp4ff-info.txt` (`-l` takes `all:<level>` or `<box>:<level>`; bare `all` is not accepted) |
 | Oracle output | indented text tree, `[fourcc] size=N` headers and ` - field: value` lines; `normalize/mp4ff_info.py` parses the indentation into `box-tree` with `normalize/mp4ff_field_map.json`. |
 | OVT side | as 14.4.6. |
@@ -1299,12 +1299,12 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 ### WI-1.571b — Golden suite: ISOBMFF derived views against mp4ff and the MP4Box `-dnal` golden (part b of WI-1.571, §16.2.6)
 **Goal:** Step 3 of WI-1.571: the derived views (edit lists, fragment timelines, CENC) compared with `mp4ff-info` on the `fast` corpus, and the MP4Box `-dnal` NAL-list golden of §14.4.6 wired for the ISOBMFF files.
 **Depends on:** WI-1.571, WI-1.219, WI-1.220, WI-1.221.
-**Produces:** `core/tests/container/test_container_isobmff_views.cpp`, `golden_isobmff_mp4ff_<id>` and `golden_isobmff_mp4box-dnal_<id>` entries in `tests/golden/CMakeLists.txt`, the `mp4ff` field map under `tools/oracle_maps/`.
+**Produces:** `core/tests/container/test_container_isobmff_views.cpp`, `golden_isobmff_mp4ff_<id>` and `golden_isobmff_mp4box-dnal_<id>` entries in `tests/golden/CMakeLists.txt`, the `mp4ff` field map under `tools/oracle_maps/`; in the existing `tests/oracles/mp4ff_senc/` (Go, WI-1.221, PR #1003; `go.mod`/`go.sum` pin `github.com/Eyevinn/mp4ff v0.48.0`, the library behind `mp4ff-info`; goldens under `tests/golden/cenc/`, read by `core/tests/container/cenc_test.cpp`): the constant-IV printing fix (loop over `SampleCount`, print `tenc` `default_constant_iv`; mp4ff still does all the parsing; the two existing goldens stay byte-identical), the build in the `mp4ff` stage of `tests/oracles/Dockerfile`, the `tests/oracles/ORACLE_VERSIONS.md` row "mp4ff v0.48.0 (mp4ff_senc)", the cross-check test of acceptance test 3 and the golden `tests/golden/cenc/syn_mp4_cenc_cbcs.mp4ff-senc.json` made from a file whose hash matches the manifest; oracle image only (#1376).
 **Interface:** `ovt probe --fragments`, `--edits`, `--enc` (chapter 12 §12.2.2); §14.4.6 `-dnal`; §14.4 oracle normalisers.
 **Steps:** 1. Edit-list and fragment comparisons vs `mp4ff-info`. 2. CENC (`senc` IVs, subsamples) comparison. 3. `-dnal` golden. 4. `KNOWN_DIFFS.md` entries for documented oracle disagreements.
-**Acceptance tests:** 1. Given `syn_mp4_cenc_cbcs.mp4`, When compared with `mp4ff-info`, Then every `senc` IV and subsample entry matches. 2. Given the `fast` ISOBMFF files, When `ctest -L golden -R isobmff_mp4box-dnal`, Then green.
+**Acceptance tests:** 1. Given `syn_mp4_cenc_cbcs.mp4` (its `senc` sits in `moov/trak`, which the pinned `mp4ff-info` leaves unparsed), When compared with the mp4ff `senc` oracle (`tests/oracles/mp4ff_senc`, the pinned mp4ff of `mp4ff-info`; §14.4.7), Then every `senc` IV and subsample entry matches. 2. Given the `fast` ISOBMFF files, When `ctest -L golden -R isobmff_mp4box-dnal`, Then green. 3. Given the fragmented `mpegff_video_cenc_roll_frag1s` (`senc` in `traf`), When `mp4ff_senc` and `mp4ff-info -l all:1` both run on it, Then their `senc` IVs and subsamples are identical after normalisation (#1376).
 **Size:** M.
-**Notes / pitfalls:** mp4ff prints KIDs and IVs in its own hex form; normalise in the map, not in OVT.
+**Notes / pitfalls:** mp4ff prints KIDs and IVs in its own hex form; normalise in the map, not in OVT. The pinned `mp4ff-info` v0.48.0 prints only `sampleCount` for a `senc` under `moov/trak` (where `MP4Box -crypt` writes it for a non-fragmented file, recipe 20(c)); the WI-1.221 oracle `mp4ff_senc` lets the library parse it; as of PR #1003 it looped over `senc.IVs`, so with a constant IV (`cbcs`, per-sample IV size 0) it printed no samples, which this WI fixes. Fragmented files keep using `mp4ff-info` (#1376, option A; option B, retargeting AT1 to a fragmented file, would lose the `cbcs` constant-IV and pattern case).
 
 ### WI-1.571c — `fuzz_container_isobmff` and its seed corpus (part c of WI-1.571, §16.2.6)
 **Goal:** Step 4 of WI-1.571: the `fuzz_container_isobmff` target of §14.6 (`Reader::open(memory)` + full tree expansion + all derived views) with a seed corpus minimised from the `fast` ISOBMFF files and the `isobmff-broken` fixtures, registered in `core/tests/fuzz/CMakeLists.txt` for the 60 s CI run.
@@ -1463,7 +1463,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 
 ### WI-3.591 — Golden suite: libvmaf host bit-exact vs `vmaf` CLI
 **Goal:** §14.4.11 bit-exact, all models and features, pooling and subsample.
-**Depends on:** WI-0.565, WI-3.309, WI-3.310 (libvmaf host and exporter), WI-3.530.
+**Depends on:** WI-0.565, WI-3.309, WI-3.310 (libvmaf host and exporter), WI-3.530, WI-3.321.
 **Produces:** golden entries, `core/tests/metrics/test_metrics_vmaf.cpp`, `tests/perf/metrics/bench_metrics.cpp` row `bench_metrics_vmaf_1080p`, exporter precision test.
 **Interface:** `ovt metrics -r … -d … -m vmaf --model version=<name> --opt vmaf.features=… --align none --format vmaf-json -o …` (§14.4.11) vs `<id>.<model>.vmaf.json`, compared with `tests/oracles/normalize/vmaf_json_compare.py` (produced by chapter 12 WI-3.530).
 **Steps:** 1. Wire goldens for every bundled model. 2. Feature set variants. 3. `--subsample 5`. 4. Exporter `%.6f` precision test. 5. Bench row.
@@ -1544,7 +1544,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 
 ### WI-4.598 — Python package tests, sidecar protocol tests, HDR scopes tests
 **Goal:** pytest for `python/ovt`; sidecar protocol round-trip with a mock metric and with ColorVideoVDP (optional, `[slow]`); scope renderers tested against `nits_reference.py`.
-**Depends on:** WI-4.540, WI-4.541, WI-4.542 (Python), WI-4.304, WI-4.305 (sidecar), WI-4.453, WI-4.454 (HDR scopes).
+**Depends on:** WI-4.540, WI-4.541, WI-4.542 (Python), WI-4.304, WI-4.304b, WI-4.305 (sidecar), WI-4.453, WI-4.454 (HDR scopes).
 **Produces:** `python/tests/test_*.py`, `core/tests/metrics/test_metrics_sidecar.cpp` + `tests/oracles/mock_sidecar.py`, `render/tests/test_scopes.cpp`.
 **Interface:** `ovt` Python API of chapter 12 §12.4; sidecar protocol of chapter 9 §9.7; `ScopeTexture` of chapter 10 §10.7.
 **Steps:** 1. Python tests. 2. Mock sidecar + protocol tests. 3. ColorVideoVDP `[slow]` test. 4. Scope tests.

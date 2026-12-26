@@ -17,6 +17,10 @@
 
 #include "metrics/host/job_maps.h"
 #include "metrics/host/scene_feed.h"
+#if !defined(__ANDROID__)
+#define OVT_METRICS_SIDECARS 1
+#include "metrics/sidecar/sidecar_metric.h"
+#endif
 #include "ovt/abi/metric_v1.h"
 #include "ovt/status.h"
 
@@ -79,10 +83,55 @@ void store_score(const ScoreInput& in, Dispatch& x, uint32_t at, std::unique_ptr
   x.metric->pair_of.push_back(q);
 }
 
+// FrameScore.ref_frame is the host's, never a plugin's (#1394, §9.3.3): the reference picture of the pair each score
+// was claimed for. A job without a reference leaves it absent, and so does the sequence score.
+class RefFrames {
+ public:
+  RefFrames(const ScoreInput& in, const std::vector<ScoredMetric>& metrics)
+      : ids_(in.ref != nullptr ? in.pairs.size() : 0) {
+    first_new_.reserve(metrics.size());
+    for (const ScoredMetric& m : metrics) {
+      first_new_.push_back(m.frames.size());  // the metric's frames from this call start here
+    }
+  }
+
+  void note(uint32_t at, const SourcePicture& ref) {
+    if (at < ids_.size()) {
+      ids_[at] = ref.id;
+    }
+  }
+
+  void apply(std::vector<ScoredMetric>& metrics) const {
+    for (size_t m = 0; m < metrics.size(); ++m) {
+      ScoredMetric& sm = metrics[m];
+      for (size_t f = first_new_[m]; f < sm.frames.size(); ++f) {
+        const uint32_t q = sm.pair_of[f];
+        sm.frames[f]->ref_frame =
+            q < ids_.size() ? std::make_unique<ovt::fb::FrameId>(ids_[q].decode_index, ids_[q].display_index) : nullptr;
+      }
+      if (sm.sequence) {
+        sm.sequence->frame.reset();
+        sm.sequence->ref_frame.reset();
+      }
+    }
+  }
+
+ private:
+  std::vector<ovt_FrameId> ids_;
+  std::vector<size_t> first_new_;
+};
+
 template <typename T>
 Result<T> plugin_error(ovt_status st, const ScoredMetric& m, const std::string& what) {
-  return Result<T>::error(st == OVT_OK ? OVT_E_PLUGIN : st,
-                          "metric " + m.plugin->id + ": " + what + " failed: " + ovt_status_string(st));
+  std::string why;
+#if defined(OVT_METRICS_SIDECARS)
+  if (sidecar::slot_manifest(m.plugin->api) != nullptr) {  // ovt_MetricApi carries no message: the VQ-SIDE text
+    why = sidecar::last_failure();
+  }
+#endif
+  return Result<T>::error(
+      st == OVT_OK ? OVT_E_PLUGIN : st,
+      "metric " + m.plugin->id + ": " + what + " failed: " + ovt_status_string(st) + (why.empty() ? "" : ": " + why));
 }
 
 }  // namespace
@@ -152,6 +201,11 @@ Result<void> finish_one(const ScoreInput& in, Dispatch& x) {
   if (!copied) {
     return Result<void>::error(copied.status(), "metric " + x.metric->plugin->id + ": " + copied.message());
   }
+#if defined(OVT_METRICS_SIDECARS)
+  if (auto engine = sidecar::instance_engine(x.metric->plugin->api, x.instance.get()); engine) {
+    x.metric->engine = std::move(*engine);
+  }
+#endif
   if (std::unique_ptr<ovt::fb::FrameScoreT>& fs = copied.value(); fs) {
     const bool has_frame = fs->frame && (fs->frame->decode_index() >= 0 || fs->frame->display_index() >= 0);
     if (has_frame) {
@@ -268,6 +322,13 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
   if (in.dist == nullptr) {
     return R::error(OVT_E_INVALID_ARG, "score_pairs: no distorted input");
   }
+#if defined(OVT_METRICS_SIDECARS)
+  sidecar::JobContext sidecar_context;  // what a sidecar's configure needs beyond the planes (WI-4.304c)
+  sidecar_context.fps = in.dist->info().fps_den != 0 ? static_cast<double>(in.dist->info().fps_num) /
+                                                           static_cast<double>(in.dist->info().fps_den)
+                                                     : 0.0;
+  const sidecar::ScopedJobContext sidecar_scope(&sidecar_context);
+#endif
   Result<std::vector<Dispatch>> dispatch = create_instances(metrics);
   if (!dispatch) {
     return R::error(dispatch.status(), dispatch.message());
@@ -280,6 +341,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
   const uint32_t kept_end = std::min(in.kept_end, n);
   const uint32_t total = kept_end > in.kept_begin ? kept_end - in.kept_begin : 0;
   uint32_t done = 0;
+  RefFrames ref_frames(in, metrics);
   for (uint32_t at = 0; at < n; ++at) {
     const auto [r, d] = in.pairs[at];
     const bool kept = at >= in.kept_begin && at < kept_end;
@@ -290,6 +352,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
     if (!pics) {
       return R::error(pics.status(), pics.message());
     }
+    ref_frames.note(at, pics.value().first);
     const PictureView& ref_view = pics.value().first.view;
     const PictureView& dist_view = pics.value().second.view;
     if (const Result<void> ob = observe_pair(in, callbacks, kept, pics.value(), r, d, last_counted); !ob) {
@@ -299,6 +362,9 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
     if (!pipe) {
       return R::error(pipe.status(), pipe.message());
     }
+#if defined(OVT_METRICS_SIDECARS)
+    sidecar_context.display = &pipe.value()->display_model();
+#endif
     // SPEC-ASSUMPTION(#1394) point 4: pairs are scored in reference display order; score() gets the distorted id.
     const ovt_FrameId id = pics.value().second.id;
     const CurrentMapPair current(in.map_keys ? map_pair_index(in, at) : -1);
@@ -317,6 +383,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
   if (const Result<void> f = finish_all(in, dispatch.value()); !f) {
     return R::error(f.status(), f.message());
   }
+  ref_frames.apply(metrics);
   return R::ok(std::move(pipeline));
 }
 

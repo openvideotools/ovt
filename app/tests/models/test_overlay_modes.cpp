@@ -236,7 +236,65 @@ TEST_CASE("overlay_modes_legend: states and the n/a (plugin) rule", "[fast][gui]
   CHECK(m.mode() == 1);
 }
 
+// WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): the one mode table of the renderer's pass groups.
+TEST_CASE("overlay_modes_legend: the n/a (renderer) rule", "[fast][gui][overlay]") {
+  using ovt::render::OverlayPass;
+  OverlayModes m;
+  m.setHasAnalysis(true);
+  m.setMode(1);
+  const QSignalSpy changed(&m, &OverlayModes::changed);
+  m.setRendererCaps(static_cast<quint32>(OverlayPass::Fill), true);
+  CHECK(changed.count() == 1);
+  m.setRendererCaps(static_cast<quint32>(OverlayPass::Fill), true);  // the same caps at the next sync
+  CHECK(changed.count() == 1);
+  for (const int key : {2, 4, 5, 6, 7, 9, 10}) {  // the fill and heatmap modes
+    CHECK_FALSE(m.modeAvailable(key));
+  }
+  CHECK(m.modeText(5) == "QP map — n/a (renderer)");
+  CHECK(m.modeAccessibleName(5) == "QP map, unavailable");
+  CHECK(m.modeAvailable(1));  // grid lines
+  CHECK(m.modeAvailable(8));  // deblocking edges
+  CHECK(m.modeAccessibleName(1) == "Coding flow / partitions");
+  CHECK_FALSE(m.activate("overlays.mode.f5"));
+  CHECK(m.mode() == 1);
+  // The plugin's reason comes first when both apply.
+  m.setUnavailableModes(1U << 4);
+  CHECK(m.modeText(5).endsWith("n/a (plugin)"));
+
+  // No measurement passes (#1534): the HDR false colour view, which they draw, is n/a; the overlays are not.
+  m.setUnavailableModes(0);
+  m.setRendererCaps(0, false);
+  CHECK_FALSE(m.modeAvailable(12));
+  CHECK(m.modeText(12).endsWith("n/a (renderer)"));
+  CHECK(m.modeAvailable(5));
+}
+
 #if defined(OVT_HAVE_RENDER)
+TEST_CASE("overlay_modes_legend: a layer the renderer cannot draw is listed as n/a (renderer)",
+          "[fast][gui][overlay]") {
+  using ovt::render::OverlayPass;
+  OverlayModes m;
+  m.setHasAnalysis(true);
+  m.setMode(3);  // PU grid, motion vectors, labels
+  m.setRendererCaps(static_cast<quint32>(OverlayPass::Arrows) | static_cast<quint32>(OverlayPass::Labels), true);
+  bool arrow = false;
+  bool line = false;
+  for (const QVariant& e : m.legend()) {
+    const QVariantMap entry = e.toMap();
+    const QString shape = entry.value("shape").toString();
+    if (shape == "arrow") {
+      arrow = true;
+      CHECK_FALSE(entry.value("available").toBool());
+      CHECK(entry.value("name").toString().endsWith("n/a (renderer)"));
+    } else if (shape == "line") {
+      line = true;
+      CHECK(entry.value("available").toBool());
+    }
+  }
+  CHECK(arrow);
+  CHECK(line);
+}
+
 TEST_CASE("overlay_modes_legend: entries come from ovt_render_legend and switch with K", "[fast][gui][overlay]") {
   OverlayModes m;
   m.setHasAnalysis(true);

@@ -36,6 +36,11 @@ _ovt_cache_set_dir
 _ovt_cache_set_enabled
 _ovt_cache_set_max_bytes
 _ovt_check_version
+_ovt_color_from_json
+_ovt_color_matrix_name
+_ovt_color_primaries_name
+_ovt_color_to_json
+_ovt_color_transfer_name
 _ovt_container_box_at
 _ovt_container_bytes
 _ovt_container_close
@@ -76,6 +81,7 @@ _ovt_file_close
 _ovt_file_display_name
 _ovt_file_open
 _ovt_file_open_fd
+_ovt_file_open_memory
 _ovt_file_read
 _ovt_file_size
 _ovt_hdr_measure
@@ -90,6 +96,7 @@ _ovt_job_set_progress_callback
 _ovt_json_to_fb
 _ovt_last_error
 _ovt_last_error_json
+_ovt_log_write
 _ovt_metrics_job_alignment
 _ovt_metrics_job_create
 _ovt_metrics_job_release
@@ -128,6 +135,7 @@ _ovt_stream_rap_before
 _ovt_stream_set_index_flags
 _ovt_stream_unit_bytes
 _ovt_stream_unit_syntax
+_ovt_syntax_parse_unit
 _ovt_syntax_trace
 _ovt_thread_count
 _ovt_validate_frame_analysis
