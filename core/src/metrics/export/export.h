@@ -50,8 +50,9 @@ struct CsvTables {
 
 // The §9.9.2 document (WI-3.312b): the reflected report wrapped with `ovt_metrics`, `engine_versions`, `spec`,
 // `normalization` and `scenes`; NaN and the infinities as null. Pretty: two-space indent and a trailing newline;
-// else one line. Keys in schema order.
-[[nodiscard]] std::string json_document(const VerifiedReport& report, bool pretty);
+// else one line. Keys in schema order. OVT_E_CORRUPT when the reflection export refuses the buffer (a string that
+// is not UTF-8, which the FlatBuffers verifier does not check; §6.8.1).
+[[nodiscard]] Result<std::string> json_document(const VerifiedReport& report, bool pretty);
 
 }  // namespace ovt::metrics::exporter
 

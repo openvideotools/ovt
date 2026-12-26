@@ -480,12 +480,32 @@ TEST_CASE("WI-3.312: JSON compact form, NaN and infinities as null, scene option
   empty.schema_version = 1;
   const auto plain = pack_plain(empty, true);
   const nlohmann::json bare =
-      nlohmann::json::parse(exporter::json_document(exporter::verify_report(plain).value(), false));
+      nlohmann::json::parse(exporter::json_document(exporter::verify_report(plain).value(), false).value());
   CHECK_FALSE(bare.contains("spec"));
   CHECK_FALSE(bare.contains("normalization"));
   CHECK_FALSE(bare.contains("scenes"));
   CHECK(bare.at("engine_versions") == nlohmann::json::object());
   CHECK_NOTHROW(wrapper.validate(bare));
+}
+
+TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from the JSON export only",
+          "[metrics][export][fast]") {
+  // The FlatBuffers verifier does not check UTF-8; to_json refuses such a string (§6.8.1) and the exporter maps the
+  // refusal to OVT_E_CORRUPT instead of throwing (fuzz finding on PR #1727). CSV and .ovtm copy the bytes.
+  ovt::fb::MetricsReportT rep = report();
+  rep.reference_name = "ref-\xff\xfe.y4m";
+  const std::vector<uint8_t> buf = pack_prefixed(rep);
+  ovt_Buffer out{};
+  CHECK(ovt_metrics_export_json(buf.data(), buf.size(), 0, &out) == OVT_E_CORRUPT);
+  CHECK(out.data == nullptr);
+  const auto verified = exporter::verify_report(buf);
+  REQUIRE(verified.has_value());
+  const auto doc = exporter::json_document(verified.value(), false);
+  CHECK_FALSE(doc.has_value());
+  CHECK(doc.status() == OVT_E_CORRUPT);
+  CHECK(doc.message().find("UTF-8") != std::string::npos);
+  CHECK(ovt_metrics_export_fb(buf.data(), buf.size(), 0, &out) == OVT_OK);
+  free_buffer(out);
 }
 
 TEST_CASE("WI-3.312: buffers shorter than a root offset plus identifier are OVT_E_CORRUPT, not read past",

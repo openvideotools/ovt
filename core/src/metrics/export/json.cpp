@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "metrics/export/export.h"
 #include "ovt/cxx/model/json.hpp"
 #include "ovt/cxx/model/schema_id.hpp"
+#include "ovt/cxx/result.hpp"
 #include "ovt/metrics.h"
 #include "ovt/status.h"
 #include "ovt_metrics_generated.h"
@@ -143,14 +145,20 @@ json scenes_of(const json& first_result, const json& spec) {
 
 }  // namespace
 
-std::string json_document(const VerifiedReport& report_buffer, bool pretty) {
+Result<std::string> json_document(const VerifiedReport& report_buffer, bool pretty) {
   model::JsonOptions options;
   options.compact = true;
   options.strict_numbers = false;
   const std::vector<uint8_t> plain = report_buffer.plain();
-  const std::string reflected =
-      nulls_for_non_finite(model::to_json(plain, model::SchemaId::Metrics, "ovt.fb.MetricsReport", options));
-  json report = json::parse(reflected);
+  std::string reflected;
+  try {
+    reflected = model::to_json(plain, model::SchemaId::Metrics, "ovt.fb.MetricsReport", options);
+  } catch (const std::invalid_argument& e) {
+    // The FlatBuffers verifier accepted the buffer, so this is a string that is not UTF-8 (§6.8.1) or a buffer
+    // past to_json's work cap: not a report this exporter can print.
+    return Result<std::string>::error(OVT_E_CORRUPT, std::string("metrics export: ") + e.what());
+  }
+  json report = json::parse(nulls_for_non_finite(reflected));
 
   json doc = json::object();
   doc["ovt_metrics"] = 1;
@@ -189,7 +197,7 @@ std::string json_document(const VerifiedReport& report_buffer, bool pretty) {
   if (pretty) {
     text.push_back('\n');
   }
-  return text;
+  return Result<std::string>::ok(std::move(text));
 }
 
 }  // namespace ovt::metrics::exporter
@@ -210,8 +218,12 @@ OVT_API ovt_status ovt_metrics_export_json(const void* report_fb, size_t report_
       ovt::api::set_last_error("API-0003", report.message(), "chapter 9 §9.9.2");
       return report.status();
     }
-    const std::string text = ovt::metrics::exporter::json_document(report.value(), pretty != 0);
-    return ovt::api::make_buffer(text, out);
+    const auto text = ovt::metrics::exporter::json_document(report.value(), pretty != 0);
+    if (!text) {
+      ovt::api::set_last_error("API-0003", text.message(), "chapter 9 §9.9.2");
+      return text.status();
+    }
+    return ovt::api::make_buffer(text.value(), out);
   });
 }
 
