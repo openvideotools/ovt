@@ -597,9 +597,9 @@ TEST_CASE("Project: deferRecovery sets the offered autosave aside and keeps offe
   CHECK_FALSE(QFileInfo::exists(project.deferredAutosavePath()));
 }
 
-// R1 (reviewer D on #1714): an autosave set aside with Escape goes once it is superseded, so the start after a recover
-// does not offer the old state again. A save removes it; so does the first autosave after recovering from it, but not
-// recover() itself (a crash right after recovering still leaves a copy).
+// R1 (reviewer D on #1714): an autosave set aside with Escape goes once a recover from it is saved or autosaved, so the
+// start after that does not offer the old state again; recover() alone keeps it (a crash right after recovering still
+// leaves a copy), and a save without recovering it leaves it offered.
 TEST_CASE("Project: an autosave set aside is removed once a recover from it is saved or autosaved",
           "[fast][gui][project]") {
   const QTemporaryDir dir;
@@ -627,6 +627,18 @@ TEST_CASE("Project: an autosave set aside is removed once a recover from it is s
     CHECK_FALSE(project.hasRecovery());
     const Project untitled(dir.filePath(QStringLiteral("cfg")));  // the next start, untitled
     CHECK_FALSE(untitled.hasRecovery());
+  }
+  {  // Escape, then work on something else and Save As without recovering: the state set aside is still offered.
+    Project project(dir.filePath(QStringLiteral("cfg3")));
+    set_aside(project);
+    project.openFile(a);
+    REQUIRE(project.saveAs(dir.filePath(QStringLiteral("other.ovtproj"))));
+    CHECK(project.autosaveNow());  // the saved project's own autosave, under its own name
+    const Project untitled(dir.filePath(QStringLiteral("cfg3")));  // the next start, untitled
+    CHECK(untitled.hasRecovery());
+    CHECK(untitled.recoveryPath() == untitled.deferredAutosavePath());
+    project.discardRecovery();
+    QFile::remove(untitled.deferredAutosavePath());
   }
   {  // Recover, then the first autosave: the copy set aside goes, the new autosave is what is offered.
     Project project(dir.filePath(QStringLiteral("cfg2")));

@@ -639,10 +639,13 @@ bool Project::saveAs(const QString& path) {
   if (!write(target, QFileInfo(target).absolutePath())) {
     return false;
   }
-  // An autosave set aside on the recovery prompt (deferRecovery) is superseded by a saved project: without this, a
-  // project recovered from it and saved would be offered for recovery again at the next start (reviewer D, R1).
-  QFile::remove(deferredAutosavePath());
-  recovered_deferred_ = false;
+  // An autosave set aside on the recovery prompt (deferRecovery) and since recovered is superseded by a saved project:
+  // without this it would be offered for recovery again at the next start (reviewer D, R1). One set aside and not
+  // recovered stays offered: the user chose to decide later.
+  if (recovered_deferred_) {
+    QFile::remove(deferredAutosavePath());
+    recovered_deferred_ = false;
+  }
   if (path_ != target) {
     // The autosave of the old (or unsaved) name is obsolete.
     QFile::remove(autosavePath());

@@ -195,8 +195,8 @@ class Project : public QObject {
   // Closing an unsaved project: deletes this session's autosave only; one set aside by deferRecovery() stays offered.
   Q_INVOKABLE void discardAutosave() const;
   // The recovery prompt dismissed with Escape (D2 on WI-1.454e): the offered autosave moves to deferredAutosavePath(),
-  // where the next start offers it again, so autosaving can resume without overwriting it. It goes once superseded:
-  // on a save, or on the first autosave after recover() read it.
+  // where the next start offers it again, so autosaving can resume without overwriting it. It goes once recover() has
+  // read it and the result is saved or autosaved; a save without recovering it leaves it offered.
   Q_INVOKABLE [[nodiscard]] bool deferRecovery() const;
   // While the recovery prompt is open, nothing autosaves (neither the timer nor autosaveNow()), so the autosave on
   // offer is not overwritten before the user chooses (#1388).
