@@ -82,12 +82,19 @@ that is needed and absent from Qt's lib directory. `tools/install_qt.py --target
 lists the modules, so the old kit is installed again); that changes the Mini and waits for the owner. The `ovt doctor`
 probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is killed); when it is skipped (unsigned, or
 no libMoltenVK.dylib) `bundle.sh` prints `doctor skipped (reason)` and fails if `OVT_BUNDLE_REQUIRE_GPU=1`. Run 4 is
-pending.
+below.
 
 **AT1 is not met yet, and WI-0.060 is not Done, until a Qt that has qtquick3d makes `bundle.sh` and `fix_rpaths.py` exit
 0.** Run 4 on the Mini's current Qt can only show: none of the 11 `@loader_path` problems, no problem except QtGraphs'
 QtQuick3D references, every remaining problem tied to a `QtQuick3D...framework is needed by the bundle and is not in
 <qt lib>` line, and identical `fix_rpaths.py` output when it is run twice.
+
+**Run 4** (2026-12-25, Mac Mini Mac16,10 M4, PR #1648 at 4d1f1be, `OVT_BUNDLE_REQUIRE_GPU=1`, Qt without QtQuick3D;
+full log in the coordinator's run file `wi-0.060-bundle-result-4.md`). `bundle.sh` stopped at step 6 with rc=1, twice:
+`fix_rpaths.py` reported 122 Mach-O files and 6 problems, all QtGraphs and `libgraphsplugin.dylib` references to
+QtQuick3D, QtQuick3DRuntimeRender and QtQuick3DUtils, each with an `is needed by the bundle and is not in <qt lib>`
+line. None of the 11 `@loader_path` plugin problems is left (17 before), no `cannot rewrite` line, and the
+`fix_rpaths.py` lines of the repeat run are identical. AT1 stays **not met**: it needs a Qt with qtquick3d and exit 0.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
