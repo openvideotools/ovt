@@ -50,6 +50,7 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/analysis.h"
+#include "ovt/cache.h"
 #include "ovt/container.h"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt/index.h"
@@ -169,6 +170,40 @@ class Watchdog {
   std::thread thread_;
 };
 
+// ovt_analysis_open() attaches the default disk cache (§7.5.5). On a persistent runner (the Mac Mini) the user's cache
+// root holds FrameAnalysis records of earlier builds, whose FrameInfo carries the timing of the index they were made
+// from (#1539 changed the time base of raw H.264), so every run of this binary gets a fresh cache root of its own.
+class PrivateCacheRoot {
+ public:
+  PrivateCacheRoot() {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    dir_ = std::filesystem::temp_directory_path() / ("ovt_conformance_cache_" + std::to_string(stamp));
+    std::error_code ec;
+    std::filesystem::remove_all(dir_, ec);
+    std::filesystem::create_directories(dir_, ec);
+    ok_ = !ec && ovt_cache_set_dir(dir_.string().c_str()) == OVT_OK;
+  }
+  ~PrivateCacheRoot() {
+    static_cast<void>(ovt_cache_set_dir(nullptr));
+    std::error_code ec;
+    std::filesystem::remove_all(dir_, ec);
+  }
+  PrivateCacheRoot(const PrivateCacheRoot&) = delete;
+  PrivateCacheRoot& operator=(const PrivateCacheRoot&) = delete;
+  PrivateCacheRoot(PrivateCacheRoot&&) = delete;
+  PrivateCacheRoot& operator=(PrivateCacheRoot&&) = delete;
+  [[nodiscard]] bool ok() const noexcept { return ok_; }
+
+ private:
+  std::filesystem::path dir_;
+  bool ok_ = false;
+};
+
+void use_private_cache_root() {
+  static const PrivateCacheRoot root;
+  REQUIRE(root.ok());
+}
+
 // An opened stream with a built index and (when the plugin takes it) an analysis handle.
 struct Session {
   ~Session() {
@@ -184,6 +219,7 @@ struct Session {
 
   // Returns the first non-OK status of the open chain.
   ovt_status open(const StreamSpec& spec, Bytes bytes, ovt_Job* job) {
+    use_private_cache_root();
     file.file = std::make_unique<ovt::io::MemoryFile>(std::move(bytes), spec.path.filename().string());
     const ovt_status st =
         spec.format.empty() ? ovt_container_open(&file, &container)

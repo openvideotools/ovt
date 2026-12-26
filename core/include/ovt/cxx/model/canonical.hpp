@@ -27,8 +27,9 @@ namespace ovt::model {
 /// recursively before the outer table. The schema's file_identifier is written when @p buffer carries it.
 /// The output is deterministic, and canonicalize(canonicalize(b)) == canonicalize(b).
 /// @throws std::invalid_argument for an unknown schema or root table, a buffer (or nested buffer) that fails
-///         the reflection verifier (max_depth 64, max_tables 10 000 000), nested buffers more than 4 levels
-///         deep, or a buffer whose shared offsets expand past 16 x its size + 1 MiB of work (capped below 2 GiB).
+///         the reflection verifier (max_depth 64, max_tables max(10 000 000, size / 4)), nested buffers more than 4
+///         levels deep, or a buffer whose shared offsets expand past 16 x its size + 1 MiB of work (capped below 2
+///         GiB).
 [[nodiscard]] std::vector<std::uint8_t> canonicalize(std::span<const std::uint8_t> buffer, SchemaId schema,
                                                      std::string_view root_table);
 
