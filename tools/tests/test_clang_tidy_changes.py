@@ -93,3 +93,38 @@ def test_merge_commit_ignores_a_stale_base_sha(repo: Path) -> None:
     assert run == "run=true"
     assert "core/pr.cpp" in diff
     assert "core/main_only.cpp" not in diff
+
+
+def test_comment_only_change_skips(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "core/a.cpp", "int a; // why a exists\n")
+    run, diff = _run(repo, base)
+    assert run == "run=false"
+    assert diff == ""
+
+
+def test_comment_only_file_leaves_the_diff_and_code_file_stays(repo: Path) -> None:
+    _commit(repo, "core/b.cpp", "int b;\n")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "core/a.cpp").write_text("// note\nint a;\n")
+    (repo / "core/b.cpp").write_text("int b = 2;\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "both")
+    run, diff = _run(repo, base)
+    assert run == "run=true"
+    assert "core/b.cpp" in diff
+    assert "core/a.cpp" not in diff
+
+
+def test_nolint_comment_is_linted(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "core/a.cpp", "int a; // NOLINT(misc-x)\n")
+    run, diff = _run(repo, base)
+    assert run == "run=true"
+    assert "core/a.cpp" in diff
+
+
+def test_new_file_with_only_comments_is_linted(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "core/c.h", "// header\n")
+    assert _run(repo, base)[0] == "run=true"
