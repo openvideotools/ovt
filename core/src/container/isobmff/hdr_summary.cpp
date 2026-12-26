@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "color/bitstream_probe.hpp"
+#include "color/hdr_kind.hpp"
 #include "container/diagnostics.h"
 #include "demux/unit_split.h"
 #include "ovt/cxx/bitreader.hpp"
@@ -56,7 +57,6 @@ using fb::BoxNodeT;
 
 constexpr size_t kMaxConfigBytes = size_t{64} * 1024U;  // a configuration / colour box larger than this is not read
 constexpr uint8_t kTransferPq = 16;
-constexpr uint8_t kTransferHlg = 18;
 
 enum class Codec : uint8_t { Unknown, H264, H265, AV1, VP9 };
 
@@ -675,8 +675,15 @@ void Summary::sei_cll(std::string_view source, int64_t sample, int64_t unit, con
 
 void Summary::classify(Triple t) {
   using fb::HdrKind;
-  if (dovi_ || rpu_) {
-    out_.kind = HdrKind::DolbyVision;
+  // The class itself is the shared rule (WI-1.240d); the diagnostics below are this container's.
+  color::HdrSignals signals;
+  signals.primaries = t.primaries;
+  signals.transfer = t.transfer;
+  signals.mastering = box_mdcv_.has_value() || sei_mdcv_.has_value();
+  signals.hdr10plus = hdr10plus_;
+  signals.dolby_vision = dovi_.has_value() || rpu_;
+  out_.kind = static_cast<HdrKind>(color::classify_hdr(signals));
+  if (out_.kind == HdrKind::DolbyVision) {
     if (rpu_ && !dovi_) {
       diag(DiagCode::CNT_5010, "Dolby Vision RPU in bitstream but no DV configuration box", 0);
     }
@@ -685,20 +692,8 @@ void Summary::classify(Triple t) {
            fmt::format("{} present but no RPU NAL found in {} sync samples", dovi_->fourcc, out_.probed_samples),
            dovi_->offset);
     }
-  } else if (t.transfer == kTransferPq && hdr10plus_) {
-    out_.kind = HdrKind::HDR10Plus;
-  } else if (t.transfer == kTransferPq && (box_mdcv_ || sei_mdcv_)) {
-    out_.kind = HdrKind::HDR10;
-  } else if (t.transfer == kTransferPq) {
-    out_.kind = HdrKind::PQ_NoStatic;
+  } else if (out_.kind == HdrKind::PQ_NoStatic) {
     diag(DiagCode::CNT_5012, "PQ without static metadata", colr_ ? colr_offset_ : 0);
-  } else if (t.transfer == kTransferHlg) {
-    out_.kind = HdrKind::HLG;
-  } else if (t.transfer == 1 || t.transfer == 6 || (t.transfer >= 13 && t.transfer <= 15) || t.primaries == 1 ||
-             t.primaries == 5 || t.primaries == 6) {
-    out_.kind = HdrKind::SDR;
-  } else {
-    out_.kind = HdrKind::Unknown;
   }
 }
 

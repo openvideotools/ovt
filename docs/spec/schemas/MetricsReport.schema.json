@@ -415,6 +415,9 @@
           "items": {
             "$ref": "#/$defs/Diagnostic"
           }
+        },
+        "spec_json": {
+          "type": "string"
         }
       },
       "additionalProperties": false

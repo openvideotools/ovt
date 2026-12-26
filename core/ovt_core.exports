@@ -37,6 +37,7 @@ _ovt_cache_set_enabled
 _ovt_cache_set_max_bytes
 _ovt_check_version
 _ovt_color_from_json
+_ovt_color_hdr_kind
 _ovt_color_matrix_name
 _ovt_color_primaries_name
 _ovt_color_to_json
@@ -97,6 +98,8 @@ _ovt_json_to_fb
 _ovt_last_error
 _ovt_last_error_json
 _ovt_log_write
+_ovt_metrics_export_csv
+_ovt_metrics_export_fb
 _ovt_metrics_job_alignment
 _ovt_metrics_job_create
 _ovt_metrics_job_release

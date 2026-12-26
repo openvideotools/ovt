@@ -148,7 +148,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M3.1** | Metrics core: normalisation, alignment, kernels | weeks 1–2 | WI-3.300, WI-3.301, WI-3.302, WI-3.303, WI-3.303b, WI-3.303c, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.314, WI-3.322, WI-3.323, WI-1.516b, WI-3.590, WI-3.592 |
-| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.313, WI-3.315, WI-3.316, WI-3.318, WI-3.530, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
+| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.313, WI-3.315, WI-3.316, WI-3.318, WI-3.530, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
 | **M3.3** | Metrics GUI, documentation, phase-3 gate | weeks 5–6 | WI-3.450, WI-3.451, WI-3.452, WI-3.319, WI-3.320 |
 
 ### 16.1.5 Phase 4 — Deepen & extend
@@ -817,12 +817,14 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-3.309 | 9 §9.12 | Build libvmaf via ExternalProject and expose the libvmaf host plugins (reduced, §16.3) | L | 3 | M3.2 | WI-3.300, WI-0.015, WI-0.011 | FR-VQ-007, FR-VQ-008 |
 | WI-3.310 | 9 §9.12 | Bit-exact parity test against the `vmaf` CLI and libvmaf-schema JSON export (reduced, §16.3) | M | 3 | M3.2 | WI-3.309, WI-3.306, WI-3.307, WI-3.530, WI-3.321 | FR-VQ-007, FR-VQ-014, NFR-018 |
 | WI-3.311 | 9 §9.12 | Implement pooling, scene detection and frame-type grouping | M | 3 | M3.2 | WI-3.300, WI-3.306, WI-1.121 | FR-VQ-012, FR-VQ-021 |
-| WI-3.312 | 9 §9.12 | Implement the metrics exporters and the `JobSpec` JSON parser (core side of `ovt metrics`) | M | 3 | M3.2 | WI-3.301, WI-3.302, WI-3.303, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.309, WI-3.311, WI-3.323 | FR-VQ-014 |
+| WI-3.312 | 9 §9.12 | Implement the metrics exporters and the `JobSpec` JSON parser (core side of `ovt metrics`; part a, §16.2.6: parser, `group_by`, CSV and FlatBuffers exporters) | M | 3 | M3.2 | WI-3.301, WI-3.302, WI-3.303, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.309, WI-3.311, WI-3.323 | FR-VQ-014 |
+| WI-3.312b | 9 §9.12 | Implement the metrics exporters and the `JobSpec` JSON parser: JSON exporter, `core/schema/metrics_report.schema.json`, acceptance test 2 (follow-up to WI-3.312, §16.2.6, #1621) | S | 3 | M3.2 | WI-3.312 | FR-VQ-014 |
+| WI-3.312c | 9 §9.12 | Implement the metrics exporters and the `JobSpec` JSON parser: `FrameScore.frame_type`, `temporal_id`, `pts_seconds` and the CSV columns they feed (follow-up to WI-3.312, §16.2.6, #1621 addendum 5) | S | 3 | M3.2 | WI-3.312 | FR-VQ-014 |
 | WI-3.313 | 9 §9.12 | Implement BD-rate / BD-metric with three interpolators and `ovt bdrate` (reduced, §16.3) | M | 3 | M3.2 | WI-3.312 | FR-VQ-017 |
 | WI-3.314 | 9 §9.12 | UVQ model export tool and preprocessing document | L | 3 | M3.1 | none | FR-VQ-009 |
 | WI-3.315 | 9 §9.12 | UVQ host plugin on ONNX Runtime | L | 3 | M3.2 | WI-3.314, WI-3.303c, WI-0.017, WI-1.217 | FR-VQ-009, FR-VQ-010, NFR-021 |
 | WI-3.316 | 9 §9.12 | Map store, FlatBuffers export and C API for GUI | M | 3 | M3.2 | WI-3.306, WI-3.312, WI-3.321, WI-3.323 | FR-VQ-010, FR-VQ-011, FR-VQ-022 |
-| WI-3.317 | 9 §9.12 | Performance test suite and Android build of the metrics module | M | A (numbered 3) | MA.3 | WI-3.306, WI-0.560, WI-3.307, WI-3.308, WI-3.309, WI-3.310, WI-3.311, WI-3.312, WI-3.313, WI-3.314, WI-3.315 | FR-VQ-015, NFR-005 |
+| WI-3.317 | 9 §9.12 | Performance test suite and Android build of the metrics module | M | A (numbered 3) | MA.3 | WI-3.306, WI-0.560, WI-3.307, WI-3.308, WI-3.309, WI-3.310, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.313, WI-3.314, WI-3.315 | FR-VQ-015, NFR-005 |
 | WI-3.318 | 9 §9.12 | Example third-party metric plugin and plugin developer guide | S | 3 | M3.2 | WI-3.300, WI-3.312 | FR-VQ-001, FR-VQ-002 |
 | WI-3.319 | 9 §9.12 | Documentation of metric differences and About-dialog notices | S | 3 | M3.3 | WI-3.307, WI-3.309, WI-3.315 | — |
 | WI-3.320 | 9 §9.12 | Normalisation notes into `MetricsResult.diagnostics`, the CLI envelope and the Diagnostics panel | S | 3 | M3.3 | WI-3.303b, WI-3.312, WI-3.316, WI-3.450, WI-3.321 | — |
@@ -837,7 +839,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-3.450 | 11 §11.10 | Metrics job dialog and results model | L | 3 | M3.3 | WI-3.316, WI-3.300, WI-1.455, WI-3.323 | FR-GUI-028 |
 | WI-3.451 | 11 §11.10 | Metrics plot linked to the timeline and heatmap overlay | M | 3 | M3.3 | WI-3.450, WI-2.481 | FR-VQ-016, FR-VQ-022 |
 | WI-3.452 | 11 §11.10 | BD-rate tab and run sets | S | 3 | M3.3 | WI-3.450, WI-3.313 | FR-VQ-018 |
-| WI-3.530 | 12 §12.6 | `ovt metrics` and `ovt compare` | L | 3 | M3.2 | WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.316, WI-1.500, WI-3.321, WI-3.322, WI-3.323 | FR-CLI-009, FR-CLI-016 |
+| WI-3.530 | 12 §12.6 | `ovt metrics` and `ovt compare` | L | 3 | M3.2 | WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.316, WI-1.500, WI-3.321, WI-3.322, WI-3.323 | FR-CLI-009, FR-CLI-016 |
 | WI-3.531 | 12 §12.6 | `ovt bdrate` and `ovt_bdrate` (reduced, §16.3) | M | 3 | M3.2 | WI-3.530, WI-3.313 | — |
 | WI-3.532 | 12 §12.6 | `ovt hdr` (reduced, §16.3) (part a, §16.2.6, #1295) | S | 3 | M3.2 | WI-1.507, WI-1.402, WI-1.223 | FR-HDR-006 |
 | WI-3.532b | 12 §12.6 | `ovt hdr` command (part b of WI-3.532, §16.2.6, #1295) | M | 3 | M3.2 | WI-3.532, WI-1.507, WI-1.223, WI-1.402 | FR-HDR-006 |

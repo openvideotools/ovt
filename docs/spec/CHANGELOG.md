@@ -2,6 +2,25 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc128 — 2026-12-26
+
+Implementation PR of WI-1.240d (issue #1577, follow-up of the #1557 review; Fable reviewer), Definition of Done rule 5: one additive public function and its enum.
+
+- `12-cli-and-api.md` §12.3.12 and the §12.3 header table: NEW `ovt_HdrKind` (the `ovt.fb.HdrKind` values) and `ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*)`, the §8.4.6 step 3 class of a colour description (NULL → Unknown; no allocation; it clears the last error, §12.3.1 rule 8).
+- `08-container.md` §8.4.6 step 3: one implementation serves the ISOBMFF summary, the Matroska model and `ovt_color_hdr_kind`; how rules 1 to 3 read an `ovt_ColorDescription`. The ISOBMFF and Matroska results are unchanged.
+- `08-container.md` WI-1.240d block (Fable reviewer ruling on PR #1658): Goal and Interface take the implemented signature `ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*)` and the enum `ovt_HdrKind`; in Produces, step 4 and AT2 the `ovt hdr`/`ovt info` part moves to a later CLI item (their JSON has no kind field yet); Produces names the Stream Info Colour Format row.
+
+PATCH-level: additive C function.
+
+## 1.0.0-rc127 — 2026-12-26
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312 folds in the Fable reviewer's ruling on `spec-question` #1621 (comment 8073528249). One field appended to `core/schema/ovt_metrics.fbs`; two functions added to `ovt/metrics.h` (`ovt_metrics_export_json` and the §9.9.2 wrapper rules follow with WI-3.312b); no field renumbering, no new diagnostic code, no CLI grammar change.
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block (#1621 3b): `MetricsReport.spec_json:string`, the MetricsJobSpec text exactly as given to `ovt_metrics_job_create`, set by the job when it builds the report, so that the §9.9.2 JSON export shows `spec` from the report buffer alone. `docs/spec/schemas/MetricsReport.schema.json` and `ovt-cli-1.schema.json` regenerated — WI-3.312, WI-3.530
+- `09-metrics.md` §9.9.2 (#1621 3b): `spec` is the report's `spec_json` re-parsed and `groups` sit at the top level of the document (the example's `results[].groups` is superseded); the key-by-key wrapper rules and the hand-written `core/schema/metrics_report.schema.json` land with WI-3.312b. §9.9.3 root list names `groups`, `diagnostics` and `spec_json` — WI-3.312
+- `09-metrics.md` §9.8.3 and `12-cli-and-api.md` §12.3.13 (#1621 3a): the JobSpec key `"group_by": ["type","tid","scene"]` (array only); the job fills `MetricsReport.groups` when it builds the report, `scene` rows always, `type`/`tid` rows only with a distorted `StreamIndex`; scene rows match frames by `ref_frame.display_index` — WI-3.312, WI-3.530
+- `09-metrics.md` §9.9.1 and NEW block `WI-3.312c` with its §16.4 row (#1621 addendum 5, comment 8074414027): `FrameScore` gains `frame_type`, `temporal_id` and `pts_seconds`, filled by the job from the distorted `StreamIndex`, so that the `_frames.csv` columns 3–5 can carry values; the schema change itself lands with WI-3.312c, and until then the exporter writes the "not available" values.
+- `09-metrics.md` WI-3.312 Produces, Interface, step 4 and Notes (#1621 1, 3c, 3d); the §16.2.6 split: NEW block `WI-3.312b` (JSON exporter, `metrics_report.schema.json`, acceptance test 2), its §16.4 row, the M3.2 row, the WI-3.317 and WI-3.530 Depends lines and the §4.17 FR-VQ-014 inverse: the exporters are declared in `ovt/metrics.h` (no `ovt/metrics_export.h`); `parse_job_spec` takes a `std::vector<JobSpecDiagnostic>&` and the available ids instead of a `DiagnosticSink&`; one job scores one distorted stream. §12.3.13 `ovt_MetricsJob` comment and WI-3.530 Notes: the CLI loops one job per distorted path — WI-3.312, WI-3.530
 ## 1.0.0-rc126 — 2026-12-25
 
 PATCH-level: spec-amendment pass 93 folds the accepted answer to spec-question #1401 (WI-2.521b, Reviewer D) into chapter 12 §12.1.4, §12.2.8 and the `CLI-*` registry, and the WI-2.521b and WI-2.492 blocks, and the accepted answers to #1406 (aom-inspect MI grid) and #1423 (CDEF index on the origin leaf, CfL alpha index with a zero alpha; both Reviewer D) into chapter 06 §6.8.3 and WI-0.090, and option B of #1327 (nightly clang-tidy rotation, coordinator) into chapter 14 §14.8.2, chapter 13 §13.7.1 and the chapter 16 ownership row, and the accepted answer to #1419 (Space tap/hold, Reviewer D) into chapter 11 §11.4.3 and WI-1.470. No public header, schema or ABI changes.

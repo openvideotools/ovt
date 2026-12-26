@@ -12,7 +12,9 @@
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
  * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
  * (WI-4.309); ovt_metrics_job_planes and ovt_metrics_map (WI-3.316); ovt_metrics_push / ovt_metrics_finish
- * (WI-3.533); the ovt_metrics_export_* functions (WI-3.312); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531).
+ * (WI-3.533); ovt_metrics_export_json (WI-3.312b) and ovt_metrics_export_vmaf_json (WI-3.310); ovt_metrics_bd and
+ * ovt_bdrate (WI-3.313, WI-3.531). WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb
+ * (SPEC-ASSUMPTION(#1621) 1: in this header, not a header of their own).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -31,7 +33,8 @@
 extern "C" {
 #endif
 
-/** One comparison: one reference (nullable for no-reference metrics), one distorted stream, N metrics. */
+/** One comparison: one reference (nullable for no-reference metrics) × one distorted stream × metrics × models
+ *  (SPEC-ASSUMPTION(#1621) 3d: the CLI loops one job per distorted path, WI-3.530). */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef struct ovt_MetricsJob ovt_MetricsJob;
 
@@ -60,13 +63,16 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
  * @code
  * {"reference": "<path>", "distorted": ["<path>"], "metrics": [{"id": "psnr", "options": {...}}, "ssim"],
  *  "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
- *  "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0}
+ *  "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0, "group_by": ["type", "tid", "scene"]}
  * @endcode
+ * `group_by` (WI-3.312, SPEC-ASSUMPTION(#1621) 3a) selects the §9.8.3 pooled rows of MetricsReport.groups:
+ * `scene` rows always, `type` and `tid` rows only when the distorted input has a StreamIndex.
  * Parsed strictly: an unknown key, a wrong type or an invalid NormalizationConfig is OVT_E_INVALID_ARG, and the
  * message naming the offending path is logged (ovt/log.h, module "metrics"). @p on_event (nullable) and
  * @p user are not owned by the
  * library and must stay valid until ovt_metrics_job_release(). On success *out_job is owned by the caller and
- * released with ovt_metrics_job_release(). OVT_E_UNSUPPORTED for more than one distorted stream (WI-3.312).
+ * released with ovt_metrics_job_release(). OVT_E_UNSUPPORTED for more than one distorted stream (one job per
+ * stream; the CLI loops, WI-3.530).
  */
 OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEventFn on_event, void* user,
                                           ovt_MetricsJob** out_job) OVT_NOEXCEPT;
@@ -82,7 +88,8 @@ OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) OVT
 
 /**
  * The results as a size-prefixed ovt.fb.MetricsReport FlatBuffer with file identifier "OVTR" (§9.9.3), one
- * MetricsResult per requested metric. Valid once the job is Done; OVT_E_INVALID_ARG before. *out_report_fb is
+ * MetricsResult per requested metric, the `group_by` rows in `groups` and the JobSpec text as given in `spec_json`
+ * (WI-3.312, SPEC-ASSUMPTION(#1621) 3a/3b). Valid once the job is Done; OVT_E_INVALID_ARG before. *out_report_fb is
  * caller-owned and released with ovt_buffer_free().
  */
 OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) OVT_NOEXCEPT;
@@ -97,6 +104,39 @@ OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buff
 
 /** Releases a job created by ovt_metrics_job_create(). The job MUST NOT be running. NULL is ignored. */
 OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job) OVT_NOEXCEPT;
+
+/*
+ * Exporters over a finished MetricsReport buffer (chapter 9 §9.9; WI-3.312). Every function takes the bytes that
+ * ovt_metrics_job_results() handed out: a size-prefixed MetricsReport with file identifier "OVTR" (§9.9.3); a plain
+ * (not size-prefixed) MetricsReport buffer is accepted too. The bytes are verified first; a buffer that is not a
+ * MetricsReport is OVT_E_CORRUPT. The functions read only their arguments and may run concurrently.
+ */
+
+/**
+ * Writes the two CSV tables of §9.9.1 (RFC 4180, UTF-8 without BOM, CRLF line ends): `<base_path>_frames.csv`,
+ * one row per (frame, metric, component) under the header
+ * `decode_index,display_index,frame_type,temporal_id,pts_seconds,scene,metric,component,value,map_blob_id`, and
+ * `<base_path>_summary.csv`, one row per (group, metric, component) under the header
+ * `group,metric,component,count,mean,harmonic_mean,min,p1,p5,std,apsnr_or_sequence_value`, where `group` is `all`
+ * for the whole result, followed by the MetricsReport.groups keys (`type:I`, `tid:1`, `scene:0`). Values are
+ * `%.6f`, NaN is an empty field. Each file is written atomically: the bytes go to `<file>.tmp`, which is renamed
+ * over `<file>` after a flush, so an interrupted export leaves at most the `.tmp` file and never a partial table.
+ * @p report_fb (@p report_size bytes) and @p base_path are borrowed for the duration of the call.
+ * OVT_E_INVALID_ARG for a NULL argument, OVT_E_CORRUPT when the bytes are not a MetricsReport, OVT_E_IO when a
+ * file cannot be written.
+ */
+OVT_API ovt_status ovt_metrics_export_csv(const void* report_fb, size_t report_size,
+                                          const char* base_path) OVT_NOEXCEPT;
+
+/**
+ * The `.ovtm` bytes of §9.9.3: the MetricsReport size-prefixed with file identifier "OVTR", zstd-compressed as one
+ * frame when @p zstd_level is not 0 (1..22, the `.ovtm.zst` form; 0 writes the plain size-prefixed buffer). *@p out
+ * is caller-owned and released with ovt_buffer_free(). @p report_fb is borrowed for the duration of the call.
+ * OVT_E_INVALID_ARG for a NULL argument or a level outside 0..22, OVT_E_CORRUPT when the bytes are not a
+ * MetricsReport.
+ */
+OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_size, int zstd_level,
+                                         ovt_Buffer* out) OVT_NOEXCEPT;
 
 /** Header of a per-frame quality map blob (chapter 9 §9.7); opaque here, read through the chapter 9 layout. */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */

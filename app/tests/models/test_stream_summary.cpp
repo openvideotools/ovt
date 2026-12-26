@@ -304,6 +304,33 @@ TEST_CASE("Stream Info panel model: the HDR10 fixture shows profile, format, HDR
   CHECK(model.groups().isEmpty());
 }
 
+TEST_CASE("Stream Info panel model: a raw HEVC stream's Colour Format is the core's class (WI-1.240d AT2)",
+          "[fast][gui][stream_info]") {
+  using namespace std::chrono_literals;
+  testing::qt_app();
+  const QTemporaryDir dir;
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  StreamSessions sessions{coreStreamApi()};
+  sessions.bind(&project, &jobs, &host, &selection);
+  StreamSummaryModel model;
+  model.bind(&sessions);
+
+  project.openFile(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/hdr/hdr_pq.265"));
+  StreamSession* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 20s));
+  REQUIRE(session->state() == StreamSession::State::Ready);
+  model.refresh();
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  // No container table: the stream's VUI / SEI description, classified by ovt_color_hdr_kind, as the HDR tab shows it.
+  CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Format")) == QStringLiteral("HDR10"));
+  CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Transfer")).contains(QStringLiteral("16")));
+  project.closeAll();
+}
+
 // ---- acceptance test 1 on the named fixture ----------------------------------------------------------------------
 
 namespace {

@@ -249,7 +249,9 @@ void OverlayLayerGpu::upload(const OverlaySet* handle) {
   const size_t cells = static_cast<size_t>(set->cells_w) * set->cells_h;
   // WI-2.435: block ids for the id-only fill pass; pass 3/4 attributes; WI-2.436: pass 7 edge classes.
   run(OverlayPass::IdBuffer, [&](std::string& e) {
-    return cell_texture(gpu_, block_ids_, "r32u", w, h, set->cell_block_id.data(), set->cell_block_id.size() * 4, 4, e);
+    // R32UI on Vulkan, RG16UI with the same bytes on GL (PassDialect::id_fetch, SPEC-ASSUMPTION(#1530)).
+    return cell_texture(gpu_, block_ids_, gpu_->glsl.vulkan ? "r32u" : "rg16u", w, h, set->cell_block_id.data(),
+                        set->cell_block_id.size() * 4, 4, e);
   });
   run(OverlayPass::Fill, [&](std::string& e) {
     return cell_texture(gpu_, attr_, "rgba8u", w, h, set->cell_attributes.data(), set->cell_attributes.size(), 4, e);

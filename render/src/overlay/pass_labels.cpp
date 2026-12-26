@@ -13,11 +13,13 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <libplacebo/gpu.h>
 
 #include "fonts/dejavu_sans_mono_sdf.h"
+#include "overlay/pass_dialect.h"
 #include "shaders/sdf_text_glsl.h"
 
 namespace ovt::render::detail {
@@ -31,7 +33,7 @@ constexpr int kGlyphTexWidth = 1024;      // instance texels per row
 constexpr float kSampleTextZoom = 24.0F;  // R-ZOOM-3
 constexpr float kThreeLineZoom = 48.0F;
 
-// Push constants of both text passes (GLSL std430 block `pc` of kPushBlock; order and offsets must match).
+// Constants of both text passes (the block `pc` of kFields; order and offsets follow std430).
 struct LabelPassConstants {
   std::array<float, 4> clip{};
   std::array<float, 2> viewport{};
@@ -50,30 +52,35 @@ struct LabelPassConstants {
   int32_t plane = 0;
   int32_t lines = 1;
 };
-static_assert(sizeof(LabelPassConstants) == 104, "must match the std430 layout of kPushBlock");
+static_assert(sizeof(LabelPassConstants) == 104, "must match the std430 layout of kFields");
 
-constexpr const char* kPushBlock = R"glsl(
-layout(std430, push_constant) uniform PushC {
-  vec4 clip;
-  vec2 viewport;
-  vec2 pan;
-  float zoom;
-  float dpr;
-  float code_scale;
-  float max_code;
-  float font_px;
-  int glyph_cols;
-  ivec2 origin;
-  ivec2 count;
-  ivec2 grid;
-  ivec2 sub;
-  ivec2 picture;
-  int plane;
-  int lines;
-} pc;
-)glsl";
+// The constants block `pc` of both text passes; one source for both dialects (pass_dialect.h, #1530).
+constexpr std::array<ConstantField, 16> kFields = {{
+    {"clip", PL_VAR_FLOAT, 4, offsetof(LabelPassConstants, clip)},
+    {"viewport", PL_VAR_FLOAT, 2, offsetof(LabelPassConstants, viewport)},
+    {"pan", PL_VAR_FLOAT, 2, offsetof(LabelPassConstants, pan)},
+    {"zoom", PL_VAR_FLOAT, 1, offsetof(LabelPassConstants, zoom)},
+    {"dpr", PL_VAR_FLOAT, 1, offsetof(LabelPassConstants, dpr)},
+    {"code_scale", PL_VAR_FLOAT, 1, offsetof(LabelPassConstants, code_scale)},
+    {"max_code", PL_VAR_FLOAT, 1, offsetof(LabelPassConstants, max_code)},
+    {"font_px", PL_VAR_FLOAT, 1, offsetof(LabelPassConstants, font_px)},
+    {"glyph_cols", PL_VAR_SINT, 1, offsetof(LabelPassConstants, glyph_cols)},
+    {"origin", PL_VAR_SINT, 2, offsetof(LabelPassConstants, origin)},
+    {"count", PL_VAR_SINT, 2, offsetof(LabelPassConstants, count)},
+    {"grid", PL_VAR_SINT, 2, offsetof(LabelPassConstants, grid)},
+    {"sub", PL_VAR_SINT, 2, offsetof(LabelPassConstants, sub)},
+    {"picture", PL_VAR_SINT, 2, offsetof(LabelPassConstants, picture)},
+    {"plane", PL_VAR_SINT, 1, offsetof(LabelPassConstants, plane)},
+    {"lines", PL_VAR_SINT, 1, offsetof(LabelPassConstants, lines)},
+}};
 
 enum class TextPass : uint8_t { Labels, Samples };
+
+// The name in a sampler declaration ("sampler2D atlas" -> "atlas"): the pl_desc name, which GL binds by.
+const char* sampler_name(const char* decl) {
+  const std::string_view d(decl);
+  return decl + d.rfind(' ') + 1;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+}
 
 // Sampler declarations, binding = index. Binding 0 (the atlas) is the only one the fragment stage reads.
 std::array<const char*, 4> samplers_of(TextPass pass) {
@@ -83,10 +90,9 @@ std::array<const char*, 4> samplers_of(TextPass pass) {
   return {"sampler2D atlas", "sampler2D plane_y", "sampler2D plane_u", "sampler2D plane_v"};
 }
 
-std::string stage_source(TextPass pass, const char* stage) {
-  std::string src = "#version 450\n#define ";
-  src += stage;
-  src += "\n";
+std::string stage_source(const PassDialect& dialect, TextPass pass, const char* stage) {
+  std::string src = dialect.header(kFields);
+  src += std::string("#define ") + stage + "\n";
   const std::array<std::pair<const char*, int>, 9> constants = {{{"OVT_CELL_W", font::kSdfCellW},
                                                                  {"OVT_CELL_H", font::kSdfCellH},
                                                                  {"OVT_COLUMNS", font::kSdfColumns},
@@ -101,19 +107,21 @@ std::string stage_source(TextPass pass, const char* stage) {
   }
   const auto samplers = samplers_of(pass);
   for (size_t i = 0; i < samplers.size(); ++i) {
-    src += "layout(binding = " + std::to_string(i) + ") uniform " + samplers.at(i) + ";\n";
+    if (pass == TextPass::Labels && i == 1) {
+      src += dialect.wide_sampler(1, "glyph_pos", "ovt_glyph_pos", true);  // RGBA32F, or RGBA16UI pairs on GL
+    } else {
+      src += dialect.sampler(static_cast<int>(i), samplers.at(i));
+    }
   }
-  src += kPushBlock;
   src += shaders::kSdf_text;
   return src;
 }
 
-pl_pass create_pass(pl_gpu gpu, TextPass pass, pl_fmt target_format, std::string& err) {
-  if (!gpu->glsl.vulkan) {
-    err = "overlay passes need libplacebo's Vulkan backend";
+pl_pass create_pass(pl_gpu gpu, PassDialect& dialect, TextPass pass, pl_fmt target_format, std::string& err) {
+  if (!PassDialect::of(gpu, dialect, err)) {
     return nullptr;
   }
-  if (gpu->limits.max_pushc_size < sizeof(LabelPassConstants)) {
+  if (dialect.vulkan() && gpu->limits.max_pushc_size < sizeof(LabelPassConstants)) {
     err = "the label pass needs " + std::to_string(sizeof(LabelPassConstants)) + " bytes of push constants";
     return nullptr;
   }
@@ -122,12 +130,12 @@ pl_pass create_pass(pl_gpu gpu, TextPass pass, pl_fmt target_format, std::string
     err = "no float vertex format";
     return nullptr;
   }
-  const std::string vertex = stage_source(pass, pass == TextPass::Labels ? "OVT_LABEL_VS" : "OVT_SAMPLE_VS");
-  const std::string fragment = stage_source(pass, "OVT_SDF_FS");
+  const std::string vertex = stage_source(dialect, pass, pass == TextPass::Labels ? "OVT_LABEL_VS" : "OVT_SAMPLE_VS");
+  const std::string fragment = stage_source(dialect, pass, "OVT_SDF_FS");
   const auto samplers = samplers_of(pass);
   std::array<struct pl_desc, 4> descs{};
   for (size_t i = 0; i < descs.size(); ++i) {
-    descs.at(i).name = samplers.at(i);
+    descs.at(i).name = sampler_name(samplers.at(i));
     descs.at(i).type = PL_DESC_SAMPLED_TEX;
     descs.at(i).binding = static_cast<int>(i);
   }
@@ -147,7 +155,7 @@ pl_pass create_pass(pl_gpu gpu, TextPass pass, pl_fmt target_format, std::string
   params.type = PL_PASS_RASTER;
   params.descriptors = descs.data();
   params.num_descriptors = static_cast<int>(descs.size());
-  params.push_constants_size = sizeof(LabelPassConstants);
+  dialect.set_constants(params, kFields, sizeof(LabelPassConstants));
   params.glsl_shader = fragment.c_str();
   params.vertex_type = PL_PRIM_TRIANGLE_LIST;
   params.vertex_attribs = &attrib;
@@ -376,7 +384,8 @@ bool LabelPasses::ensure_atlas(pl_gpu gpu, std::string& err) {
 }
 
 bool LabelPasses::ensure_corners(pl_gpu gpu, size_t vertices, std::string& err) {
-  if (corners_ != nullptr && corner_capacity_ >= vertices) {
+  const bool gl = !gpu->glsl.vulkan;
+  if ((gl ? corner_data_.size() : (corners_ != nullptr ? corner_capacity_ : 0)) >= vertices) {
     return true;
   }
   size_t capacity = std::max<size_t>(corner_capacity_ * 2, size_t{6} * 4096);
@@ -386,6 +395,12 @@ bool LabelPasses::ensure_corners(pl_gpu gpu, size_t vertices, std::string& err) 
   std::vector<float> data(capacity);
   for (size_t i = 0; i < capacity; ++i) {
     data[i] = static_cast<float>(i % 6);
+  }
+  if (gl) {
+    // Streamed per draw as vertex_data: libplacebo's GLES backend creates no pl_buf (#1530).
+    corner_data_ = std::move(data);
+    corner_capacity_ = capacity;
+    return true;
   }
   pl_buf_destroy(gpu, &corners_);
   corner_capacity_ = 0;
@@ -409,8 +424,10 @@ bool LabelPasses::draw_labels(pl_gpu gpu, pl_tex target, const std::vector<Glyph
   }
   const size_t n = glyphs.size();
   const int rows = static_cast<int>((n + kGlyphTexWidth - 1) / kGlyphTexWidth);
+  // RGBA32F; on GL the same bytes as RGBA16UI twice as wide (PassDialect::wide_sampler, #1530).
+  const bool vk = gpu->glsl.vulkan;
   if (!ensure_atlas(gpu, err) || !ensure_corners(gpu, n * 6, err) ||
-      !ensure_tex(gpu, glyph_pos_, "rgba32f", kGlyphTexWidth, rows, err) ||
+      !ensure_tex(gpu, glyph_pos_, vk ? "rgba32f" : "rgba16u", kGlyphTexWidth * (vk ? 1 : 2), rows, err) ||
       !ensure_tex(gpu, glyph_attr_, "rgba8", kGlyphTexWidth, rows, err)) {
     return false;
   }
@@ -428,7 +445,7 @@ bool LabelPasses::draw_labels(pl_gpu gpu, pl_tex target, const std::vector<Glyph
   // The textures may be taller than this frame needs; only the first `rows` rows are read.
   struct pl_tex_transfer_params tp = {};
   tp.tex = glyph_pos_;
-  tp.rc = {0, 0, 0, kGlyphTexWidth, rows, 1};
+  tp.rc = {0, 0, 0, glyph_pos_->params.w, rows, 1};
   tp.row_pitch = size_t{kGlyphTexWidth} * 16;
   tp.ptr = pos.data();
   if (!pl_tex_upload(gpu, &tp)) {
@@ -436,6 +453,7 @@ bool LabelPasses::draw_labels(pl_gpu gpu, pl_tex target, const std::vector<Glyph
     return false;
   }
   tp.tex = glyph_attr_;
+  tp.rc = {0, 0, 0, kGlyphTexWidth, rows, 1};
   tp.row_pitch = size_t{kGlyphTexWidth} * 4;
   tp.ptr = attr.data();
   if (!pl_tex_upload(gpu, &tp)) {
@@ -444,7 +462,7 @@ bool LabelPasses::draw_labels(pl_gpu gpu, pl_tex target, const std::vector<Glyph
   }
   pl_pass& p = passes_.at(0);
   if (p == nullptr) {
-    p = create_pass(gpu, TextPass::Labels, target->params.format, err);
+    p = create_pass(gpu, dialects_.at(0), TextPass::Labels, target->params.format, err);
     if (p == nullptr) {
       return false;
     }
@@ -460,9 +478,9 @@ bool LabelPasses::draw_labels(pl_gpu gpu, pl_tex target, const std::vector<Glyph
   struct pl_pass_run_params run = {};
   run.pass = p;
   run.desc_bindings = bindings.data();
-  run.push_constants = &pc;
+  dialects_.at(0).bind_constants(run, &pc);
   run.target = target;
-  run.vertex_buf = corners_;
+  set_vertices(run);
   run.vertex_count = static_cast<int>(n * 6);
   pl_pass_run(gpu, &run);
   return true;
@@ -480,7 +498,7 @@ bool LabelPasses::draw_samples(pl_gpu gpu, pl_tex target, const SampleTextPlan& 
   }
   pl_pass& p = passes_.at(1);
   if (p == nullptr) {
-    p = create_pass(gpu, TextPass::Samples, target->params.format, err);
+    p = create_pass(gpu, dialects_.at(1), TextPass::Samples, target->params.format, err);
     if (p == nullptr) {
       return false;
     }
@@ -508,12 +526,20 @@ bool LabelPasses::draw_samples(pl_gpu gpu, pl_tex target, const SampleTextPlan& 
   struct pl_pass_run_params run = {};
   run.pass = p;
   run.desc_bindings = bindings.data();
-  run.push_constants = &pc;
+  dialects_.at(1).bind_constants(run, &pc);
   run.target = target;
-  run.vertex_buf = corners_;
+  set_vertices(run);
   run.vertex_count = static_cast<int>(vertices);
   pl_pass_run(gpu, &run);
   return true;
+}
+
+void LabelPasses::set_vertices(struct pl_pass_run_params& run) const {
+  if (corners_ != nullptr) {
+    run.vertex_buf = corners_;
+  } else {
+    run.vertex_data = corner_data_.data();
+  }
 }
 
 void LabelPasses::destroy(pl_gpu gpu) {
@@ -524,6 +550,7 @@ void LabelPasses::destroy(pl_gpu gpu) {
   pl_tex_destroy(gpu, &glyph_pos_);
   pl_tex_destroy(gpu, &glyph_attr_);
   pl_buf_destroy(gpu, &corners_);
+  corner_data_.clear();
   corner_capacity_ = 0;
 }
 

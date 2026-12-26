@@ -520,6 +520,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
   }
   [[nodiscard]] uint64_t window_downloads() const { return windows_a_.downloads(); }
+  uint32_t id_at(int px, int py) { return overlay_gpu_ != nullptr ? overlay_gpu_->lookup_id(px, py) : 0; }
 
   // §10.7.9: never blocks. SPEC-ASSUMPTION(#478): region_psnr (Difference) reduces the visible region of the last
   // render() here rather than in render(), so only a host that asks waits for the readback.
@@ -1606,6 +1607,11 @@ void set_id_region_mode(VideoSurface& surface, bool region) {
   if (impl != nullptr) {
     impl->set_id_region_mode(region);
   }
+}
+
+uint32_t id_buffer_at(VideoSurface& surface, int px, int py) {
+  auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
+  return impl != nullptr ? impl->id_at(px, py) : 0;
 }
 
 uint64_t probe_window_downloads(const VideoSurface& surface) {

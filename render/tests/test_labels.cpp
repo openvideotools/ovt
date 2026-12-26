@@ -347,7 +347,7 @@ TEST_CASE("render_test_labels: zoom threshold and layout (§10.5.5)", "[fast][re
 }
 
 // Acceptance test 2: QP labels at zoom 8 match labels_qp_zoom8.png, the same bytes twice.
-TEST_CASE("render_test_labels_qp_zoom8 golden (§10.5.5)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_labels_qp_zoom8 golden (§10.5.5)", "[fast][render][vulkan][gles][overlay]") {
   auto surface = surface_or_skip(kPic * 8, kPic * 8);
   OwnedPicture pic(kPic, kPic, 8, 1, 1);  // flat mid-grey: the golden shows the labels only
   pic.fill_plane(0, 126);
@@ -366,7 +366,7 @@ TEST_CASE("render_test_labels_qp_zoom8 golden (§10.5.5)", "[fast][render][vulka
 }
 
 // Acceptance test 3: sample values at zoom 32 on an 8-bit frame match labels_zoom32.png (OCR-free).
-TEST_CASE("render_test_labels_zoom32 sample values golden (R-ZOOM-3)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_labels_zoom32 sample values golden (R-ZOOM-3)", "[fast][render][vulkan][gles][overlay]") {
   auto surface = surface_or_skip(256, 256);
   const OwnedPicture pic = ramp_picture(8, 1);
   surface->set_frame(pic.pic);

@@ -511,16 +511,30 @@ TEST_CASE("AT b1: a raw HEVC stream fills the Metadata tab from its own VUI and 
   CHECK(app.value(QStringLiteral("Mastering luminance")) == QStringLiteral("0.0001 – 1000 cd/m²"));
   CHECK(app.hdr.declared_max_cll() == 1000);
   CHECK(app.hdr.declared_max_fall() == 400);
-  // Every row comes from the bitstream; the core classifies only its container table (FR-GUI-101).
+  // Every row comes from the bitstream; the core classifies the description too (WI-1.240d, FR-GUI-101).
   CHECK(app.source(QStringLiteral("Transfer characteristics")) == QStringLiteral("Bitstream"));
   CHECK(app.source(QStringLiteral("MaxCLL")) == QStringLiteral("Bitstream"));
   CHECK(app.source(QStringLiteral("Mastering display primaries")) == QStringLiteral("Bitstream"));
-  CHECK(app.hdr.kind_text() == QStringLiteral("Not classified (bitstream description only)"));
+  CHECK(app.hdr.kind_text() == QStringLiteral("HDR10"));
   CHECK_FALSE(app.hdr.is_sdr());
   CHECK(app.hdr.warning_count() == 0);
   for (const auto& r : app.hdr.rows()) {
     CHECK_FALSE(r.value.contains(QStringLiteral("No HDR metadata")));
   }
+}
+
+TEST_CASE("HdrMetadataModel: a raw SDR stream and one without a description get the core's kind (WI-1.240d)",
+          "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  app.open(hdr_fixture("sdr_bars.265"));  // BT.709-tagged VUI
+  REQUIRE(app.hdr.has_metadata());
+  CHECK(app.hdr.kind_text() == QStringLiteral("SDR (BT.709)"));
+  CHECK(app.hdr.is_sdr());
+  app.open(hdr_fixture("sdr_unspecified.265"));  // every code unspecified
+  REQUIRE(app.hdr.has_metadata());
+  CHECK(app.hdr.kind_text() == QStringLiteral("Unknown"));
+  CHECK_FALSE(app.hdr.is_sdr());
 }
 
 TEST_CASE("AT b2: an ISOBMFF file after a raw stream shows the container table, CNT codes included (WI-1.240b)",

@@ -8,6 +8,7 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
@@ -25,10 +26,11 @@ uint16_t chromaticity_units(uint16_t v) noexcept {
   return static_cast<uint16_t>((static_cast<uint32_t>(v) * 50000U + 32768U) >> 16U);
 }
 
-// Fixed-point luminance → 0.0001 cd/m² units: value * 10000 / 2^frac_bits, rounded to nearest.
+// Fixed-point luminance → 0.0001 cd/m² units: value * 10000 / 2^frac_bits, rounded to nearest, saturated at
+// UINT32_MAX (a coded 24.8 luminance_max above ~429 496 cd/m² does not fit, #1685).
 uint32_t luminance_units(uint32_t v, unsigned frac_bits) noexcept {
   const uint64_t scaled = static_cast<uint64_t>(v) * 10000U + (uint64_t{1} << (frac_bits - 1));
-  return static_cast<uint32_t>(scaled >> frac_bits);
+  return static_cast<uint32_t>(std::min<uint64_t>(scaled >> frac_bits, UINT32_MAX));
 }
 
 std::string_view metadata_type_name(uint64_t t) noexcept {
