@@ -43,7 +43,7 @@
       "additionalProperties": false,
       "properties": {
         "cuts": { "type": "array", "items": { "type": "integer" } },
-        "segments": { "type": "array", "items": { "type": "object" } },
+        "segments": { "type": "array", "items": { "$ref": "#/definitions/SceneSegment" } },
         "threshold": { "type": "number" },
         "source": { "type": "string" }
       }
@@ -98,10 +98,22 @@
         "alignment_offset_frames": { "type": "integer" },
         "alignment_confidence": { "$ref": "#/definitions/Float" },
         "engine": { "type": "string" },
-        "scenes": { "type": "array", "items": { "type": "object" } },
+        "scenes": { "type": "array", "items": { "$ref": "#/definitions/SceneSegment" } },
         "sequence": { "$ref": "#/definitions/FrameScore" },
         "frames_total": { "type": "integer", "minimum": 0 },
         "frames_scored": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SceneSegment": {
+      "description": "ovt.fb.SceneSegment (chapter 9 §9.8.2): a run of display indices between two cuts; boundary_score is the detector score at the cut.",
+      "type": "object",
+      "required": ["index", "first_display_index", "last_display_index"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "first_display_index": { "type": "integer" },
+        "last_display_index": { "type": "integer" },
+        "boundary_score": { "$ref": "#/definitions/Float" },
+        "method": { "type": "string" }
       }
     },
     "PoolingGroup": {
