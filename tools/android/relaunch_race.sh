@@ -8,7 +8,9 @@
 # waits <delay> ms, starts it again with --activity-clear-task, and then checks (within a 40 s wait for the UI node and
 # the app's "QML root ready" line; a slow emulator is not a failure) that
 #   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
-#   2. exactly one `OVT: QML root ready` line was logged;
+#   2. every Activity made at most one QML root, the last one exactly one (see ready_lines: one root in each of two
+#      Activities is correct when the first came before the last Activity was created, a second root in any Activity
+#      fails), and the last Activity's window drew a first frame (`OVT: first Qt frame`);
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it).
 # When the wait runs out it prints what was missing and the last OVT lines.
@@ -17,7 +19,9 @@
 #
 # Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
 # The output directory receives race-<n>-<label>-<delay>.logcat.txt and .xml per run (n counts the runs).
-# The delays sweep 200 to 380 ms: the unfixed build failed at 300 ms on the emulator (#1478) and SystemUI relaunched
+# The delays sweep 200 to 380 ms (the first Activity has not attached its Qt view yet) and 600 to 1400 ms (it has: the
+# Pixel Fold relaunch of #1561 came 0.12 s after "Qt started, attaching"; fixed by #1647/#1650, so any failure in the
+# late runs is a regression). The unfixed build failed at 300 ms on the emulator (#1478) and SystemUI relaunched
 # after about 280 ms on a Pixel Fold. For every run the script prints whether the second start made a second
 # Activity (if not: "no race", the run is no evidence either way) and whether the fix's log lines appeared (the fix
 # window was reached). The end line gives how many fix runs reached it, with a warning, not a failure, when it is 0.
@@ -29,7 +33,7 @@ set -euo pipefail
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="200 260 300 340 360 380"
+delays="200 260 300 340 360 380 600 800 1000 1200 1400"
 nofix_delays="300 360"
 out=""
 
@@ -56,6 +60,103 @@ adb_ready() {
   return 1
 }
 
+# How many roots this log shows, from a logcat dump on stdin. Every Activity logs `QML root status READY receiver=<id>
+# current=true destroyed=false` once for its root and, after an async read, one `QML root ready` line. A relaunch after
+# the first Activity was already ready (the late delays) makes one root in each of two Activities, which is correct, but
+# ONLY when the first root came before the last Activity's `lifecycle onCreate`: a first root that appears after that line
+# means the relaunch raced the first Activity, as #1478 did. (The boundary is the last onCreate and not a marker logged
+# by the script: `adb shell log` runs some tens of ms before the second Activity exists, and on the Fold a first root
+# turned READY in that gap in 11 of 60 tries, each with one root per Activity.)
+# Prints 0 when the last Activity (the id of the last `diag Qt view created` or `Qt started, attaching` line) has no root yet or no title line was
+# logged, 1 when it has exactly one and nothing is wrong, and more than 1 when ANY Activity made a second root, an
+# earlier Activity's root came after the last onCreate, or there are more title lines than roots. Grouped by the
+# receiver id, not by position.
+ready_lines() {
+  awk '
+    /(diag Qt view created|Qt started, attaching the QtQuickView) id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
+    /OVT: lifecycle onCreate/ { delete before; for (i in roots) before[i] = 1 }
+    /QML root status READY receiver=/ && /current=true destroyed=false/ {
+      match($0, /receiver=[0-9a-f]+/); roots[substr($0, RSTART + 9, RLENGTH - 9)]++
+    }
+    /OVT: QML root ready/ { titles++ }
+    END {
+      max = 0; ids = 0; late = 0
+      for (i in roots) {
+        ids++; if (roots[i] > max) max = roots[i]
+        if (i != last && !(i in before)) late = 1
+      }
+      if (max > 1) print max
+      else if (late) print 2
+      else if (titles > ids) print titles
+      else if (titles == 0) print 0
+      else print roots[last] + 0
+    }'
+}
+
+# "<n> <p> <r> <u> <e>" from a logcat dump on stdin:
+#   n = the Activities started by the script's two `am start`s (the `lifecycle onCreate recreated=false` lines),
+#   p = how many processes logged an onCreate,
+#   r = the Activities the app recreated itself (`recreated=true`),
+#   u = how many of those had no #1652 line (`recreating the Activity`) since the onCreate before them,
+#   e = onCreate lines whose process id could not be read (another logcat format), which must fail, never pass.
+# A relaunch makes two Activities in one process. The caller fails on n > 2, p > 1, r > 1, u > 0 or e > 0: a third
+# Activity or a second process (a silent restart) could otherwise pass behind the last-onCreate boundary of ready_lines.
+# One recreation by #1652's recovery from a lost scene graph is allowed, and only with its own log line.
+activity_counts() {
+  awk '
+    /OVT: the Qt window lost its scene graph before its first frame, recreating the Activity/ { recreating = 1 }
+    /OVT: lifecycle onCreate/ {
+      pid = ""
+      for (i = 1; i <= NF; i++) if ($i ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]+$/) { pid = $(i + 1); break }
+      if (pid ~ /^[0-9]+$/) pids[pid] = 1; else e++
+      if ($0 ~ /recreated=true/) { r++; if (!recreating) u++ } else n++
+      recreating = 0
+    }
+    END { p = 0; for (i in pids) p++; print n + 0, p, r + 0, u + 0, e + 0 }'
+}
+
+# The `OVT: first Qt frame` lines (logged by OvtQtSurface when Qt's window swaps its first frame on the surface it
+# received) since the last Activity was created: 0 means the last Activity's root never drew, whatever else it logged.
+frame_lines() {
+  awk '/OVT: lifecycle onCreate/ { n = 0 } /OVT: first Qt frame/ { n++ } END { print n + 0 }'
+}
+
+# Android shows "Android App Compatibility" (a system dialog, package android) over a debuggable app whose native libraries are
+# not 16 KB aligned, which is the case on a 16 KB-page phone such as the Pixel Fold; uiautomator then sees only that dialog and
+# never the app's node. Presses its OK button (not "Don't Show Again", which would change the phone's settings), from the
+# dump already taken. It changes nothing in the checks: the "OVT Studio" node and the ready lines are still required.
+dismiss_compat_dialog() {
+  local xml="$1" bounds
+  grep -Fq 'text="Android App Compatibility"' "$xml" 2> /dev/null || return 0
+  bounds="$(grep -o 'text="OK"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$xml" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -n 1 || true)"
+  [ -n "$bounds" ] || return 0
+  local x1 y1 x2 y2
+  read -r x1 y1 x2 y2 <<< "$(echo "$bounds" | tr -c '0-9' ' ')"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  echo "pressed OK on the Android App Compatibility dialog"
+}
+
+# The failures of one run, as words for `bad` (empty = ok), from the run's log file and whether the UI node was found.
+# Everything that can fail a run is here so that tools/tests/test_relaunch_race_checks.py runs the script's own verdict on
+# saved logs: main's four checks (FATAL EXCEPTION, native crash, QML root ready != 1, no "OVT Studio" node) and the ones
+# added for the late relaunch (no first Qt frame, too many Activities or processes, an unexplained recreation, an
+# unreadable pid).
+verdict() {
+  local log="$1" found="$2" bad="" ready drawn n p r u e
+  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
+  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
+  ready="$(ready_lines < "$log")"
+  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  drawn="$(frame_lines < "$log")"
+  if [ "$drawn" -lt 1 ]; then bad="$bad no-qt-frame(the last Activity logged no \"first Qt frame\")"; fi
+  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  read -r n p r u e <<< "$(activity_counts < "$log")"
+  if [ "$n" -gt 2 ] || [ "$p" -gt 1 ]; then bad="$bad too-many-activities($n Activities started, $p processes; want at most 2 in 1)"; fi
+  if [ "$r" -gt 1 ] || [ "$u" -gt 0 ]; then bad="$bad unexplained-recreation($r recreated, $u without the #1652 recovery line; want at most 1, with it)"; fi
+  if [ "$e" -gt 0 ]; then bad="$bad unreadable-pid($e onCreate lines: logcat format changed?)"; fi
+  echo "$bad"
+}
+
 failures=0
 n=0
 fix_runs=0
@@ -73,6 +174,8 @@ run_race() {
   local log="$out/race-$tag.logcat.txt"
   echo "== relaunch race ($label), second start after $d ms"
   adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a race result)" >&2; exit 1; }
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard || true
   adb shell am force-stop "$PKG"
   adb logcat -c
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null
@@ -81,29 +184,32 @@ run_race() {
 
   # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
   # after the UI is visible, most of all on a slow emulator): reading the log once was a false alarm (#1525).
-  local found=0 ready=0 deadline=$((SECONDS + 40))
+  local found=0 ready=0 drawn=0 dump deadline=$((SECONDS + 40))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
     adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
     adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || true
+    dismiss_compat_dialog "$out/race-$tag.xml"
     if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
     fi
-    ready="$(adb logcat -d 2> /dev/null | grep -c 'OVT: QML root ready' || true)"
-    if [ "$found" = 1 ] && [ "$ready" -ge 1 ]; then
+    dump="$(adb logcat -d 2> /dev/null || true)"
+    ready="$(ready_lines <<< "$dump")"
+    drawn="$(frame_lines <<< "$dump")"
+    if [ "$found" = 1 ] && [ "$ready" -ge 1 ] && [ "$drawn" -ge 1 ]; then
       break
     fi
   done
   sleep 3 # a second root, if there is one, announces itself in this time
   adb logcat -d > "$log" 2>&1 || true
 
-  local bad=""
-  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
-  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
-  ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
-  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
-  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  local bad
+  bad="$(verdict "$log" "$found")"
+  ready="$(ready_lines < "$log")"
+  local counts_r
+  read -r _ _ counts_r _ _ <<< "$(activity_counts < "$log")"
+  if [ "$counts_r" -ge 1 ]; then echo "recovery in run $tag: the app recreated the Activity $counts_r time(s) after a lost scene graph (#1652); the recreated Activity still needed its own root and frame"; fi
 
   # Did the second start make a second Activity, and did the fix's code run?
   local activities fix_lines
