@@ -353,3 +353,7 @@ def test_local_paths_ignores_licence_texts_urls_and_prose() -> None:
     assert gn.local_paths("| /Users/me/x/libfoo.a | 1 |\n") != []
     assert gn.local_paths("see C:\\Users\\me\\build\\x\n") != []
     assert gn.local_paths("(/opt/ovt/build)\n") != []
+    assert gn.local_paths("| C:/Users/me/build/libfoo.a | 1 |\n") != []
+    assert gn.local_paths("| file:///Users/me/build/libfoo.a | 1 |\n") != []
+    assert gn.local_paths("| ~/build/libfoo.a | 1 |\n") != []
+    assert gn.local_paths("see https://example.org/a/b and http://x.org/c:/d\n") == []

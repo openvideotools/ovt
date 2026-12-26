@@ -225,12 +225,17 @@ def display_name(component: str) -> str:
     return component
 
 
-LOCAL_PATH = re.compile(r"(?<![\w.:/%~-])(?:/(?:[\w.+@-]+/)+[\w.+@-]+|[A-Za-z]:\\[\w .\\-]+)")
+LOCAL_PATH = re.compile(
+    r"(?<![\w.:/%~-])(?:/(?:[\w.+@-]+/)+[\w.+@-]+"  # Unix: two or more parts
+    r"|~/[\w.+@-]+"  # home-relative
+    r"|file:///[\w.+@%-]+)"  # file URL
+    r"|(?<![\w/])[A-Za-z]:(?:\\[\w .\\-]+|/[\w.+@-]+)"  # Windows drive, back or forward slashes
+)
 
 
 def local_paths(text: str) -> list[str]:
     """Lines outside the fenced licence texts that hold an absolute path (a Unix path of two or more parts, or a
-    Windows drive path): a notices file must not carry the build machine's folders (#1680)."""
+    Windows drive path, a `~/` or `file:///` path): a notices file must not carry the build machine's folders (#1680)."""
     found: list[str] = []
     fence = ""
     for line in text.splitlines():
