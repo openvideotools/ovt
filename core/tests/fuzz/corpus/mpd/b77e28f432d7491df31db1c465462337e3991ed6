@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: fC0-1.0 -->
+<!-- Hand-w/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+ àßßÕthird-party manifest. -->
+<MPD xmlns="static"
+  €ÿÿÿediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+         </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT2ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="vidEo/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.6/4001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%0Nd$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
