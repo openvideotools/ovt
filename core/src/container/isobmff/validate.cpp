@@ -283,7 +283,7 @@ size_t check_presentation_size(BoxNodeT& tkhd, const BoxNodeT& trak) {
              : 0;
 }
 
-// CNT-1004 (§8.2.6 step 3; SPEC-ASSUMPTION(#1470)): a FullBox whose flags set a bit its registry row does not define.
+// CNT-1004 (§8.2.6 step 3; Spec rc126 (#1470)): a FullBox whose flags set a bit its registry row does not define.
 // Only rows with a real mask are checked: a row that lists no flags has 0xFFFFFF, "do not check" (§8.2.10 step 4).
 // NOLINTNEXTLINE(misc-no-recursion): bounded by the walk's kMaxBoxDepth
 size_t check_flags(BoxNodes& children, BoxContext& ctx) {

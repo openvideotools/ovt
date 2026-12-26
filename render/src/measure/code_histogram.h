@@ -49,7 +49,7 @@ OVT_RENDER_API SampleRect visible_samples(const ViewState& view, int vp_w, int v
 // The range markers of FR-PLN-006 for a plane of bit depth `bit_depth`. Limited range ("video range"): low
 // 16 << (bd − 8), high 235 << (bd − 8) for luma (plane 0) and 240 << (bd − 8) for chroma; below 8 bits the codes shift
 // right. Full range: 0 and (1 << bd) − 1, the nominal range of full-range video.
-// SPEC-ASSUMPTION(#1369): the markers follow the picture's effective range (Picture.color.full_range, which carries the
+// Spec rc123 (#1369): the markers follow the picture's effective range (Picture.color.full_range, which carries the
 // user's colour override of WI-1.472 once that is set), and a full-range picture shows the full-range bounds.
 struct RangeMarkers {
   uint32_t low = 0;

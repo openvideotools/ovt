@@ -6,7 +6,7 @@
 // white lands at SDR reference white on every target (R-OVL-1, FR-HDR-014). It also owns the GPU copies of an
 // OverlaySet's cell textures and the five static heatmap LUT textures. Internal to libovt-render; render thread only.
 //
-// SPEC-ASSUMPTION(#1530): a pass group the GPU cannot run (a missing format, a shader the dialect cannot compile) is
+// Spec rc126 (#1530): a pass group the GPU cannot run (a missing format, a shader the dialect cannot compile) is
 // marked unavailable, with its reason, and is skipped from then on; every other pass keeps drawing. Nothing here is
 // an error of the surface: VideoSurface::caps() reports the groups and RND-0080 logs each once.
 

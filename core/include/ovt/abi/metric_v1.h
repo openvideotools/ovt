@@ -17,7 +17,7 @@
  *     chapter 9 §9.3.3; for a NoReference job, the distorted display index) within an instance; @c id is the
  *     distorted picture's id, so id.display_index never decreases between calls (it repeats when the host
  *     duplicates a distorted frame under resample_to_reference, §9.3.4) and id.decode_index follows no order;
- *     a plugin MAY keep state (motion features need the previous displayed frame). SPEC-ASSUMPTION(#1394):
+ *     a plugin MAY keep state (motion features need the previous displayed frame). Spec rc120 (#1394):
  *     this replaces the former "increasing id.decode_index order"; signatures and layouts are unchanged, so
  *     OVT_METRIC_ABI_VERSION stays 1;
  *  3. score() MAY return out->data == NULL (a chunked metric that emits one FrameScore every N frames,

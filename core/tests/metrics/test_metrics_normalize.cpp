@@ -285,7 +285,7 @@ TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize][fast]") {
     REQUIRE(v.has_value());
     REQUIRE(v.value().width == 10);
     REQUIRE(v.value().height == 7);
-    // SPEC-ASSUMPTION(#1375): chroma columns from floor(5/2)=2, ceil(10/2)=5 samples (was 6, to ceil(15/2)=8); rows
+    // Spec rc123 (#1375): chroma columns from floor(5/2)=2, ceil(10/2)=5 samples (was 6, to ceil(15/2)=8); rows
     // from floor(3/2)=1, ceil(7/2)=4 samples (unchanged).
     REQUIRE(v.value().plane_w[1] == 5);
     REQUIRE(v.value().plane_h[1] == 4);
@@ -657,7 +657,7 @@ TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)
   }
 }
 
-// WI-3.592 acceptance test 1 (SPEC-ASSUMPTION(#1536), Reviewer D comment 8057794883). The 1e-5 limit is against
+// WI-3.592 acceptance test 1 (Spec rc126 (#1536), Reviewer D comment 8057794883). The 1e-5 limit is against
 // exact double-precision PQ math: zimg's own PQ EOTF is only good to about 4e-5 relative, so zscale is a cross-check
 // at 1e-4 (§9.2.5) and not the limit. The fixture is tests/oracles/zscale_ref.py pq-linear: a 64x36 10-bit limited
 // BT.2020 PQ picture (4:4:4, so no chroma resampler is involved) and FFmpeg's `zscale=t=linear:npl=100,
@@ -755,7 +755,7 @@ TEST_CASE(
   CHECK(worst_zscale <= 1e-4);
 }
 
-// SPEC-ASSUMPTION(#1536), Reviewer D comment 8057938702: the limit per code is derived from float32 instead of a
+// Spec rc126 (#1536), Reviewer D comment 8057938702: the limit per code is derived from float32 instead of a
 // flat 2e-5 (which our kernel misses by 8 % at E' 0.8, where the exponent 1/m1 = 6.3 amplifies the roundings):
 // b(c) = 1.5 u (kN + kE + 4/m1 + 1) with u = 2^-24, where L = (N / D)^(1/m1), N = p - c1, D = c2 - c3 p,
 // p = E'^(1/m2), kN = (p / N) / m1 and kE = (c3 p / D) / m1 are the sensitivities of L to a relative error of N and
@@ -931,7 +931,7 @@ TEST_CASE("WI-3.592 AT3: syn_metrics_scale_range_pair is converted and its PSNR 
   const Y4mLuma dist = read_y4m_luma(dist_path, kFrames);
   REQUIRE(ref.w == 1920);
   REQUIRE(dist.w == 1280);
-  // SPEC-ASSUMPTION(#1536), Reviewer D comment 8057938702: the gate is 0.02 dB with the dither off (then the only
+  // Spec rc126 (#1536), Reviewer D comment 8057938702: the gate is 0.02 dB with the dither off (then the only
   // difference from the oracle is the rounding); the default error-diffusion dither into 8 bits adds noise of its own
   // (about 0.05 dB here) and is checked at the 0.05 dB of the acceptance test.
   for (const auto& [normalization, tolerance] :

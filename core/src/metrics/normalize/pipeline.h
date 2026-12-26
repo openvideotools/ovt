@@ -59,7 +59,7 @@ struct PictureView {
 
 // Applies the container crop (when `honour_container`, from the view's crop_* fields) and then `user` (luma
 // samples, relative to the container-cropped picture). Pointer arithmetic only, no copy. The luma window is exact;
-// chroma starts at floor(x0 / sub) and is ceil(w / sub) x ceil(h / sub) samples (SPEC-ASSUMPTION(#1375)), so equal
+// chroma starts at floor(x0 / sub) and is ceil(w / sub) x ceil(h / sub) samples (Spec rc123 (#1375)), so equal
 // luma windows give equal chroma planes. OVT_E_INVALID_ARG when the window is empty or leaves the picture.
 [[nodiscard]] Result<PictureView> crop_picture(const PictureView& in, bool honour_container,
                                                const std::optional<Rect>& user);

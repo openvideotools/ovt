@@ -63,7 +63,7 @@ TEST_CASE("#1501: no error, a multi-line error and an error without a code", "[f
   CHECK(render_error_view(QStringLiteral("RND-00021 x"), false).code.isEmpty());
 }
 
-// WI-A.408a (SPEC-ASSUMPTION(#1530)): the RND-0080 Warning of an unavailable overlay pass group, as libovt-render logs
+// WI-A.408a (Spec rc126 (#1530)): the RND-0080 Warning of an unavailable overlay pass group, as libovt-render logs
 // it.
 TEST_CASE("render_error: RND-0080 names the pass group and keeps the reason", "[fast][gui]") {
   using ovt::app::overlay_pass_message;

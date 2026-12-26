@@ -340,7 +340,7 @@ TEST_CASE("ovt_decoder: H.264 pictures that arrive out of order without a bitstr
   check_seeks(stream, want, shown, 1);
 }
 
-// #1538 (SPEC-ASSUMPTION(#1538)): libavcodec does not decode FMO. A stream whose slice refers to a PPS with slice
+// #1538 (Spec rc126 (#1538)): libavcodec does not decode FMO. A stream whose slice refers to a PPS with slice
 // groups is refused at open with exactly one DEC-PLAY-0004, by both open calls, and no picture comes out, also when
 // the parameter sets are only in avcC or Matroska CodecPrivate; a stream that only carries such a PPS, unused, still
 // decodes (gen_h264_reorder.py --fmo-pps, make_container_fixtures.sh).

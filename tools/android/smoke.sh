@@ -18,7 +18,7 @@
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
-#      The same step runs WI-A.408's AT4 (SPEC-ASSUMPTION(#1530)): with the fill, lines and misc overlays on, a shown
+#      The same step runs WI-A.408's AT4 (Spec rc126 (#1530)): with the fill, lines and misc overlays on, a shown
 #      frame prints result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list
 #      below: the arrows, labels and id buffer passes, whose entries WI-A.408b removes, and the measurements (#1534,
 #      no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw (fill_drawn,

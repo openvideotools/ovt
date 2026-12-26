@@ -185,7 +185,7 @@ TEST_CASE("extra boxes: CENC, codec configurations, QuickTime, iTunes, PIFF", "[
   CHECK(std::string_view(e->description).find("PIFF") != std::string_view::npos);
 }
 
-// SPEC-ASSUMPTION(#1437): the Dolby Vision sample entries carry the codec configuration box of their base layer, so
+// Spec rc126 (#1437): the Dolby Vision sample entries carry the codec configuration box of their base layer, so
 // validate() must not raise CNT-1013 on it (DV-ISOBMFF; Annex A of 14496-15 lists only the plain entries).
 TEST_CASE("Dolby Vision sample entries are allowed parents of avcC and hvcC and av1C", "[container][registry][fast]") {
   const auto parents = [](std::string_view fourcc) {

@@ -78,7 +78,7 @@ constexpr std::array<ModePreset, 12> kPresets = {{
     // clang-format on
 }};
 
-// SPEC-ASSUMPTION(#1530): the renderer pass group (ovt::render::OverlayPass, VideoSurface::caps()) that draws a layer.
+// Spec rc126 (#1530): the renderer pass group (ovt::render::OverlayPass, VideoSurface::caps()) that draws a layer.
 std::uint32_t pass_of(std::uint32_t layer) {
   using ovt::render::OverlayPass;
   constexpr std::uint32_t kFill = bit(OverlayLayer::Heatmap) | bit(OverlayLayer::PredFill) |

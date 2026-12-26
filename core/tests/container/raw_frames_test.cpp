@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Tests of the raw YUV / Y4M picture reader (WI-3.322, SPEC-ASSUMPTION(#1389)): planar pictures out of a Y4M
+// Tests of the raw YUV / Y4M picture reader (WI-3.322, Spec rc123 (#1389)): planar pictures out of a Y4M
 // stream and out of headerless raw files, the semi-planar split, the unsupported packed formats.
 
 #include <catch2/catch_test_macros.hpp>

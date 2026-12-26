@@ -12,12 +12,12 @@
 // expanded from limited to full range unless the colour description says full range (FFmpeg's convert_full_range:
 // 255 * (clamp(Y - 16, 0, 219)) / 219 in integer arithmetic), Sobel gradient magnitude on the interior pixels,
 // SI_t = population std of the magnitudes, TI_t = population std of the difference to the previous frame (whole
-// frame). SPEC-ASSUMPTION(#1378): the range expansion is not in §9.4.9; FFmpeg applies it and the oracle needs it.
+// frame). §9.4.9 (#1378, rc123): the 2008 definition expands limited range as FFmpeg does, and the oracle needs it.
 //
 // 2023 (P.910 10/2023 annex): the same steps on the float luma after the display model and the OETF, scaled by 255.
 // The exact conversions are those of the pinned siti-tools (docs/si_ti.md lists every constant with its file:line):
 // limited-range normalisation, BT.1886 with Lw = 300 / Lb = 0.1 for SDR, the BT.2100 HLG curve for transfer 18,
-// no conversion for PQ (transfer 16), then PQ or PU21 (banding) re-encoding. SPEC-ASSUMPTION(#1378): PQ input is
+// no conversion for PQ (transfer 16), then PQ or PU21 (banding) re-encoding. Spec rc123 (#1378): PQ input is
 // used as the signal itself for both domains, as siti-tools does.
 
 #include "metrics/kernels/si_ti.h"

@@ -338,7 +338,7 @@ QObject* CommandDispatch::findObject(const QString& name) const {
 }
 
 CommandDispatch::Outcome CommandDispatch::open(const QJsonArray& args) {
-  // SPEC-ASSUMPTION(#1493): `open <path> reference` opens the file as the project's reference file (compare slot B) and
+  // Spec rc126 (#1493): `open <path> reference` opens the file as the project's reference file (compare slot B) and
   // keeps the active file; chapter 14 §14.10.3 lists `open <path>` only. WI-2.486c's end-to-end test needs a B file.
   QString path;
   QString role;

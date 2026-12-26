@@ -25,7 +25,7 @@ Measurer::~Measurer() {
   destroy();
 }
 
-// The surface logs the missing capability once, as RND-0080 (SPEC-ASSUMPTION(#1530)).
+// The surface logs the missing capability once, as RND-0080 (Spec rc126 (#1530)).
 bool Measurer::fail(const std::string& what) {
   error_ = "measurement unavailable: " + what;
   unavailable_reason_ = what;

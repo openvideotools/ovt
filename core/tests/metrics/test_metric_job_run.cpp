@@ -119,7 +119,7 @@ double round2(double v) {
 
 }  // namespace
 
-// WI-3.321 acceptance test 1 (SPEC-ASSUMPTION(#1389): the ruling's corpus pair is this committed coded pair, so that
+// WI-3.321 acceptance test 1 (Spec rc123 (#1389): the ruling's corpus pair is this committed coded pair, so that
 // the test runs in every CI lane).
 TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kernel and the FFmpeg oracle",
           "[metrics][job][run][fast]") {
@@ -436,7 +436,7 @@ TEST_CASE("WI-3.321b: spatial search finds a 2-sample shift and crop detection r
   const nlohmann::json crop = nlohmann::json::parse(applied_r.normalization).at("crop");
   CHECK(crop.at("ref") == nlohmann::json{{"h", 64}, {"w", 160}, {"x", 0}, {"y", 16}});
   CHECK(crop.at("dist") == nlohmann::json{{"h", 64}, {"w", 158}, {"x", 2}, {"y", 16}});
-  // SPEC-ASSUMPTION(#1444): the two windows now differ, so Scoring rescales the distorted picture, and the job says so.
+  // Spec rc126 (#1444): the two windows now differ, so Scoring rescales the distorted picture, and the job says so.
   const auto it = std::find_if(applied_r.diagnostics.begin(), applied_r.diagnostics.end(),
                                [](const auto& d) { return d->code == "VQ-ALIGN-0005"; });
   REQUIRE(it != applied_r.diagnostics.end());

@@ -1010,12 +1010,14 @@ std::string hex_bytes(std::span<const std::uint8_t> v) {
 std::string key_rotation_text(const fb::EncryptionInfo& e) {
   const std::vector<model::KeyRun> runs = model::key_rotation(e);
   if (!model::rotates_keys(e, runs)) {
-    // SPEC-ASSUMPTION(#1453): a track without a per-sample map says so instead of claiming a single KID.
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): a track without a per-sample map says so instead of claiming a
+    // single KID.
     return runs.empty() ? "  key_rotation: none (no samples)\n" : "  key_rotation: none (single KID = default_KID)\n";
   }
   std::string s;
   for (const model::KeyRun& r : runs) {
-    // SPEC-ASSUMPTION(#1453): a run of unprotected samples prints `kid=clear` (the JSON key carries "").
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): a run of unprotected samples prints `kid=clear` (the JSON key
+    // carries "").
     s += fmt::format("  key_rotation: kid={} samples {}..{} ({})\n", r.kid.empty() ? "clear" : hex_bytes(r.kid),
                      r.first_sample, r.last_sample, r.last_sample - r.first_sample + 1U);
   }

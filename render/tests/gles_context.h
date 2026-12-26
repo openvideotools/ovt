@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// WI-A.408a (SPEC-ASSUMPTION(#1530)): one GLES 3.0 context on Mesa's surfaceless platform, current on the test thread
+// WI-A.408a (Spec rc126 (#1530)): one GLES 3.0 context on Mesa's surfaceless platform, current on the test thread
 // for the life of the process, for the render tests built against ovt_render_gles_test. A VideoSurface with
 // Interop::GlTexture then runs on libplacebo's GL backend, as on Android. GLSL ES is pinned to 3.00, the minimum of
 // FR-AND-014, even where Mesa offers 3.20.

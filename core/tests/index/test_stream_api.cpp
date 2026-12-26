@@ -583,7 +583,7 @@ TEST_CASE("stream C API: a partial index exposes exactly the frames it holds (WI
 
 TEST_CASE("stream C API: hidden frames of the libaom vectors have no display index (WI-1.125c AT2)",
           "[index][api][fast][needs-corpus]") {
-  // SPEC-ASSUMPTION(#1361): AT2 names av1-1-b8-01-size-66x66.ivf, but that vector holds two shown frames and no
+  // Spec rc119 (#1361): AT2 names av1-1-b8-01-size-66x66.ivf, but that vector holds two shown frames and no
   // hidden one; av1-1-b8-05-mv (a hidden ALTREF shown later by show_existing_frame) is the vector that exercises the
   // -1 arm, so both run and only the second must have hidden frames.
   for (const auto& [id, must_hide] :

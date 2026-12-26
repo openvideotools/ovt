@@ -501,7 +501,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     return nullptr;
   }
 
-  // SPEC-ASSUMPTION(#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
+  // Spec rc126 (#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
   void read_caps() {
     const ovt::render::RendererCaps caps = surface_->caps();
     for (std::size_t i = 0; i < stats_.pass_errors.size(); ++i) {

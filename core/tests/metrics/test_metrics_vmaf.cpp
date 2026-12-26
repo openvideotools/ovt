@@ -385,7 +385,7 @@ TEST_CASE("vmaf rejects bad options and bad frames", "[metrics][vmaf][fast]") {
     Pic b9(64, 64, 2, 2, 9);
     CHECK(inst.score(b9.planes, b9.planes, 0, got) == OVT_E_INVALID_ARG);  // libvmaf takes 8/10/12/16 bits
     REQUIRE(inst.score(r.planes, d.planes, 5, got) == OVT_OK);
-    // Rule 2 (metric_v1.h, SPEC-ASSUMPTION(#1394)): pairs arrive in display order, so a display index below the
+    // Rule 2 (metric_v1.h, Spec rc120 (#1394)): pairs arrive in display order, so a display index below the
     // previous one is rejected; the decode index follows no order (a B-frame decodes after the frame it precedes).
     CHECK(inst.score(r.planes, d.planes, ovt_FrameId{9, 4}, got) == OVT_E_INVALID_ARG);  // display index went back
     Pic big(128, 64, 2, 2, 8);

@@ -16,12 +16,12 @@
 // the 11 x 11 Gaussian window with sigma 1.5, replicate padding, an output of the input size and its mean, with
 // C1 = (0.01·256)², C2 = (0.03·256)². The descriptor's version string records the peak ("peak=256").
 //
-// SPEC-ASSUMPTION(#1542): the descriptor domain is LinearLight, not PU21, because Y must be formed in linear light
+// Spec rc126 (#1542): the descriptor domain is LinearLight, not PU21, because Y must be formed in linear light
 // before PU21 (§9.4.10) and the PU21 domain delivers PU21(R), PU21(G), PU21(B) only; the metric applies the PU21
 // encoding of normalize/pu21.cpp itself, so r/g/b equal the PU21 domain's planes. Linear light keeps the reference
 // primaries, so only primaries 1 and 9 (the two luminance weightings of §9.4.10) are accepted; others fail with
 // OVT_E_UNSUPPORTED.
-// SPEC-ASSUMPTION(#1542): the peak is recorded in the descriptor's version string, because FrameScore has no metadata
+// Spec rc126 (#1542): the peak is recorded in the descriptor's version string, because FrameScore has no metadata
 // field; psnr_max_db (default 100 dB) caps PSNR at MSE 0 like psnr's psnr_max; SSIM's border is MATLAB's
 // (replicate, same size) because the oracle is pu21_metric.m; maps cover the y channel only (component 0), because an
 // .ovtmap component names Y/U/V/combined only.
@@ -463,7 +463,7 @@ double score_channel(Pu21State& st, const ovt_MetricPlanes& ref, const ovt_Metri
 }
 
 // VQ-HDR-0004 (Error) through the DiagSink, once per instance: PU21's luminance weighting exists only for primaries
-// 1 and 9, and ref and dist must share them. SPEC-ASSUMPTION(#1542): code and wording are added by the spec pass.
+// 1 and 9, and ref and dist must share them. Spec rc126 (#1542): code and wording are added by the spec pass.
 void report_unsupported_primaries(Pu21State& st, uint8_t ref_primaries, uint8_t dist_primaries) noexcept {
   if (st.reported_primaries) {
     return;

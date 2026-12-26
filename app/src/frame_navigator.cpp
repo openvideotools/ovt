@@ -56,7 +56,7 @@ void FrameNavigator::on_active_changed() {
   select_first_frame_if_none();
 }
 
-// SPEC-ASSUMPTION(#1493): initial selection per the ruling on #1493 (8049512435), not yet in §11.4.1.
+// §11.4.1 Initial selection (#1493, ruling 8049512435, rc126).
 // WI-2.486c (§11.4.1): a file whose index is ready and that has no selected frame shows its first frame in display
 // order, origin "open". It is a plain Selection change: it does not touch PlaybackController (nothing plays yet, or
 // the selection it makes is the one playback would start from) and does not mark the project modified.

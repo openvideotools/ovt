@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from .. import FrameView
 
 # OVT display-model preset (chapter 9 §9.2.5) -> the ColorVideoVDP display whose geometry and ambient light are
-# used. SPEC-ASSUMPTION(#1514): this mapping, the photometric mode, the per-frame JOD and the finish JOD.
+# used. Spec rc126 (#1514): this mapping, the photometric mode, the per-frame JOD and the finish JOD.
 DISPLAYS = {
     "pq_1000": "standard_hdr_pq",
     "pq_4000": "standard_hdr_pq",

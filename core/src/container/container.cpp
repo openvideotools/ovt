@@ -50,7 +50,7 @@ constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_byt
 // Annex B and OBU elementary streams (§8.6.3, §8.6.4): no container tree yet, and the single TrackInfo of §8.5
 // (#1554): index 0, track_id 1, handler Video, the stream's codec, timescale / duration / sample_count 0 and no
 // codec_string (there is no sample entry). Nothing is decoded and no index is built.
-// SPEC-ASSUMPTION(#1554): the record runs ahead of the §8.6.3 / §8.6.4 text until the ruling is folded in.
+// §8.6.3 / §8.6.4 (#1554, rc126): the single record of an elementary stream.
 class ElementaryReader final : public Reader {
  public:
   explicit ElementaryReader(fb::Codec codec) : codec_(codec) {}
@@ -90,7 +90,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
     // WI-4.215b).
     case Format::Ebml:
       return true;

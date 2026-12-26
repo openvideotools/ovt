@@ -148,7 +148,7 @@ class OverlayModes : public QObject {
 
   // Modes the plugin cannot serve (bit n-1 = F<n>): shown disabled as "n/a (plugin)", never as an empty picture.
   Q_INVOKABLE void setUnavailableModes(quint32 mask);
-  // SPEC-ASSUMPTION(#1530): what the picture's renderer cannot draw (VideoSurface::caps(): OverlayPass bits, and
+  // Spec rc126 (#1530): what the picture's renderer cannot draw (VideoSurface::caps(): OverlayPass bits, and
   // whether it measures). A mode that needs such a pass is shown disabled as "n/a (renderer)".
   Q_INVOKABLE void setRendererCaps(quint32 unavailablePasses, bool measurementsAvailable);
   Q_INVOKABLE [[nodiscard]] bool modeAvailable(int key) const;

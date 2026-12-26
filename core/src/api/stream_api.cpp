@@ -396,7 +396,7 @@ OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) noexcept {
   return ovt_Buffer{stream->index.data(), stream->index.size()};
 }
 
-// SPEC-ASSUMPTION(#1361): the §12.3.8 frame-level accessors (WI-1.125c). Before ovt_stream_build_index() the int
+// Spec rc119 (#1361): the §12.3.8 frame-level accessors (WI-1.125c). Before ovt_stream_build_index() the int
 // functions return -1 and the two ovt_status functions OVT_E_INVALID_ARG with the last error "build the index first"
 // (the #1148 rule of ovt_index_hrd_trace); out of range is OVT_E_INVALID_ARG / -1; a hidden frame has
 // decode_to_display -1; the out buffers are canonical (§0.7.5) and deterministic. A partial index
