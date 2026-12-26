@@ -383,7 +383,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.frames = std::move(m.frames);
     r.alignment_offset_frames = alignment_.offset_frames;
     r.alignment_confidence = alignment_.confidence;
-    r.engine = engine_of(*m.plugin);
+    r.engine = m.engine.empty() ? engine_of(*m.plugin) : m.engine;  // a sidecar's own (#1520)
     r.schema_version = 1;
     // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
     // frames_scored < frames_total only when frames were lost.
@@ -395,8 +395,8 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }
-    // SPEC-ASSUMPTION(#1389): the segments are in reference display indices (§9.8.2) while FrameScore.frame is the
-    // distorted picture; per-scene pooling by the exporters matches them once WI-3.323 adds FrameScore.ref_frame.
+    // The segments are in reference display indices (§9.8.2), like FrameScore.ref_frame; FrameScore.frame is the
+    // distorted picture.
     for (const auto& s : scenes_) {
       r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
     }
@@ -404,6 +404,10 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     if (spec_.group_by != 0) {
       auto rows = pool::pooling_groups(r, static_cast<uint32_t>(results_.size()), tags, r.scenes, spec_.group_by);
       std::move(rows.begin(), rows.end(), std::back_inserter(groups_));
+    }
+    // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
+    if (m.sequence) {
+      r.sequence = std::make_unique<ovt::fb::FrameScoreT>(*m.sequence);
     }
     results_.push_back(std::move(r));
     sequences_.push_back(std::move(m.sequence));

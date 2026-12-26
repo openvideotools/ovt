@@ -42,6 +42,11 @@ OVT_1.0 {
     ovt_cache_set_enabled;
     ovt_cache_set_max_bytes;
     ovt_check_version;
+    ovt_color_from_json;
+    ovt_color_matrix_name;
+    ovt_color_primaries_name;
+    ovt_color_to_json;
+    ovt_color_transfer_name;
     ovt_container_box_at;
     ovt_container_bytes;
     ovt_container_close;
@@ -82,6 +87,7 @@ OVT_1.0 {
     ovt_file_display_name;
     ovt_file_open;
     ovt_file_open_fd;
+    ovt_file_open_memory;
     ovt_file_read;
     ovt_file_size;
     ovt_hdr_measure;
@@ -96,6 +102,7 @@ OVT_1.0 {
     ovt_json_to_fb;
     ovt_last_error;
     ovt_last_error_json;
+    ovt_log_write;
     ovt_metrics_export_csv;
     ovt_metrics_export_fb;
     ovt_metrics_job_alignment;
@@ -136,6 +143,7 @@ OVT_1.0 {
     ovt_stream_set_index_flags;
     ovt_stream_unit_bytes;
     ovt_stream_unit_syntax;
+    ovt_syntax_parse_unit;
     ovt_syntax_trace;
     ovt_thread_count;
     ovt_validate_frame_analysis;

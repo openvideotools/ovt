@@ -162,4 +162,15 @@ if(NOT ANDROID)
   target_compile_definitions(ovt_tests_metrics_sidecar PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
   ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
   ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
+  # WI-4.304c: sidecars as metric ids in the registry, MetricJob and the C API.
+  target_sources(ovt_tests_metrics_sidecar PRIVATE test_metrics_sidecar_job.cpp)
+  # ovt_buffer_free is defined in ovt_core itself (core/src/status.cpp), as for ovt_fuzz_c_api_model.
+  target_link_libraries(ovt_tests_metrics_sidecar PRIVATE ovt::core)
+  # The 64-slot test takes every slot of its process (#1586), so it has an executable of its own.
+  add_executable(ovt_tests_metrics_sidecar_slots test_metrics_sidecar_slots.cpp)
+  target_include_directories(ovt_tests_metrics_sidecar_slots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  target_link_libraries(ovt_tests_metrics_sidecar_slots PRIVATE ovt_core_objects ovt::flags ${flatbuffers_TARGET}
+                                                                ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_metrics_sidecar_slots "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_metrics_sidecar_slots)
 endif()

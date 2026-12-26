@@ -37,6 +37,7 @@ target_sources(
           export/csv.cpp
           export/fb.cpp
           jobspec_json.cpp
+          kernels/de_itp.cpp
           kernels/identity.cpp
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
@@ -95,6 +96,8 @@ set_source_files_properties(
 # runtime for sidecars (§9.7) and no shm_open(), so the host is not built there.
 if(NOT ANDROID)
   target_sources(ovt_core_objects PRIVATE sidecar/jsonl.cpp sidecar/shm_posix.cpp sidecar/sidecar_host.cpp)
+  # WI-4.304c: sidecars as metric ids (the ovt_MetricApi adapter, its slots and the descriptor cache).
+  target_sources(ovt_core_objects PRIVATE sidecar/sidecar_metric.cpp)
   # glibc before 2.34 keeps shm_open()/shm_unlink() in librt. Link it by its bare name, which the licence manifest
   # treats as a platform library (cmake/OvtLicenseTags.cmake), and only where libc lacks shm_open.
   include(CheckSymbolExists)
