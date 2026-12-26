@@ -73,9 +73,7 @@ ovt_set_license(ovt_tests_render "LGPL-2.1-or-later")
 # same per-binary slow unwinder lets the tests/asan.supp entry match.
 set(render_env "")
 if(OVT_ENABLE_SANITIZERS AND OVT_SANITIZER STREQUAL "asan-ubsan")
-  # TEMPORARY diagnostics for #1681's asan crash (remove before merge): thread log and module map, logging only.
-  set(render_env ENVIRONMENT_MODIFICATION
-                 "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0:verbosity=1:log_threads=1:print_module_map=1")
+  set(render_env ENVIRONMENT_MODIFICATION "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
 endif()
 ovt_catch_discover_tests(ovt_tests_render ${render_env})
 
@@ -133,8 +131,6 @@ target_sources(ovt_tests_render PRIVATE test_display_caps.cpp)
 
 # WI-A.401: the Android NATIVE target's EGL rules against a fake EGL (§10.4.3).
 target_sources(ovt_tests_render PRIVATE test_android_dataspace.cpp)
-# TEMPORARY diagnostics for #1681 (remove before merge).
-target_sources(ovt_tests_render PRIVATE diag_tls_modules.cpp)
 
 # WI-1.406 step 5: the manual EDR tool for acceptance test 1 (needs a display; not registered with ctest).
 if(APPLE)
