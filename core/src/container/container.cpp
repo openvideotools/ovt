@@ -119,6 +119,7 @@ class ElementaryReader final : public Reader {
     tb.add_handler(fb::HandlerType::Video);
     tb.add_handler_fourcc(handler_fourcc);
     tb.add_codec(codec_);
+    tb.add_duration_seconds(-1.0);  // no container clock: unknown, not zero (#1669; the schema's -1)
     tb.add_enabled(true);
     tb.add_in_movie(true);
     return tb.Finish();
