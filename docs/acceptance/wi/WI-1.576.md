@@ -108,7 +108,7 @@ What the small files cover and what they do not (deviation logged on #1535):
 Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-26, on this PR's tree
 rebased on main 24b30a8, after the scripts were changed to poll until the app state is ready):
 
-```
+```console
 $ python3 -m pytest -q -rs -s -p no:cacheprovider app/tests/scripts/test_open_click_field_hex.py \
     app/tests/scripts/test_timeline_scrub.py app/tests/scripts/test_hdr_panel.py \
     --ovt-studio build/linux-x64-debug/app/ovt-studio
