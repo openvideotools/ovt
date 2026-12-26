@@ -67,6 +67,7 @@ using ovt::render::ViewState;
 // What the GUI thread hands over in synchronize().
 struct HostState {
   std::shared_ptr<const PictureFrame> frame;
+  std::uint64_t picture_epoch = 0;  // PictureHost::pictureEpoch() of `frame`
   double zoom = 0.0;
   double pan_x = 0.0;
   double pan_y = 0.0;
@@ -222,6 +223,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   void synchronize(QQuickRhiItem* item) override {
     auto* host = static_cast<PictureHost*>(item);
     state_.frame = host->frame_;
+    state_.picture_epoch = host->picture_epoch_;
     state_.zoom = host->zoom_;
     state_.pan_x = host->pan_x_;
     state_.pan_y = host->pan_y_;
@@ -313,8 +315,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         r.error = QStringLiteral("the export was cancelled");
       } else if (surface_ == nullptr || state_.frame == nullptr) {
         r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
-      } else if (r.frame.lock() != state_.frame) {
-        r.error = QStringLiteral("the picture changed before the frame was exported");
+      } else if (r.epoch != state_.picture_epoch) {
+        r.error = QStringLiteral("another file was shown before the frame was exported");
       } else {
         r.error = write_png(r);
         r.ok = r.error.isEmpty();
@@ -983,9 +985,16 @@ void PictureHost::set_overlay_source(QObject* source) {
   update();
 }
 
+void PictureHost::begin_picture_source() {
+  ++picture_epoch_;
+}
+
 void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
   if (frame == source_) {
     return;
+  }
+  if (frame == nullptr) {
+    begin_picture_source();  // whatever is shown next comes from a source opened later
   }
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
@@ -1070,6 +1079,7 @@ void PictureHost::swapAB() {
   // The new A is another picture: the override goes (C2 of the #1369 ruling), and the old A goes to B with its own
   // colours. PictureView clears HdrView's fields too.
   std::swap(source_, frame_b_);
+  begin_picture_source();  // slot A now shows another picture, possibly of another file
   if (override_.active()) {
     override_ = {};
     Q_EMIT colorOverrideChanged();
@@ -1287,10 +1297,18 @@ void PictureHost::set_follow(PictureHost* source) {
   follow_ = source;
   if (source != nullptr) {
     // Direct: the picture is taken in the turn the followed host takes it, so both windows show it on their next frame.
-    follow_connection_ =
-        connect(source, &PictureHost::pictureChanged, this, [this, source] { set_picture(source->picture()); });
+    // The followed host's epoch comes along, so a request here also fails once that host shows another file.
+    follow_connection_ = connect(source, &PictureHost::pictureChanged, this, [this, source] {
+      if (source->picture_epoch_ != follow_epoch_) {
+        follow_epoch_ = source->picture_epoch_;
+        begin_picture_source();
+      }
+      set_picture(source->picture());
+    });
     // The followed host goes away with the main window's file: show nothing rather than a stale frame.
     follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });
+    follow_epoch_ = source->picture_epoch_;
+    begin_picture_source();  // another host's pictures
     set_picture(source->picture());
   } else {
     set_picture(nullptr);
@@ -1308,7 +1326,7 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   r.id = ++next_png_export_;
   r.path = path;
   r.kind = kind;
-  r.frame = frame_;
+  r.epoch = picture_epoch_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;

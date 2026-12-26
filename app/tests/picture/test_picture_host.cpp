@@ -625,11 +625,11 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   check_png(sdr, 8, {1, 13, 0, 1});
 }
 
-// D1 on WI-1.454e: a Frame as PNG request that its caller gave up on, or whose picture was replaced before the next
-// frame (Switch File, Close File), never writes the path, and a file already there keeps its bytes. The real
-// renderer: the request is withdrawn before the renderer takes it, or the renderer refuses another picture.
+// D1 on WI-1.454e: a Frame as PNG request that its caller gave up on, or made before another file's pictures were
+// shown (Switch File, Close File, Compare > Swap A/B), never writes the path, and a file already there keeps its
+// bytes. Within one file (playback, stepping, a colour override) the request is written as before. The real renderer.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-TEST_CASE("Frame as PNG: a withdrawn or overtaken request writes nothing", "[fast][gui]") {
+TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file writes nothing", "[fast][gui]") {
   if (app_or_null() == nullptr) {
     SKIP("no X display (run under xvfb-run)");
   }
@@ -641,13 +641,15 @@ TEST_CASE("Frame as PNG: a withdrawn or overtaken request writes nothing", "[fas
   color.matrix = 1;
   color.full_range = 0;
   color.chroma_siting = 1;
-  const std::shared_ptr<PictureFrame> first = ovt::app::make_picture_frame(64, 32, color);
-  const std::shared_ptr<PictureFrame> second = ovt::app::make_picture_frame(64, 32, color);
-  REQUIRE(first != nullptr);
-  REQUIRE(second != nullptr);
+  const auto picture = [&color] {
+    std::shared_ptr<PictureFrame> f = ovt::app::make_picture_frame(64, 32, color);
+    REQUIRE(f != nullptr);
+    return std::shared_ptr<const PictureFrame>(std::move(f));
+  };
   Harness harness;
   REQUIRE(harness.init(QSize(64, 32)).empty());
-  harness.host().set_picture(first);
+  PictureHost& host = harness.host();
+  host.set_picture(picture());
   static_cast<void>(harness.frame());
 
   const QTemporaryDir dir;
@@ -668,13 +670,23 @@ TEST_CASE("Frame as PNG: a withdrawn or overtaken request writes nothing", "[fas
   const auto no_part_files = [&dir] {
     return QDir(dir.path()).entryList({QStringLiteral("*.part")}, QDir::Files).isEmpty();
   };
-  const QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+  const QSignalSpy spy(&host, &PictureHost::pngExported);
+  // Renders until request `id` is reported; its {ok, error}.
+  const auto rendered = [&](quint64 id) {
+    const qsizetype before = spy.size();
+    for (int i = 0; i < 4 && spy.size() == before; ++i) {
+      static_cast<void>(harness.frame());
+    }
+    REQUIRE(spy.size() == before + 1);
+    REQUIRE(spy.at(before).at(0).toULongLong() == id);
+    return std::pair{spy.at(before).at(1).toBool(), spy.at(before).at(2).toString()};
+  };
 
   // Withdrawn before the renderer took it (the caller's timeout, or its file closed): nothing is written or reported.
   for (const QString& path : {existing, fresh}) {
-    const quint64 id = harness.host().requestPngExport(path, 1);
+    const quint64 id = host.requestPngExport(path, 1);
     REQUIRE(id != 0);
-    CHECK(harness.host().cancelPngExport(id));
+    CHECK(host.cancelPngExport(id));
     for (int i = 0; i < 3; ++i) {
       static_cast<void>(harness.frame());
     }
@@ -683,38 +695,59 @@ TEST_CASE("Frame as PNG: a withdrawn or overtaken request writes nothing", "[fas
   CHECK(bytes_of(existing) == kept);
   CHECK_FALSE(QFile::exists(fresh));
 
-  // Another picture replaces the requested one before the next frame: the renderer refuses to write it.
+  // Another file's picture before the next frame (the decode feed's stream changed, or the picture was cleared): the
+  // renderer refuses to write it.
   for (const QString& path : {existing, fresh}) {
-    harness.host().set_picture(first);
-    static_cast<void>(harness.frame());
-    const qsizetype before = spy.size();
-    const quint64 id = harness.host().requestPngExport(path, 1);
+    const quint64 id = host.requestPngExport(path, 1);
     REQUIRE(id != 0);
-    harness.host().set_picture(second);
-    for (int i = 0; i < 4 && spy.size() == before; ++i) {
-      static_cast<void>(harness.frame());
-    }
-    REQUIRE(spy.size() == before + 1);
-    CHECK(spy.at(before).at(0).toULongLong() == id);
-    CHECK_FALSE(spy.at(before).at(1).toBool());
-    CHECK(spy.at(before).at(2).toString().contains(QStringLiteral("picture changed")));
-    CHECK_FALSE(harness.host().cancelPngExport(id));  // reported: nothing left to withdraw
+    host.begin_picture_source();
+    host.set_picture(picture());
+    const auto [ok, error] = rendered(id);
+    CHECK_FALSE(ok);
+    CHECK(error.contains(QStringLiteral("another file")));
+    CHECK_FALSE(host.cancelPngExport(id));  // reported: nothing left to withdraw
   }
+  // Compare > Swap A/B: slot A shows the other picture.
+  host.set_picture_b(picture());
+  static_cast<void>(harness.frame());
+  {
+    const quint64 id = host.requestPngExport(fresh, 1);
+    REQUIRE(id != 0);
+    host.swapAB();
+    const auto [ok, error] = rendered(id);
+    CHECK_FALSE(ok);
+    CHECK(error.contains(QStringLiteral("another file")));
+  }
+  host.clearB();
   CHECK(bytes_of(existing) == kept);
   CHECK_FALSE(QFile::exists(fresh));
   CHECK(no_part_files());
 
-  // The same picture still shown: the export writes, and a cancel after the write says so.
-  const quint64 id = harness.host().requestPngExport(fresh, 1);
-  REQUIRE(id != 0);
-  const qsizetype before = spy.size();
-  for (int i = 0; i < 4 && spy.size() == before; ++i) {
-    static_cast<void>(harness.frame());
+  // Playback or stepping within the file: the next picture of the same source is shown before the write, and the
+  // export is still written (as before this check; the exact clicked frame is issue #1662's).
+  {
+    const quint64 id = host.requestPngExport(fresh, 1);
+    REQUIRE(id != 0);
+    host.set_picture(picture());
+    const auto [ok, error] = rendered(id);
+    INFO(error.toStdString());
+    CHECK(ok);
+    CHECK(QFile::exists(fresh));
+    CHECK_FALSE(host.cancelPngExport(id));  // written: a cancel now says so
   }
-  REQUIRE(spy.size() == before + 1);
-  CHECK(spy.at(before).at(1).toBool());
-  CHECK(QFile::exists(fresh));
-  CHECK_FALSE(harness.host().cancelPngExport(id));
+  CHECK(no_part_files());
+}
+
+// ExportActions reaches PictureHost by name (PictureHost is compiled only with libovt-render): pin the names and
+// argument types it invokes.
+TEST_CASE("Frame as PNG: PictureHost has the invokables ExportActions calls by name", "[fast][gui]") {
+  const QMetaObject& meta = PictureHost::staticMetaObject;
+  CHECK(meta.indexOfMethod("requestPngExport(QString,int)") >= 0);
+  CHECK(meta.indexOfMethod("cancelPngExport(quint64)") >= 0);
+  CHECK(meta.indexOfSignal("pngExported(quint64,bool,QString)") >= 0);
+  const int cancel = meta.indexOfMethod("cancelPngExport(quint64)");
+  REQUIRE(cancel >= 0);
+  CHECK(meta.method(cancel).returnType() == QMetaType::Bool);
 }
 
 // ---- WI-1.472a: the colour override (FR-HDR-005) ----------------------------------------------------------------

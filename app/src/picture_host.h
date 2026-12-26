@@ -91,9 +91,10 @@ struct PngExportRequest {
   quint64 id = 0;
   QString path;
   int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
-  // The picture shown when the request was made: the renderer refuses to write another one (another file became the
-  // active one, or the file closed, before the next frame).
-  std::weak_ptr<const PictureFrame> frame;
+  // PictureHost::pictureEpoch() when the request was made: the renderer refuses to write once another file's
+  // pictures are shown (another file became the active one, the file closed, or Compare ▸ Swap A/B). Within one file
+  // (playback, stepping, a colour override) it writes the frame it renders next, as before.
+  std::uint64_t epoch = 0;
   std::shared_ptr<PngExportTicket> ticket = std::make_shared<PngExportTicket>();
   bool ok = false;
   QString error;
@@ -295,6 +296,12 @@ class PictureHost : public QQuickRhiItem {
   // closed). true: the file is not written and never will be; false: it was already written (or `id` is unknown), and
   // its pngExported() is on its way. pngExported() may still follow a cancelled request, with an error.
   Q_INVOKABLE bool cancelPngExport(quint64 id);
+  // The source of the pictures: bumped when the pictures that follow come from another file or none
+  // (begin_picture_source(), a cleared picture, Compare ▸ Swap A/B, another followed host). A Frame as PNG request
+  // is written only while the epoch is the one it was made in.
+  [[nodiscard]] std::uint64_t pictureEpoch() const { return picture_epoch_; }
+  // Called by the decode feed when its stream changes (Switch File, Close File): the next picture is another file's.
+  void begin_picture_source();
   // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
@@ -411,6 +418,8 @@ class PictureHost : public QQuickRhiItem {
   std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
   QHash<quint64, std::shared_ptr<PngExportTicket>> png_taken_;   // taken by the renderer, not yet reported
   quint64 next_png_export_ = 0;
+  std::uint64_t picture_epoch_ = 0;
+  std::uint64_t follow_epoch_ = 0;  // the followed host's pictureEpoch() last seen (set_follow)
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;
   QMetaObject::Connection overlay_connection_;
