@@ -4,6 +4,7 @@
 package org.openvideotools.studio
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The QML root's properties, written and read on the Qt thread (WI-A.452b; issue #1255).
@@ -23,12 +24,21 @@ internal class ShellBridge {
     /** The last value a [refresh] read for each property, for test hooks that poll. */
     private val lastRead = ConcurrentHashMap<String, Any>()
 
+    private val writeCount = AtomicInteger()
+
+    /** How many writes were handed to the Qt thread (a test hook: #1712 checks that a finishing Activity writes none). */
+    val writes: Int
+        get() = writeCount.get()
+
     /** `root.<name> = value` on the Qt thread; [value] is a String, Int, Double, Float or Boolean. */
     fun write(
         name: String,
         value: Any,
     ) {
-        if (open) ShellBridgeNative.write(name, value)
+        if (open) {
+            writeCount.incrementAndGet()
+            ShellBridgeNative.write(name, value)
+        }
     }
 
     /** Reads `root.<name>` on the Qt thread and hands the value (null when there is none) to [onValue] there. */
@@ -117,13 +127,24 @@ object ShellBridgeNative {
     @JvmStatic
     external fun heldExposeOutcomeForTest(): Int
 
+    /**
+     * Issue #1720 test seam, from a test's thread (never the UI thread): replays the held window's first expose while
+     * Qt runs, holding Qt's deadlock protector until the scene graph error is reported or the window draws (3 s at
+     * most), so the render thread gets no first surface with no Activity stopped. True when the error was reported.
+     * Like every *ForTest native here, it is registered by name from C++ (RegisterNatives): once R8/minify is turned
+     * on, ShellBridgeNative's natives need keep rules, or the registration fails.
+     */
+    @JvmStatic
+    external fun replayHeldExposeWithoutSurfaceForTest(): Boolean
+
     /** The held expose was queued flagged exposed before onStop and processed after it, with Qt stopped. */
     const val HELD_EXPOSE_AFTER_STOP = 1
 
     /**
      * Issue #1652, called by platform.cpp on the Qt thread: the Qt window [windowRef] drew nothing and cannot create its
-     * scene graph, and never will. True when its Activity has been stopped since it was created (the launch race) and
-     * rebuilds itself; false leaves the error fatal.
+     * scene graph, and never will. True when its Activity rebuilds itself: it was stopped since it was created (the
+     * launch race, #1652), or nothing stopped and the process has not rebuilt that way in the last 30 s (#1720); false
+     * leaves the error fatal.
      */
     @JvmStatic
     fun sceneGraphLost(windowRef: Long): Boolean = MainActivity.sceneGraphLost(windowRef)

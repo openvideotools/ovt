@@ -56,7 +56,9 @@ import java.util.WeakHashMap;
  * a QtWindow that is no longer attached, and a detached TextureView never delivers a surface: Qt stays blocked for good
  * (a blank app, or Qt's "Failed to initialize graphics backend for OpenGL" abort). In that case, and only then, Qt gets
  * a stand-in surface that nothing shows (an ImageReader that drops every frame), so it can finish the expose, run the
- * hide MainActivity posted and delete the window. No timing is involved: it acts when the view is added or detached.
+ * hide MainActivity posted and delete the window. It acts when the view is added or detached, and posts the hand-over
+ * (#1725: Qt drops a surface that comes before its window's m_surfaceCreated flag); a window that still draws no frame
+ * gets a new stand-in after STAND_IN_RETRY_MS, a few times at most.
  * Re-check on every Qt version change (platform_android.cpp stops the build on another Qt).
  */
 public final class OvtQtSurface {
@@ -277,11 +279,11 @@ public final class OvtQtSurface {
                 handler.removeCallbacks(check[0]);
                 watch.surfaceLost();
                 if (!gotSurface[0])
-                    standInIfGoingAway(view, window, "detached before its first surface");
+                    standInIfGoingAway(view, window, watch, "detached before its first surface");
             }
         });
         if (!view.isAttachedToWindow())
-            standInIfGoingAway(view, window, "added to a detached window");
+            standInIfGoingAway(view, window, watch, "added to a detached window");
         // Not reached in practice (the listener goes in when Qt adds the view, before its first layout); a view that
         // was already laid out has delivered its surface, so start the clock now.
         if (view.getWidth() > 0 && watch.delivered(SystemClock.uptimeMillis()) != OvtSurfaceWatch.Delivery.FORWARD)
@@ -299,7 +301,8 @@ public final class OvtQtSurface {
      * Qt clears its EGL surface on the render thread later than this hand-over, and a Surface whose producer is still
      * connected can fail eglCreateWindowSurface (EGL_BAD_ALLOC), on which Qt aborts.
      */
-    private static void standInIfGoingAway(QtTextureView view, QtWindow window, String why) {
+    private static void standInIfGoingAway(QtTextureView view, QtWindow window, OvtSurfaceWatch watch,
+                                           String why) {
         // The QtView's context is its Activity. No fallback to the QtWindow's own context: that is whichever Activity
         // Qt's native side held when the window was made, which with a reduced OvtQtResume.releaseSteps can be an
         // older one. A QtWindow with no QtView left is detached from everything; its texture view's detach ran while
@@ -312,6 +315,37 @@ public final class OvtQtSurface {
         Activity activity = activityOf(qtView.getContext());
         if (activity == null || !(activity.isDestroyed() || activity.isFinishing() || activity.isChangingConfigurations()))
             return;
+        // #1725: never from inside Qt's own createSurface runnable. QAndroidPlatformWindow::createSurface() posts that
+        // runnable (which adds the QtTextureView, and so calls this) and only then sets m_surfaceCreated; setSurface()
+        // drops a surface for a window whose flag is still false, and the render thread then waits for good. Posted,
+        // the hand-over runs after the runnable has returned, by when the render thread has set the flag.
+        // The watch is this QtTextureView's own (from watchTexture), never a newer view's from s_watches.
+        new Handler(Looper.getMainLooper()).post(() -> handOverStandIn(view, window, watch, why, 0));
+    }
+
+    /**
+     * #1650, #1725: gives {@code window} a new stand-in surface (UI thread), and checks again
+     * {@link #STAND_IN_RETRY_MS} later: when the window has drawn no frame by then (Qt dropped the surface after all),
+     * it gets another new one, {@link #STAND_IN_RETRIES} times at most, one log line each. A newer QtTextureView of
+     * the window (its own watch) ends the chain, as does Qt removing the window's surface or the window (it is done
+     * with it); a newer QtTextureView gets stand-ins of its own.
+     */
+    private static void handOverStandIn(QtTextureView view, QtWindow window, OvtSurfaceWatch watch, String why,
+                                        int retry) {
+        if (watch != null && s_watches.get(window) != watch)
+            return;
+        if (retry > 0) {
+            if (watch == null || watch.hasSwapped())
+                return;
+            // Qt is done with the window: ~QAndroidPlatformOpenGLWindow (and a Hidden application state) calls
+            // destroySurface(), which removes this QtTextureView from its QtWindow; the destructor also wakes the
+            // render thread's surface wait itself. A QtWindow in no QtView is detached from everything.
+            if (view.getParent() != window || qtViewOf(window) == null) {
+                Log.i(TAG, "OVT: Qt window " + id(window) + " drew no frame, but Qt has removed its surface or the"
+                    + " window; no more stand-ins (#1725)");
+                return;
+            }
+        }
         List<ImageReader> readers = s_standIns.get(window);
         if (readers == null) {
             readers = new ArrayList<>();
@@ -326,9 +360,48 @@ public final class OvtQtSurface {
         }, standInHandler());
         readers.add(reader);
         ++s_standInCount;
-        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt stand-in surface "
-            + readers.size() + " (#1650)");
-        window.onSurfaceChanged(reader.getSurface());
+        if (retry == 0) {
+            Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why
+                + "; giving Qt stand-in surface " + readers.size() + " (#1650)");
+        } else {
+            ++s_standInRetries;
+            Log.w(TAG, "OVT: Qt window " + id(window) + " drew no frame " + STAND_IN_RETRY_MS
+                + " ms after its stand-in surface; giving Qt stand-in surface " + readers.size() + " (retry " + retry
+                + " of " + STAND_IN_RETRIES + ", #1725)");
+        }
+        if (dropNextStandInForTest) {
+            // Test seam: as when Qt's setSurface() drops it (the hand-over ran before Qt set m_surfaceCreated).
+            dropNextStandInForTest = false;
+            Log.w(TAG, "OVT: test: dropping stand-in surface " + readers.size() + ", as Qt does when it comes before"
+                + " its m_surfaceCreated flag (#1725)");
+        } else {
+            window.onSurfaceChanged(reader.getSurface());
+        }
+        if (retry < STAND_IN_RETRIES && watch != null) {
+            new Handler(Looper.getMainLooper()).postDelayed(
+                () -> handOverStandIn(view, window, watch, why, retry + 1), STAND_IN_RETRY_MS);
+        }
+    }
+
+    /** #1725: how long a window may go without a frame after a stand-in surface before it gets a new one. */
+    static final long STAND_IN_RETRY_MS = 1000;
+
+    /** #1725: the most new stand-ins one hand-over gives a window that draws no frame. */
+    static final int STAND_IN_RETRIES = 3;
+
+    private static volatile int s_standInRetries;
+
+    /**
+     * Test seam (#1725, RecreationTest; debuggable builds set it only from tests): the next stand-in surface is not
+     * passed to Qt, as when Qt's setSurface() drops it. Taken once.
+     */
+    @VisibleForTesting
+    public static volatile boolean dropNextStandInForTest;
+
+    /** Test hook (RecreationTest): how many stand-ins were retries after no frame (#1725). */
+    @VisibleForTesting
+    public static int standInRetries() {
+        return s_standInRetries;
     }
 
     /** Test hook (RecreationTest): how many times Qt has been handed a stand-in surface in this process. */
