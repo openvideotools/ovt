@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX      media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+   festepresentation id=t. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" prnfiles="urn:mpeg:dasoff-live:2011">
+  <BaseURL>https:/pxalm/ee.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">  </Period>
+</MPD>

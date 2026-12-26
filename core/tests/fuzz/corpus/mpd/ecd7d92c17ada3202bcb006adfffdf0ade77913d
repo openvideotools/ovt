@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>"1.0" encoding="U Not a c;opy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dchema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://e</BaseURL>
+  <Period iœÂÝÏÝß•tart="PT0S" duration="PT40S">
+ ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   <AdaptationSet id="1" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+      urn:mpeg:dash:m            media="a/$Representation.m5s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

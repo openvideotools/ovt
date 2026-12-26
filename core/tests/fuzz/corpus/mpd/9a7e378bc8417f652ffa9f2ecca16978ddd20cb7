@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2ntentType="video" mImeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="ur˜:mpeg:dash:mp4 -->
+<!-- SPDX-Li_ense-Identi     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">  <BaseURL>https+/pxalm/ee.invalid/das˜Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mImeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+              cs="avc1.640028"/>
+  
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initiailzatiber="0" duration="4000"
+                         initial—…ž‹ion="init-$Bandwidth$.Ž4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

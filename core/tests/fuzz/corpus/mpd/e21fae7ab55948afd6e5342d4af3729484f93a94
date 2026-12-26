@@ -1,0 +1,17 @@
+ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿdio set with r = -1, twm periods). Not a copy of any
+     thst. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPHresentationDuration="PT1M0S" minBufferTime="PT2S/./" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" sÿtart="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentVype="video" ‹imeType="video/mp4" segmentAlignment="true" frameRate="30">
+     ÿÿÿÿÿÿÿÿtProtection schemeIdUri="urn:mpeg:dash:mp5protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+    codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+ imescale="48000" initialization."a/$RepresentationID$/init.mp4"
+                         media="a/$Representation.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
