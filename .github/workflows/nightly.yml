@@ -258,8 +258,9 @@ jobs:
         env:
           IMAGE: ghcr.io/openvideotools/ovt-oracles:main
         run: |
-          # The encoded streams only (about 140 MB): the syn_metrics_* and syn_raw_* YUV files are 6.4 GB and no
-          # test of this job cites them. Recipes that read a corpus the fetcher cannot download are left out too.
+          # The encoded streams only (about 140 MB), plus syn_metrics_scale_range_pair (about 1.3 GB, cited by
+          # WI-3.592 AT3): the other syn_metrics_* and syn_raw_* YUV files are 6.4 GB. Recipes that read a corpus the
+          # fetcher cannot download are left out too.
           ids="$(python3 -I - <<'PY'
           import json, re
           entries = {e["id"]: e for e in json.load(open("tests/corpora/manifest.json"))["entries"]}
@@ -269,7 +270,8 @@ jobs:
                   ("url" in e or "vcs" in e) and not e.get("unverified") and not e.get("manual_download"))
           ids = []
           for r in json.load(open("tests/corpora/synthetic/recipes.json"))["recipes"]:
-              if r.get("local_only") or r["id"].startswith(("syn_metrics_", "syn_raw_")):
+              if r.get("local_only") or (
+                  r["id"].startswith(("syn_metrics_", "syn_raw_")) and r["id"] != "syn_metrics_scale_range_pair"):
                   continue
               if all(fetchable(c) for c in re.findall(r"\{corpus:([A-Za-z0-9_]+)", json.dumps(r))):
                   ids.append(r["id"])
