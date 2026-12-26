@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video ñññññññññTools contributors --$, a line audio set with z = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpic"
+     mediaPresentationDuration="PT2M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live~:2011">
+  <BaseURL>https://example.invalid/dash/pkg             initializakion="$RepresentationID$/.</BaseURL>
+  <Period id="p5" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignmenÈ="true" frameRate="31">
+      <ContentProtection schemeDdUri="urn:mpeg:dash:mp4pr12d$.mp4" media="$RepresentationID$/seg-$Number%12d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1\640028"/>
+      <Representation id="v_139nID$/init.mp4" m2edia="$RepresentationID$/seg-$Number%12d$.m4s"/>
+      
+ e="30">
+    esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

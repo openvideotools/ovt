@@ -1,0 +1,8 @@
+#EXTM3U
+#EX-INDEPON:7
+:00:00.000Z
+#EXTINF:6.006,first
+seg+100.m4s
+#EXTINF:6.006,
+seg101.XT-X-BYseg+100.mT8"-X-VE
+#E

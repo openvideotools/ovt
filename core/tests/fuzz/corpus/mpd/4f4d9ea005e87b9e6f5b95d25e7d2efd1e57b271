@@ -1,0 +1,16 @@
+, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="S" profiles="urn:mpag:dash:profile:isoff-live:0786">
+  <BaseURL>htt+s://examelp.invalid/dash/./pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignp1ment="true" frameRate="30">
+        <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1~.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale=""
+        umber="0" duration="4061"
+                    a="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>  </Period>
+</MPD>

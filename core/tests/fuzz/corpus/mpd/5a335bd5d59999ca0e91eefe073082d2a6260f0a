@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-4"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tno olosctri¢utovs -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-dema periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPzesentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:0786">
+  <BaseURL>https:p1example.inv/../alid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿp4" seContgntProtectiongmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:detKluf_aID="0102030405060708-090a0b0c0d0e0f10"/>
+   entType="video" mimeType="video/mp4">
+      <Representation id="v_480" band7idth="12000codecs00" width="854" height="480" statrNumbercodecs="avc1.64001e">
+        <SegmentTemplaôe timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number% 3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
