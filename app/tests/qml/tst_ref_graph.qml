@@ -165,6 +165,31 @@ TestCase {
                "moved " + moved + " px for a 200 px drag in " + row.steps + " move events")
     }
 
+    // #1688 (reviewer D): finger 0 moves 60 px alone, then the second finger lands and both move 200 px. The graph
+    // follows the two-finger travel only: 200 px, not 230 (half of the lone finger's 60 px).
+    function test_twoFingerDragAfterALoneFingerMoves() {
+        const panel = createPanel()
+        const graph = panel.graph
+        const x0 = graph.nodePosition(60).x
+        const cy = graph.height / 2
+        const t = touchEvent(graph)
+        t.press(0, graph, 400, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, graph, 400 + 20 * i, cy).commit()
+        }
+        const afterLone = graph.nodePosition(60).x
+        t.stationary(0).press(1, graph, 560, cy).commit()
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            t.move(0, graph, 460 - 20 * i, cy).move(1, graph, 560 - 20 * i, cy).commit()
+        }
+        t.release(0, graph, 260, cy).release(1, graph, 360, cy).commit()
+        const moved = afterLone - graph.nodePosition(60).x
+        verify(Math.abs(moved - 200) < graph.columnWidth() + 0.5, "moved " + moved + " px for a 200 px two-finger drag")
+        compare(afterLone, x0)  // one finger alone doesn't scroll the graph
+    }
+
     // #1595 bug 3: a one-finger tap on a node selects it and opens no menu; a right-click still opens the menu.
     function test_tapSelectsAndOpensNoMenu() {
         const panel = createPanel()
