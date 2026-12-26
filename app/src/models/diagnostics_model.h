@@ -8,7 +8,7 @@
 // SPEC-ASSUMPTION(#137): the SelectionModel of WI-1.452 is not merged, so navigation goes through the small
 // NavigationSink interface below, which SelectionModel will implement; and the location of an entry is app-side
 // (DiagnosticLocation), filled by whoever builds the entry, because the Diagnostic table carries only a BitSpan.
-// The FlatBuffers adapter follows when the application links the generated headers.
+// The FlatBuffers adapter for the index and the container tree is models/file_diagnostics.h (WI-1.453b).
 
 #ifndef OVT_APP_MODELS_DIAGNOSTICS_MODEL_H
 #define OVT_APP_MODELS_DIAGNOSTICS_MODEL_H
