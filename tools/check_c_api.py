@@ -37,9 +37,8 @@ is either trivial or guarded:
 chapter 12 §12.3 (`docs/spec/12-cli-and-api.md`, §12.3.2 to §12.3.14; the §12.3.15 example calls functions, it
 declares none) is either declared `OVT_API` in `core/include/ovt/*.h` or named by a `### WI-` work-item block
 somewhere under `docs/spec/`, the item that will add it. A function that is reserved for a later item lives in
-prose, not in the code block. SPEC-ASSUMPTION(#1615): "that §16.4 row is not Done" is not checked, since §16.4
-has no Done column (Done lives in the tracker); a Done item has its function in a header, so the header check
-covers it. Finding: `12-cli-and-api.md:<line>: ovt_name: declared in §12.3.x, no header, no owning work item`.
+prose, not in the code block. WI-1.513 step 5 has no Done lookup (#1615, rc126): §16.4 has no Done column (Done
+lives in the tracker); a Done item has its function in a header, so the header check covers it. Finding: `12-cli-and-api.md:<line>: ovt_name: declared in §12.3.x, no header, no owning work item`.
 
 Each finding is printed as `path:line: ovt_name: reason`.
 

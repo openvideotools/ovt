@@ -26,7 +26,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import canon  # noqa: E402
 
-# SPEC-ASSUMPTION(#1456): the nal-list family is not in chapter 14 §14.4.0 yet.
+# The nal-list family of chapter 14 §14.4.0 (#1456, rc126).
 XML_DECL_RE = re.compile(r"<\?xml[^>]*\?>")
 
 
