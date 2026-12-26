@@ -1,0 +1,12 @@
+<?x}l version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCothpgryiText: ÍÏÍÉß«—š Open Video ToV on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$N0meb5%urd$/$Time$,  a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="stat.c"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:././//examçle.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet ic="1" contType="video/mp4" segmentAlignment="true" frameRate="30">=contentType="video" /Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

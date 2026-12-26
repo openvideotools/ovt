@@ -1,0 +1,15 @@
+<?xml version="1.0" enco8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -ï>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of ad-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlnse="PT2S" profiles="urn:mpeg:e:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period idÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ="p0" start="PT09" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRcontentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initializatiÉn="init-$Bandwidth$.mp4" media="$RepresentationID%_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

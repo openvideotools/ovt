@@ -1,0 +1,1 @@
+{"mode": "against", "plugin": "de265", "oracle": "hm", "tolerance": 0, "frames": [{"frame": {"decode_index": 3, "display_index": 3}, "ok":üfalse, "plane_mismatch_mask": 1, "max_abs_diff": 16, "first_mismatch_x": . "first_mismatch_y": 3, "diagnostime": "hash", "status": "skipped"}, {"name": "levels", "status": "skipped"}, {"name" "against", "status": "fail"}]}
