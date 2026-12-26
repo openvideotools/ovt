@@ -300,3 +300,56 @@ def test_curl_and_openssl_texts_come_from_the_vcpkg_share(tree: dict, tmp_path: 
     assert code == 0, err
     body = out.read_text()
     assert "curl COPYING" in body and "OpenSSL LICENSE" in body
+
+
+def test_a_library_file_in_the_manifest_is_named_after_its_port_not_its_path(tree: dict, tmp_path: Path) -> None:
+    """#1680: libGenericCodeGen.a, liblcms2.a, libzimg.a and /usr/lib/libxxhash.so showed the builder's own folders."""
+    home = "/Users/builder/work/build/macos-arm64-release/vcpkg_installed/arm64-osx-ovt/lib"
+    report = json.loads((tree["root"] / "report.json").read_text())
+    for lib, lic in (
+        (f"{home}/libGenericCodeGen.a", "BSD-3-Clause"),
+        (f"{home}/liblcms2.a", "MIT"),
+        (f"{home}/libzimg.a", "WTFPL"),
+        ("/usr/lib/libxxhash.so", "BSD-2-Clause"),
+    ):
+        report["inventory"].append(entry(lib, "", lic, ["ovt_core"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    for dep in ("glslang", "lcms", "zimg", "xxhash"):
+        (tree["lic"] / dep).mkdir(parents=True)
+        (tree["lic"] / dep / "LICENSE").write_text(f"{dep} text\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out)
+    assert code == 0, err
+    text = out.read_text()
+    rows = [ln.split(" | ")[0].lstrip("| ") for ln in text.splitlines() if ln.startswith("| ") and "---" not in ln]
+    assert {"glslang", "lcms", "zimg", "xxhash"} <= set(rows)
+    for dep in ("glslang", "lcms", "zimg", "xxhash"):
+        assert f"### {dep}\n" in text
+    assert "/Users/" not in text and "vcpkg_installed" not in text and "/usr/lib" not in text
+    assert gn.local_paths(text) == []
+
+
+def test_a_notices_file_with_an_absolute_path_is_refused(tree: dict, tmp_path: Path) -> None:
+    report = json.loads((tree["root"] / "report.json").read_text())
+    report["inventory"].append(entry("tp::odd", "built in /home/builder/src/odd", "MIT", ["ovt_core"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    (tree["lic"] / "odd").mkdir(parents=True)
+    (tree["lic"] / "odd" / "LICENSE").write_text("odd text\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out)
+    assert code == 1
+    assert "E-NOTICE-LOCAL-PATH" in err and "/home/builder/src/odd" in err
+    assert not out.exists()
+
+
+def test_local_paths_ignores_licence_texts_urls_and_prose() -> None:
+    text = (
+        "| Component | Homepage |\n"
+        "| zimg | https://github.com/sekrit-twc/zimg/archive/refs/tags/release-3.0.6.tar.gz |\n"
+        "H.264/AVC and/or HEVC; see LICENSES/ and docs/spec.\n"
+        "```text\nInstall under /usr/local/lib or C:\\Program Files\\x\n```\n"
+    )
+    assert gn.local_paths(text) == []
+    assert gn.local_paths("| /Users/me/x/libfoo.a | 1 |\n") != []
+    assert gn.local_paths("see C:\\Users\\me\\build\\x\n") != []
+    assert gn.local_paths("(/opt/ovt/build)\n") != []
