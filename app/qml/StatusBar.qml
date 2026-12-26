@@ -31,6 +31,9 @@ ToolBar {
             id: fileButton
 
             objectName: "statusFile"
+            // A 48 dp target on touch (§11.4.5), like the Diagnostics badge.
+            implicitWidth: OvtStyle.hitWidth(this)
+            implicitHeight: OvtStyle.hitHeight(this)
             readonly property var active: Project.files.find(f => f.id === Project.activeFile) ?? null
 
             text: Project.fileCount === 0 ? "No file open"
