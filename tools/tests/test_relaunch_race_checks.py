@@ -392,3 +392,55 @@ def test_every_failure_the_script_can_report_is_in_the_verdict() -> None:
     ):
         assert word in text, word
     assert 'bad="$(verdict "$log" "$found")"' in SCRIPT.read_text(encoding="utf-8")
+
+
+IGNORED = "OVT: QML root status READY ignored, receiver={id} is finishing (#1712)"
+
+
+def _late_first_root(*after_ready: str) -> str:
+    """The Fold's try 1 of the 20-try run: the finishing first Activity's root turns READY after the second onCreate."""
+    return _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        CREATE.format(n=2),
+        READY.format(id="aa1"),
+        *after_ready,
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+        FRAME,
+    )
+
+
+def test_a_late_first_root_that_the_app_ignored_is_not_late() -> None:
+    log = _late_first_root(IGNORED.format(id="aa1"))
+    assert _roots(log) == 1
+    assert _verdict(log) == ""
+
+
+def test_a_late_first_root_that_the_app_did_not_ignore_still_fails() -> None:
+    log = _late_first_root()
+    assert _roots(log) == 2
+    assert "qml-root-ready=2" in _verdict(log)
+
+
+def test_an_ignored_line_that_names_a_different_receiver_does_not_excuse_a_late_root() -> None:
+    log = _late_first_root(IGNORED.format(id="bb2"))
+    assert _roots(log) == 2
+
+
+def test_an_ignored_root_still_counts_toward_a_second_root_in_the_same_activity() -> None:
+    log = _late_first_root(IGNORED.format(id="aa1"), READY.format(id="aa1"), IGNORED.format(id="aa1"))
+    assert _roots(log) == 2
+
+
+def test_the_last_activity_still_needs_its_own_root_when_the_first_was_ignored() -> None:
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        CREATE.format(n=2),
+        READY.format(id="aa1"),
+        IGNORED.format(id="aa1"),
+        ATTACH.format(id="bb2"),
+    )
+    assert _roots(log) == 0

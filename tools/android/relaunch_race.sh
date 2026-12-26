@@ -66,7 +66,9 @@ adb_ready() {
 # ONLY when the first root came before the last Activity's `lifecycle onCreate`: a first root that appears after that line
 # means the relaunch raced the first Activity, as #1478 did. (The boundary is the last onCreate and not a marker logged
 # by the script: `adb shell log` runs some tens of ms before the second Activity exists, and on the Fold a first root
-# turned READY in that gap in 11 of 60 tries, each with one root per Activity.)
+# turned READY in that gap in 11 of 60 tries, each with one root per Activity.) Exception (#1712): a first root that
+# comes after that line is not late when the app ignored it: the very next status line of the same receiver is `QML root
+# status READY ignored, receiver=<same id> is finishing (#1712)`. It still counts as a root of its Activity.
 # Prints 0 when the last Activity (the id of the last `diag Qt view created` or `Qt started, attaching` line) has no root yet or no title line was
 # logged, 1 when it has exactly one and nothing is wrong, and more than 1 when ANY Activity made a second root, an
 # earlier Activity's root came after the last onCreate, or there are more title lines than roots. Grouped by the
@@ -75,15 +77,22 @@ ready_lines() {
   awk '
     /(diag Qt view created|Qt started, attaching the QtQuickView) id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
     /OVT: lifecycle onCreate/ { delete before; for (i in roots) before[i] = 1 }
+    # A READY the app ignores (#1712) is not a late root: the very next status line of the same receiver is its
+    # "READY ignored, receiver=<id> is finishing (#1712)" line. It still counts as a root of that Activity below.
+    pending != "" && /receiver=/ {
+      match($0, /receiver=[0-9a-f]+/); next_id = substr($0, RSTART + 9, RLENGTH - 9)
+      if (next_id == pending && $0 ~ /READY ignored, receiver=[0-9a-f]+ is finishing \(#1712\)/) ignored[pending] = 1
+      if (next_id == pending) pending = ""
+    }
     /QML root status READY receiver=/ && /current=true destroyed=false/ {
-      match($0, /receiver=[0-9a-f]+/); roots[substr($0, RSTART + 9, RLENGTH - 9)]++
+      match($0, /receiver=[0-9a-f]+/); pending = substr($0, RSTART + 9, RLENGTH - 9); roots[pending]++
     }
     /OVT: QML root ready/ { titles++ }
     END {
       max = 0; ids = 0; late = 0
       for (i in roots) {
         ids++; if (roots[i] > max) max = roots[i]
-        if (i != last && !(i in before)) late = 1
+        if (i != last && !(i in before) && !(i in ignored)) late = 1
       }
       if (max > 1) print max
       else if (late) print 2
