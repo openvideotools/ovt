@@ -123,8 +123,8 @@ std::size_t utf8_sequence(std::string_view text) {
     return 0;
   }
   std::uint32_t code = lead & (0x3fU >> extra);
-  for (const char c : text.substr(1, extra)) {
-    const auto next = static_cast<unsigned char>(c);
+  for (std::size_t k = 1; k <= extra; ++k) {  // k < text.size(): checked above; operator[] keeps is_utf8 noexcept
+    const auto next = static_cast<unsigned char>(text[k]);
     if ((next & 0xc0U) != 0x80) {
       return 0;
     }
