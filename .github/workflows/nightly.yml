@@ -102,7 +102,10 @@ jobs:
           --target ovt_plugin_hm ovt_plugin_hm_tests ovt_plugin_hm_smoke ovt_tests_plugin_conformance
 
       # --no-tests=error: a renamed or unregistered test must not turn this job into a silent pass.
+      # ctest --test-dir runs without a test preset, so it sets the build-tree cache folder the presets set (#1555).
       - name: HM plugin tests and conformance_hm
+        env:
+          OVT_CACHE_DIR: ${{ github.workspace }}/build/linux-x64-release/ovt_test_cache
         run: >-
           ctest --test-dir build/linux-x64-release/plugins/ovt-plugin-hm/tests --no-tests=error
           --output-on-failure --output-junit "${GITHUB_WORKSPACE}/build/linux-x64-release/junit-hm.xml"
@@ -338,7 +341,11 @@ jobs:
           cmake --build --preset macos-arm64-release
 
       # needs_corpus_demo is the deliberate missing-corpus demo of WI-0.550 (fails by design under OVT_REQUIRE_CORPORA).
+      # ctest --test-dir runs without a test preset, so it sets the build-tree cache folder the presets set (#1555):
+      # otherwise the tests use the default cache root, which the self-hosted Mini keeps between runs.
       - name: Corpus and slow tests
+        env:
+          OVT_CACHE_DIR: ${{ github.workspace }}/build/macos-arm64-release/ovt_test_cache
         run: ctest --test-dir build/macos-arm64-release -L "needs_corpus|slow" -LE needs_corpus_demo -j 4 --output-on-failure --output-junit junit-corpora.xml
 
       - name: Upload JUnit
@@ -594,7 +601,11 @@ jobs:
           echo "${bindir}" >> "$GITHUB_PATH"
 
       # needs_corpus_demo is the deliberate missing-corpus demo of WI-0.550 (fails by design under OVT_REQUIRE_CORPORA).
+      # ctest --test-dir runs without a test preset, so it sets the build-tree cache folder the presets set (#1555):
+      # otherwise the tests use the default cache root, which the self-hosted Mini keeps between runs.
       - name: Corpus and slow tests
+        env:
+          OVT_CACHE_DIR: ${{ github.workspace }}/build/linux-x64-release/ovt_test_cache
         run: ctest --test-dir build/linux-x64-release -L "needs_corpus|slow" -LE needs_corpus_demo -j 4 --output-on-failure --output-junit junit-corpora.xml
 
       - name: Upload JUnit
