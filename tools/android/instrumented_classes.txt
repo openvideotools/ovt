@@ -12,3 +12,4 @@ org.openvideotools.studio.RecreationTest
 org.openvideotools.studio.RelaunchScaleTest
 org.openvideotools.studio.AnalysisPluginTest
 org.openvideotools.studio.WindowResizeTest
+org.openvideotools.studio.QtViewWindowRaceTest
