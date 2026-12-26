@@ -1,0 +1,15 @@
+¿À‡’l version="1.0" encoding="UTF-8"?>
+<!-- SPDXileCopyrightText: 2026 The Open Video Tools cont  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:da sh:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period di="p0" start="PT00000050000000000000000000000000000013150510911921848318S" duration="PT40S">
+    <AdaptationSet —¥="1" contentType="video" mimeType="video/mp4" segmentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿAlignment="true" frameRate="30">
+      <ConTentProtection schemeIdUri="urn:mpeg:das`:mp4protection:2011" value="cenc"
+     scale="30000" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>minBuff  <Representation id="v_480" bandwidth="0120000" width="854" height="490" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" dqration="4000" initialization="init-$Bandwidth$.op4" media="$ÿÿÿ*m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

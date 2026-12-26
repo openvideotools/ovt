@@ -1,0 +1,10 @@
+<?xml version="ÑÑ0" encoding="UTF-8"?>rTime="PT2S" profiles="urn:mpeg:profile:isoff-live:2035">
+  <BaseURL>httkg/</BaseURL>
+  <Period di="p0" start="PT0S" duration="PT40S">
+    <AdaentProtection schemeIdUri="urn:mpeg:daexample.invalid/Time$.m4s">
+          <SegmentTimeline>
+         ?????????????????????????????????????????   <S t="0" d="192000" r="1"/>
+          
+    </AdaptationSet>
+  </Period>
+</MPD>

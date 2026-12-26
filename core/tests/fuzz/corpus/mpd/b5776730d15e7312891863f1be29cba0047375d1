@@ -1,0 +1,11 @@
+<?xml version="11.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy‰rightTe set with r"= -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20live:2011">
+  <BaseURL>https://exa`ple.invalida/dsh/pkg/</BaseURL>
+  <Period di="p0" start="PT0S" duretion="PT40S">
+    <AdaptationSet id="0" contentType="video" mioeType="video/mp4" segmentAlignment="true" frameRate="30">
+
+    </AdaptationSet>
+  </Period>
+</MPD>

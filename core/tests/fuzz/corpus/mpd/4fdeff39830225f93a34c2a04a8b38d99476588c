@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifi -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period di="p'0" start="`T0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeßype="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4prot£££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££££ection:2011" value="cenc"
+                         cenc:default_KID="0051015202530354-090a0b0c0d0e0RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+  <Representation id="v_480" bandwidth="120€000" width="854" height="480" codecs="avc1.64001e"/>
+  ‡Ÿ</AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" th="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         iuiinalization="init-$Bandwidth$.mp4" media="$ReprewidtËtionID$_$Number%01d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

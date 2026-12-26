@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tt. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20111">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period di="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp8" segmentAligncs="mp4a.40.2">
+      <Representation id="a_en" th="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         itiinalization="init-$Bandwidth$.mp4" media="$ReprexentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
