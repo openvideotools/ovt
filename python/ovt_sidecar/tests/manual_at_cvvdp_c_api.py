@@ -10,7 +10,10 @@ report's ``cvvdp`` result as JSON: the engine string (#1520: it names the displa
 per-frame JOD, the pooled mean and the sequence JOD (`MetricsResult.sequence`, #1394).
 
 ``python manual_at_cvvdp_c_api.py <libovt_core.so> <flatc> <workdir>``. Needs ffmpeg and the cvvdp extra in the
-running interpreter. The FFV1 clips are converted to Y4M, which carries no colour description, so the job assumes
+running interpreter. Exits 0 only when both clips pass: the sequence JOD within 1e-3 of the command's score that the
+first script left in ``<workdir>/cli_reference.json`` (AT1), every frame's map blob ``cvvdp/all/<decode:06>/16`` (AT2),
+and an engine that names cvvdp's version and the pq_1000 display (#1514, #1520). SPEC-ASSUMPTION(#1655): the C API
+stands in for ``ovt metrics`` (WI-3.530) and the map read-back through ``ovt_metrics_map`` is WI-3.316's. The FFV1 clips are converted to Y4M, which carries no colour description, so the job assumes
 BT.2020 PQ limited range (``normalize.colour.assume_unknown_as``).
 """
 
@@ -20,6 +23,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from importlib.metadata import version
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -91,16 +95,29 @@ def score(core, flatc, clip_dir, scratch):
         core.ovt_metrics_job_release(job)
     (result,) = report_json(flatc, report, scratch)["results"]
     sequence = (result.get("sequence") or {}).get("values")
+    frames = result["frames"]
     return {
         "clip": clip_dir.name,
         "id": result["descriptor"]["id"],
         "engine": result["engine"],
         "frames_scored": result.get("frames_scored"),
-        "per_frame_jod": [round(f["values"][0], 4) for f in result["frames"]],
-        "map_blob_ids": [f.get("map_blob_id") for f in result["frames"]][:2],
+        "per_frame_jod": [round(f["values"][0], 4) for f in frames],
+        "maps_ok": len(frames) == 10
+        and all(f.get("map_blob_id") == f"cvvdp/all/{f['frame'].get('decode_index', 0):06d}/16" for f in frames),
         "pooled_mean_jod": result["pooled_mean"][0],
         "sequence_jod": sequence[0] if sequence else None,
     }
+
+
+def verdict(run, reference):
+    """AT1 (sequence JOD within 1e-3 of the command), AT2 (every map at B = 16) and the engine (#1514, #1520)."""
+    engine_prefix = f"cvvdp {version('cvvdp')} display=pq_1000 ("
+    run["cvvdp_command_jod"] = reference
+    run["abs_diff"] = abs(run["sequence_jod"] - reference) if run["sequence_jod"] is not None else None
+    run["at1_pass"] = run["abs_diff"] is not None and run["abs_diff"] <= 1e-3
+    run["at2_pass"] = run["maps_ok"]
+    run["engine_ok"] = run["engine"].startswith(engine_prefix)
+    return run["at1_pass"] and run["at2_pass"] and run["engine_ok"] and run["frames_scored"] == 10
 
 
 def main(lib, flatc, workdir):
@@ -119,8 +136,10 @@ def main(lib, flatc, workdir):
         check(core, core.ovt_metrics_list_descriptors(ctypes.byref(buf)), "list")
         listed = [d["id"] for d in json.loads(take(core, buf))]
         runs = [score(core, flatc, workdir / f"peak{peak}", scratch) for peak in (900, 4000)]
+    references = {r["dir"]: r["cvvdp_command_jod"] for r in json.loads((workdir / "cli_reference.json").read_text())}
+    passed = [verdict(r, references[r["clip"]]) for r in runs]
     print(json.dumps({"listed_cvvdp": "cvvdp" in listed, "runs": runs}, indent=1, ensure_ascii=False))
-    return 0 if "cvvdp" in listed and all(r["frames_scored"] == 10 for r in runs) else 1
+    return 0 if "cvvdp" in listed and all(passed) else 1
 
 
 if __name__ == "__main__":

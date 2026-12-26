@@ -121,6 +121,7 @@ def score(workdir, peak):
     per_frame, maps, seq = _cvvdp_score(f"ovt-at1-{os.getpid()}", ref_lin, test_lin, F)  # asserts exit status 0
     bh, bw = maps[0].shape
     return {
+        "dir": workdir.name,
         "clip": f"{F} frames {W}x{H} BT.2020 PQ 4:4:4 10-bit, graded to {peak} cd/m², decoded peak {peak_nits:.1f}",
         "cvvdp_command_jod": float(cli_jod),
         "sidecar_finish_jod": seq,
@@ -140,6 +141,7 @@ def score(workdir, peak):
 def main(workdir):
     runs = [score(workdir / f"peak{peak}", peak) for peak in (900, 4000)]
     print(json.dumps(runs, indent=1))
+    (workdir / "cli_reference.json").write_text(json.dumps(runs))  # manual_at_cvvdp_c_api.py's reference scores
     return 0 if all(r["within_1e-3"] for r in runs) else 1
 
 

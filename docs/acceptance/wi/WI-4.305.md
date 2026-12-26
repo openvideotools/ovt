@@ -2,7 +2,7 @@
 
 Machine: Claude Code cloud container, Ubuntu 24.04.5 LTS, x86_64, 4 vCPU, no GPU (ColorVideoVDP on the CPU).
 Date: 2026-12-25. Software: cvvdp 0.5.8, PyTorch 2.16.0, NumPy 2.5.5, Python 3.13, FFmpeg 6.1.1.
-Base: main 223b627 (adapter level); main d103cd2 plus WI-4.304c (#1594, e0bf3ff) and WI-4.305b (end to end).
+Base: main 223b627 (adapter level); main f51a278 with WI-4.304c (#1594) and WI-4.305b (end to end).
 
 **Status: AT1 and AT2 pass, at the adapter level and end to end through OVT's public C API.** `ovt metrics -m
 cvvdp` (WI-3.530) does not exist yet, so the end-to-end run goes through `ovt_metrics_job_*`, the API that command
@@ -55,10 +55,10 @@ Caveats of the adapter-level run (the end-to-end section below lifts the first t
 
 ## End to end through the C API (WI-4.304c, #1513)
 
-Command, after the adapter-level script has made the clips in `/tmp/at1g`:
+Command, after the adapter-level script has made the clips in `/tmp/at1h`:
 
 ```sh
-python3 python/ovt_sidecar/tests/manual_at_cvvdp_c_api.py build/linux-x64-debug/core/libovt_core.so "$(command -v flatc)" /tmp/at1g
+python3 python/ovt_sidecar/tests/manual_at_cvvdp_c_api.py build/linux-x64-debug/core/libovt_core.so "$(command -v flatc)" /tmp/at1h
 ```
 
 The script converts each FFV1 pair to Y4M (`yuv444p10le`). It then writes the shipped `cvvdp` manifest into a
@@ -88,6 +88,19 @@ here, yet the sequence JOD matches the adapter level's `finish` to 1e-6.
 | graded to 900 cd/m² | 9.5001 9.5586 9.6454 9.7707 9.7500 9.7608 9.7734 9.7737 9.7702 9.7716 | yes, all 10 to 4 decimals | 9.707454 |
 | graded to 4000 cd/m² | 9.4898 9.5506 9.6412 9.7709 9.6903 9.6979 9.7175 9.7063 9.7144 9.6986 | yes, all 10 to 4 decimals | 9.667768 |
 
+The script's exit status is the pass line. It exits 0 only when, for both clips:
+- the sequence JOD is within 1e-3 of the command's score, read from `cli_reference.json`, which the adapter-level
+  script writes into the work directory;
+- every frame's `map_blob_id` is `cvvdp/all/<decode:06>/16`;
+- the engine starts with `cvvdp <installed version> display=pq_1000 (`.
+
 Two runs gave byte-identical JSON. Both exited 0 and left no `/dev/shm/ovt-*` object behind. The maps are stored as
 `MapBlob`s and covered at the MetricJob level by WI-4.304c's `test_metrics_sidecar_job.cpp`; reading them back
 through `ovt_metrics_map` waits for WI-3.316.
+
+`SPEC-ASSUMPTION(#1655)`: C ruled (comment 8082099182) that this C API run stands in for `ovt metrics -m cvvdp`. The
+CLI's own check moves to WI-3.530 as a new acceptance line: the same sequence JOD within 1e-6. The `ovt_metrics_map`
+read-back moves to WI-3.316. Issue #1655 proposes the three WI edits.
+
+Caveat: this end-to-end run is Linux on the CPU only. AT1 also names MPS on macOS, and that was not run, either here or
+at the adapter level. On CUDA, `predict_video_source` batches frames, a path that was not compared.
