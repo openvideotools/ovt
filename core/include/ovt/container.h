@@ -75,13 +75,17 @@ OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* j
 OVT_API int ovt_container_track_count(const ovt_Container* container) OVT_NOEXCEPT;
 /** TrackInfo FlatBuffer of one track; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out) OVT_NOEXCEPT;
-/** SampleTable FlatBuffer; @p count 0 = all; *@p out is caller-owned. */
+/** SampleTable FlatBuffer; @p count 0 = all; *@p out is caller-owned.
+ *  @p first > TrackInfo.sample_count: OVT_E_INVALID_ARG (ovt_last_error() names both numbers); @p first ==
+ *  sample_count: an empty table and OVT_OK; a @p count past the end is clamped; OVT_E_UNSUPPORTED only when the
+ *  format has no sample table (chapter 12 §12.3.7, #1671). */
 OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int track_index, uint32_t first, uint32_t count,
                                               ovt_Buffer* out) OVT_NOEXCEPT;
 /** FragmentTimeline FlatBuffer; @p job may be NULL; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job,
                                            ovt_Buffer* out) OVT_NOEXCEPT;
-/** EncryptionInfo FlatBuffer; @p count 0 = all; *@p out is caller-owned. */
+/** EncryptionInfo FlatBuffer; @p count 0 = all; *@p out is caller-owned. @p first and @p count follow the
+ *  ovt_container_sample_table rule (#1671): past the last sample is OVT_E_INVALID_ARG, at it an empty view. */
 OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_index, uint64_t first, uint64_t count,
                                             ovt_Buffer* out) OVT_NOEXCEPT;
 /** HdrMetadata FlatBuffer; @p job and @p out_color may be NULL; *@p out is caller-owned. */
