@@ -30,6 +30,7 @@
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/cxx/model/units.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 
 namespace ovt::analysis {
 namespace {
@@ -365,7 +366,8 @@ Session::Session(const ovt::io::RandomAccessFile& file, std::span<const uint8_t>
       index_bytes_(stream_index.begin(), stream_index.end()),
       plugin_(plugin),
       options_(std::move(options)) {
-  flatbuffers::Verifier verifier(index_bytes_.data(), index_bytes_.size());
+  flatbuffers::Verifier verifier(index_bytes_.data(), index_bytes_.size(),
+                                 ovt::model::verifier_options(index_bytes_.size()));
   if (index_bytes_.empty() || !verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
     throw std::invalid_argument("StreamIndex buffer fails verification");
   }
