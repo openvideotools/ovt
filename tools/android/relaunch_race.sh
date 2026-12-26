@@ -8,7 +8,8 @@
 # waits <delay> ms, starts it again with --activity-clear-task, and then checks (within a 40 s wait for the UI node and
 # the app's "QML root ready" line; a slow emulator is not a failure) that
 #   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
-#   2. exactly one `OVT: QML root ready` line was logged;
+#   2. exactly one `OVT: QML root ready` line was logged by the last Activity created (an earlier Activity that was
+#      already ready before the relaunch logs its own line, which is not a second root);
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it).
 # When the wait runs out it prints what was missing and the last OVT lines.
@@ -58,6 +59,12 @@ adb_ready() {
   return 1
 }
 
+# The "QML root ready" lines logged since the last Activity was created (stdin: a logcat dump). A relaunch after the
+# first Activity was already ready (the late delays) logs one line for each Activity; only the last one's lines count.
+ready_lines() {
+  awk '/OVT: lifecycle onCreate/ { n = 0 } /OVT: QML root ready/ { n++ } END { print n + 0 }'
+}
+
 failures=0
 n=0
 fix_runs=0
@@ -92,7 +99,7 @@ run_race() {
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
     fi
-    ready="$(adb logcat -d 2> /dev/null | grep -c 'OVT: QML root ready' || true)"
+    ready="$(adb logcat -d 2> /dev/null | ready_lines)"
     if [ "$found" = 1 ] && [ "$ready" -ge 1 ]; then
       break
     fi
@@ -103,7 +110,7 @@ run_race() {
   local bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
   if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
-  ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
+  ready="$(ready_lines < "$log")"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
 
