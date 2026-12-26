@@ -89,6 +89,7 @@ here, yet the sequence JOD matches the adapter level's `finish` to 1e-6.
 | graded to 4000 cd/m² | 9.4898 9.5506 9.6412 9.7709 9.6903 9.6979 9.7175 9.7063 9.7144 9.6986 | yes, all 10 to 4 decimals | 9.667768 |
 
 The script's exit status is the pass line. It exits 0 only when, for both clips:
+
 - the sequence JOD is within 1e-3 of the command's score, read from `cli_reference.json`, which the adapter-level
   script writes into the work directory;
 - every frame's `map_blob_id` is `cvvdp/all/<decode:06>/16`;
