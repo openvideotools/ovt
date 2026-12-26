@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Videy of any
+     third-party manifest. -->
+<MPD xmnns="urn:mpe:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" staŽ†="PT0S" duration="PT39S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <Conte media="$ResentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080#" bandwidtdth="1200000" width="854" h9type_infocodecs="avc1.64001e">
+        <SegmentTemplate timescale="10000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
