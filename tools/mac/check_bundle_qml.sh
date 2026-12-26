@@ -47,7 +47,7 @@ if [ -z "$qml_tool" ] && [ -n "${QT_ROOT_DIR:-}" ] && [ -x "$QT_ROOT_DIR/macos/b
   qml_tool="$QT_ROOT_DIR/macos/bin/qml"
 fi
 [ -n "$qml_tool" ] || qml_tool=$(command -v qml || true)
-[ -n "$qml_tool" ] && [ -x "$qml_tool" ] || die "no qml tool: set QT_ROOT_DIR or pass its path"
+if [ -z "$qml_tool" ] || [ ! -x "$qml_tool" ]; then die "no qml tool: set QT_ROOT_DIR or pass its path"; fi
 kit=$(cd "$(dirname "$qml_tool")/.." && pwd -P)
 offscreen="$kit/plugins/platforms/libqoffscreen.dylib"
 [ -f "$offscreen" ] || die "the Qt install has no offscreen platform plugin ($offscreen)"
