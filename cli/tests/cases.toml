@@ -121,6 +121,13 @@ id = "index_h264_seed_summary"
 args = ["index", "bframes.264", "--summary", "-f", "json", "--no-cache"]
 inputs = ["seed:h264_high_bpyramid=bframes.264"]
 
+# #1539: an OBU stream without timing_info is in the 1/1 frame-count base (SYN-GEN-0104); its bit rate is measured
+# at the assumed 25 fps.
+[[case]]
+id = "index_av1_obu_frame_count_base_summary"
+args = ["index", "aom_420.obu", "--summary", "-f", "json", "--no-cache"]
+inputs = ["seed:av1_aom_420=aom_420.obu"]
+
 [[case]]
 id = "index_hevc_fb_deterministic"
 args = ["index", "hevc.mp4", "-f", "fb", "--no-cache"]

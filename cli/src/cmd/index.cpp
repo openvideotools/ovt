@@ -52,6 +52,7 @@
 #include "output/text_writer.h"
 #include "ovt/cache.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
@@ -310,19 +311,19 @@ void profile_level(const fb::StreamIndex& idx, Summary& s) {
   }
 }
 
-// Average bit rate over the shown frames' presentation span, when the frames carry a time base.
+// Average bit rate over the shown frames' presentation span, when the frames carry a time base. A stream in the
+// frame-count base (1/1 with SYN-GEN-0104) is measured at the assumed rate of chapter 06 §6.2.6 (#1539).
 std::optional<double> bitrate_of(const fb::StreamIndex& idx, std::uint64_t bytes) {
+  const bool counted = model::has_frame_count_base(idx);
   std::int64_t lo = std::numeric_limits<std::int64_t>::max();
   std::int64_t hi = std::numeric_limits<std::int64_t>::min();
   std::uint64_t n = 0;
-  std::int32_t num = 0;
-  std::int32_t den = 0;
+  model::TimeBase tb;
   for (const fb::FrameInfo* f : *idx.frames()) {
     if (!f->shown() || f->timebase_num() <= 0 || f->timebase_den() <= 0) {
       continue;
     }
-    num = f->timebase_num();
-    den = f->timebase_den();
+    tb = model::effective_time_base(counted, f->timebase_num(), f->timebase_den());
     lo = std::min(lo, f->pts());
     hi = std::max(hi, f->pts());
     ++n;
@@ -331,7 +332,8 @@ std::optional<double> bitrate_of(const fb::StreamIndex& idx, std::uint64_t bytes
     return std::nullopt;
   }
   // n frames span n intervals: the last frame lasts as long as the average one.
-  const double seconds = static_cast<double>(hi - lo) * num / den * static_cast<double>(n) / static_cast<double>(n - 1);
+  const double seconds = static_cast<double>(hi - lo) * static_cast<double>(tb.num) / static_cast<double>(tb.den) *
+                         static_cast<double>(n) / static_cast<double>(n - 1);
   return static_cast<double>(bytes) * 8.0 / seconds;
 }
 

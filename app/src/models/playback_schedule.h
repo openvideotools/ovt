@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "ovt/cxx/model/frame_rate.hpp"
+
 namespace ovt::app {
 
 // One frame offered to the schedule, in display order.
@@ -26,7 +28,9 @@ struct PlaybackFrame {
 
 class PlaybackSchedule {
  public:
-  static constexpr std::int64_t kFallbackFrameNs = 40'000'000;  // 25 fps
+  // One frame at the assumed rate of chapter 06 §6.2.6 (25 fps, #1539).
+  static constexpr std::int64_t kFallbackFrameNs =
+      std::int64_t{1'000'000'000} * model::kAssumedFrameRate.den / model::kAssumedFrameRate.num;
 
   PlaybackSchedule() = default;
   // `frames` in display order (shown frames only); the first one is due at 0. The time base is seconds per tick

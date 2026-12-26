@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QFile>
 #include <QObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -454,4 +455,51 @@ TEST_CASE("WI-1.470: playback stops when the active stream changes to another tr
   CHECK(f.index() != nullptr);
   CHECK(f.index() != before);
   f.playback.pause();
+}
+
+// #1539: a raw x264 stream (VUI timing, fixed_frame_rate_flag 0) plays at its stated 25 fps; a stream without timing
+// (the index's 1/1 frame-count base with SYN-GEN-0104) plays at the assumed 25 fps and says so.
+TEST_CASE("#1539: raw H.264 plays at its VUI rate, and a stream without timing at an assumed 25 fps",
+          "[fast][gui][playback][open]") {
+  SECTION("x264 Annex B: 1/50, two ticks a frame, not assumed") {
+    OpenFile f(container_clip("h264.264"));
+    const FrameTable& table = f.index()->frames();
+    CHECK(table.timebase_num() == 1);
+    CHECK(table.timebase_den() == 50);
+    CHECK_FALSE(table.rate_assumed());
+    f.playback.play();
+    REQUIRE(f.playback.playing());
+    CHECK(f.playback.schedule().from_timestamps());
+    CHECK(f.playback.schedule().due_ns(1) == 40'000'000);
+    CHECK(f.playback.frame_rate() == 25.0);
+    CHECK_FALSE(f.playback.rate_assumed());
+    CHECK_FALSE(f.playback.status_text().contains(QStringLiteral("assumed")));
+    f.playback.pause();
+  }
+  SECTION("no timing: the frame-count base at the assumed rate") {
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("aom_420.obu"));
+    {
+      // The index_builder fuzz seed without its selector byte: a libaom OBU stream without timing_info.
+      QFile seed(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_420.bin"));
+      REQUIRE(seed.open(QIODevice::ReadOnly));
+      const QByteArray bytes = seed.readAll().mid(1);
+      QFile out(path);
+      REQUIRE(out.open(QIODevice::WriteOnly));
+      REQUIRE(out.write(bytes) == bytes.size());
+    }
+    OpenFile f(path);
+    const FrameTable& table = f.index()->frames();
+    CHECK(table.timebase_num() == 1);
+    CHECK(table.timebase_den() == 25);
+    CHECK(table.rate_assumed());
+    f.playback.play();
+    REQUIRE(f.playback.playing());
+    CHECK(f.playback.schedule().due_ns(1) == 40'000'000);
+    CHECK(f.playback.frame_rate() == 25.0);
+    CHECK(f.playback.rate_assumed());
+    CHECK(f.playback.status_text().startsWith(QStringLiteral("Playing 25.0 fps (assumed)")));
+    CHECK(PlaybackController::rate_assumed_reason() == QStringLiteral("no timing information; frame-count time base"));
+    f.playback.pause();
+  }
 }

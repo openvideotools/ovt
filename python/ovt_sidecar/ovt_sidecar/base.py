@@ -59,6 +59,11 @@ class SidecarMetric:
         """Accepts or refuses (ConfigureError) the job's options, display model and geometry."""
         self.config = config
 
+    def engine(self) -> str | None:
+        """What really scores, for MetricsResult.engine (#1520), asked once after configure; None for the host's
+        default "<id> <version>". At most 1 KiB of UTF-8: run() cuts a longer one at a character boundary."""
+        return None
+
     def score(self, ref: FrameView | None, dist: FrameView) -> tuple[list[float], np.ndarray | None]:
         """Scores one frame pair: (values, map), map a (blocks_h, blocks_w) float32 array or None."""
         raise NotImplementedError
