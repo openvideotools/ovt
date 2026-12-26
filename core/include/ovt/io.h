@@ -7,7 +7,8 @@
  * An ovt_File wraps one ovt::io::RandomAccessFile. It is opened by path on desktop systems and by file
  * descriptor on Android, where the shell resolves a content:// URI with ContentResolver.openFileDescriptor()
  * and passes ParcelFileDescriptor.detachFd(). Both open functions read with pread(2) (chapter 8 §8.1 rule 5:
- * the container byte statistics must stay exact).
+ * the container byte statistics must stay exact). ovt_file_open_memory() (WI-1.513, #1362) wraps bytes the
+ * caller already holds, for Python `bytes` input and fuzz harnesses.
  */
 #ifndef OVT_IO_H
 #define OVT_IO_H
@@ -56,6 +57,19 @@ OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out) OVT_NOEXCEPT;
 OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, const char* display_name,
                                     ovt_File** out) OVT_NOEXCEPT;
 
+/**
+ * Opens @p size bytes at @p data as a read-only file (chapter 12 §12.3.6; WI-1.513, #1362).
+ *
+ * @p copy = 1: the bytes are copied, and @p data may be freed as soon as this returns. @p copy = 0: the file
+ * reads @p data in place, so the caller keeps it alive and unchanged until ovt_file_close(). @p size 0 is a
+ * valid empty file (@p data may then be NULL). ovt_file_display_name() returns `memory:<size>` with the size
+ * in decimal bytes. SPEC-ASSUMPTION(#1362): the `memory:<size>` name and the empty file.
+ *
+ * @return OVT_OK; OVT_E_INVALID_ARG for a NULL @p out, a NULL @p data with @p size > 0, or @p copy outside
+ *         0..1; OVT_E_NOMEM when the copy cannot be allocated. *@p out is set to NULL on failure.
+ */
+OVT_API ovt_status ovt_file_open_memory(const uint8_t* data, size_t size, int copy, ovt_File** out) OVT_NOEXCEPT;
+
 /** Size of the file in bytes; 0 for a NULL @p file. */
 OVT_API uint64_t ovt_file_size(const ovt_File* file) OVT_NOEXCEPT;
 
@@ -71,8 +85,9 @@ OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, 
                                  size_t* out_read) OVT_NOEXCEPT;
 
 /**
- * The path given to ovt_file_open(), or the display name given to ovt_file_open_fd() (`fd:<n>` by default).
- * Owned by the handle and valid until ovt_file_close(); NULL for a NULL @p file.
+ * The path given to ovt_file_open(), the display name given to ovt_file_open_fd() (`fd:<n>` by default), or
+ * `memory:<size>` for ovt_file_open_memory(). Owned by the handle and valid until ovt_file_close(); NULL for a
+ * NULL @p file.
  */
 OVT_API const char* ovt_file_display_name(const ovt_File* file) OVT_NOEXCEPT;
 

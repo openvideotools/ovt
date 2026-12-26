@@ -17,8 +17,8 @@ QtObject {
     // The shell's window (the file chooser's parent window).
     property var window: null
     readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened
-                                     || exportDialog.opened || fileChooser.visible || closeConfirmDialog.opened
-                                     || recoveryDialog.opened
+                                     || exportDialog.opened || fileChooser.visible || aboutDialog.opened
+                                     || closeConfirmDialog.opened || recoveryDialog.opened
 
     // WI-1.454d as ruled on #1275 (spec pass 85). The chooser shows in this shell's window (Qt 6.8 shows a
     // dialog without a parent window nowhere useful); the overlay's window is known only once the shell is on screen,
@@ -65,6 +65,8 @@ QtObject {
                 preferencesDialog.open()
             else if (id === "help.keyboardMap")
                 keymapDialog.open()
+            else if (id === "help.about")
+                aboutDialog.open()
             else if (id === "file.export.containerJson" && dialogs.actions.exportHandler)
                 return  // Android: Actions.trigger runs the Kotlin export (WI-A.452b)
             else if (id === "file.open" && dialogs.actions.openHandler)
@@ -130,6 +132,12 @@ QtObject {
 
     property KeymapDialog keymap: KeymapDialog {
         id: keymapDialog
+
+        parent: dialogs.overlayParent
+    }
+
+    property AboutDialog about: AboutDialog {
+        id: aboutDialog
 
         parent: dialogs.overlayParent
     }

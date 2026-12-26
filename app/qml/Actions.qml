@@ -38,7 +38,7 @@ QtObject {
         "view.focusPanel9",
         "view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray",
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
-        "view.hdrOutput",
+        "view.hdrOutput", "help.about",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
         "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
         "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",

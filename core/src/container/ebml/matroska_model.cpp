@@ -201,6 +201,7 @@ struct Block {
   uint64_t track = 0;
   int64_t ts = 0;  // Cluster timestamp + the block's relative timestamp
   uint64_t element_offset = 0;
+  uint64_t payload_pos = 0;         // first byte of the SimpleBlock / Block payload: libavformat's `pkt->pos` (#1559)
   uint64_t duration = 0;            // BlockDuration, 0 = none
   bool keyframe = false;            // SimpleBlock flag, or a BlockGroup without ReferenceBlock
   std::vector<Addition> additions;  // BlockMore elements of a BlockGroup's BlockAdditions
@@ -350,6 +351,7 @@ void add_blocks(const io::RandomAccessFile& file, const Node& n, int64_t cluster
       }
     }
   }
+  b.payload_pos = payload_begin(*data);
   if (!parse_block(file, payload_begin(*data), payload_size(*data), b)) {
     return;
   }
@@ -961,7 +963,8 @@ std::set<CueKey> cued_blocks(const Node& segment) {
 }
 
 // Appends the frames of `b` to `t`; false once the table is full.
-bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks) {
+bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks,
+                   std::vector<uint64_t>* block_pos) {
   const uint64_t per_frame = b.duration != 0 ? b.duration / b.frames.size() : default_ticks;
   for (size_t i = 0; i < b.frames.size(); ++i) {
     if (t.count >= kMaxSamples) {
@@ -974,6 +977,9 @@ bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t defa
     t.cts_offset.push_back(0);
     t.duration.push_back(static_cast<uint32_t>(std::min<uint64_t>(per_frame, std::numeric_limits<uint32_t>::max())));
     t.offset.push_back(b.frames[i].offset);
+    if (block_pos != nullptr) {
+      block_pos->push_back(b.payload_pos);
+    }
     t.size.push_back(b.frames[i].size);
     t.is_sync.push_back(sync);
     t.sample_description_index.push_back(1);
@@ -1019,7 +1025,11 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
 }
 
 std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file, const WalkResult& walk,
-                                                     uint64_t track_number, const jobs::Cancel& cancel) {
+                                                     uint64_t track_number, const jobs::Cancel& cancel,
+                                                     std::vector<uint64_t>* block_pos) {
+  if (block_pos != nullptr) {
+    block_pos->clear();
+  }
   auto t = std::make_unique<fb::SampleTableT>();
   const Node* segment = first_segment(walk);
   const uint64_t scale = timestamp_scale(segment);
@@ -1043,7 +1053,7 @@ std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile&
         continue;
       }
       const bool sync = b.keyframe || cued.contains({track_number, cb.offset, b.element_offset - cb.payload_start});
-      if (!append_frames(*t, b, sync, default_ticks)) {
+      if (!append_frames(*t, b, sync, default_ticks, block_pos)) {
         return t;
       }
     }
