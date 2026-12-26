@@ -7,6 +7,7 @@
 #ifndef OVT_CONTAINER_CONTAINER_HPP
 #define OVT_CONTAINER_CONTAINER_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -44,6 +45,9 @@ class Reader {
   // A counter expand() bumps whenever it changes the tree, so the handle skips re-serialising the whole tree after a
   // no-op expand (an O(tree) cost per call). nullopt: the reader does not track it and every OVT_OK re-reads tree().
   [[nodiscard]] virtual std::optional<uint64_t> tree_revision() const noexcept { return std::nullopt; }
+  // Runs the format's chapter 08 validation rules at Standard over the tree as it is and adds their findings to it
+  // (ovt_container_validate, WI-1.224g). False when the reader has no rules of its own; true also when none fired.
+  virtual bool run_rules() { return false; }
   // RawVideoFormat FlatBuffer (Y4M and raw readers); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> raw_format() const { return {}; }
   // The track's sample count as the §12.3.7 slice rule reads it (SPEC-ASSUMPTION(#1671)): `first` past it is
@@ -146,6 +150,14 @@ ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::
 // demuxer for the format; the Demuxer's open status otherwise (OVT_E_CORRUPT, OVT_E_IO, OVT_E_NOMEM). May throw
 // (std::bad_alloc).
 ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c);
+// The most findings one returned diagnostics list holds (§8.5, #1485): past it the list keeps kMaxListFindings - 1 and
+// ends with the CNT-0112 marker, which carries the exact counts.
+inline constexpr size_t kMaxListFindings = 10000;
+// Body of ovt_container_validate (WI-1.224g, validate_list.cpp): ISOBMFF expands the whole tree, runs the reader's
+// rules at Standard and lists every finding on it; OBU adds the §8.6.4 walk to the detection's finding; MPEG-TS lists
+// the reader's open-time findings. File order (offset, then code), capped. OVT_E_UNSUPPORTED for any other format.
+// May throw (std::bad_alloc).
+ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c);
 // A DiagnosticList FlatBuffer (ovt_model.fbs; root identifier "OVTD", not size-prefixed) holding `diagnostics`.
 std::vector<uint8_t> pack_diagnostic_list(const std::vector<fb::DiagnosticT>& diagnostics);
 // The root identifier of the DiagnosticList table (chapter 06 §6.1.1).

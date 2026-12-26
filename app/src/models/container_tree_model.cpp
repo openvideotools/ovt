@@ -1176,49 +1176,8 @@ DiagnosticEntry entry_of(const fb::Diagnostic& d, const QString& box_path) {
   return e;
 }
 
-// Every diagnostic on the boxes of `tree`, depth-first, with the box path of §11.3.7 (fourccs, "[k]" for k > 0 among
-// siblings that share the fourcc).
-std::vector<DiagnosticEntry> tree_findings(const fb::ContainerTree& tree) {
-  std::vector<DiagnosticEntry> out;
-  struct Item {
-    const fb::BoxNode* box;
-    QString path;
-  };
-  std::vector<Item> stack;
-  auto push = [&stack](const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes, const QString& parent) {
-    if (boxes == nullptr) {
-      return;
-    }
-    QHash<QString, int> seen;
-    const std::size_t at = stack.size();
-    for (const fb::BoxNode* b : *boxes) {
-      if (b == nullptr) {
-        continue;
-      }
-      const QString name = box_display_name(*b);
-      const int k = seen[name]++;
-      const QString segment = k == 0 ? name : QStringLiteral("%1[%2]").arg(name).arg(k);
-      stack.push_back({b, parent.isEmpty() ? segment : parent + QLatin1Char('/') + segment});
-    }
-    std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
-  };
-  push(tree.root(), QString());
-  while (!stack.empty()) {
-    const Item item = stack.back();
-    stack.pop_back();
-    if (item.box->diagnostics() != nullptr) {
-      for (const fb::Diagnostic* d : *item.box->diagnostics()) {
-        if (d != nullptr && (d->code() == nullptr || d->code()->string_view() != "CNT-0007")) {  // "not expanded"
-          out.push_back(entry_of(*d, item.path));
-        }
-      }
-    }
-    push(item.box->children(), item.path);
-  }
-  return out;
-}
-
-// The entries of an ovt_container_validate DiagnosticList (none when it does not verify).
+// The entries of an ovt_container_validate DiagnosticList (none when it does not verify), each located at its file
+// offset; the message names the box ("… (stco @1234)", WI-1.224g).
 void add_list_findings(const std::vector<std::uint8_t>& list, std::vector<DiagnosticEntry>& out) {
   flatbuffers::Verifier verifier(list.data(), list.size());
   if (list.empty() || !verifier.VerifyBuffer<fb::DiagnosticList>(nullptr)) {
@@ -1229,9 +1188,15 @@ void add_list_findings(const std::vector<std::uint8_t>& list, std::vector<Diagno
     return;
   }
   for (const fb::Diagnostic* d : *l->diagnostics()) {
-    if (d != nullptr) {
-      out.push_back(entry_of(*d, QString()));
+    if (d == nullptr) {
+      continue;
     }
+    DiagnosticEntry e = entry_of(*d, QString());
+    if (d->span() != nullptr) {  // file-relative (byte offset * 8): the box the finding is about, or a byte in it
+      e.location.kind = DiagnosticLocation::Kind::FileOffset;
+      e.location.file_offset = d->span()->bit_offset() / 8U;
+    }
+    out.push_back(std::move(e));
   }
 }
 
@@ -1332,15 +1297,10 @@ bool ContainerTreeModel::validate() {
       tr("Validate container"),
       [source = source_, entries] {
         std::vector<std::uint8_t> list;
+        // WI-1.224g (#1485): ovt_container_validate expands the whole tree, runs the Standard rules
+        // and lists every finding on it, as `ovt probe --validate` reports them; a format without rules lists none.
         if (source->validate(list) == OVT_OK) {
           add_list_findings(list, *entries);
-        }
-        // SPEC-ASSUMPTION(#1433): ovt_container_validate returns OVT_E_UNSUPPORTED until its rules land, so the
-        // findings the decoders put on the fully expanded tree are the checks, as `ovt probe --validate` reports them.
-        static_cast<void>(source->expand_all());
-        if (const auto snapshot = verified_tree(source->tree())) {
-          std::vector<DiagnosticEntry> tree = tree_findings(*snapshot->tree);
-          entries->insert(entries->end(), std::make_move_iterator(tree.begin()), std::make_move_iterator(tree.end()));
         }
       },
       [this, entries] {

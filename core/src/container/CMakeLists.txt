@@ -11,6 +11,7 @@ target_sources(
           byte_service.cpp
           c_api.cpp
           container.cpp
+          validate_list.cpp
           isobmff/box_registry.cpp
           isobmff/box_registry.gen.cpp
           isobmff/box_walk.cpp
