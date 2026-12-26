@@ -1132,8 +1132,10 @@ class MainActivity : AppCompatActivity() {
         exporter.shutdown()
         copyPrompt.cancel()
         recentFiles.removeListener(recentListener)
-        OvtSession.unbind(sessionListener)
-        if (isFinishing) OvtSession.close()
+        // Only the bound Activity's finish closes the file: in a CLEAR_TASK relaunch the old Activity is destroyed after
+        // the new one has bound (and maybe opened its own file), which must stay open (#1677).
+        val wasBound = OvtSession.unbind(sessionListener)
+        if (isFinishing && wasBound) OvtSession.close()
         hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
