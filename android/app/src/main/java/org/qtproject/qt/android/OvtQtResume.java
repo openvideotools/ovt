@@ -3,6 +3,8 @@
 
 package org.qtproject.qt.android;
 
+import androidx.annotation.VisibleForTesting;
+
 /**
  * Tells Qt 6.8 that the hosting Activity is already resumed, for a QtQuickView created after the first onResume.
  *
@@ -127,6 +129,11 @@ public final class OvtQtResume {
         // state change), so at most the last destroyed Activity stays reachable until then.
     }
 
+    /** Whether Qt has started in this process (its main() runs). */
+    public static boolean isQtStarted() {
+        return QtNative.getStateDetails().isStarted;
+    }
+
     /**
      * Called by OvtApplication when Qt has just constructed a QtEmbeddedDelegate (its constructor registers the
      * lifecycle callback, after QtNative.setActivity). Qt 6.8.3 never calls QtNative.updateNativeActivity(), so its
@@ -142,6 +149,7 @@ public final class OvtQtResume {
     /** The releases of #1646, one bit each (see {@link #releaseSteps}). */
     public static final int RELEASE_FACTORY_ENTRY = 1;
     public static final int RELEASE_DISPLAY_LISTENER = 2;
+    /** The delegate's app-state listener, and the view's entry in the delegate ({@code removeView}). */
     public static final int RELEASE_APP_STATE_LISTENER = 4;
     /** OvtApplication's drop of the delegate's Application lifecycle callback. */
     public static final int RELEASE_LIFECYCLE_CALLBACK = 8;
@@ -151,8 +159,10 @@ public final class OvtQtResume {
 
     /**
      * The releases that run (#1646), all by default. Tests set it before the first MainActivity starts, to find out
-     * which release a misbehaviour comes from (ActivityReleaseTest's {@code ovt.release_steps} argument).
+     * which release a misbehaviour comes from (ActivityReleaseTest's {@code ovt.release_steps} argument). A diagnostic
+     * only: acceptance evidence must use {@link #RELEASE_ALL}, and a smaller mask makes the leak check fail, not pass.
      */
+    @VisibleForTesting
     public static volatile int releaseSteps = RELEASE_ALL;
 
     /**

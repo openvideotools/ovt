@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import org.qtproject.qt.android.OvtQtResume
 
 /**
  * The one MainActivity a leak check must leave out (#1646, #1622): the Activity Qt started with. Qt 6.8.3 builds
@@ -38,6 +39,8 @@ internal object FirstQtActivity {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val opensIt = OvtApplication.qtStartActivity == null
         if (opensIt) {
+            // C's condition 1: the warm-up really opens the process's first MainActivity, the one Qt starts with.
+            check(!OvtQtResume.isQtStarted()) { "Qt started in this process before any Qt lifecycle callback" }
             val context = instrumentation.targetContext
             context.startActivity(
                 Intent(context, MainActivity::class.java)
@@ -46,7 +49,13 @@ internal object FirstQtActivity {
             waitUntil("the first MainActivity has a ready QML root") {
                 onMain(instrumentation) { resumed()?.let { it.isShellReady && it.qtStarted } ?: false }
             }
-            onMain(instrumentation) { resumed()?.finish() }
+            onMain(instrumentation) {
+                val opened = resumed()
+                check(opened != null && OvtApplication.qtStartActivity?.get() === opened) {
+                    "the warm-up's MainActivity is not the Activity Qt started with"
+                }
+                opened.finish()
+            }
         }
         // An earlier test may have left it open.
         onMain(instrumentation) { activity?.takeUnless { it.isFinishing }?.finish() }
