@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "container/container.hpp"
 #include "container/ebml/matroska_reader.hpp"
 #include "demux/demuxer.h"
 #include "demux/mkv_fixture.h"
@@ -174,11 +175,25 @@ TEST_CASE("demux_check: an MP4 whose track matches its stream returns an empty D
   CHECK(again.second == list);  // deterministic (§0.7.5)
 }
 
-TEST_CASE("demux_check: a stream without a Role A track is CNT-0903", "[container][demux_check][fast]") {
-  // The IVF reader builds no TrackInfo yet, so libavformat's one stream has no track to match (§8.1.4 step 5).
+TEST_CASE("demux_check: an IVF stream matches the reader's track (#1554)", "[container][demux_check][fast]") {
+  // Before WI-1.240c the IVF reader built no TrackInfo, so libavformat's one stream had no track to match and this
+  // file gave CNT-0903 (§8.1.4 step 5; the unmatched-stream rule itself is covered by match_tracks_test.cpp).
   const auto path = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/fuzz/corpus/ivf/seed_0_av1_gop.ivf";
   Opened o(ovt::io::RandomAccessFile::open(path.string()));
   REQUIRE(std::string(ovt_container_format(o.c)) == "ivf");
+  REQUIRE(ovt_container_track_count(o.c) == 1);
+  const auto [st, list] = demux_check(o.c);
+  REQUIRE(st == OVT_OK);
+  CHECK(rows(list).empty());
+}
+
+TEST_CASE("demux_check: a stream without a Role A track is CNT-0903", "[container][demux_check][fast]") {
+  // Every reader lists its tracks since WI-1.240c (#1554), so the same IVF file opens under a stub reader with none:
+  // libavformat's one stream then has no track to match (§8.1.4 step 5).
+  const auto path = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/fuzz/corpus/ivf/seed_0_av1_gop.ivf";
+  Opened o(ovt::io::RandomAccessFile::open(path.string()));
+  o.c->reader = std::make_unique<ovt::container::Reader>();
+  REQUIRE(ovt_container_track_count(o.c) == 0);
   const auto [st, list] = demux_check(o.c);
   REQUIRE(st == OVT_OK);
   const Rows got = rows(list);

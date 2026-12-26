@@ -44,6 +44,18 @@ done
 [ -n "$out" ] || { echo "usage: relaunch_race.sh --out <dir> [--delays \"ms ms ...\"]" >&2; exit 2; }
 mkdir -p "$out"
 
+# The emulator's adb transport can drop out for a moment ("adb: device offline"; seen once on main, which `set -e`
+# turned into a silent exit 1). Waits up to 60 s for the device to answer before a run starts; the checks are unchanged
+# and a device that stays offline fails with its own message.
+adb_ready() {
+  for _ in $(seq 1 30); do
+    if adb shell true > /dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  adb devices || true
+  return 1
+}
+
 failures=0
 n=0
 fix_runs=0
@@ -60,6 +72,7 @@ run_race() {
   local tag="$n-$label-$d"
   local log="$out/race-$tag.logcat.txt"
   echo "== relaunch race ($label), second start after $d ms"
+  adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a race result)" >&2; exit 1; }
   adb shell am force-stop "$PKG"
   adb logcat -c
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null

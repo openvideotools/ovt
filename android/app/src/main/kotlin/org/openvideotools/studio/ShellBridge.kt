@@ -68,4 +68,11 @@ object ShellBridgeNative {
         name: String,
         reader: ShellValueReader,
     )
+
+    /**
+     * Posts a hide of the Qt window [windowRef] (a QWindow pointer, OvtQtResume.windowReferenceOf) to the Qt thread,
+     * without waiting for it (issue #1650).
+     */
+    @JvmStatic
+    external fun hideWindow(windowRef: Long)
 }
