@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// WI-A.401b (SPEC-ASSUMPTION(#1630)): the VideoSurface NATIVE GL path of Kind::AndroidWindow targets on Mesa's GLES
+// WI-A.401b (§10.4.3, #1630): the VideoSurface NATIVE GL path of Kind::AndroidWindow targets on Mesa's GLES
 // 3.0 (ovt_tests_render_gles). A pbuffer EglBackend stands in for the window, so libplacebo's OpenGL swapchain
 // presents for real and the test reads the pixels back before each swap; the rules of android_egl_rules.cpp run
 // unchanged on top of it. The EMBEDDED side is the test's surfaceless context (gles_context.h), as Qt's is on Android.

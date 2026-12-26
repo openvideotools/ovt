@@ -6,7 +6,7 @@
 // metadata. The decisions live here, portable, so the host tests run them against a fake EGL; android_egl.cpp is the
 // real EGL + ANativeWindow backend and is compiled for Android only. Internal to libovt-render.
 //
-// SPEC-ASSUMPTION(#1630): GL targets get their own seam, GlNativeOutput, next to the Vulkan-only NativeOutput of
+// §10.4.3, #1630: GL targets get their own seam, GlNativeOutput, next to the Vulkan-only NativeOutput of
 // native_target.h; the VideoSurface swapchain on top of it is libplacebo's OpenGL one (video_surface_impl.cpp).
 
 #ifndef OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
@@ -158,7 +158,7 @@ void disable_hdr(const char* reason);
 // carry the disable reason, so the host asks for EMBEDDED Srgb8 next time. Caps are unchanged while HDR is available.
 OVT_RENDER_API void apply_android_hdr_disabled(DisplayCaps& caps);
 
-// One Android NATIVE window (SPEC-ASSUMPTION(#1630)): owns its EGL objects through the backend and mirrors
+// One Android NATIVE window (§10.4.3, #1630): owns its EGL objects through the backend and mirrors
 // NativeOutput's configure() / set_content_metadata(); libplacebo's OpenGL backend uses make_current(),
 // release_current() and swap_buffers(). Exported for the render tests.
 class OVT_RENDER_API GlNativeOutput {
@@ -220,7 +220,7 @@ class OVT_RENDER_API GlNativeOutput {
   std::vector<std::int32_t> sent_;  // the metadata attributes set on the current surface
 };
 
-// The GlNativeOutput of a Kind::AndroidWindow target (SPEC-ASSUMPTION(#1630)): create_android_gl_output() on its
+// The GlNativeOutput of a Kind::AndroidWindow target (§10.4.3, #1630): create_android_gl_output() on its
 // ANativeWindow on Android; elsewhere the factory a GLES render test installed, else nullptr with `why`.
 std::unique_ptr<GlNativeOutput> make_gl_native_output(const DisplayTarget& target, std::string& why);
 // Whether make_gl_native_output() can make one (Android, or a test factory is installed).

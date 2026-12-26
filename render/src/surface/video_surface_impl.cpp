@@ -53,7 +53,7 @@
 #include "platform/offscreen.h"
 #include "vk_no_timestamps.h"
 
-// SPEC-ASSUMPTION(#1630): the Android NATIVE target presents through libplacebo's OpenGL swapchain on the EGL window
+// §10.4.3, #1630: the Android NATIVE target presents through libplacebo's OpenGL swapchain on the EGL window
 // surface of a GlNativeOutput (§10.4.3), where libplacebo has its OpenGL backend (Android, the GLES test library).
 #if defined(OVT_RENDER_HAVE_GLES) && defined(PL_HAVE_OPENGL) && PL_HAVE_OPENGL
 #define OVT_RENDER_GL_NATIVE 1
@@ -129,7 +129,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     error_.clear();
     const bool native = target.kind != DisplayTarget::Kind::OffscreenTexture;
     if (native && gl_native_kind(target)) {
-      // The Android PictureHost starts EMBEDDED and switches with retarget() (§10.4.3, SPEC-ASSUMPTION(#1630)).
+      // The Android PictureHost starts EMBEDDED and switches with retarget() (§10.4.3, #1630).
       return fail("target",
                   "a Kind::AndroidWindow surface starts on an Interop::GlTexture OffscreenTexture target and "
                   "reaches the window through retarget()");
@@ -266,8 +266,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     target_.height = height;
 #if OVT_RENDER_GL_NATIVE
     if (gl_out_ != nullptr) {
-      resize_gl();
-      return error_.empty();
+      return resize_gl();
     }
 #endif
     if (sw_ != nullptr) {
@@ -1402,7 +1401,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     native_.reset();
   }
 
-  // SPEC-ASSUMPTION(#1630): a Kind::AndroidWindow target goes to the GL NATIVE path where it exists.
+  // §10.4.3, #1630: a Kind::AndroidWindow target goes to the GL NATIVE path where it exists.
   static bool gl_native_kind(const DisplayTarget& target) {
 #if OVT_RENDER_GL_NATIVE
     return target.kind == DisplayTarget::Kind::AndroidWindow && detail::gl_native_available();
@@ -1417,7 +1416,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   [[nodiscard]] bool is_native() const { return native_ != nullptr || gl_native(); }
 
   // retarget() to a Kind::AndroidWindow target (§10.4.3). The window's own EGL context is another pl_gpu than the
-  // EMBEDDED one on Qt's share group, so a switch rebuilds the GPU state (SPEC-ASSUMPTION(#1630)); on the same
+  // EMBEDDED one on Qt's share group, so a switch rebuilds the GPU state (§10.4.3, #1630); on the same
   // window a size change only resizes, a headroom change only changes the next render's target peak.
   void retarget_gl(const DisplayTarget& target) {
 #if OVT_RENDER_GL_NATIVE
@@ -1425,6 +1424,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       fail("retarget", "a Kind::AndroidWindow target needs an Interop::GlTexture surface (§10.2.2 Android row)");
       return;
     }
+    // native2 is unused on Android, so a change of it alone keeps the window.
     if (gl_out_ != nullptr && target.native == target_.native && target.encoding == target_.encoding &&
         target.hdr_capable == target_.hdr_capable) {
       const bool size_changed = target.width != target_.width || target.height != target_.height;
@@ -1456,7 +1456,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (!target.hdr_capable) {
       wanted = DisplayTarget::OutputEncoding::Srgb8;
     }
-    // The old EGL surface goes first: a window takes one at a time (eglCreateWindowSurface: EGL_BAD_ALLOC).
+    // The old EGL surface goes first: a window takes one at a time (eglCreateWindowSurface: EGL_BAD_ALLOC). After a
+    // failure below, target_ still names the window while the surface renders EMBEDDED; the host goes back to an
+    // OffscreenTexture target on RND-0002 (§10.4.3).
     release_gpu_state();
     close_gl_objects();
     if (!out->configure(wanted, target.width, target.height, why)) {
@@ -1495,6 +1497,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     gl_metadata_ = pl_hdr_metadata{};
     check_hint_ = false;
     if (!create_gpu_state(nullptr)) {
+      // As on the other failures: the host finds a working EMBEDDED surface and RND-0002 (create_gpu_state's).
+      const std::string error = error_;
+      release_gpu_state();
+      close_gl_objects();
+      back_to_embedded_gpu();
+      error_ = error;
       return false;
     }
     send_gl_metadata(true);
@@ -1530,15 +1538,15 @@ class VideoSurfaceImpl final : public VideoSurface {
     presented_ = false;
   }
 
-  void resize_gl() {
+  bool resize_gl() {
     std::string why;
     if (!gl_out_->configure(gl_out_->active_encoding(), target_.width, target_.height, why)) {
-      fail("native target", why);
-      return;
+      return fail("native target", why);
     }
     int w = target_.width;
     int h = target_.height;
     static_cast<void>(pl_swapchain_resize(sw_, &w, &h));
+    return true;
   }
 
   // FR-HDR-011: the static metadata of the picture in slot A goes to the EGL surface whenever it changes.
@@ -1719,7 +1727,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
   // Frees every object create_gpu_state(), set_frame() and set_compare() made on gpu_; the CPU side (overlays_, the
-  // overlay cache, the compare mode) stays. SPEC-ASSUMPTION(#1630): after a pl_gpu change the slots are empty until
+  // overlay cache, the compare mode) stays. #1630: after a pl_gpu change the slots are empty until
   // the host sends its pictures again.
   void release_gpu_state() {
     if (overlay_gpu_ != nullptr) {
@@ -1820,7 +1828,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   uint32_t unavailable_passes_ = 0;
   std::array<std::string, kOverlayPassCount> pass_reasons_{};
   bool measure_unavailable_logged_ = false;
-  // SPEC-ASSUMPTION(#1630): a Kind::AndroidWindow target's EGL window surface (null elsewhere); with it, sw_ is
+  // §10.4.3, #1630: a Kind::AndroidWindow target's EGL window surface (null elsewhere); with it, sw_ is
   // libplacebo's OpenGL swapchain on the surface and gpu_ is gl_'s.
   std::unique_ptr<detail::GlNativeOutput> gl_out_;
 #if OVT_RENDER_GL_NATIVE

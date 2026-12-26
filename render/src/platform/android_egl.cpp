@@ -5,7 +5,7 @@
 // EglBackend seam of android_egl_rules.h, which holds every decision. One window, its own EGLContext (not shared with
 // Qt's: the EMBEDDED path's context belongs to WI-A.403), on the process's default EGLDisplay. Android only.
 //
-// SPEC-ASSUMPTION(#1630): libplacebo's OpenGL swapchain runs on top of this output (video_surface_impl.cpp, the
+// §10.4.3, #1630: libplacebo's OpenGL swapchain runs on top of this output (video_surface_impl.cpp, the
 // VideoSurface NATIVE path for DisplayTarget::Kind::AndroidWindow).
 
 // Built into Android builds only (render/CMakeLists.txt); the guard keeps the host-side clang-tidy job from parsing it.
@@ -157,6 +157,7 @@ class AndroidEglBackend final : public EglBackend {
 
   // libplacebo calls these around its outermost GL work; the context current before (Qt's, on the render thread)
   // is current again afterwards.
+  // Not reentrant: libplacebo never calls make_current() twice before release_current().
   bool make_current() override {
     prev_display_ = eglGetCurrentDisplay();
     prev_draw_ = eglGetCurrentSurface(EGL_DRAW);
