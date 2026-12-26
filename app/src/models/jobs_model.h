@@ -106,6 +106,9 @@ class JobsModel : public QAbstractListModel {
   // Returns true when every job of the owner has finished; false when some were detached (WI-2.490: the owner then
   // keeps what those jobs use alive until ownerIdle()).
   bool cancelOwner(const QString& owner, std::chrono::milliseconds wait = kCancelWait);
+  // Asks every job of `owner` to stop and returns at once (WI-1.454e): Close All Files signals the jobs of every
+  // file first, so that the cancelOwner() waits that follow run side by side instead of one file after the other.
+  void requestCancelOwner(const QString& owner);
   // True while a job of `owner` has not finished, listed or detached.
   [[nodiscard]] bool ownerBusy(const QString& owner) const;
   Q_INVOKABLE void clearFinished();

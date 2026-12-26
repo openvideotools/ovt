@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QtGlobal>
 
@@ -366,6 +367,7 @@ class StreamSessions : public QObject {
  private:
   void on_file_opened(const QString& id);
   void on_file_closing(const QString& id);
+  void on_files_closing(const QStringList& ids);
   void on_index_ready(const QString& id);
   void on_failed(const QString& id, int code);
   void update_active();

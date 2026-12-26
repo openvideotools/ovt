@@ -64,7 +64,7 @@ ApplicationWindow {
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)
-        shell.offerRecovery()  // an autosave of the project just loaded, or of the untitled one (WI-1.454d)
+        shell.offerRecovery(initialFile)  // an autosave of the project just loaded, or of the untitled one (WI-1.454d)
     }
 
     menuBar: OvtMenuBar {
