@@ -59,10 +59,7 @@ FocusScope {
             panel.pendingRow = -1
             table.contentY = 0
         }
-        onModelReset: {
-            panel.resetting = false
-            panel.layoutStale = true
-        }
+        onModelReset: panel.resetting = false
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
@@ -80,18 +77,21 @@ FocusScope {
     readonly property real visibleRows: Math.max(1, table.height / rowHeight)
 
     // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
-    // position set meanwhile (WI-1.576), so the position is applied again at each layout until the row is there.
+    // position set meanwhile and reporting its old topRow / bottomRow until it has rebuilt (WI-1.576). So the position is
+    // set at once, and then checked on a timer: a tick is long after the rebuild, applies it again when the row is not
+    // there yet, and gives up after a few tries. Nothing here is driven by the table's own layout signals, so it cannot
+    // feed back into itself.
     property int pendingRow: -1
-    property bool resetting: false
-    // After a reset the table still reports the rows it laid out before it (topRow, bottomRow) until it has rebuilt:
-    // the position is applied, but only a layout after the rebuild decides that it is done.
-    property bool layoutStale: false
     property bool pendingExact: false
+    property int pendingTries: 0
+    property bool resetting: false
 
     function positionAt(row, exact) {
         pendingRow = row
         pendingExact = exact
-        applyPending()
+        pendingTries = 0
+        if (!resetting && table.rows > 0)
+            table.positionViewAtRow(row, Qt.AlignTop)
     }
 
     function applyPending() {
@@ -100,11 +100,17 @@ FocusScope {
         const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
         const there = pendingExact ? (table.topRow === pendingRow || atEnd)
                                    : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
-        const done = !layoutStale && there
-        if (done)
+        if (there || ++pendingTries > 10)
             pendingRow = -1
         else
             table.positionViewAtRow(pendingRow, Qt.AlignTop)
+    }
+
+    Timer {
+        interval: 50
+        repeat: true
+        running: panel.pendingRow >= 0
+        onTriggered: panel.applyPending()
     }
 
     // Scrolls so that this view row is at the top; moves the table's window when it is not in it.
@@ -264,10 +270,6 @@ FocusScope {
                 model: hex
                 columnWidthProvider: column => panel.columnWidths[column]
                 rowHeightProvider: () => panel.rowHeight
-                onLayoutChanged: {
-                    panel.layoutStale = false
-                    panel.applyPending()
-                }
                 // The user takes the view over (wheel, drag, flick): a position the panel was still applying is dropped.
                 onMovementStarted: panel.pendingRow = -1
                 onContentYChanged: panel.followWindow()
