@@ -31,6 +31,7 @@
 #include <span>
 #include <string_view>
 
+#include "about_info.h"
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
@@ -78,8 +79,9 @@ bool wants_version(std::span<char*> args) {
 }
 
 int print_version() {
-  static_cast<void>(std::printf(OVT_PRODUCT_NAME_VALUE " %s\ncore %s\nQt %s (built with " QT_VERSION_STR ")\n",
-                                OVT_VERSION_FULL, ovt_version_string(), qVersion()));
+  // The OVT, core, third-party (Qt last) and plugin lists, the same data as Help ▸ About (FR-GEN-010).
+  const QByteArray text = ovt::app::AboutInfo::versionText().toUtf8();
+  static_cast<void>(std::fwrite(text.constData(), 1, static_cast<std::size_t>(text.size()), stdout));
   return kExitOk;
 }
 

@@ -39,6 +39,7 @@
 #include "models/selection_model.h"
 #include "models/stream_index_adapter.h"
 #include "models/stream_index_model.h"
+#include "models/stream_summary.h"
 #include "ovt/analysis.h"
 #include "ovt/color.h"
 #include "ovt/container.h"
@@ -97,6 +98,8 @@ class StreamCoreApi {
                              std::vector<std::uint8_t>& out);
   // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
   virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
+  // The Stream Info panel's container facts (WI-1.461): format name, ftyp brands, track count. The default has none.
+  virtual ovt_status container_brief(ovt_Container* container, ContainerBrief& out);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -110,7 +113,7 @@ class StreamCoreApi {
 struct TrackEntry {
   int index = 0;
   bool video = false;
-  bool elementary = false;  // an elementary stream (Annex B, OBU, IVF): one track, no TrackInfo
+  bool elementary = false;  // an elementary stream (Annex B, OBU): one track, no container clock
   std::uint8_t codec = 0;   // ovt.fb.Codec
   QString fourcc;           // sample entry ("avc1", "hvc1", "av01", "mp4a"); empty for an elementary stream
   int width = 0;
@@ -230,6 +233,10 @@ class StreamSession : public QObject {
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
   [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
   [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // The chosen track's TrackInfo FlatBuffer (empty for an elementary stream) and the container facts, for the Stream
+  // Info panel (WI-1.461); valid while Ready.
+  [[nodiscard]] const QByteArray& trackInfo() const { return track_info_; }
+  [[nodiscard]] const ContainerBrief& containerBrief() const { return brief_; }
   // The bitstream's colour description where the file has no HdrMetadata table but ovt_stream_color answered
   // (elementary streams, MPEG-TS; WI-1.240b); empty otherwise.
   [[nodiscard]] const std::optional<ovt_ColorDescription>& streamColor() const { return stream_color_; }
@@ -279,6 +286,8 @@ class StreamSession : public QObject {
   QByteArray hdr_metadata_;
   std::optional<ovt_ColorDescription> stream_color_;
   QString hdr_unavailable_;
+  QByteArray track_info_;
+  ContainerBrief brief_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;

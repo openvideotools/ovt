@@ -1057,6 +1057,7 @@ jobs:
           script: |
             tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
             tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/screen_off_launch.sh --out build/smoke-out
             tools/android/relaunch_race.sh --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
@@ -1079,4 +1080,6 @@ jobs:
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt
             build/smoke-out/race-*.png
+            build/smoke-out/screenoff-*.logcat.txt
+            build/smoke-out/screenoff-*.png
           if-no-files-found: warn

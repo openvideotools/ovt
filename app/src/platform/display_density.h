@@ -45,6 +45,21 @@ bool takeKeyFocus(QWindow* window);
 // the Qt thread in SafFlowsTest (#1366).
 bool releaseKeyFocus(QWindow* window);
 
+// Hides and shows a child window once, when it is visible but Qt has never exposed it and the application is Active;
+// true if it did. Qt 6.8.3's Android plugin exposes a window when it is shown only while the application is above
+// Hidden (QAndroidPlatformWindow::isExposed), and re-exposes it when the application becomes Active again only for
+// the windows in its screen's stack (QAndroidPlatformScreen::applicationStateChanged), which holds the top-level
+// windows. QtQuickView's window is a child of the Android view's foreign window. When the screen goes off in the first
+// moments after a cold start, that child is shown while the application is Suspended, stays unexposed for good, never
+// renders, and so never asks for its surface (QAndroidPlatformOpenGLWindow::eglSurface calls createSurface from the
+// first render): the HDR test pattern and the native buttons, no Qt UI, on a Pixel Fold (#1583). Hiding and showing
+// the window once exposes it. The watcher calls this when the application becomes Active; once per window.
+bool reexposeChildWindow(QWindow* window);
+
+// The decision of reexposeChildWindow, from the window's facts (a test cannot make the offscreen platform leave a
+// visible window unexposed, as Android's plugin does).
+bool childNeedsReexposure(bool is_child, bool visible, bool exposed, int app_state, bool already_done);
+
 // Whether the debug key log (ovt.keys) may name a key's code: a key that types nothing, that is a code from
 // Qt::Key_Escape up (Escape, arrows, F-keys, modifiers; not the dead keys, which type an accent) or an event whose text
 // is empty or not printable (Ctrl+O's is U+000F). A key that types a character is logged as "printable key" so that the

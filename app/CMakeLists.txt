@@ -110,6 +110,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
+      "${app_dir}/qml/dialogs/AboutDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
       "${app_dir}/qml/dialogs/FileChooser.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
@@ -125,6 +126,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/BookmarksPanel.qml"
       "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/SelectionInfoPanel.qml"
+      "${app_dir}/qml/panels/StreamInfoPanel.qml"
       "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/BufferPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
@@ -243,6 +245,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/about_info.h"
+    "${app_dir}/src/about_info.cpp"
     "${app_dir}/src/spec_ref.h"
     "${app_dir}/src/spec_ref.cpp"
     "${app_dir}/src/models/sample_streams.h"
@@ -285,6 +289,10 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/models/selection_info_model.h"
     "${app_dir}/src/models/selection_info_model.cpp"
+    "${app_dir}/src/models/stream_summary.h"
+    "${app_dir}/src/models/stream_summary.cpp"
+    "${app_dir}/src/models/stream_summary_model.h"
+    "${app_dir}/src/models/stream_summary_model.cpp"
     "${app_dir}/src/models/block_grid_model.h"
     "${app_dir}/src/models/block_grid_model.cpp"
     "${app_dir}/src/models/hrd_model.h"
@@ -378,6 +386,11 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
+  # about_info.cpp (Help ▸ About and --version) prints the product name and OVT_VERSION_FULL; the test executables that
+  # include the module compile it too.
+  target_compile_definitions(${target} PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
+  target_include_directories(${target} PRIVATE "${OVT_GENERATED_DIR}")
+  add_dependencies(${target} ovt_version_header)
   if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
     ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()

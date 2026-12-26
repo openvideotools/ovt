@@ -136,6 +136,43 @@ class CoreApi final : public StreamCoreApi {
     out.assign(view.begin(), view.end());
     return OVT_OK;
   }
+  ovt_status container_brief(ovt_Container* container, ContainerBrief& out) override {
+    out = ContainerBrief{};
+    const char* format = ovt_container_format(container);
+    out.format = format != nullptr ? QString::fromUtf8(format) : QString();
+    out.track_count = ovt_container_track_count(container);
+    const ovt_Buffer tree_buf = ovt_container_tree(container);
+    if (tree_buf.data == nullptr || tree_buf.size == 0) {
+      out.valid = true;
+      return OVT_OK;
+    }
+    const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(tree_buf.data);
+    if (tree->root() != nullptr) {
+      for (const fb::BoxNode* box : *tree->root()) {
+        if (box->fourcc() == nullptr || box->fourcc()->string_view() != "ftyp" || box->file_span() == nullptr) {
+          continue;
+        }
+        constexpr std::uint64_t kMaxFtypBytes = 4096;
+        const auto len = static_cast<std::uint32_t>(std::min<std::uint64_t>(box->file_span()->length(), kMaxFtypBytes));
+        ovt_Buffer b{nullptr, 0};
+        if (ovt_container_bytes(container, box->file_span()->offset(), len, &b) == OVT_OK) {
+          const std::vector<std::uint8_t> bytes = take(b);
+          // size(4) type(4) major(4) minor(4) compatible(4 each)
+          const QByteArray raw(reinterpret_cast<const char*>(bytes.data()),  // NOLINT(*-reinterpret-cast)
+                               static_cast<qsizetype>(bytes.size()));
+          if (raw.size() >= 16) {
+            out.brands << QString::fromLatin1(raw.mid(8, 4));
+            for (qsizetype at = 16; at + 4 <= raw.size(); at += 4) {
+              out.brands << QString::fromLatin1(raw.mid(at, 4));
+            }
+          }
+        }
+        break;
+      }
+    }
+    out.valid = true;
+    return OVT_OK;
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -170,6 +207,7 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
       info->sample_entry_fourcc() != nullptr ? QString::fromStdString(info->sample_entry_fourcc()->str()) : QString();
   entry.width = static_cast<int>(info->coded_width());
   entry.height = static_cast<int>(info->coded_height());
+  entry.elementary = info->timescale() == 0;  // the single record of an Annex B or OBU stream (#1554)
   return true;
 }
 
@@ -209,6 +247,10 @@ ovt_status StreamCoreApi::extract(ovt_Stream* /*stream*/, const std::vector<std:
 }
 
 ovt_status StreamCoreApi::container_tree(ovt_Container* /*container*/, std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::container_brief(ovt_Container* /*container*/, ContainerBrief& /*out*/) {
   return OVT_E_UNSUPPORTED;
 }
 
@@ -333,6 +375,8 @@ struct StreamSession::Result {
   std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
   std::optional<ovt_ColorDescription> stream_color;  // ovt_stream_color where there is no HdrMetadata (WI-1.240b)
   QString hdr_unavailable;
+  std::vector<std::uint8_t> track_info;  // TrackInfo of the chosen track; empty for an elementary stream
+  ContainerBrief brief;
   QString error;
 };
 
@@ -388,21 +432,29 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     return fail(status);
   }
   result.container_diagnostics = api.container_diagnostics(handles.container);
+  (void)api.container_brief(handles.container, result.brief);
   const int count = api.track_count(handles.container);
+  std::vector<std::vector<std::uint8_t>> infos;  // TrackInfo bytes, parallel to result.tracks
   for (int i = 0; i < count; ++i) {
     std::vector<std::uint8_t> bytes;
     TrackEntry entry;
     if (api.track_info(handles.container, i, bytes) == OVT_OK && parse_track(bytes, i, entry)) {
       result.tracks.push_back(std::move(entry));
+      infos.push_back(std::move(bytes));
     }
   }
-  if (result.tracks.empty()) {  // an elementary stream: its single track 0 (no TrackInfo)
+  if (result.tracks.empty()) {  // a reader without track records: track 0
     TrackEntry entry;
     entry.video = true;
     entry.elementary = true;
     result.tracks.push_back(entry);
   }
   result.track = chooseTrack(result.tracks, stored);
+  for (std::size_t k = 0; k < infos.size() && k < result.tracks.size(); ++k) {
+    if (result.tracks[k].index == result.track) {
+      result.track_info = std::move(infos[k]);
+    }
+  }
   if (result.track < 0) {
     result.error = QStringLiteral("no H.264, H.265 or AV1 video track (FR-GEN-005)");
     return OVT_E_UNSUPPORTED;
@@ -580,6 +632,9 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
+  track_info_ = QByteArray(reinterpret_cast<const char*>(result_->track_info.data()),  // NOLINT(*-reinterpret-cast)
+                           static_cast<qsizetype>(result_->track_info.size()));
+  brief_ = result_->brief;
   stream_color_ = result_->stream_color;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
