@@ -12,7 +12,6 @@
 #include "platform/android_egl_rules.h"
 
 struct ANativeWindow;
-struct pl_hdr_metadata;
 
 namespace ovt::render::detail {
 
@@ -20,9 +19,6 @@ namespace ovt::render::detail {
 // takes its own reference to the window (ANativeWindow_acquire) and releases it when destroyed, so the caller keeps
 // and releases its own. nullptr for a null window. No EGL call is made before configure().
 std::unique_ptr<GlNativeOutput> create_android_gl_output(ANativeWindow* window);
-
-// libplacebo's static HDR metadata in the rules' units.
-HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr);
 
 }  // namespace ovt::render::detail
 

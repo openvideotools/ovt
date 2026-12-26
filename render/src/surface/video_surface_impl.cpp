@@ -48,9 +48,21 @@
 #include "pipeline/render_params.h"
 #include "pipeline/sample_grid.h"
 #include "pipeline/view_transform.h"
+#include "platform/android_egl_rules.h"
 #include "platform/native_target.h"
 #include "platform/offscreen.h"
 #include "vk_no_timestamps.h"
+
+// SPEC-ASSUMPTION(#1630): the Android NATIVE target presents through libplacebo's OpenGL swapchain on the EGL window
+// surface of a GlNativeOutput (§10.4.3), where libplacebo has its OpenGL backend (Android, the GLES test library).
+#if defined(OVT_RENDER_HAVE_GLES) && defined(PL_HAVE_OPENGL) && PL_HAVE_OPENGL
+#define OVT_RENDER_GL_NATIVE 1
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <libplacebo/opengl.h>
+#else
+#define OVT_RENDER_GL_NATIVE 0
+#endif
 
 namespace ovt::render {
 namespace {
@@ -90,6 +102,19 @@ const char* overlay_pass_name(OverlayPass pass) {
   return "?";
 }
 
+#if OVT_RENDER_GL_NATIVE
+// libplacebo's OpenGL callbacks on a GlNativeOutput (priv).
+bool gl_native_make_current(void* priv) {
+  return static_cast<detail::GlNativeOutput*>(priv)->make_current();
+}
+void gl_native_release_current(void* priv) {
+  static_cast<detail::GlNativeOutput*>(priv)->release_current();
+}
+void gl_native_swap_buffers(void* priv) {
+  static_cast<void>(static_cast<detail::GlNativeOutput*>(priv)->swap_buffers());
+}
+#endif
+
 class VideoSurfaceImpl final : public VideoSurface {
  public:
   explicit VideoSurfaceImpl(const char* log_prefix) : prefix_(log_prefix != nullptr ? log_prefix : "render") {}
@@ -103,6 +128,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     destroy();
     error_.clear();
     const bool native = target.kind != DisplayTarget::Kind::OffscreenTexture;
+    if (native && gl_native_kind(target)) {
+      // The Android PictureHost starts EMBEDDED and switches with retarget() (§10.4.3, SPEC-ASSUMPTION(#1630)).
+      return fail("target",
+                  "a Kind::AndroidWindow surface starts on an Interop::GlTexture OffscreenTexture target and "
+                  "reaches the window through retarget()");
+    }
     if (native && !native_kind_available(target)) {
       return fail("target", "no NATIVE target of this kind on this platform");
     }
@@ -152,16 +183,8 @@ class VideoSurfaceImpl final : public VideoSurface {
       return fail(stage, reason);
     }
     gpu_ = offscreen_.gpu();
-    renderer_ = pl_renderer_create(log_, gpu_);
-    if (renderer_ == nullptr) {
-      return fail("pl_renderer", "pl_renderer_create failed");
-    }
-    overlay_gpu_ = std::make_unique<detail::OverlayLayerGpu>(gpu_);  // WI-2.431
-    compare_.init(log_, gpu_);                                       // WI-1.410
-
-    // §10.7: measurement passes. A GPU without what they need still renders; measure() then never becomes valid.
-    if (!measurer_.init(log_, gpu_, &offscreen_)) {
-      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // SPEC-ASSUMPTION(#1530)
+    if (!create_gpu_state(&offscreen_)) {
+      return false;
     }
 
     target_ = target;
@@ -241,6 +264,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     target_.width = width;
     target_.height = height;
+#if OVT_RENDER_GL_NATIVE
+    if (gl_out_ != nullptr) {
+      resize_gl();
+      return error_.empty();
+    }
+#endif
     if (sw_ != nullptr) {
       return resize_swapchain();
     }
@@ -249,7 +278,9 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   // Switches between EMBEDDED (OffscreenTexture) and NATIVE targets, or updates the current one (size, format,
   // encoding, headroom), on the same pl_gpu: uploaded pictures and overlays are kept (§10.2.7). An OffscreenTexture
-  // target keeps the interop of init(); a NATIVE target needs the surface's own Vulkan device. A switch of target or
+  // target keeps the interop of init(); a NATIVE target needs the surface's own Vulkan device, except a
+  // Kind::AndroidWindow one, which has its own EGL context and so another pl_gpu: the GPU state is rebuilt there and
+  // the slots stay empty until the host sends its pictures again (retarget_gl(), #1630). A switch of target or
   // encoding starts with no error, so that last_error() afterwards tells whether it worked (the PictureHost of
   // WI-1.463 goes back to EMBEDDED on RND-0002); a headroom or size update keeps RND-0040.
   void retarget(const DisplayTarget& target) override {
@@ -267,10 +298,17 @@ class VideoSurfaceImpl final : public VideoSurface {
         return;
       }
       error_.clear();
+#if OVT_RENDER_GL_NATIVE
+      leave_gl_native();
+#endif
       close_native();
       target_ = target;
       active_ = detail::target_encoding(target_);
       create_texture(target.width, target.height);
+      return;
+    }
+    if (gl_native_kind(target)) {
+      retarget_gl(target);
       return;
     }
     if (sw_ != nullptr && target.kind == target_.kind && target.native == target_.native &&
@@ -354,6 +392,12 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     error_.clear();
+#if OVT_RENDER_GL_NATIVE
+    if (gl_out_ != nullptr) {
+      send_gl_metadata(false);
+      return;
+    }
+#endif
     // §10.3.6: a source whose static HDR metadata differs from the hinted one re-sends the hint.
     if (sw_ != nullptr) {
       const struct pl_color_space hint = content_hint();
@@ -424,7 +468,7 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   void render(const ViewState& view) override {
     last_view_ = view;  // export_png(..., nullptr) exports with the view of the last render (§10.8)
-    if (native_ != nullptr) {
+    if (is_native()) {
       render_native(view);
       return;
     }
@@ -456,7 +500,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
   [[nodiscard]] ExternalTexture output_texture() const override {
-    return native_ != nullptr ? ExternalTexture{} : offscreen_.describe(target_);  // a NATIVE target presents itself
+    return is_native() ? ExternalTexture{} : offscreen_.describe(target_);  // a NATIVE target presents itself
   }
 
   // §10.5.7 / §10.6.3 (WI-2.435): CPU cell lookup, the id buffer of the last completed readback, and the code values
@@ -606,7 +650,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   bool download(detail::OutputPixels& out) const {
     out = detail::OutputPixels{};
     pl_tex tex = offscreen_.texture();
-    if (native_ != nullptr || tex == nullptr || !tex->params.host_readable) {
+    if (is_native() || tex == nullptr || !tex->params.host_readable) {
       return false;
     }
     // A texture handed to the host comes back for the read and goes out again afterwards.
@@ -1146,7 +1190,8 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   // One render of a NATIVE target: polls the headroom, acquires a swapchain image, draws and presents (§10.4.1).
   void render_native(const ViewState& view) {
-    const float polled = native_->polled_headroom();
+    // A GL NATIVE target's headroom comes from the host's display probe (§10.4.5), through retarget().
+    const float polled = native_ != nullptr ? native_->polled_headroom() : target_.headroom;
     if (active_ != DisplayTarget::OutputEncoding::Srgb8 && detail::headroom_changed(target_.headroom, polled)) {
       DisplayTarget updated = target_;
       updated.headroom = polled;
@@ -1170,7 +1215,10 @@ class VideoSurfaceImpl final : public VideoSurface {
                            differs.c_str());
       }
     }
-    offscreen_.begin_frame();  // scope textures (§10.7.9)
+    const bool host_textures = !gl_native();  // a GL NATIVE target hands the host no texture
+    if (host_textures) {
+      offscreen_.begin_frame();  // scope textures (§10.7.9)
+    }
     struct pl_frame target = {};
     pl_frame_from_swapchain(&target, &frame);
     target.color = detail::native_target_color(target_, active_);
@@ -1186,7 +1234,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     end_ids(view);
     const bool submitted = pl_swapchain_submit_frame(sw_);
-    offscreen_.end_frame();
+    if (host_textures) {
+      offscreen_.end_frame();
+    }
     if (!submitted) {
       error_ = "RND-0002 renderer init failed: render: pl_swapchain_submit_frame failed";
       return;
@@ -1352,6 +1402,183 @@ class VideoSurfaceImpl final : public VideoSurface {
     native_.reset();
   }
 
+  // SPEC-ASSUMPTION(#1630): a Kind::AndroidWindow target goes to the GL NATIVE path where it exists.
+  static bool gl_native_kind(const DisplayTarget& target) {
+#if OVT_RENDER_GL_NATIVE
+    return target.kind == DisplayTarget::Kind::AndroidWindow && detail::gl_native_available();
+#else
+    static_cast<void>(target);
+    return false;
+#endif
+  }
+
+  [[nodiscard]] bool gl_native() const { return gl_out_ != nullptr; }
+
+  [[nodiscard]] bool is_native() const { return native_ != nullptr || gl_native(); }
+
+  // retarget() to a Kind::AndroidWindow target (§10.4.3). The window's own EGL context is another pl_gpu than the
+  // EMBEDDED one on Qt's share group, so a switch rebuilds the GPU state (SPEC-ASSUMPTION(#1630)); on the same
+  // window a size change only resizes, a headroom change only changes the next render's target peak.
+  void retarget_gl(const DisplayTarget& target) {
+#if OVT_RENDER_GL_NATIVE
+    if (offscreen_.interop() != DisplayTarget::Interop::GlTexture) {
+      fail("retarget", "a Kind::AndroidWindow target needs an Interop::GlTexture surface (§10.2.2 Android row)");
+      return;
+    }
+    if (gl_out_ != nullptr && target.native == target_.native && target.encoding == target_.encoding &&
+        target.hdr_capable == target_.hdr_capable) {
+      const bool size_changed = target.width != target_.width || target.height != target_.height;
+      target_ = target;
+      if (size_changed) {
+        resize_gl();
+      }
+      return;
+    }
+    error_.clear();
+    open_gl_native(target);
+#else
+    static_cast<void>(target);
+    fail("retarget", "no NATIVE GL target in this build");
+#endif
+  }
+
+#if OVT_RENDER_GL_NATIVE
+  // Builds the window's EGL surface for target.encoding (GlNativeOutput: dataspace, 10-bit config, RND-0050), the
+  // pl_opengl on its context and the OpenGL swapchain on its default framebuffer, then moves the GPU state there.
+  // On failure the surface stays (or goes back) on the EMBEDDED pl_gpu with RND-0002.
+  bool open_gl_native(const DisplayTarget& target) {
+    std::string why;
+    std::unique_ptr<detail::GlNativeOutput> out = detail::make_gl_native_output(target, why);
+    if (out == nullptr) {
+      return fail("retarget", why);
+    }
+    DisplayTarget::OutputEncoding wanted = target.encoding;
+    if (!target.hdr_capable) {
+      wanted = DisplayTarget::OutputEncoding::Srgb8;
+    }
+    // The old EGL surface goes first: a window takes one at a time (eglCreateWindowSurface: EGL_BAD_ALLOC).
+    release_gpu_state();
+    close_gl_objects();
+    if (!out->configure(wanted, target.width, target.height, why)) {
+      back_to_embedded_gpu();
+      return fail("native target", why);
+    }
+    gl_out_ = std::move(out);
+    struct pl_opengl_params params = pl_opengl_default_params;
+    params.get_proc_addr = eglGetProcAddress;
+    params.egl_display = gl_out_->egl_display();
+    params.egl_context = gl_out_->egl_context();
+    params.allow_software = true;
+    params.make_current = gl_native_make_current;
+    params.release_current = gl_native_release_current;
+    params.priv = gl_out_.get();
+    gl_ = pl_opengl_create(log_, &params);
+    if (gl_ != nullptr) {
+      struct pl_opengl_swapchain_params sp = {};
+      sp.swap_buffers = gl_native_swap_buffers;
+      sp.framebuffer.id = 0;          // the EGL window surface
+      sp.framebuffer.flipped = true;  // GL's default framebuffer has its origin at the bottom left
+      sp.max_swapchain_depth = 2;
+      sp.priv = gl_out_.get();
+      sw_ = pl_opengl_create_swapchain(gl_, &sp);
+    }
+    if (gl_ == nullptr || sw_ == nullptr) {
+      const char* stage =
+          gl_ == nullptr ? "pl_opengl_create failed on the window's EGL context" : "pl_opengl_create_swapchain failed";
+      back_to_embedded_gpu();
+      return fail("native target", stage);
+    }
+    log_gl_info();
+    target_ = target;
+    active_ = gl_out_->active_encoding();
+    gpu_ = gl_->gpu;
+    gl_metadata_ = pl_hdr_metadata{};
+    check_hint_ = false;
+    if (!create_gpu_state(nullptr)) {
+      return false;
+    }
+    send_gl_metadata(true);
+    resize_gl();
+    return true;
+  }
+
+  // Leaves a GL NATIVE target: the GPU state, swapchain, pl_opengl and EGL surface go, and the GPU state is made
+  // again on the EMBEDDED pl_gpu (Qt's share group, current on the render thread). No-op on other targets.
+  void leave_gl_native() {
+    if (gl_out_ == nullptr) {
+      return;
+    }
+    release_gpu_state();
+    close_gl_objects();
+    back_to_embedded_gpu();
+  }
+
+  void back_to_embedded_gpu() {
+    gpu_ = offscreen_.gpu();
+    if (gpu_ != nullptr) {
+      create_gpu_state(&offscreen_);
+    }
+  }
+
+  void close_gl_objects() {
+    if (gl_ != nullptr) {
+      pl_gpu_finish(gl_->gpu);
+    }
+    pl_swapchain_destroy(&sw_);
+    pl_opengl_destroy(&gl_);
+    gl_out_.reset();
+    presented_ = false;
+  }
+
+  void resize_gl() {
+    std::string why;
+    if (!gl_out_->configure(gl_out_->active_encoding(), target_.width, target_.height, why)) {
+      fail("native target", why);
+      return;
+    }
+    int w = target_.width;
+    int h = target_.height;
+    static_cast<void>(pl_swapchain_resize(sw_, &w, &h));
+  }
+
+  // FR-HDR-011: the static metadata of the picture in slot A goes to the EGL surface whenever it changes.
+  void send_gl_metadata(bool force) {
+    const pl_hdr_metadata hdr = slot_a_.valid ? slot_a_.frame.color.hdr : pl_hdr_metadata_empty;
+    if (!force && pl_hdr_metadata_equal(&hdr, &gl_metadata_)) {
+      return;
+    }
+    gl_metadata_ = hdr;
+    gl_out_->set_content_metadata(detail::hdr_static_metadata(hdr));
+  }
+
+  // #1630 point 4: GL_VERSION and compute support are logged, not required.
+  void log_gl_info() {
+    if (gl_info_logged_) {
+      return;
+    }
+    gl_info_logged_ = true;
+    std::string version = "unknown";
+    if (gl_out_->make_current()) {
+      const auto* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));  // NOLINT: GL returns GLubyte*
+      if (v != nullptr) {
+        version = v;
+      }
+      gl_out_->release_current();
+    }
+    log_lines({"NATIVE GL: GL_VERSION " + version + ", compute " + (gl_->gpu->glsl.compute ? "yes" : "no")});
+  }
+#endif
+
+  void close_gl_native() {
+#if OVT_RENDER_GL_NATIVE
+    if (gl_out_ != nullptr) {
+      release_gpu_state();
+      close_gl_objects();
+      gpu_ = offscreen_.gpu();
+    }
+#endif
+  }
+
   bool create_texture(int /*width*/, int /*height*/) {
     std::string reason;
     if (!offscreen_.create_texture(target_, reason)) {
@@ -1461,10 +1688,48 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
   }
 
-  void destroy() {
-    overlays_.reset();
+  // The renderer, overlay, compare and measurement passes on gpu_. `host` makes the scope textures with the
+  // target's interop (nullptr on a NATIVE GL target, which hands no texture to the host). The overlay passes found
+  // unavailable on an earlier pl_gpu of this surface stay so, without a second RND-0080 (SPEC-ASSUMPTION(#1530)).
+  bool create_gpu_state(detail::OffscreenGpu* host) {
+    renderer_ = pl_renderer_create(log_, gpu_);
+    if (renderer_ == nullptr) {
+      return fail("pl_renderer", "pl_renderer_create failed");
+    }
+    overlay_gpu_ = std::make_unique<detail::OverlayLayerGpu>(gpu_);  // WI-2.431
+    for (uint32_t i = 0; i < kOverlayPassCount; ++i) {
+      const auto pass = static_cast<OverlayPass>(1U << i);
+      if ((unavailable_passes_ & static_cast<uint32_t>(pass)) != 0) {
+        overlay_gpu_->fail(pass, pass_reasons_.at(i));
+      }
+    }
+    static_cast<void>(overlay_gpu_->take_unreported());
+    if (overlays_ != nullptr) {
+      overlay_gpu_->upload(overlays_.get());
+      report_overlay_passes();
+    }
+    compare_.init(log_, gpu_);  // WI-1.410
+
+    // §10.7: measurement passes. A GPU without what they need still renders; measure() then never becomes valid.
+    if (!measurer_.init(log_, gpu_, host) && !measure_unavailable_logged_) {
+      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // SPEC-ASSUMPTION(#1530)
+      measure_unavailable_logged_ = true;
+    }
+    return true;
+  }
+
+  // Frees every object create_gpu_state(), set_frame() and set_compare() made on gpu_; the CPU side (overlays_, the
+  // overlay cache, the compare mode) stays. SPEC-ASSUMPTION(#1630): after a pl_gpu change the slots are empty until
+  // the host sends its pictures again.
+  void release_gpu_state() {
+    if (overlay_gpu_ != nullptr) {
+      report_overlay_passes();
+      unavailable_passes_ = overlay_gpu_->unavailable();
+      for (uint32_t i = 0; i < kOverlayPassCount; ++i) {
+        pass_reasons_.at(i) = overlay_gpu_->reason(static_cast<OverlayPass>(1U << i));
+      }
+    }
     overlay_gpu_.reset();
-    overlay_cache_.clear();  // CPU arrays only; no GPU object outlives overlay_gpu_
     measurer_.destroy();
     if (gpu_ != nullptr) {
       detail::destroy_slot(gpu_, slot_a_);
@@ -1472,8 +1737,25 @@ class VideoSurfaceImpl final : public VideoSurface {
       sample_grid_.destroy(gpu_);
       detail::destroy_slot(gpu_, slot_b_);
     }
+    slot_a_ = detail::FrameSlot{};
+    slot_b_ = detail::FrameSlot{};
+    b_mismatch_ = false;
+    b_converted_ = false;
+    psnr_pending_ = false;
+    psnr_ = {-1.0F, -1.0F, -1.0F};
+    windows_a_.reset();
+    windows_b_.reset();
     compare_.destroy();
     pl_renderer_destroy(&renderer_);
+  }
+
+  void destroy() {
+    release_gpu_state();
+    overlays_.reset();
+    overlay_cache_.clear();  // CPU arrays only; no GPU object outlives overlay_gpu_
+    unavailable_passes_ = 0;
+    measure_unavailable_logged_ = false;
+    close_gl_native();
     close_native();
     offscreen_.destroy();  // the output texture, and the host's device or GL context wrapper
     gpu_ = nullptr;
@@ -1534,6 +1816,18 @@ class VideoSurfaceImpl final : public VideoSurface {
   struct pl_color_space hinted_ = {};
   bool check_hint_ = false;
   bool presented_ = false;  // a frame was presented on sw_ since the last wait_presents() (#1560)
+  // Kept across a pl_gpu change (create_gpu_state()).
+  uint32_t unavailable_passes_ = 0;
+  std::array<std::string, kOverlayPassCount> pass_reasons_{};
+  bool measure_unavailable_logged_ = false;
+  // SPEC-ASSUMPTION(#1630): a Kind::AndroidWindow target's EGL window surface (null elsewhere); with it, sw_ is
+  // libplacebo's OpenGL swapchain on the surface and gpu_ is gl_'s.
+  std::unique_ptr<detail::GlNativeOutput> gl_out_;
+#if OVT_RENDER_GL_NATIVE
+  pl_opengl gl_ = nullptr;
+  pl_hdr_metadata gl_metadata_{};  // the static metadata last handed to gl_out_
+  bool gl_info_logged_ = false;
+#endif
 };
 
 }  // namespace

@@ -17,6 +17,7 @@ add_executable(
   ../test_overlay_arrows.cpp
   ../test_labels.cpp
   ../test_pick.cpp
+  ../test_android_native_gl.cpp
   ../fixtures/make_synthetic.cpp
   ../fixtures/make_grid.cpp
   ../fixtures/make_misc.cpp)

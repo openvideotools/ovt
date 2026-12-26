@@ -1,0 +1,366 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// WI-A.401b (SPEC-ASSUMPTION(#1630)): the VideoSurface NATIVE GL path of Kind::AndroidWindow targets on Mesa's GLES
+// 3.0 (ovt_tests_render_gles). A pbuffer EglBackend stands in for the window, so libplacebo's OpenGL swapchain
+// presents for real and the test reads the pixels back before each swap; the rules of android_egl_rules.cpp run
+// unchanged on top of it. The EMBEDDED side is the test's surfaceless context (gles_context.h), as Qt's is on Android.
+
+// Linux only (Mesa's surfaceless EGL), like gles_context.h: the guard keeps the macOS clang-tidy job from parsing it.
+#if defined(__linux__) && !defined(__ANDROID__)
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ovt/render/display_caps.h"
+#include "ovt/render/video_surface.h"
+#include "platform/android_egl_rules.h"
+#include "render_test_support.h"
+#include "surface/output_download.h"
+
+namespace {
+
+using ovt::render::DisplayCaps;
+using ovt::render::DisplayTarget;
+using ovt::render::OverlayPass;
+using ovt::render::VideoSurface;
+using ovt::render::ViewState;
+using ovt::render::detail::EglBackend;
+using ovt::render::detail::GlNativeOutput;
+using ovt::render::test::OwnedPicture;
+using ovt::render::test::surface_or_skip;
+using Enc = DisplayTarget::OutputEncoding;
+
+namespace d = ovt::render::detail;
+
+constexpr int kW = 64;
+constexpr int kH = 48;
+
+// What the pbuffer "window" saw; shared between the test and the backends the factory makes.
+struct Window {
+  int dataspace_rc = 0;  // what ANativeWindow_setBuffersDataSpace returns
+  std::vector<std::int32_t> dataspaces;
+  int surfaces = 0;  // pbuffers created
+  int live = 0;      // pbuffers alive (a window takes one EGL surface at a time)
+  int max_live = 0;
+  int bits = 0;  // config of the last surface
+  int swaps = 0;
+  std::array<std::uint8_t, 4> centre{};  // RGBA8 at the centre, read before the last swap
+  bool foreign_context_restored = true;  // release_current() always made the caller's context current again
+};
+
+class PbufferBackend final : public EglBackend {
+ public:
+  explicit PbufferBackend(std::shared_ptr<Window> w) : w_(std::move(w)) {}
+  PbufferBackend(const PbufferBackend&) = delete;
+  PbufferBackend& operator=(const PbufferBackend&) = delete;
+  PbufferBackend(PbufferBackend&&) = delete;
+  PbufferBackend& operator=(PbufferBackend&&) = delete;
+  ~PbufferBackend() override { destroy(); }
+
+  int set_dataspace(std::int32_t dataspace) override {
+    w_->dataspaces.push_back(dataspace);
+    return dataspace == d::android_dataspace(Enc::Srgb8) ? 0 : w_->dataspace_rc;
+  }
+  bool init_display(std::string& error) override {
+    display_ = eglGetCurrentDisplay();  // the test's surfaceless display
+    if (display_ == EGL_NO_DISPLAY) {
+      error = "no current EGL display";
+      return false;
+    }
+    return true;
+  }
+  bool has_extension(const char* name) override {
+    const char* ext = eglQueryString(display_, EGL_EXTENSIONS);
+    return ext != nullptr && std::strstr(ext, name) != nullptr;
+  }
+  bool create_context(int bits, std::string& error) override {
+    const EGLint alpha = bits == 10 ? 2 : 8;
+    const std::array<EGLint, 13> attribs{EGL_RENDERABLE_TYPE,
+                                         EGL_OPENGL_ES3_BIT,
+                                         EGL_SURFACE_TYPE,
+                                         EGL_PBUFFER_BIT,
+                                         EGL_RED_SIZE,
+                                         bits,
+                                         EGL_GREEN_SIZE,
+                                         bits,
+                                         EGL_BLUE_SIZE,
+                                         bits,
+                                         EGL_ALPHA_SIZE,
+                                         alpha,
+                                         EGL_NONE};
+    std::array<EGLConfig, 64> configs{};
+    EGLint n = 0;
+    eglChooseConfig(display_, attribs.data(), configs.data(), static_cast<EGLint>(configs.size()), &n);
+    for (EGLint i = 0; i < n; ++i) {
+      EGLint r = 0;
+      EGLint a = 0;
+      eglGetConfigAttrib(display_, configs.at(static_cast<std::size_t>(i)), EGL_RED_SIZE, &r);
+      eglGetConfigAttrib(display_, configs.at(static_cast<std::size_t>(i)), EGL_ALPHA_SIZE, &a);
+      if (r == bits && a == alpha) {
+        config_ = configs.at(static_cast<std::size_t>(i));
+        break;
+      }
+    }
+    if (config_ == nullptr) {
+      error = "no pbuffer config";
+      return false;
+    }
+    const std::array<EGLint, 5> ctx_attribs{EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
+    context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, ctx_attribs.data());
+    bits_ = bits;
+    return context_ != EGL_NO_CONTEXT;
+  }
+  bool create_surface(std::int32_t colorspace, std::string& error) override {
+    std::vector<EGLint> attribs{EGL_WIDTH, kW, EGL_HEIGHT, kH};
+    if (colorspace != 0) {
+      attribs.push_back(EGL_GL_COLORSPACE_KHR);
+      attribs.push_back(colorspace);
+    }
+    attribs.push_back(EGL_NONE);
+    surface_ = eglCreatePbufferSurface(display_, config_, attribs.data());
+    if (surface_ == EGL_NO_SURFACE) {
+      error = "eglCreatePbufferSurface failed";
+      return false;
+    }
+    ++w_->surfaces;
+    ++w_->live;
+    w_->max_live = std::max(w_->max_live, w_->live);
+    w_->bits = bits_;
+    return true;
+  }
+  bool surface_attrib(std::int32_t /*attrib*/, std::int32_t /*value*/) override { return true; }
+  void destroy() override {
+    if (display_ == EGL_NO_DISPLAY) {
+      return;
+    }
+    if (surface_ != EGL_NO_SURFACE) {
+      eglDestroySurface(display_, surface_);
+      --w_->live;
+    }
+    if (context_ != EGL_NO_CONTEXT) {
+      eglDestroyContext(display_, context_);
+    }
+    surface_ = EGL_NO_SURFACE;
+    context_ = EGL_NO_CONTEXT;
+    config_ = nullptr;
+  }
+  bool make_current() override {
+    prev_draw_ = eglGetCurrentSurface(EGL_DRAW);
+    prev_read_ = eglGetCurrentSurface(EGL_READ);
+    prev_context_ = eglGetCurrentContext();
+    return eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
+  }
+  void release_current() override {
+    if (eglGetCurrentContext() != context_) {
+      return;
+    }
+    if (prev_context_ != EGL_NO_CONTEXT && prev_context_ != context_) {
+      eglMakeCurrent(display_, prev_draw_, prev_read_, prev_context_);
+      w_->foreign_context_restored = w_->foreign_context_restored && eglGetCurrentContext() == prev_context_;
+    } else {
+      eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
+    prev_context_ = EGL_NO_CONTEXT;
+  }
+  bool swap_buffers() override {
+    // libplacebo calls this with the window's context current.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glReadPixels(kW / 2, kH / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, w_->centre.data());
+    ++w_->swaps;
+    return eglSwapBuffers(display_, surface_) == EGL_TRUE;
+  }
+  void log(Level /*level*/, const char* /*tag*/, const std::string& /*line*/) override {}
+  [[nodiscard]] void* egl_display() const override { return display_; }
+  [[nodiscard]] void* egl_context() const override { return context_; }
+
+ private:
+  std::shared_ptr<Window> w_;
+  EGLDisplay display_ = EGL_NO_DISPLAY;
+  EGLConfig config_ = nullptr;
+  EGLContext context_ = EGL_NO_CONTEXT;
+  EGLSurface surface_ = EGL_NO_SURFACE;
+  int bits_ = 0;
+  EGLSurface prev_draw_ = EGL_NO_SURFACE;
+  EGLSurface prev_read_ = EGL_NO_SURFACE;
+  EGLContext prev_context_ = EGL_NO_CONTEXT;
+};
+
+// Installs the pbuffer window for one test and removes it (and the process-wide HDR state) afterwards.
+class WindowScope {
+ public:
+  WindowScope() : w_(std::make_shared<Window>()) {
+    d::android_reset_hdr_disabled_for_test();
+    d::set_gl_native_factory_for_test([w = w_](const DisplayTarget& /*target*/) {
+      return std::make_unique<GlNativeOutput>(std::make_unique<PbufferBackend>(w));
+    });
+  }
+  WindowScope(const WindowScope&) = delete;
+  WindowScope& operator=(const WindowScope&) = delete;
+  WindowScope(WindowScope&&) = delete;
+  WindowScope& operator=(WindowScope&&) = delete;
+  ~WindowScope() {
+    d::set_gl_native_factory_for_test({});
+    d::android_reset_hdr_disabled_for_test();
+  }
+  Window& operator*() const { return *w_; }
+  Window* operator->() const { return w_.get(); }
+
+ private:
+  std::shared_ptr<Window> w_;
+};
+
+int window_tag = 0;  // stands in for the ANativeWindow* of DisplayTarget.native
+
+DisplayTarget window_target(Enc encoding) {
+  DisplayTarget t;
+  t.kind = DisplayTarget::Kind::AndroidWindow;
+  t.native = &window_tag;
+  t.width = kW;
+  t.height = kH;
+  t.encoding = encoding;
+  t.hdr_capable = encoding != Enc::Srgb8;
+  return t;
+}
+
+DisplayTarget embedded_target() {
+  DisplayTarget t;
+  t.width = kW;
+  t.height = kH;
+  t.interop = DisplayTarget::Interop::GlTexture;
+  return t;
+}
+
+ViewState view() {
+  ViewState v;
+  v.zoom = 1.0;
+  v.pan_x = kW / 2.0;
+  v.pan_y = kH / 2.0;
+  v.dither = false;
+  return v;
+}
+
+void set_grey(VideoSurface& surface, OwnedPicture& pic, uint64_t generation) {
+  pic.fill_plane(0, 180);
+  pic.fill_plane(1, 128);
+  pic.fill_plane(2, 128);
+  pic.pic.generation = generation;
+  surface.set_frame(pic.pic);
+}
+
+}  // namespace
+
+TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL path (Pq10 on a 10-bit surface)",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 8, 1, 1);
+  auto surface = surface_or_skip(kW, kH);
+  auto* const host = eglGetCurrentContext();
+  set_grey(*surface, pic, 1);
+
+  surface->retarget(window_target(Enc::Pq10));
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK(surface->active_encoding() == Enc::Pq10);
+  CHECK(w->bits == 10);
+  // §10.4.3: the dataspace before and after the EGL surface (#436).
+  CHECK(w->dataspaces == std::vector<std::int32_t>{d::android_dataspace(Enc::Pq10), d::android_dataspace(Enc::Pq10)});
+  CHECK(eglGetCurrentContext() == host);               // the host's context is current again
+  CHECK(surface->output_texture().handle == nullptr);  // a NATIVE target presents itself
+
+  // #1630: the new pl_gpu starts with empty slots until the host sends the picture again.
+  surface->render(view());
+  REQUIRE(w->swaps == 1);
+  const std::array<std::uint8_t, 4> empty = w->centre;
+  set_grey(*surface, pic, 2);
+  surface->render(view());
+  REQUIRE(w->swaps == 2);
+  CHECK(w->centre != empty);
+  CHECK(std::string(surface->last_error()).empty());
+  CHECK(eglGetCurrentContext() == host);
+
+  // A size change on the same window keeps the surface; a new encoding builds a new one, never two at a time.
+  DisplayTarget smaller = window_target(Enc::Pq10);
+  smaller.width = kW / 2;
+  surface->retarget(smaller);
+  CHECK(w->surfaces == 1);
+  surface->retarget(window_target(Enc::Hlg10));
+  CHECK(surface->active_encoding() == Enc::Hlg10);
+  CHECK(w->surfaces == 2);
+  CHECK(w->max_live == 1);
+
+  // Back to EMBEDDED: the GPU state is rebuilt on the host's context and the texture is drawn again.
+  surface->retarget(embedded_target());
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK(w->live == 0);
+  CHECK(eglGetCurrentContext() == host);
+  set_grey(*surface, pic, 3);
+  surface->render(view());
+  ovt::render::detail::OutputPixels px;
+  REQUIRE(ovt::render::detail::download_output(*surface, px));
+  const size_t centre = ((static_cast<size_t>(kH / 2) * static_cast<size_t>(px.width)) + kW / 2) * 4;
+  CHECK(px.bytes.at(centre) > 100);
+  CHECK(w->foreign_context_restored);
+}
+
+TEST_CASE("render_android_native_gl: a refused dataspace is SRGB with RND-0050, and DisplayCaps tells why",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  w->dataspace_rc = -22;  // -EINVAL, as a window without HDR support answers
+  auto surface = surface_or_skip(kW, kH);
+  surface->retarget(window_target(Enc::Pq10));
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK(surface->active_encoding() == Enc::Srgb8);
+  CHECK(w->bits == 8);
+  CHECK(w->dataspaces.back() == d::android_dataspace(Enc::Srgb8));
+  CHECK(d::android_hdr_disabled_reason() == d::kHdrReasonDataspace);
+  DisplayCaps caps = {};
+  caps.hdr_capable = true;
+  d::apply_android_hdr_disabled(caps);
+  CHECK_FALSE(caps.hdr_capable);
+  CHECK(std::string(&caps.reason[0]) == d::kHdrReasonDataspace);
+  surface->render(view());
+  CHECK(w->swaps == 1);
+}
+
+TEST_CASE("render_android_native_gl: an SDR display gets an 8-bit SRGB surface without asking for HDR",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  auto surface = surface_or_skip(kW, kH);
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK(surface->active_encoding() == Enc::Srgb8);
+  CHECK(w->bits == 8);
+  CHECK(w->dataspaces == std::vector<std::int32_t>{d::android_dataspace(Enc::Srgb8), d::android_dataspace(Enc::Srgb8)});
+  CHECK_FALSE(d::android_hdr_disabled());
+}
+
+TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  auto surface = surface_or_skip(kW, kH);
+  REQUIRE(ovt::render::detail::force_overlay_pass_failure(*surface, OverlayPass::Labels, "forced by the test"));
+  surface->retarget(window_target(Enc::Pq10));
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK((surface->caps().unavailable_overlay_passes & static_cast<uint32_t>(OverlayPass::Labels)) != 0);
+  CHECK(std::string(surface->overlay_pass_error(OverlayPass::Labels)) == "forced by the test");
+  CHECK_FALSE(surface->caps().measurements_available);  // GLES: no compute (#1534), as EMBEDDED
+
+  auto direct = VideoSurface::create("render-test");
+  CHECK_FALSE(direct->init(window_target(Enc::Pq10)));
+  CHECK(std::string(direct->last_error()).find("retarget()") != std::string::npos);
+}
+
+#endif  // defined(__linux__) && !defined(__ANDROID__)

@@ -199,9 +199,11 @@ class OVT_RENDER_API VideoSurface {
 
   // creates pl_gpu, swapchain or offscreen target; false on failure (log RND-0002..)
   virtual bool init(const DisplayTarget&) = 0;
-  virtual bool resize(int width, int height) = 0;   // drawable size changed
-  virtual void retarget(const DisplayTarget&) = 0;  // switch EMBEDDED <-> NATIVE; keeps uploaded frames
-  virtual void set_frame(const Picture& a) = 0;     // slot A; uploads planes as R8/R16 textures
+  virtual bool resize(int width, int height) = 0;  // drawable size changed
+  // switch EMBEDDED <-> NATIVE; keeps uploaded frames while the GPU is unchanged; when the switch changes the pl_gpu
+  // (Android EMBEDDED <-> NATIVE) the picture slots are cleared and the host re-sends them (#1630)
+  virtual void retarget(const DisplayTarget&) = 0;
+  virtual void set_frame(const Picture& a) = 0;                        // slot A; uploads planes as R8/R16 textures
   virtual void set_compare(const Picture& b, const CompareMode&) = 0;  // slot B + mode; Kind::Single clears B
   virtual void set_overlays(std::unique_ptr<OverlaySet>) = 0;          // nullptr = no overlays
   virtual void render(const ViewState&) = 0;  // one frame; presents (native) or completes the texture (offscreen)

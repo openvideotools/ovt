@@ -5,8 +5,8 @@
 // EglBackend seam of android_egl_rules.h, which holds every decision. One window, its own EGLContext (not shared with
 // Qt's: the EMBEDDED path's context belongs to WI-A.403), on the process's default EGLDisplay. Android only.
 //
-// SPEC-ASSUMPTION(#1630): libplacebo's OpenGL swapchain on top of this output, and the VideoSurface NATIVE path for
-// DisplayTarget::Kind::AndroidWindow, arrive in the second part of the split (#1630).
+// SPEC-ASSUMPTION(#1630): libplacebo's OpenGL swapchain runs on top of this output (video_surface_impl.cpp, the
+// VideoSurface NATIVE path for DisplayTarget::Kind::AndroidWindow).
 
 // Built into Android builds only (render/CMakeLists.txt); the guard keeps the host-side clang-tidy job from parsing it.
 #if defined(__ANDROID__)
@@ -22,8 +22,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-#include <libplacebo/colorspace.h>
 
 #include "platform/android_egl.h"
 #include "platform/android_egl_rules.h"
@@ -157,13 +155,30 @@ class AndroidEglBackend final : public EglBackend {
     // No eglTerminate: Qt's GLES context lives on the same EGLDisplay in this process.
   }
 
-  bool make_current() override { return eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE; }
+  // libplacebo calls these around its outermost GL work; the context current before (Qt's, on the render thread)
+  // is current again afterwards.
+  bool make_current() override {
+    prev_display_ = eglGetCurrentDisplay();
+    prev_draw_ = eglGetCurrentSurface(EGL_DRAW);
+    prev_read_ = eglGetCurrentSurface(EGL_READ);
+    prev_context_ = eglGetCurrentContext();
+    return eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
+  }
 
   void release_current() override {
-    if (display_ != EGL_NO_DISPLAY && eglGetCurrentContext() == context_ && context_ != EGL_NO_CONTEXT) {
+    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT || eglGetCurrentContext() != context_) {
+      return;
+    }
+    if (prev_context_ != EGL_NO_CONTEXT && prev_context_ != context_ && prev_display_ != EGL_NO_DISPLAY) {
+      eglMakeCurrent(prev_display_, prev_draw_, prev_read_, prev_context_);
+    } else {
       eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
+    prev_context_ = EGL_NO_CONTEXT;
   }
+
+  [[nodiscard]] void* egl_display() const override { return display_; }
+  [[nodiscard]] void* egl_context() const override { return context_; }
 
   bool swap_buffers() override { return eglSwapBuffers(display_, surface_) == EGL_TRUE; }
 
@@ -221,6 +236,11 @@ class AndroidEglBackend final : public EglBackend {
   EGLConfig config_ = nullptr;
   EGLContext context_ = EGL_NO_CONTEXT;
   EGLSurface surface_ = EGL_NO_SURFACE;
+  // The context current before make_current().
+  EGLDisplay prev_display_ = EGL_NO_DISPLAY;
+  EGLSurface prev_draw_ = EGL_NO_SURFACE;
+  EGLSurface prev_read_ = EGL_NO_SURFACE;
+  EGLContext prev_context_ = EGL_NO_CONTEXT;
 };
 
 }  // namespace
@@ -231,23 +251,6 @@ std::unique_ptr<GlNativeOutput> create_android_gl_output(ANativeWindow* window) 
   }
   ANativeWindow_acquire(window);  // the output holds its own reference, released with it
   return std::make_unique<GlNativeOutput>(std::make_unique<AndroidEglBackend>(window));
-}
-
-HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {
-  HdrStaticMetadata m;
-  m.red_x = hdr.prim.red.x;
-  m.red_y = hdr.prim.red.y;
-  m.green_x = hdr.prim.green.x;
-  m.green_y = hdr.prim.green.y;
-  m.blue_x = hdr.prim.blue.x;
-  m.blue_y = hdr.prim.blue.y;
-  m.white_x = hdr.prim.white.x;
-  m.white_y = hdr.prim.white.y;
-  m.max_luma = hdr.max_luma;
-  m.min_luma = hdr.min_luma;
-  m.max_cll = hdr.max_cll;
-  m.max_fall = hdr.max_fall;
-  return m;
 }
 
 }  // namespace ovt::render::detail
