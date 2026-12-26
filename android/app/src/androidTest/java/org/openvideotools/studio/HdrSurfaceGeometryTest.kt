@@ -74,10 +74,8 @@ class HdrSurfaceGeometryTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    // Acceptance test 1: while a splitter next to the Picture panel is dragged, the SurfaceView's bounds equal the
-    // picture area the QML root reports, within 1 px, on every frame. Per #849: the QML picture renders on
-    // Qt's thread, so a frame may show the area reported one frame earlier (the surface is laid out in the frame after
-    // the report); no frame shows anything else, and the last frame shows the final area.
+    // AT1: during a splitter drag the surface equals the reported area within 1 px on every frame; per #849 a frame may
+    // show the area reported one frame earlier (Qt renders on its own thread), and the last frame the final area.
     @Test
     fun surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -118,9 +116,8 @@ class HdrSurfaceGeometryTest {
         }
     }
 
-    // Acceptance test 2, rotation: the Activity handles the configuration change itself (manifest configChanges), so
-    // the SurfaceView may keep its Surface and only resize it. Either way the native side ends with exactly one window
-    // reference and a ready surface, and no initialisation failed (per #849).
+    // AT2, rotation (handled by the Activity, so the Surface may only resize): one window reference, a ready surface and
+    // no failed initialisation (per #849).
     @Test
     fun rotationKeepsExactlyOneWindowAndAReadySurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -131,8 +128,7 @@ class HdrSurfaceGeometryTest {
             val orientation = onMain { activity.resources.configuration.orientation }
             val rotation = onMain { activity.hdrSurfaceView.display.rotation }
             try {
-                // A quarter turn of the display itself: an app targeting API 36 on a large screen (sw >= 600 dp) has
-                // its requestedOrientation ignored, so the display is rotated through UiAutomation instead.
+                // The display itself: API 36 ignores requestedOrientation on large screens.
                 assertTrue("rotate the display", instrumentation.uiAutomation.setRotation((rotation + 1) % 4))
                 waitUntil("the configuration change completed") {
                     onMain { activity.resources.configuration.orientation } != orientation
@@ -187,6 +183,7 @@ class HdrSurfaceGeometryTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val activity = activityOf(scenario)
             waitForVisibleSibling(activity)
+            val report = waitForStableReport(activity) // the restored layout may still be settling (Mini, tablet)
             assertSurfaceMatchesReport(activity)
             val view = activity.hdrSurfaceView
             val (area, params) = onMain { Rect(view.appliedRect) to view.layoutParams }
@@ -198,6 +195,7 @@ class HdrSurfaceGeometryTest {
             }
             waitUntil("the re-attached surface is ready") { stats().ready }
             assertSurfaceMatchesReport(activity)
+            assertEquals("the report did not change meanwhile", report, activity.reportedPictureGeometry)
             assertEquals("the applied area", area, onMain { Rect(view.appliedRect) })
             assertTrue("the same layout params", onMain { view.layoutParams === params })
             assertOneWindow(stats(), before)
@@ -247,11 +245,8 @@ class HdrSurfaceGeometryTest {
         abs(a.bottom - b.bottom) <= TOLERANCE_PX
 
     /**
-     * Drags the splitter handle next to the picture area until [frames] hold [MIN_AREAS] areas: the vertical handle on its
-     * right (two- and three-pane layouts) or left, else the horizontal one below it (stacked layouts). The handle is
-     * DockWorkspace.handleSize (12) QML units wide beside the group's 1-unit border, and a QML unit is one device pixel
-     * or 1/density of one depending on the Qt build, so both handle centres are tried, first with a mouse (as on
-     * ChromeOS), then with a finger. One move per frame. The frames of every attempt are recorded and checked.
+     * Drags the handle beside the picture area (right, left, else below) until [frames] hold [MIN_AREAS] areas: both
+     * handle centres (a QML unit is a pixel or a dp, by Qt build), mouse then finger, one move per frame.
      */
     private fun dragSplitter(
         activity: MainActivity,
@@ -386,7 +381,8 @@ class HdrSurfaceGeometryTest {
 
     /** The surface's laid-out bounds equal the last reported area within 1 px (the frame after the report). */
     private fun assertSurfaceMatchesReport(activity: MainActivity) {
-        waitUntil("the surface bounds equal the reported area") {
+        var last = ""
+        waitUntil("the surface bounds equal the reported area", detail = { last }) {
             onMain {
                 val view = activity.hdrSurfaceView
                 val origin = view.qtOrigin
@@ -395,9 +391,25 @@ class HdrSurfaceGeometryTest {
                     Rect(view.left, view.top, view.right, view.bottom).apply {
                         offset(-(origin?.left ?: 0), -(origin?.top ?: 0))
                     }
+                last = "surface $bounds, report $report, Qt view ${origin?.width}x${origin?.height}"
                 view.isLaidOut && near(bounds, report.toRect())
             }
         }
+    }
+
+    /** Waits until the report has not changed for [SETTLE_MS] and returns it. */
+    private fun waitForStableReport(activity: MainActivity): PictureGeometry {
+        var seen = activity.reportedPictureGeometry
+        var since = SystemClock.uptimeMillis()
+        waitUntil("the reported area is stable", SHELL_TIMEOUT_MS) {
+            val now = activity.reportedPictureGeometry
+            if (now != seen) {
+                seen = now
+                since = SystemClock.uptimeMillis()
+            }
+            SystemClock.uptimeMillis() - since >= SETTLE_MS
+        }
+        return seen!!
     }
 
     private fun assertOneWindow(
@@ -436,11 +448,12 @@ class HdrSurfaceGeometryTest {
     private fun waitUntil(
         what: String,
         timeoutMs: Long = TIMEOUT_MS,
+        detail: () -> String = { "" },
         condition: () -> Boolean,
     ) {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (!condition()) {
-            if (SystemClock.uptimeMillis() > deadline) throw AssertionError("timed out waiting until $what")
+            if (SystemClock.uptimeMillis() > deadline) throw AssertionError("timed out waiting until $what ${detail()}")
             SystemClock.sleep(POLL_MS)
         }
     }

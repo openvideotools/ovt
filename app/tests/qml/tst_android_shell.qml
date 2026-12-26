@@ -158,9 +158,8 @@ TestCase {
         }
     }
 
-    // WI-A.400 (chapter 11 §11.5.5 items 1 and 3), desktop half of acceptance test 1: the root reports the Picture
-    // panel's picture area in window pixels, follows a resize, and hides the sibling while a popup overlaps it. The
-    // emulator half (the SurfaceView follows within 1 px on every frame) is HdrSurfaceGeometryTest.
+    // WI-A.400 AT1, desktop half: the report follows the picture area and a resize, and hides the sibling under a
+    // popup. The emulator half is HdrSurfaceGeometryTest.
     function expectedGeometry(shell) {
         const panel = shell.picturePanel()
         verify(panel !== null, "the Picture panel exists")

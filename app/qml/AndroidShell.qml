@@ -12,9 +12,8 @@
 // (WI-0.050 acceptance test 2).
 //
 // WI-0.052 painted only a header band so that the HDR test pattern of HdrSurfaceView (below QtQuickView, chapter 13
-// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 reports the Picture
-// panel's picture area and the popup rule to MainActivity (pictureSurfaceChanged below), and the surface follows it;
-// the transparent hole in NATIVE mode is the Picture panel integration of WI-A.454.
+// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 reports the picture
+// area (pictureSurfaceChanged below) and the surface follows it; WI-A.454 cuts the NATIVE-mode hole.
 
 import QtQuick
 import QtQuick.Controls
@@ -139,12 +138,9 @@ Page {
         return false
     }
 
-    // WI-A.400 (chapter 11 §11.5.5 items 1 and 3): the rectangle and visibility of the HDR SurfaceView sibling, as
-    // "x,y,width,height,visible" in window pixels (mapToItem(null) × Screen.devicePixelRatio), visible 0 or 1.
-    // Per #849: one string, because a Qt 6.8 QtQuickView signal listener takes a single argument.
-    // Checked on every frame the window renders (afterAnimating: a splitter drag, a re-layout or a popup always renders
-    // one) and emitted only when it changed. Visible means: the Picture panel is on screen with a non-empty picture
-    // area and no popup, menu or dialog overlaps it (an item of Overlay.overlay; #702: window focus does not count).
+    // WI-A.400 (§11.5.5 items 1, 3; #849): the HDR sibling's "x,y,width,height,visible" in window pixels, checked on
+    // every rendered frame (afterAnimating) and emitted on change. Visible: the Picture panel is on screen, its area
+    // is not empty and no Overlay.overlay item (popup, menu, dialog) overlaps it (#702: window focus does not count).
     signal pictureSurfaceChanged(string geometry)
     property string pictureGeometry: ""
 

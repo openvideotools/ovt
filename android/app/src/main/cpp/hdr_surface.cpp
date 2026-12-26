@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// HdrSurfaceView's native side (WI-0.052, WI-A.400); see hdr_surface.h. Plain EGL + GLES: the pattern is a list of
-// solid rectangles drawn as scissored clears, so no shader is compiled. libplacebo arrives with WI-A.401.
+// HdrSurfaceView's native side (WI-0.052); see hdr_surface.h. Plain EGL + GLES: the pattern is a list of solid
+// rectangles drawn as scissored clears, so no shader is compiled. libplacebo arrives with WI-A.401.
 
 #include "hdr_surface.h"
 
@@ -227,7 +227,6 @@ bool draw_pattern(State& s) {
   return swapped;
 }
 
-// The window as surface_lifecycle.h passes it back (the pointer it was given).
 ANativeWindow* as_window(SurfaceLifecycle::Window window) {
   return static_cast<ANativeWindow*>(window);
 }

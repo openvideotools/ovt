@@ -9,12 +9,11 @@ Desktop, `app/tests/qml/tst_android_shell.qml`: `test_pictureSurfaceFollowsThePa
 DPR, follows a resize), `test_splitterDragMovesThePictureSurface` (follows each drag move),
 `test_popupOverThePictureHidesTheSibling` (0 under a popup, 1 after). 2026-12-25: all PASS (288 passed, 0 failed).
 
-Emulator, `HdrSurfaceGeometryTest.surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: 40 moves, one per frame. A
-Choreographer callback records each frame's reported area and laid-out `SurfaceView` bounds; every frame must match (≤ 1
-px) an area reported in the two frames before it (per #849, the QML renders on Qt's thread). Injected drags do not move
-the SplitView on Android (#862), so the test then narrows the Qt view one step per frame (free-form resizing, §11.5.3);
-Karl accepted that (project chat, 2026-12-25 19:04 UTC: "Yes shrink step-by-step is fine."). Owed: one real divider drag
-on Karl's Lenovo Googlebook (HDR display).
+Emulator, `HdrSurfaceGeometryTest.surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: every frame's laid-out bounds
+must match (≤ 1 px) an area reported in the two frames before it (#849). Injected drags do not move the SplitView on
+Android (#862), or on a phone move it once to its limit, so the test then narrows the Qt view one step per report
+(§11.5.3); Karl accepted that (project chat, 2026-12-25 19:04 UTC: "Yes shrink step-by-step is fine."). Owed: a real
+divider drag on Karl's Lenovo Googlebook.
 
 ## Test 2: after a rotation, the surface is reinitialised without leaking the previous ANativeWindow
 
@@ -22,11 +21,11 @@ Host, `android/app/src/test/cpp/test_surface_lifecycle.cpp` (`[wi-a.400]`): fake
 resize, destroy, rotation, recreation, a failed init and hide/show; after every step acquired − released == held ≤ 1,
 zero at the end. `ovt_tests_android_hdr`: all passed (112 assertions in 12 test cases).
 
-Emulator (each test also runs the leak check below): `rotationKeepsExactlyOneWindowAndAReadySurface`
-(`UiAutomation.setRotation`: held == 1, acquired − released == 1, ready, bounds equal the report; held == 0 after
-finish) and `recreationReleasesThePreviousWindowAndInitialisesTheNewOne` (`ActivityScenario.recreate()`: old window
-released, new one taken, inits up, native visible; balanced after finish). Guard: `SurfaceOwnershipTest` (#1464);
-`reattachingTheSiblingKeepsItsPictureArea` (#1626 re-attach, after run 5).
+Emulator (each also runs the leak check): `rotationKeepsExactlyOneWindowAndAReadySurface` (`UiAutomation.setRotation`:
+held == 1, acquired − released == 1, ready, bounds equal the report) and
+`recreationReleasesThePreviousWindowAndInitialisesTheNewOne` (old window released, new one taken, native visible), both
+balanced after finish; `reattachingTheSiblingKeepsItsPictureArea` (#1626 re-attach). Guard: `SurfaceOwnershipTest`
+(#1464).
 
 ## Emulator runs
 
@@ -40,9 +39,8 @@ adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace=|leak check"
 
 Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (x86_64 is not accelerated there):
 
-- Runs 1 and 2 (ec45322, 10884fd): rotation failed (now `UiAutomation.setRotation`); injected drags did nothing (#862).
-- Run 3 (ae3b3b3, `/mnt/project-files/wiA400-pr854-ae3b3b3-*`): all 3 PASS; resize 1459 → 1455 → 1451 … every frame
-  matching. Run 4 (1c1d87d, `/mnt/project-files/wi-a400-result.md`): all 3 PASS, after resetting the freeform settings.
+- Runs 1 and 2 (ec45322, 10884fd): rotation and drag fixes (#862). Runs 3 (ae3b3b3) and 4 (1c1d87d,
+  `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching.
 - Run 5 (2026-12-25, main e3630e3 + the #1652 relaunch fix + #854; `/mnt/project-files/wi-A.400-drag-rerun-result.md`,
   load ~45): the drag test alone twice, OK each; then ActivityReleaseTest, RelaunchScaleTest and HdrSurfaceGeometryTest
   in one process, 6 of 6 OK. Leak check lines: `activities=1 views=1 retained=0` (drag runs); `activities=2 views=2

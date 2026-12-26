@@ -321,11 +321,8 @@ static jstring ovt_jni_analysis_probe(JNIEnv* env, jclass /*clazz*/, jlong sessi
   }
 }
 
-// WI-0.052, WI-A.400: HdrSurfaceView's SurfaceHolder callbacks (Kotlin OvtNative.nativeSurfaceCreated/Changed/
-// Destroyed and nativeSetVisible; per #849: the WI-A.400 names are the Kotlin side of
-// ovt_jni_surface_attach/_detach and of the new ovt_jni_surface_resize and ovt_jni_set_visible). The Surface becomes
-// an ANativeWindow with dataspace, EGL surface and PQ test pattern (hdr_surface.cpp), which logs
-// `OVT_HDR dataspace=<name>` whenever it sets the dataspace. `session` is unused: one picture surface per process.
+// WI-0.052, WI-A.400 (#849): HdrSurfaceView's SurfaceHolder callbacks, OvtNative.nativeSurface* and nativeSetVisible
+// (ovt_jni_surface_attach/_resize/_detach, ovt_jni_set_visible), drawn by hdr_surface.cpp. One surface per process.
 static jboolean ovt_jni_surface_attach(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jobject surface) noexcept {
   if (surface == nullptr) {
     return JNI_FALSE;
@@ -347,9 +344,7 @@ static void ovt_jni_set_visible(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*sessi
   ovt::android_shell::hdr_set_visible(visible == JNI_TRUE);
 }
 
-// Test hook of HdrSurfaceGeometryTest (WI-A.400 AT2; registered on OvtNativeTest in debug builds only): the window
-// bookkeeping of hdr_surface.cpp as [held, acquired, released, inits, failures, resizes, width, height, visible,
-// ready], or null when out of memory.
+// Debug-only test hook (OvtNativeTest, WI-A.400 AT2): the window bookkeeping in SurfaceStats order; null on OOM.
 static jlongArray ovt_jni_surface_stats(JNIEnv* env, jclass /*clazz*/) noexcept {
   const ovt::android_shell::SurfaceLifecycle::Stats s = ovt::android_shell::hdr_surface_stats();
   const std::array<jlong, 10> values{s.held,
