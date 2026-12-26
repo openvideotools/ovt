@@ -297,7 +297,8 @@ def gradle_tree(tree: dict) -> dict:
         ]
     }
     (root / "gradle_report.json").write_text(json.dumps(report))
-    spdx = root / "LICENSES"
+    # Not "LICENSES": the tree fixture has licenses/, and macOS file systems ignore case.
+    spdx = root / "spdx-texts"
     spdx.mkdir()
     for spdx_id in ("Apache-2.0", "MIT", "BSD-3-Clause"):
         (spdx / f"{spdx_id}.txt").write_text(f"{spdx_id} text\n")
