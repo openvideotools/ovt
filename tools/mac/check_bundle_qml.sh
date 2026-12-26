@@ -32,6 +32,9 @@ die() {
   fi
   exit 1
 }
+# lsof and vmmap do not agree on /private: the same file is /private/var/... in one and /var/... in the other (/var, /tmp and
+# /etc are symlinks into /private). Every path is compared without a leading /private before those three.
+norm() { sed -E 's#^/private(/(var|tmp|etc)(/|$))#\1#'; }
 probe=0
 if [ "${1:-}" = "--probe" ]; then probe=1; shift; fi
 app=${1:?usage: check_bundle_qml.sh [--probe] <app> [qml tool]}
@@ -107,7 +110,10 @@ fi
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 images="$scratch/images.txt"
-grep -E '\.dylib$|\.framework/' "$mapped" | sort -u >"$images" || true
+grep -E '\.dylib$|\.framework/' "$mapped" | norm | sort -u >"$images" || true
+contents_n=$(printf '%s' "$contents" | norm)
+scratch_n=$(printf '%s' "$scratch" | norm)
+kit_n=$(printf '%s' "$kit" | norm)
 
 if [ "$probe" -eq 1 ]; then
   echo "probe: vmmap: $([ -s "$scratch/vmmap.txt" ] && echo "worked, $(wc -l <"$scratch/vmmap.txt" | tr -d ' ') lines" || echo "gave nothing: $(head -1 "$scratch/vmmap.err")")"
@@ -116,7 +122,7 @@ if [ "$probe" -eq 1 ]; then
   echo "probe: images that are Qt or MoltenVK:"
   grep -E 'Qt|MoltenVK|graphs' "$images" | head -40
   echo "probe: images outside the bundle, the scratch folder and the system:"
-  grep -Fv -e "$contents/" -e "$scratch/" "$images" | grep -Ev '^/usr/lib/|^/System/|^/Library/Apple/' || echo "(none)"
+  grep -Fv -e "$contents_n/" -e "$scratch_n/" "$images" | grep -Ev '^/usr/lib/|^/System/|^/Library/Apple/' || echo "(none)"
   exit 0
 fi
 
@@ -126,18 +132,18 @@ if grep -Eiq 'is not installed|plugin cannot be loaded|cannot load library|Libra
   die "a QML plugin or library could not be loaded from the bundle"
 fi
 [ -s "$images" ] || die "lsof and vmmap listed no dylib or framework of the process, so the check cannot show what was loaded (lsof: $(head -1 "$scratch/lsof.err"))"
-outside=$(grep -Fv -e "$contents/" -e "$scratch/" "$images" | grep -Ev '^/usr/lib/|^/System/|^/Library/Apple/' || true)
+outside=$(grep -Fv -e "$contents_n/" -e "$scratch_n/" "$images" | grep -Ev '^/usr/lib/|^/System/|^/Library/Apple/' || true)
 if [ -n "$outside" ]; then
   echo "$outside" >&2
   die "the QtGraphs check loaded libraries from outside the bundle"
 fi
 for need in QtCore QtGui QtQml QtGraphs QtQuick3D; do
-  grep -Fq "$contents/Frameworks/$need.framework/" "$images" || die "$need was not loaded from the bundle"
+  grep -Fq "$contents_n/Frameworks/$need.framework/" "$images" || die "$need was not loaded from the bundle"
 done
 grep -Fq "/libgraphsplugin.dylib" "$images" || die "the QtGraphs QML plugin was not loaded"
 # The import trace must not name a file of the Qt install either.
-if grep -Fq -e "$kit/" "$log"; then
-  grep -F -e "$kit/" "$log" | head -5 >&2
+if grep -Fq -e "$kit/" -e "$kit_n/" "$log"; then
+  grep -F -e "$kit/" -e "$kit_n/" "$log" | head -5 >&2
   die "the import trace names files of the Qt install ($kit)"
 fi
 echo "check_bundle_qml.sh: QtGraphs, GraphsView and the bar, pie and scatter series load from $app only"

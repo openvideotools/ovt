@@ -128,7 +128,10 @@ printed its pass line (GraphsView works without a window), but on macOS 15.8.2 `
 `move delayed to loaded: <name>` lines, no paths, so the image check failed. The proof now samples the live process
 (`lsof -p <pid> -Fn`, which keeps paths with spaces, plus `vmmap -w` when it works), requires the same bundle images, fails
 when no image is listed, prints qml's output and keeps the scratch folder on any failure, and has a `--probe` mode that
-only prints what each source gives. Run 10 starts with the probe.
+only prints what each source gives. Run 10: the probe listed 444 images, all 20 Qt images from the bundle, and the QML
+check passed; the proof failed only because `vmmap` and `lsof` write the scratch folder differently (`/var/...` against
+`/private/var/...`). All paths are now compared without a leading `/private` before `/var`, `/tmp` or `/etc`, the bundle's
+and the Qt install's paths included. Run 11 repeats the check and then one full run.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
