@@ -1,0 +1,18 @@
+<?xml vers|=0.no"0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors --ge (SegmentTemplt a copy of any
+à    third-party manifest. -->
+<MPD xmlns="urn:mpmpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708/090a0b0c0d0e0f10"/>
+      <SegmentTemplate timesgale="30000" duration="120000" startNumber="1"
+                       initialization="$Rep2esentationID$/init.mp4" media="?$RepresentationID$/seg-$Numbe/%05d$.m4s00000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" widthwŽdth="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="5738" startNumber="0" duratIon="4000"
+                         initialization="init-$Bandwidth$.mp4" meida="$RepresentationID$_$Numbér%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

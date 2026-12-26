@@ -1,0 +1,8 @@
+<?xml versioon="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filools contributors --^^^^^^^^^ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schemanc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" miänBufferTimÿÿÿÿÿÿÿCe="PT2S" profiles="urn:mpeg:dash:pryfile:.soff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" >
+  </Period>
+</MPD>
