@@ -93,6 +93,22 @@ ready_lines() {
     }'
 }
 
+# "<n> <p>" from a logcat dump on stdin: n = the Activities started by the script's two `am start`s (the
+# `lifecycle onCreate recreated=false` lines), p = how many processes logged an onCreate. A relaunch makes two Activities in
+# one process. A third Activity (`recreated=false` again) or a second process (a silent restart) could otherwise pass behind
+# the last-onCreate boundary of ready_lines, so the caller fails on n > 2 or p > 1. An Activity recreated by the app itself
+# (`recreated=true`, the #1652 recovery from a lost scene graph) is not counted: it has to make its own root and frame.
+activity_counts() {
+  awk '
+    /OVT: lifecycle onCreate/ {
+      pid = ""
+      for (i = 1; i <= NF; i++) if ($i ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]+$/) { pid = $(i + 1); break }
+      pids[pid] = 1
+      if ($0 !~ /recreated=true/) n++
+    }
+    END { p = 0; for (i in pids) p++; print n + 0, p }'
+}
+
 # The `OVT: first Qt frame` lines (logged by OvtQtSurface when Qt's window swaps its first frame on the surface it
 # received) since the last Activity was created: 0 means the last Activity's root never drew, whatever else it logged.
 frame_lines() {
@@ -167,6 +183,9 @@ run_race() {
   ready="$(ready_lines < "$log")"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   drawn="$(frame_lines < "$log")"
+  local counts_n counts_p
+  read -r counts_n counts_p <<< "$(activity_counts < "$log")"
+  if [ "$counts_n" -gt 2 ] || [ "$counts_p" -gt 1 ]; then bad="$bad too-many-activities($counts_n Activities started, $counts_p processes; want at most 2 in 1)"; fi
   if [ "$drawn" -lt 1 ]; then bad="$bad no-qt-frame(the last Activity logged no \"first Qt frame\")"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
 

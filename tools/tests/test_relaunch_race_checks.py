@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Tests of the log checks of tools/android/relaunch_race.sh (issue #1561): ready_lines and frame_lines.
+"""Tests of the log checks of tools/android/relaunch_race.sh (issue #1561): ready_lines, frame_lines, activity_counts.
 
 The script runs on an emulator in CI, so its pass condition is tested here on logcat excerpts: a clean relaunch after
 the first Activity was ready passes, and every real fault still fails (a second root in either Activity, a first root
@@ -49,6 +49,18 @@ def _roots(log: str) -> int:
 
 def _frames(log: str) -> int:
     return _run("frame_lines", log)
+
+
+def _counts(log: str) -> tuple[int, int]:
+    """(Activities started by the script, processes that logged an onCreate); the script fails on more than (2, 1)."""
+    n, p = subprocess.run(
+        ["bash", "-c", f"{_function('activity_counts')}\nactivity_counts"],
+        input=log,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    return int(n), int(p)
 
 
 CREATE = "OVT: lifecycle onCreate count={n} recreated=false"
@@ -198,3 +210,60 @@ def test_a_root_that_never_draws_fails_the_frame_check() -> None:
 
 def test_nothing_logged_is_zero() -> None:
     assert (_roots(""), _frames("")) == (0, 0)
+
+
+def _with_pid(pid: int, *lines: str) -> str:
+    return "".join(f"12-26 07:28:17.{i:03d} {pid} {pid} I OVT     : {line}\n" for i, line in enumerate(lines))
+
+
+def test_a_relaunch_is_two_activities_in_one_process() -> None:
+    assert _counts(FOLD_TRY_1) == (2, 1)
+
+
+def test_a_third_activity_is_counted_and_fails_the_script() -> None:
+    # The second root is ready before the third onCreate, so ready_lines alone would pass it; the count catches it.
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        CREATE.format(n=2),
+        ATTACH.format(id="bb2"),
+        READY.format(id="bb2"),
+        TITLE,
+        CREATE.format(n=3),
+        ATTACH.format(id="cc3"),
+        READY.format(id="cc3"),
+        TITLE,
+        FRAME,
+    )
+    assert _roots(log) == 1
+    assert _counts(log) == (3, 1)
+
+
+def test_a_silent_restart_in_a_second_process_is_counted() -> None:
+    # One Activity in each of two processes (the app died and was started again): no crash line in this excerpt.
+    log = _with_pid(100, CREATE.format(n=1), ATTACH.format(id="aa1"), READY.format(id="aa1"), TITLE) + _with_pid(
+        200, CREATE.format(n=1), ATTACH.format(id="bb2"), READY.format(id="bb2"), TITLE, FRAME
+    )
+    assert _roots(log) == 1
+    assert _counts(log) == (2, 2)
+
+
+def test_an_activity_recreated_by_the_app_is_not_a_third_one() -> None:
+    # The #1652 recovery recreates the Activity (recreated=true); it must still make its own root and frame.
+    log = _log(
+        CREATE.format(n=1),
+        ATTACH.format(id="aa1"),
+        READY.format(id="aa1"),
+        TITLE,
+        CREATE.format(n=2),
+        ATTACH.format(id="bb2"),
+        "OVT: lifecycle onCreate count=3 recreated=true",
+        ATTACH.format(id="cc3"),
+        READY.format(id="cc3"),
+        TITLE,
+        FRAME,
+    )
+    assert _counts(log) == (2, 1)
+    assert (_roots(log), _frames(log)) == (1, 1)
