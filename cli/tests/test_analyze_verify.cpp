@@ -28,6 +28,7 @@
 #include "app.h"
 #include "completions.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -99,7 +100,7 @@ Result analyze(const Stream& s, const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   const std::string root(OVT_MOCK_PLUGIN_ROOT);
   std::vector<std::string> argv = {
       "--no-cache",          "--plugin-dir", root + "/planes", "--plugin-dir", root + "/planes2", "--plugin-dir",

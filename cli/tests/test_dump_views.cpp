@@ -37,6 +37,7 @@
 #include "ovt/io.h"
 #include "ovt/jobs.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 #if defined(OVT_CLI_WITH_RENDER_PROBE)
 #include "ovt/render/export.h"
 #include "ovt/render/picture.h"
@@ -117,7 +118,7 @@ Result dump(const Scratch& s, std::vector<std::string> extra) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   Result r;
   r.code = ovt::cli::run(args, ctx);
   r.out = slurp(out);

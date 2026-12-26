@@ -27,6 +27,7 @@
 #include "app.h"
 #include "completions.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -87,7 +88,7 @@ Result analyze(const Stream& s, const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock", "analyze", s.file};
   argv.insert(argv.end(), args.begin(), args.end());
   Result r;
@@ -333,7 +334,7 @@ TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spoo
     ctx.out = out;
     ctx.err = err;
     ctx.completions = ovt::cli::embedded_completions();
-    ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+    ctx.getenv = ovt::cli::testing::isolated_getenv;
     std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock",
                                      "--cache-dir",  cache.string(),
                                      "analyze",      from_stdin ? std::string("-") : s.file};
