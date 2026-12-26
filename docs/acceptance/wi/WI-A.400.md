@@ -1,7 +1,7 @@
 # WI-A.400 acceptance record
 
 Machines: cloud container (Qt 6.4.2, GCC 13) for desktop and host, Mac Mini emulator for Android. 2026-11-29 to 12-25.
-Spec: 1.0-rc120 (#849 folded in by pass 33, 1.0-rc53).
+Spec: 1.0-rc126 (#849 folded in by pass 33, 1.0-rc53).
 
 ## Test 1: while a splitter is dragged, the SurfaceView bounds equal the panel bounds within 1 px on every frame
 
@@ -46,8 +46,8 @@ Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (x86_64 is not
 Leak check: owed (runs 1 to 4 watched nothing; `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
 `ObjectWatcher` watches each destroyed MainActivity and its `HdrSurfaceView`; after each test a new MainActivity reaches
 a ready QML root (Qt frees the last closed one only then, #1646), and after a forced GC at least one of each was watched
-and none is reachable (JVM check: retained=1 held, 0 released). At faa53e8 it found N recreations retaining N+1
-activities, fixed by #1647.
+and none is reachable (checked on a desktop JVM first: a still-referenced object counted as retained, a released one did
+not). At faa53e8 it found N recreations retaining N+1 activities, fixed by #1647.
 
 One Activity per process is exempt, accepted as bounded (#1622, #1647): Qt 6.8.3 builds its `QtClipboardManager` once,
 at the platform plugin's start, from the first Activity (`QtAndroidPrivate::context()`). Its primary-clip listener keeps
