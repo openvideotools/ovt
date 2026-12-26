@@ -118,7 +118,7 @@ OVT_API ovt_status ovt_file_open_memory(const uint8_t* data, size_t size, int co
     return OVT_E_INVALID_ARG;
   }
   return guarded([&] {
-    // SPEC-ASSUMPTION(#1362): the display name is "memory:<size>"; an empty span is a valid (empty) file.
+    // Spec rc122 (#1362): the display name is "memory:<size>"; an empty span is a valid (empty) file.
     const std::span<const uint8_t> bytes(size > 0 ? data : nullptr, size);
     std::string name = "memory:" + std::to_string(size);
     std::unique_ptr<ovt::io::RandomAccessFile> file;

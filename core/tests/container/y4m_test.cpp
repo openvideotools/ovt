@@ -289,7 +289,8 @@ TEST_CASE("y4m: tree, TrackInfo and sample table", "[container][y4m][fast]") {
   const Bytes window = reader->sample_table(0, 3, 10);
   CHECK(table_of(window)->count() == 2);
   CHECK(reader->sample_table(1, 0, 0).empty());
-  CHECK(reader->sample_table(0, 6, 0).empty());
+  CHECK(table_of(reader->sample_table(0, 6, 0))->count() ==
+        0);  // past the end: clamped here, rejected by the C API (#1671)
   CHECK(reader->tree() == reader->tree());
 }
 

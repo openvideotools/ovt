@@ -46,6 +46,7 @@ add_executable(
   ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
+  models/test_stats_csv_identity.cpp
   models/test_fb_reflection.cpp
   models/test_stream_summary.cpp
   ../src/models/stream_summary.cpp
@@ -124,6 +125,7 @@ add_executable(
   ../src/models/bookmarks_model.cpp
   ../src/models/frame_analysis_store.cpp
   ../src/models/stats_aggregator.cpp
+  ../../core/src/analysis/stats_csv.cpp
   ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
@@ -235,7 +237,11 @@ if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
   add_dependencies(ovt_tests_app_qml ${_ovt_mock_plugins})
   set(_ovt_qml_plugin_env "OVT_PLUGIN_PATH=${OVT_MOCK_PLUGIN_ROOT}/mock")
 endif()
-set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT
+# TIMEOUT: the whole suite is one binary and needs 42 to 50 s in CI (build-linux-x64 47 s, gui 49.5 s, macOS 42 s on
+# 12-26), and timed out at 60.03 s on #1659 with every case passing, so 60 s leaves no room for runner variance.
+# Splitting the suite per file is the follow-up on #1666: until then 180 s, and the limit goes back down with that
+# split.
+set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 180 ENVIRONMENT
                                                   "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
 
 # ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------

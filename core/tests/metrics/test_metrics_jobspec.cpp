@@ -113,7 +113,7 @@ TEST_CASE("JobSpec: errors name the field", "[metrics][jobspec][fast]") {
   CHECK(bad.status() == OVT_E_INVALID_ARG);
 }
 
-// WI-3.322 AT4 (SPEC-ASSUMPTION(#1389)): the optional raw-format keys.
+// WI-3.322 AT4 (Spec rc123 (#1389)): the optional raw-format keys.
 TEST_CASE("JobSpec: ref_raw_format and dist_raw_format", "[metrics][jobspec][raw][fast]") {
   const auto good = parse_job_spec(R"({"distorted":"d.yuv","dist_raw_format":"1280x720:nv12:30000/1001"})");
   REQUIRE(good.has_value());

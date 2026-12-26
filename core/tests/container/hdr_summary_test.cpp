@@ -25,6 +25,7 @@
 #include "container/isobmff/hdr_summary.h"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
+#include "ovt/color.h"
 #include "ovt/container.h"
 #include "ovt/cxx/cancel.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
@@ -765,6 +766,8 @@ Run hdr_metadata(ovt_Container* c, int index = 0) {
   REQUIRE(v.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
   flatbuffers::GetRoot<ovt::fb::HdrMetadata>(b.data)->UnPackTo(&r.meta);
   delete[] b.data;  // §12.3.1 rule 3a
+  // WI-1.240d: the public classifier gives the track's kind from its description alone.
+  CHECK(ovt_color_hdr_kind(&r.color) == static_cast<ovt_HdrKind>(r.meta.kind));
   return r;
 }
 

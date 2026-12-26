@@ -14,7 +14,7 @@
 
 #include "ovt/status.h"
 
-// SPEC-ASSUMPTION(#1369): `--raw-fps` (§12.1.5) is not part of WI-1.516b: the rate is the optional third part of
+// Spec rc123 (#1369): `--raw-fps` (§12.1.5) is not part of WI-1.516b: the rate is the optional third part of
 // `--raw-format`. A geometry that does not have the shape WxH:pix_fmt[:fps] is CLI-0001; whether the pix_fmt is one the
 // reader accepts is the reader's answer (CLI-0009). The candidates of an undetermined raw format are the failed-open
 // diagnostic of §12.1.4 (one JSON line on stderr), not an envelope member.

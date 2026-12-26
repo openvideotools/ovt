@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Fuzz target of the raw YUV / Y4M picture reader (WI-3.322, SPEC-ASSUMPTION(#1389)). Byte 0 selects the format
+// Fuzz target of the raw YUV / Y4M picture reader (WI-3.322, Spec rc123 (#1389)). Byte 0 selects the format
 // string (none, so the Y4M header or the heuristics decide, or one of several fixed raw formats); the rest is the
 // file, so truncated last frames are the common case. Invariants, each an abort when violated: no exception
 // escapes; a frame inside frame_count reads and has the planes the info announces; the frame past the end is

@@ -136,7 +136,7 @@ void fill_display(ovt::fb::NormalizationConfigT& t, const json& resolved, Workin
 }
 
 void fill_alignment(ovt::fb::NormalizationConfigT& t, const json& temporal, bool has_reference) {
-  // SPEC-ASSUMPTION(#1435) point 3: the §9.3.3 signature search is the content search, AutoPsnrSearch.
+  // Spec rc125 (#1435) point 3: the §9.3.3 signature search is the content search, AutoPsnrSearch.
   if (!has_reference) {
     return;  // NoAlignment
   }
@@ -165,7 +165,7 @@ std::unique_ptr<ovt::fb::NormalizationConfigT> normalization_table(const Normali
   }
   fill_display(*t, resolved, in.domain);
   fill_alignment(*t, at(resolved, "temporal"), in.has_reference);
-  // SPEC-ASSUMPTION(#1435) point 4: frame_range_end is inclusive, like SceneSegment.last_display_index.
+  // Spec rc125 (#1435) point 4: frame_range_end is inclusive, like SceneSegment.last_display_index.
   t->frame_range_start = in.frame_begin;
   t->frame_range_end = in.frame_end < 0 ? -1 : in.frame_end - 1;
   t->frame_step = static_cast<uint16_t>(std::min(in.subsample, int{std::numeric_limits<uint16_t>::max()}));

@@ -17,6 +17,7 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -118,6 +119,7 @@ class ElementaryReader final : public Reader {
     tb.add_handler(fb::HandlerType::Video);
     tb.add_handler_fourcc(handler_fourcc);
     tb.add_codec(codec_);
+    tb.add_duration_seconds(-1.0);  // no container clock: unknown, not zero (#1669; the schema's -1)
     tb.add_enabled(true);
     tb.add_in_movie(true);
     return tb.Finish();
@@ -217,6 +219,34 @@ ovt_status make_container(ovt_File* file, Format f, ovt_Container** out) {
 }
 
 }  // namespace
+
+std::optional<uint64_t> Reader::sample_count(int track_index) const {
+  const std::vector<uint8_t> info = track_info(track_index);
+  if (info.empty()) {
+    return std::nullopt;
+  }
+  flatbuffers::Verifier v(info.data(), info.size());
+  if (!v.VerifyBuffer<fb::TrackInfo>(nullptr)) {
+    return std::nullopt;
+  }
+  return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
+}
+
+// The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (SPEC-ASSUMPTION(#1671), ruled
+// option A): `first` > the track's sample count is OVT_E_INVALID_ARG with the last error naming both numbers;
+// `first` == the count is an empty view and OVT_OK; `count` past the end is clamped by the reader. Checked once,
+// here, after the reader has answered, so that OVT_E_UNSUPPORTED (the format has no such view) keeps its one meaning
+// and comes first.
+ovt_status check_slice_start(const Reader& reader, int track_index, uint64_t first) {
+  const std::optional<uint64_t> n = reader.sample_count(track_index);
+  if (n && first > *n) {
+    ovt::api::set_last_error(
+        "", "first " + std::to_string(first) + " is past the track's " + std::to_string(*n) + " samples",
+        "chapter 12 §12.3.7");
+    return OVT_E_INVALID_ARG;
+  }
+  return OVT_OK;
+}
 
 ovt_status status_of_current_exception() noexcept {
   // Also records the exception as the thread's last error (chapter 12 §12.3.3, WI-1.511).
@@ -397,8 +427,13 @@ OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int trac
       return OVT_E_INVALID_ARG;
     }
     const std::vector<uint8_t> table = container->reader->sample_table(track_index, first, count);
-    return table.empty() ? OVT_E_UNSUPPORTED  // other formats: later
-                         : ovt::api::make_buffer(table.data(), table.size(), out);
+    if (table.empty()) {
+      return OVT_E_UNSUPPORTED;  // the format has no sample table (#1671 rule 2)
+    }
+    if (const ovt_status st = ovt::container::check_slice_start(*container->reader, track_index, first); st != OVT_OK) {
+      return st;
+    }
+    return ovt::api::make_buffer(table.data(), table.size(), out);
   } catch (...) {
     return ovt::container::status_of_current_exception();
   }
@@ -446,8 +481,13 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
     }
     const std::vector<uint8_t> info =
         container->reader->encryption(track_index, first, count, ovt::jobs::Cancel::never());
-    return info.empty() ? OVT_E_UNSUPPORTED  // other formats: later
-                        : ovt::api::make_buffer(info.data(), info.size(), out);
+    if (info.empty()) {
+      return OVT_E_UNSUPPORTED;  // the format has no encryption view (#1671 rule 2)
+    }
+    if (const ovt_status st = ovt::container::check_slice_start(*container->reader, track_index, first); st != OVT_OK) {
+      return st;
+    }
+    return ovt::api::make_buffer(info.data(), info.size(), out);
   } catch (...) {
     return ovt::container::status_of_current_exception();
   }
