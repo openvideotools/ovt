@@ -18,7 +18,7 @@
 
 namespace ovt::metrics::pool {
 
-// `--group-by` selection bits (the CLI/JobSpec parsing of the list is WI-3.312/WI-3.530).
+// `--group-by` selection bits (JobSpec.group_by, parsed by jobspec_json.cpp, WI-3.312; the CLI splits its comma list).
 inline constexpr uint32_t kGroupByType = 1U;   // "type:<FrameType>"  (type:I, type:P, type:B, type:Key, ...)
 inline constexpr uint32_t kGroupByTid = 2U;    // "tid:<temporal_id>"
 inline constexpr uint32_t kGroupByScene = 4U;  // "scene:<SceneSegment.index>"
@@ -35,9 +35,11 @@ struct FrameTag {
 
 // The PoolingGroups of `result` (whose position in MetricsReport.results is `result_index`) for the bits of
 // `group_by`, in this order: frame types in ovt.fb.FrameType order, temporal ids ascending, then scenes in
-// `scenes` order. A FrameScore is matched to its tag and scene by `frame.display_index`; frames without a tag,
-// tags of type Unknown, and groups with no matching FrameScore produce no row. Each row carries the six pooled
-// vectors of pooling.h over its frames and `frame_count` = the frames without NaN in any component.
+// `scenes` order. A FrameScore is matched to its tag by `frame.display_index` (the distorted picture) and to its
+// scene by `ref_frame.display_index` (the segments are in reference display indices, §9.8.2; `frame` stands in
+// when ref_frame is absent, #1394); frames without a tag, tags of type Unknown, and groups with no matching
+// FrameScore produce no row. Each row carries the six pooled vectors of pooling.h over its frames and
+// `frame_count` = the frames without NaN in any component.
 [[nodiscard]] std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>> pooling_groups(
     const ovt::fb::MetricsResultT& result, uint32_t result_index, std::span<const FrameTag> tags,
     std::span<const std::unique_ptr<ovt::fb::SceneSegmentT>> scenes, uint32_t group_by);

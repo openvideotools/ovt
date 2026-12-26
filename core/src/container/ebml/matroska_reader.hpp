@@ -37,6 +37,9 @@ class MatroskaReader final : public Reader {
   // TrackInfo; `sample_count` is the track's SampleTable count once sample_table() has built it, else 0 (no scan here).
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override;
   // SampleTable FlatBuffer of `count` samples from `first` (0 = all); an unknown track yields an empty vector.
+  // The table's count, building the table on first use (the §12.3.7 slice rule needs it before sample_table()
+  // has run, e.g. from ovt_container_encryption; #1671).
+  [[nodiscard]] std::optional<uint64_t> sample_count(int track_index) const override;
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;
   [[nodiscard]] std::vector<uint64_t> sample_positions(int track_index) const override;
   // HdrMetadata FlatBuffer of a video track (the model built at open); empty for other tracks.
