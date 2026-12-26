@@ -57,6 +57,9 @@ constexpr std::array kAreaOrder{DockArea::Left, DockArea::Center, DockArea::Righ
 constexpr qreal kMinAreaSize = 0.05;
 constexpr qreal kFractionStep = 0.0001;  // the serialised resolution of sizeFraction
 constexpr qreal kMaxAreaSize = 0.9;
+// The Picture keeps at least 30 % of the width and of the centre column's height (#1694): left + right and bottom are
+// held to 0.7 together, or a layout saved with wide side areas leaves the centre column no width at all.
+constexpr qreal kMaxOuterShare = 0.7;
 
 DockGroup group(DockArea area, QStringList panels, qreal fraction) {
   return DockGroup{.area = area, .panelIds = std::move(panels), .currentIndex = 0, .sizeFraction = fraction};
@@ -254,6 +257,70 @@ qreal round4(qreal value) {
   return std::round(value * 10000.0) / 10000.0;
 }
 
+namespace {
+
+// A side area takes width only while it is on and holds a group (the Syntax preset has no Left group, #1694).
+bool sideShown(const Layout& layout, DockArea area) {
+  if (!(area == DockArea::Left ? layout.leftVisible : layout.rightVisible)) {
+    return false;
+  }
+  return std::any_of(layout.groups.cbegin(), layout.groups.cend(),
+                     [area](const DockGroup& g) { return g.area == area && !g.panelIds.isEmpty(); });
+}
+
+// `side` gives way so that it and `other` together keep at most kMaxOuterShare; `other` gives way only as far as `side`
+// must keep the minimum share.
+void giveWay(qreal& side, qreal& other) {
+  if (kMaxOuterShare - other < kMinAreaSize) {
+    side = kMinAreaSize;
+    other = round4(kMaxOuterShare - kMinAreaSize);
+  } else {
+    side = std::min(side, round4(kMaxOuterShare - other));
+  }
+}
+
+}  // namespace
+
+void fitSides(Layout& layout, const Layout* previous) {
+  // SPEC-ASSUMPTION(#1695): §11.2.2 clamps each share to 0.05–0.9 on its own; the side areas that are shown are also
+  // held to kMaxOuterShare together (normalise() holds the bottom area), so the Picture keeps 30 % both ways. A hidden
+  // side keeps its saved size and neither caps nor moves the other.
+  const bool left = sideShown(layout, DockArea::Left);
+  const bool right = sideShown(layout, DockArea::Right);
+  if (left != right) {
+    qreal& alone = left ? layout.leftSize : layout.rightSize;
+    alone = std::min(alone, kMaxOuterShare);
+    return;
+  }
+  if (!left || layout.leftSize + layout.rightSize <= kMaxOuterShare + kFractionStep / 2) {
+    return;
+  }
+  // A splitter drag (exactly one size changed, both sides shown before and after): that side gives way, and the other
+  // stays where it is. A side area shown again, or a panel dropped into an empty one, shares the room in proportion
+  // below, like a restored file, so its saved width isn't lost (Reviewer D).
+  if (previous != nullptr && sideShown(*previous, DockArea::Left) && sideShown(*previous, DockArea::Right)) {
+    const bool leftChanged = previous->leftSize != layout.leftSize;
+    const bool rightChanged = previous->rightSize != layout.rightSize;
+    if (leftChanged != rightChanged) {
+      if (leftChanged) {
+        giveWay(layout.leftSize, layout.rightSize);
+      } else {
+        giveWay(layout.rightSize, layout.leftSize);
+      }
+      return;
+    }
+  }
+  // A restored file, a side shown again (or both sizes changed): both shrink in proportion, so their ratio stays as
+  // saved, to exactly kMaxOuterShare together, and neither goes below the minimum share.
+  layout.leftSize = round4(layout.leftSize * kMaxOuterShare / (layout.leftSize + layout.rightSize));
+  layout.rightSize = round4(kMaxOuterShare - layout.leftSize);
+  if (layout.leftSize < kMinAreaSize) {
+    giveWay(layout.leftSize, layout.rightSize);
+  } else if (layout.rightSize < kMinAreaSize) {
+    giveWay(layout.rightSize, layout.leftSize);
+  }
+}
+
 void normalise(Layout& layout) {
   layout.groups.erase(std::remove_if(layout.groups.begin(), layout.groups.end(),
                                      [](const DockGroup& g) { return g.panelIds.isEmpty(); }),
@@ -291,6 +358,8 @@ void normalise(Layout& layout) {
   layout.leftSize = clampSize(layout.leftSize);
   layout.rightSize = clampSize(layout.rightSize);
   layout.bottomSize = clampSize(layout.bottomSize);
+  fitSides(layout, nullptr);
+  layout.bottomSize = std::min(layout.bottomSize, kMaxOuterShare);
   if (!layout.monitorWindow.isValid()) {
     layout.monitorWindow = QRect();
   }
@@ -629,6 +698,8 @@ bool DockModel::save() {
 }
 
 bool DockModel::commit(Layout layout) {
+  // Before the per-share clamps of normalise(), so that a drag of one splitter never moves the other (#1694).
+  dock::fitSides(layout, &layout_);
   dock::normalise(layout);
   if (!dock::validate(layout, nullptr)) {
     return false;
