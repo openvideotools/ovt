@@ -233,9 +233,8 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
     sum += s->values[0];
   }
   CHECK(std::fabs(r.pooled_mean[0] - sum / kFrames) <= 1e-12);
-  REQUIRE(job->sequence_scores().size() == 1);
-  REQUIRE(job->sequence_scores().front());
-  CHECK(job->sequence_scores().front()->values.size() == 4);
+  REQUIRE(r.sequence);
+  CHECK(r.sequence->values.size() == 4);
 
   // The normalisation echo: the default (auto) alignment ran and found the offset 0. testsrc2 moves slowly, so
   // neighbouring offsets score almost as well and §9.3.1 step 6 may call the match low-confidence (VQ-ALIGN-0001).
@@ -748,8 +747,8 @@ TEST_CASE("WI-3.321 AT2: threads=1 and threads=8 give identical results over thr
     for (size_t s = 0; s < a.scenes.size(); ++s) {
       CHECK(a.scenes[s]->first_display_index == b.scenes[s]->first_display_index);
     }
-    const auto& sa = one->sequence_scores()[m];
-    const auto& sb = eight->sequence_scores()[m];
+    const auto& sa = a.sequence;
+    const auto& sb = b.sequence;
     REQUIRE((sa == nullptr) == (sb == nullptr));
     if (sa) {
       check_same(*sa, *sb);
@@ -808,8 +807,8 @@ TEST_CASE("WI-3.321c: chunked si_ti, psnr and identity equal one unchunked run, 
     }
     // The host's sequence score equals the kernel's own finish() over the whole range (pass 92: within 1e-12).
     REQUIRE(ref[m].sequence);
-    REQUIRE(job->sequence_scores()[m]);
-    const auto& host = job->sequence_scores()[m]->values;
+    REQUIRE(job->results()[m].sequence);
+    const auto& host = job->results()[m].sequence->values;
     const auto& kernel = ref[m].sequence->values;
     REQUIRE(host.size() == kernel.size());
     for (size_t v = 0; v < host.size(); ++v) {
@@ -998,7 +997,7 @@ JobSpec raw_spec(const TempInput& ref, const char* ref_fmt, const TempInput& dis
   return spec;
 }
 
-TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit depth rule, or stays unset",
+TEST_CASE("WI-3.321d: normalization_config records the applied kernel and the bit depth rule",
           "[metrics][job][run][fast]") {
   const TempInput small(".yuv", yuv420(4, 60));
   const TempInput big(".yuv", noise420(4, 3, 40));
@@ -1012,12 +1011,12 @@ TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit de
     return ovt::fb::MetricsResultT(job->results().front());
   };
   constexpr const char* kFixed = R"({"temporal":{"mode":"fixed"}})";
-  SECTION("area applied on a 2:1 downscale: no ScaleFilter value yet, so the table is unset") {
-    // SPEC-ASSUMPTION(#1435) interim: the JSON is the only description.
+  SECTION("area applied on a 2:1 downscale") {
     const auto r = run(raw_spec(small, "16x16:yuv420p:25", big, "32x32:yuv420p:25",
                                 R"({"temporal":{"mode":"fixed"},"scale":{"kernel":"area"}})"));
     CHECK(nlohmann::json::parse(r.normalization).at("applied").at("scale").at("kernel") == "area");
-    CHECK_FALSE(r.normalization_config);
+    REQUIRE(r.normalization_config);
+    CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Area);
   }
   SECTION("area requested on an upscale falls back to bicubic, which the table records") {
     const auto r = run(raw_spec(big, "32x32:yuv420p:25", small, "16x16:yuv420p:25",
@@ -1032,10 +1031,16 @@ TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit de
     CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Lanczos);
     CHECK(r.normalization_config->engine_options_json == R"({"planes":["y"]})");  // canonical
   }
-  SECTION("bit_depth fixed at 10: no BitDepthPolicy value yet, so the table is unset") {
-    const auto r = run(raw_spec(small, "16x16:yuv420p:25", small, "16x16:yuv420p:25",
-                                R"({"temporal":{"mode":"fixed"},"bit_depth":{"rule":"fixed","fixed_depth":10}})"));
-    CHECK_FALSE(r.normalization_config);
+  SECTION("bit_depth fixed at 10 and at 16: always Fixed, bit_depth_out the depth") {
+    for (const int depth : {10, 16}) {
+      CAPTURE(depth);
+      const std::string norm =
+          R"({"temporal":{"mode":"fixed"},"bit_depth":{"rule":"fixed","fixed_depth":)" + std::to_string(depth) + "}}";
+      const auto r = run(raw_spec(small, "16x16:yuv420p:25", small, "16x16:yuv420p:25", norm.c_str()));
+      REQUIRE(r.normalization_config);
+      CHECK(r.normalization_config->bit_depth_policy == ovt::fb::BitDepthPolicy::Fixed);
+      CHECK(r.normalization_config->bit_depth_out == depth);
+    }
   }
   SECTION("promote_lower towards a deeper distorted stream") {
     const auto r = run(raw_spec(small, "16x16:yuv420p:25", deep, "16x16:yuv420p10le:25", kFixed));
@@ -1085,8 +1090,6 @@ TEST_CASE("WI-3.321g: frames carry their reference picture and the result carrie
   CHECK(decode_differs);
   // MetricsResult.sequence is the finish() score (APSNR here), without `frame` or `ref_frame`.
   REQUIRE(r.sequence);
-  REQUIRE(job->sequence_scores().front());
-  CHECK(r.sequence->values == job->sequence_scores().front()->values);
   CHECK(r.sequence->values.size() == 4);
   CHECK_FALSE(r.sequence->frame);
   CHECK_FALSE(r.sequence->ref_frame);

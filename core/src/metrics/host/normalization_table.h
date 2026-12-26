@@ -29,8 +29,6 @@ struct NormalizationTableInput {
   int subsample = 1;
 };
 
-// nullptr when the table cannot state the configuration (SPEC-ASSUMPTION(#1435): scale.kernel "area", or
-// bit_depth.rule "fixed" below 16 bits); MetricsResult.normalization is then the only description.
 [[nodiscard]] std::unique_ptr<ovt::fb::NormalizationConfigT> normalization_table(const NormalizationTableInput& in);
 
 }  // namespace ovt::metrics

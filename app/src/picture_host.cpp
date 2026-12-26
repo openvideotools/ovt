@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -66,6 +67,8 @@ using ovt::render::ViewState;
 // What the GUI thread hands over in synchronize().
 struct HostState {
   std::shared_ptr<const PictureFrame> frame;
+  std::uint64_t picture_epoch = 0;  // PictureHost::pictureEpoch() of `frame`
+  int epoch_reason = 0;             // PictureHost::epoch_reason_
   double zoom = 0.0;
   double pan_x = 0.0;
   double pan_y = 0.0;
@@ -221,6 +224,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   void synchronize(QQuickRhiItem* item) override {
     auto* host = static_cast<PictureHost*>(item);
     state_.frame = host->frame_;
+    state_.picture_epoch = host->picture_epoch_;
+    state_.epoch_reason = host->epoch_reason_;
     state_.zoom = host->zoom_;
     state_.pan_x = host->pan_x_;
     state_.pan_y = host->pan_y_;
@@ -305,11 +310,21 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       return;
     }
     for (PngExportRequest& r : todo_exports_) {
-      if (surface_ == nullptr || state_.frame == nullptr) {
+      // Held for the whole write, so a cancel on the GUI thread either comes first (nothing is written) or finds the
+      // file written.
+      const std::scoped_lock lock(r.ticket->mutex);
+      if (r.ticket->cancelled) {
+        r.error = QStringLiteral("the export was cancelled");
+      } else if (surface_ == nullptr || state_.frame == nullptr) {
         r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
+      } else if (r.epoch != state_.picture_epoch) {
+        r.error = state_.epoch_reason == 1
+                      ? QStringLiteral("Compare ▸ Swap A/B changed the picture before the frame was exported")
+                      : QStringLiteral("another file was shown before the frame was exported");
       } else {
         r.error = write_png(r);
         r.ok = r.error.isEmpty();
+        r.ticket->written = r.ok;
       }
     }
     PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
@@ -885,6 +900,7 @@ class PngExportRelay final : public QObject {
     }
     const auto* pe = static_cast<const PngExportEvent*>(e);
     if (pe->host != nullptr) {
+      pe->host->forget_png_exports(pe->done);
       for (const PngExportRequest& r : pe->done) {
         Q_EMIT pe->host->pngExported(r.id, r.ok, r.error);
       }
@@ -973,10 +989,31 @@ void PictureHost::set_overlay_source(QObject* source) {
   update();
 }
 
+void PictureHost::beginPictureSource() {
+  ++picture_epoch_;
+  epoch_reason_ = 0;
+  if (!awaiting_source_picture_) {
+    awaiting_source_picture_ = true;
+    Q_EMIT pictureChanged();  // exportBlocker
+  }
+}
+
+QString PictureHost::export_blocker() const {
+  return awaiting_source_picture_ && frame_ != nullptr
+             ? tr("The file just made active is still decoding its first picture; the one shown is the previous "
+                  "file's.")
+             : QString();
+}
+
 void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
   if (frame == source_) {
     return;
   }
+  if (frame == nullptr) {
+    ++picture_epoch_;  // whatever is shown next comes from a source opened later
+    epoch_reason_ = 0;
+  }
+  awaiting_source_picture_ = false;  // a picture of the current source, or none
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
@@ -1060,6 +1097,8 @@ void PictureHost::swapAB() {
   // The new A is another picture: the override goes (C2 of the #1369 ruling), and the old A goes to B with its own
   // colours. PictureView clears HdrView's fields too.
   std::swap(source_, frame_b_);
+  ++picture_epoch_;  // slot A now shows another picture, possibly of another file
+  epoch_reason_ = 1;
   if (override_.active()) {
     override_ = {};
     Q_EMIT colorOverrideChanged();
@@ -1277,10 +1316,21 @@ void PictureHost::set_follow(PictureHost* source) {
   follow_ = source;
   if (source != nullptr) {
     // Direct: the picture is taken in the turn the followed host takes it, so both windows show it on their next frame.
-    follow_connection_ =
-        connect(source, &PictureHost::pictureChanged, this, [this, source] { set_picture(source->picture()); });
+    // The followed host's epoch comes along, so a request here also fails once that host shows another file.
+    follow_connection_ = connect(source, &PictureHost::pictureChanged, this, [this, source] {
+      if (source->picture_epoch_ != follow_epoch_) {
+        follow_epoch_ = source->picture_epoch_;
+        ++picture_epoch_;
+        epoch_reason_ = source->epoch_reason_;
+      }
+      set_picture(source->picture());
+      awaiting_source_picture_ = source->awaiting_source_picture_;  // after set_picture(), which clears it
+    });
     // The followed host goes away with the main window's file: show nothing rather than a stale frame.
     follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });
+    follow_epoch_ = source->picture_epoch_;
+    ++picture_epoch_;  // another host's pictures
+    epoch_reason_ = 0;
     set_picture(source->picture());
   } else {
     set_picture(nullptr);
@@ -1289,7 +1339,7 @@ void PictureHost::set_follow(PictureHost* source) {
 }
 
 quint64 PictureHost::requestPngExport(const QString& path, int kind) {
-  if (frame_ == nullptr || path.isEmpty() ||
+  if (frame_ == nullptr || awaiting_source_picture_ || path.isEmpty() ||
       (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
        kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
     return 0;
@@ -1298,14 +1348,38 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   r.id = ++next_png_export_;
   r.path = path;
   r.kind = kind;
+  r.epoch = picture_epoch_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;
 }
 
+bool PictureHost::cancelPngExport(quint64 id) {
+  const auto queued = std::ranges::find(png_exports_, id, &PngExportRequest::id);
+  if (queued != png_exports_.end()) {
+    png_exports_.erase(queued);  // the renderer never sees it
+    return true;
+  }
+  // Taken out of the map: this owns the ticket (and its mutex) for the lock below. A written request's report then
+  // finds nothing to forget, which is harmless.
+  const std::shared_ptr<PngExportTicket> ticket = png_taken_.take(id);
+  if (ticket == nullptr) {
+    return false;
+  }
+  const std::scoped_lock lock(ticket->mutex);
+  if (ticket->written) {
+    return false;
+  }
+  ticket->cancelled = true;
+  return true;
+}
+
 QString PictureHost::exportPlane(int plane, const QString& format, const QString& path) const {
   if (frame_ == nullptr) {
     return tr("No picture is shown.");
+  }
+  if (const QString blocked = export_blocker(); !blocked.isEmpty()) {
+    return blocked;
   }
   const ovt_Picture view = picture_view_of(*frame_);
   const QByteArray fmt = format.toLatin1();
@@ -1320,7 +1394,16 @@ QString PictureHost::exportPlane(int plane, const QString& format, const QString
 }
 
 std::vector<PngExportRequest> PictureHost::take_png_exports() {
+  for (const PngExportRequest& r : png_exports_) {
+    png_taken_.insert(r.id, r.ticket);
+  }
   return std::exchange(png_exports_, {});
+}
+
+void PictureHost::forget_png_exports(const std::vector<PngExportRequest>& done) {
+  for (const PngExportRequest& r : done) {
+    png_taken_.remove(r.id);
+  }
 }
 
 void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done) {
