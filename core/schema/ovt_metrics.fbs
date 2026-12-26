@@ -14,9 +14,13 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
 table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
-  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+  ref_frame:FrameId;     // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
                          // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
                          // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
+  frame_type:FrameType = Unknown; temporal_id:ubyte; pts_seconds:double = nan; }
+                         // the distorted picture's type, temporal id and presentation time (§9.9.1 columns), filled by the host
+                         // from the distorted StreamIndex where it fills ref_frame (#1621 addendum 5, WI-3.312c); a source
+                         // without an index (raw, Y4M, push) and the sequence-level score keep the defaults
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;

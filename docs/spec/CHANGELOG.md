@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc130 — 2026-12-26
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312c folds in addendum 5 of the Fable reviewer's ruling on `spec-question` #1621 (comment 8074414027). Three fields appended at the end of `table FrameScore` in `core/schema/ovt_metrics.fbs`; `schema_version` stays 1; no public C header or ABI change; the plugin ABI is untouched (the host fills the fields after the copy, §9.2.2 rule 4).
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block: `FrameScore.frame_type:FrameType = Unknown`, `temporal_id:ubyte`, `pts_seconds:double = nan`, the distorted picture's type, temporal id and presentation time, set by the job where it sets `ref_frame` from the distorted `StreamIndex`; a source without an index (raw, Y4M, push) and the sequence-level score keep the defaults. `docs/spec/schemas/MetricsReport.schema.json`, `MetricsResult.schema.json` and `ovt-cli-1.schema.json` regenerated.
+- `09-metrics.md` WI-3.312 split sentence and WI-3.312c step 4: the `SPEC-ASSUMPTION(#1621)` note in `csv.cpp` is gone; `_frames.csv` columns `frame_type`, `temporal_id` and `pts_seconds` carry the fields (`Unknown`, `0` and empty when absent or NaN).
+
 ## 1.0.0-rc129 — 2026-12-26
 
 PATCH-level: spec-amendment pass 94 folds accepted spec-question answers into the specification: #1631 (hash-only verify, Reviewer C and the Fable reviewer; WI-4.109 three-way split), the Fable reviewer's #1636 rulings for WI-1.514 (colour JSON shape, limits, H.273 short names), the #1369 / PR #1370 `--version` leftovers, #1655 (WI-4.305 / WI-3.530 / WI-3.316 acceptance moves), #1660 (one `GUI-PROJ-0003` row), #1671 (container slice status rule, Fable reviewer), #1679 (recipe 81 at 32×32), #1692 and #1695 (short windows, dock size sums; Reviewer D), the WI-A.401 Mali note (#1630) and the #1621 leftovers after WI-3.312 part a. Public C header text changes in prose only (`ovt/analysis.h` `ovt_VerifyOptions.md5_path` and the relaxed `ovt_verify_open` contract land with WI-4.109c's PR; `ovt/color.h` and `ovt/container.h` comment text); no schema changes.
