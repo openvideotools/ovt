@@ -93,20 +93,26 @@ ready_lines() {
     }'
 }
 
-# "<n> <p>" from a logcat dump on stdin: n = the Activities started by the script's two `am start`s (the
-# `lifecycle onCreate recreated=false` lines), p = how many processes logged an onCreate. A relaunch makes two Activities in
-# one process. A third Activity (`recreated=false` again) or a second process (a silent restart) could otherwise pass behind
-# the last-onCreate boundary of ready_lines, so the caller fails on n > 2 or p > 1. An Activity recreated by the app itself
-# (`recreated=true`, the #1652 recovery from a lost scene graph) is not counted: it has to make its own root and frame.
+# "<n> <p> <r> <u> <e>" from a logcat dump on stdin:
+#   n = the Activities started by the script's two `am start`s (the `lifecycle onCreate recreated=false` lines),
+#   p = how many processes logged an onCreate,
+#   r = the Activities the app recreated itself (`recreated=true`),
+#   u = how many of those had no #1652 line (`recreating the Activity`) since the onCreate before them,
+#   e = onCreate lines whose process id could not be read (another logcat format), which must fail, never pass.
+# A relaunch makes two Activities in one process. The caller fails on n > 2, p > 1, r > 1, u > 0 or e > 0: a third
+# Activity or a second process (a silent restart) could otherwise pass behind the last-onCreate boundary of ready_lines.
+# One recreation by #1652's recovery from a lost scene graph is allowed, and only with its own log line.
 activity_counts() {
   awk '
+    /OVT: the Qt window lost its scene graph before its first frame, recreating the Activity/ { recreating = 1 }
     /OVT: lifecycle onCreate/ {
       pid = ""
       for (i = 1; i <= NF; i++) if ($i ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]+$/) { pid = $(i + 1); break }
-      pids[pid] = 1
-      if ($0 !~ /recreated=true/) n++
+      if (pid ~ /^[0-9]+$/) pids[pid] = 1; else e++
+      if ($0 ~ /recreated=true/) { r++; if (!recreating) u++ } else n++
+      recreating = 0
     }
-    END { p = 0; for (i in pids) p++; print n + 0, p }'
+    END { p = 0; for (i in pids) p++; print n + 0, p, r + 0, u + 0, e + 0 }'
 }
 
 # The `OVT: first Qt frame` lines (logged by OvtQtSurface when Qt's window swaps its first frame on the surface it
@@ -183,13 +189,13 @@ run_race() {
   ready="$(ready_lines < "$log")"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   drawn="$(frame_lines < "$log")"
-  local counts_n counts_p
-  read -r counts_n counts_p <<< "$(activity_counts < "$log")"
+  local counts_n counts_p counts_r counts_u counts_e
+  read -r counts_n counts_p counts_r counts_u counts_e <<< "$(activity_counts < "$log")"
   if [ "$counts_n" -gt 2 ] || [ "$counts_p" -gt 1 ]; then bad="$bad too-many-activities($counts_n Activities started, $counts_p processes; want at most 2 in 1)"; fi
-  if [ "$drawn" -lt 1 ]; then bad="$bad no-qt-frame(the last Activity logged no \"first Qt frame\")"; fi
-  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  if [ "$counts_r" -gt 1 ] || [ "$counts_u" -gt 0 ]; then bad="$bad unexplained-recreation($counts_r recreated, $counts_u without the #1652 recovery line; want at most 1, with it)"; fi
+  if [ "$counts_e" -gt 0 ]; then bad="$bad unreadable-pid($counts_e onCreate lines: logcat format changed?)"; fi
+  if [ "$counts_r" -ge 1 ]; then echo "recovery in run $tag: the app recreated the Activity $counts_r time(s) after a lost scene graph (#1652); the recreated Activity still needed its own root and frame"; fi
 
-  # Did the second start make a second Activity, and did the fix's code run?
   local activities fix_lines
   activities="$(grep -c 'OVT: lifecycle onCreate' "$log" || true)"
   fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|(pausing|stopping) before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"

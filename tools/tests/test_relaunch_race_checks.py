@@ -51,16 +51,20 @@ def _frames(log: str) -> int:
     return _run("frame_lines", log)
 
 
-def _counts(log: str) -> tuple[int, int]:
-    """(Activities started by the script, processes that logged an onCreate); the script fails on more than (2, 1)."""
-    n, p = subprocess.run(
+def _counts(log: str) -> tuple[int, int, int, int, int]:
+    """(Activities started by the script, processes, recreated Activities, recreations without #1652's line, unreadable pids).
+
+    The script fails on n > 2, p > 1, r > 1, u > 0 or e > 0.
+    """
+    values = subprocess.run(
         ["bash", "-c", f"{_function('activity_counts')}\nactivity_counts"],
         input=log,
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    return int(n), int(p)
+    n, p, r, u, e = (int(v) for v in values)
+    return n, p, r, u, e
 
 
 CREATE = "OVT: lifecycle onCreate count={n} recreated=false"
@@ -217,7 +221,7 @@ def _with_pid(pid: int, *lines: str) -> str:
 
 
 def test_a_relaunch_is_two_activities_in_one_process() -> None:
-    assert _counts(FOLD_TRY_1) == (2, 1)
+    assert _counts(FOLD_TRY_1) == (2, 1, 0, 0, 0)
 
 
 def test_a_third_activity_is_counted_and_fails_the_script() -> None:
@@ -238,7 +242,7 @@ def test_a_third_activity_is_counted_and_fails_the_script() -> None:
         FRAME,
     )
     assert _roots(log) == 1
-    assert _counts(log) == (3, 1)
+    assert _counts(log) == (3, 1, 0, 0, 0)
 
 
 def test_a_silent_restart_in_a_second_process_is_counted() -> None:
@@ -247,23 +251,75 @@ def test_a_silent_restart_in_a_second_process_is_counted() -> None:
         200, CREATE.format(n=1), ATTACH.format(id="bb2"), READY.format(id="bb2"), TITLE, FRAME
     )
     assert _roots(log) == 1
-    assert _counts(log) == (2, 2)
+    assert _counts(log) == (2, 2, 0, 0, 0)
 
 
-def test_an_activity_recreated_by_the_app_is_not_a_third_one() -> None:
-    # The #1652 recovery recreates the Activity (recreated=true); it must still make its own root and frame.
-    log = _log(
+RECOVERY = "OVT: the Qt window lost its scene graph before its first frame, recreating the Activity (#1652)"
+RECREATED = "OVT: lifecycle onCreate count={n} recreated=true"
+
+
+def _two_activities() -> list[str]:
+    return [
         CREATE.format(n=1),
         ATTACH.format(id="aa1"),
         READY.format(id="aa1"),
         TITLE,
         CREATE.format(n=2),
         ATTACH.format(id="bb2"),
-        "OVT: lifecycle onCreate count=3 recreated=true",
+    ]
+
+
+def test_one_recreation_with_the_1652_recovery_line_passes() -> None:
+    # The #1652 recovery recreates the Activity after a lost scene graph; it must still make its own root and frame.
+    log = _log(
+        *_two_activities(),
+        RECOVERY,
+        RECREATED.format(n=3),
         ATTACH.format(id="cc3"),
         READY.format(id="cc3"),
         TITLE,
         FRAME,
     )
-    assert _counts(log) == (2, 1)
+    assert _counts(log) == (2, 1, 1, 0, 0)
     assert (_roots(log), _frames(log)) == (1, 1)
+
+
+def test_two_recreations_fail() -> None:
+    log = _log(
+        *_two_activities(),
+        RECOVERY,
+        RECREATED.format(n=3),
+        RECOVERY,
+        RECREATED.format(n=4),
+        ATTACH.format(id="dd4"),
+        READY.format(id="dd4"),
+        TITLE,
+        FRAME,
+    )
+    assert _counts(log)[2] == 2
+
+
+def test_a_recreation_without_the_1652_recovery_line_fails() -> None:
+    log = _log(*_two_activities(), RECREATED.format(n=3), ATTACH.format(id="cc3"), READY.format(id="cc3"), TITLE, FRAME)
+    assert _counts(log) == (2, 1, 1, 1, 0)
+
+
+def test_a_recovery_line_before_an_earlier_onCreate_does_not_explain_a_later_recreation() -> None:
+    # The recovery line must come after the onCreate before the recreation, not before it.
+    log = _log(
+        CREATE.format(n=1),
+        RECOVERY,
+        CREATE.format(n=2),
+        RECREATED.format(n=3),
+        ATTACH.format(id="cc3"),
+        READY.format(id="cc3"),
+        TITLE,
+        FRAME,
+    )
+    assert _counts(log)[3] == 1
+
+
+def test_an_unreadable_pid_fails_instead_of_passing() -> None:
+    # A logcat format without the time and pid fields must not turn the process check off.
+    log = "OVT: lifecycle onCreate count=1 recreated=false\nOVT: lifecycle onCreate count=2 recreated=false\n"
+    assert _counts(log) == (2, 0, 0, 0, 2)
