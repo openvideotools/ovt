@@ -148,7 +148,7 @@ endif()
 set_target_properties(ovt_render PROPERTIES OUTPUT_NAME ovt_render EXPORT_NAME render VERSION "1.0.0" SOVERSION "1")
 ovt_set_license(ovt_render "LGPL-2.1-or-later")
 
-# WI-A.408a acceptance tests 1 and 3 (Spec rc126 (#1530)): the overlay passes on libplacebo's GLES backend in
+# WI-A.408a acceptance tests 1 and 3 (SPEC-ASSUMPTION(#1530)): the overlay passes on libplacebo's GLES backend in
 # hosted Linux CI. Linux builds of libovt_render leave the GL row out, so the tests link this static copy of the same
 # sources with it compiled in (and with the GL output host-readable, OVT_RENDER_GLES_TEST). Test-only, never installed.
 if(OVT_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND NOT OVT_SYSTEM_LIBPLACEBO)

@@ -104,7 +104,7 @@ constexpr std::array<float, 12> kQuad = {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F,
 
 std::string fragment_source(const PassDialect& dialect, const PassSpec& spec) {
   std::string src = dialect.header(kFields);
-  // Spec rc126 (#1530): GLES 3.0 has R16_UNORM only with EXT_texture_norm16, so on GL the heatmap value is R16UI
+  // SPEC-ASSUMPTION(#1530): GLES 3.0 has R16_UNORM only with EXT_texture_norm16, so on GL the heatmap value is R16UI
   // (OverlayLayerGpu::upload) and OVT_HEAT() normalises it as R16_UNORM sampling would.
   const bool heat_uint = spec.body == shaders::kHeatmap && !dialect.vulkan();
   for (size_t i = 0; i < spec.samplers.size(); ++i) {
