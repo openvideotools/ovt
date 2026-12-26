@@ -1161,10 +1161,16 @@ class MainActivity : AppCompatActivity() {
      * stopped since it created its Qt view, it rebuilds itself with recreate() (at once when resumed, else at the next
      * onResume), at most once: the new window is made while Qt runs, and it may rebuild again only after a later stop.
      * Returns whether the error is taken care of; false leaves it fatal (a genuine graphics failure).
+     *
+     * Issue #1720: Qt 6.8.3 also gives a window no first surface when another thread holds Qt's deadlock protector,
+     * as the UI thread does during an IME call that Qt forwards to its thread, so a window can lose its scene graph
+     * with nothing stopped. That rebuild is allowed once per [UNSTOPPED_REBUILD_SPACING_MS] in the process: a genuine
+     * graphics failure fails again on the rebuilt window within that time, and stays fatal.
      */
     private fun onSceneGraphLost(windowRef: Long): Boolean {
         if (!::qtView.isInitialized || OvtQtResume.windowReferenceOf(qtView) != windowRef) return false
-        if (activityStops == stopsAtViewCreation || rebuildAsked) return false
+        if (rebuildAsked) return false
+        if (activityStops == stopsAtViewCreation && !mayRebuildWithoutStop()) return false
         rebuildAsked = true
         if (exposeReplayedForTest) forcedSceneGraphLosses += 1
         runOnUiThread {
@@ -1174,6 +1180,22 @@ class MainActivity : AppCompatActivity() {
                 else -> rebuildWhenResumed = true
             }
         }
+        return true
+    }
+
+    /** Issue #1720, Qt thread: takes the process's one rebuild without a stop per [UNSTOPPED_REBUILD_SPACING_MS]. */
+    private fun mayRebuildWithoutStop(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        synchronized(liveInstances) {
+            val last = lastUnstoppedRebuildAt
+            if (last != 0L && now - last < UNSTOPPED_REBUILD_SPACING_MS) {
+                Log.e(TAG, "OVT: scene graph lost again ${now - last} ms after a rebuild without a stop; fatal (#1720)")
+                return false
+            }
+            lastUnstoppedRebuildAt = now
+            unstoppedSceneGraphRebuilds += 1
+        }
+        Log.w(TAG, "OVT: scene graph lost before the first frame with no Activity stopped; rebuilding (#1720)")
         return true
     }
 
@@ -1283,6 +1305,17 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         @VisibleForTesting
         var sceneGraphRebuilds = 0
+
+        /** Issue #1720: when (uptime ms) the process last allowed a rebuild without a stop; 0 = never. */
+        private var lastUnstoppedRebuildAt = 0L
+
+        /** Issue #1720: the longest spacing of rebuilds without a stop; a second one within it stays fatal. */
+        const val UNSTOPPED_REBUILD_SPACING_MS = 30_000L
+
+        /** Issue #1720: how many of [sceneGraphRebuilds] came with no Activity stopped (tests). */
+        @Volatile
+        @VisibleForTesting
+        var unstoppedSceneGraphRebuilds = 0
 
         /** Issue #1652: how many of [sceneGraphRebuilds] were asked by an Activity whose onStop ran the test seam. */
         @Volatile

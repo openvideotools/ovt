@@ -252,6 +252,63 @@ class RecreationTest {
         }
     }
 
+    /**
+     * Issue #1720 (CI run 51986287884): a new MainActivity's window asked for its first surface while Qt ran and no
+     * Activity had stopped, but another thread held Qt's process-wide deadlock protector (the UI thread does during an
+     * IME call that Qt forwards to its thread). Qt 6.8.3 then gives the window no surface, QRhi creation fails, and
+     * the window can never draw; with nothing stopped the #1652 rule left it fatal ("Failed to initialize graphics
+     * backend for OpenGL"). The seam holds the window's exposes, then replays one while it holds the protector. The
+     * Activity must rebuild itself once, with no stop (MainActivity.unstoppedSceneGraphRebuilds), and reach a ready,
+     * drawn root.
+     */
+    @Test
+    fun aWindowThatGetsNoFirstSurfaceWithNothingStoppedRebuildsOnce() {
+        onMain { OvtSession.close() }
+        waitUntilNoMainActivity() // an older Activity stopping after this view exists would make it the #1652 case
+        val rebuildsBefore = MainActivity.sceneGraphRebuilds
+        val unstoppedBefore = MainActivity.unstoppedSceneGraphRebuilds
+        onMain { MainActivity.holdNextQtExposesForTest = true } // this launch's Qt view only, not its rebuild
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { it.qtStarted && it.isShellReady } ?: false } ||
+            !ShellBridgeNative.heldWindowReadyForTest()
+        ) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the launched MainActivity was ready" }
+            Thread.sleep(20L)
+        }
+        val firstId = System.identityHashCode(onMain { resumedActivity()!! })
+        assertTrue(
+            "the seam's replayed expose did not lose its first surface (no scene graph error within 3 s)",
+            ShellBridgeNative.replayHeldExposeWithoutSurfaceForTest(),
+        )
+        waitForReady("the MainActivity rebuilt after its window got no first surface") {
+            System.identityHashCode(it) != firstId
+        }
+        assertEquals("rebuilds for a lost scene graph", rebuildsBefore + 1, MainActivity.sceneGraphRebuilds)
+        assertEquals(
+            "rebuilds with no Activity stopped (#1720)",
+            unstoppedBefore + 1,
+            MainActivity.unstoppedSceneGraphRebuilds,
+        )
+    }
+
+    private fun waitUntilNoMainActivity() {
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        val live = Stage.values().filter { it != Stage.DESTROYED }
+        while (onMain {
+                live.any { stage ->
+                    ActivityLifecycleMonitorRegistry
+                        .getInstance()
+                        .getActivitiesInStage(stage)
+                        .any { it is MainActivity }
+                }
+            }
+        ) {
+            check(System.nanoTime() < deadline) { "timed out waiting until no MainActivity was left" }
+            Thread.sleep(20L)
+        }
+    }
+
     private fun waitUntilStopped(activity: MainActivity) {
         val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
         while (onMain { activity.lifecycle.currentState != Lifecycle.State.CREATED }) {
