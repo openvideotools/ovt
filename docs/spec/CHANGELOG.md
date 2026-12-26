@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc128 — 2026-12-26
+
+Implementation PR of WI-1.240d (issue #1577, follow-up of the #1557 review; Fable reviewer), Definition of Done rule 5: one additive public function and its enum.
+
+- `12-cli-and-api.md` §12.3.12 and the §12.3 header table: NEW `ovt_HdrKind` (the `ovt.fb.HdrKind` values) and `ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*)`, the §8.4.6 step 3 class of a colour description (NULL → Unknown; no allocation; it clears the last error, §12.3.1 rule 8).
+- `08-container.md` §8.4.6 step 3: one implementation serves the ISOBMFF summary, the Matroska model and `ovt_color_hdr_kind`; how rules 1 to 3 read an `ovt_ColorDescription`. The ISOBMFF and Matroska results are unchanged.
+- `08-container.md` WI-1.240d block (Fable reviewer ruling on PR #1658): Goal and Interface take the implemented signature `ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*)` and the enum `ovt_HdrKind`; in Produces, step 4 and AT2 the `ovt hdr`/`ovt info` part moves to a later CLI item (their JSON has no kind field yet); Produces names the Stream Info Colour Format row.
+
+PATCH-level: additive C function.
+
 ## 1.0.0-rc127 — 2026-12-26
 
 MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312 folds in the Fable reviewer's ruling on `spec-question` #1621 (comment 8073528249). One field appended to `core/schema/ovt_metrics.fbs`; two functions added to `ovt/metrics.h` (`ovt_metrics_export_json` and the §9.9.2 wrapper rules follow with WI-3.312b); no field renumbering, no new diagnostic code, no CLI grammar change.

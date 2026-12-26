@@ -9,8 +9,11 @@
 
 # #1678: the bitstream probe on hand-built units (test_bitstream_probe.cpp).
 # WI-1.514: ovt_color_to_json / ovt_color_from_json and the H.273 short names (test_color_json.cpp, #1362).
+# WI-1.240d: ovt_color_hdr_kind (chapter 08 §8.4.6 step 3) over synthetic descriptions (test_hdr_kind.cpp) and the
+# raw-stream fixtures (test_stream_color.cpp, #1577).
 
-add_executable(ovt_tests_color test_bitstream_probe.cpp test_hdr_measure.cpp test_stream_color.cpp test_color_json.cpp)
+add_executable(ovt_tests_color test_bitstream_probe.cpp test_hdr_kind.cpp test_hdr_measure.cpp test_stream_color.cpp
+                               test_color_json.cpp)
 target_link_libraries(ovt_tests_color PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 target_include_directories(ovt_tests_color PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_compile_definitions(ovt_tests_color PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
