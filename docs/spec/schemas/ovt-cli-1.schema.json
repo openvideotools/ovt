@@ -3113,7 +3113,8 @@
             "PromoteToReference",
             "PromoteToDistorted",
             "PromoteTo16",
-            "KeepIfEqualElseError"
+            "KeepIfEqualElseError",
+            "Fixed"
           ]
         },
         {
@@ -7988,7 +7989,8 @@
             "Lanczos",
             "Spline36",
             "Bilinear",
-            "Point"
+            "Point",
+            "Area"
           ]
         },
         {

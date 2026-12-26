@@ -27,6 +27,8 @@ add_executable(
   models/test_keymap.cpp
   models/test_goto_parser.cpp
   models/test_spec_ref.cpp
+  models/test_about_info.cpp
+  ../src/about_info.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
   models/test_frame_analysis_store.cpp
@@ -180,8 +182,21 @@ ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
 # plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
-ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
-                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+# The mock analysis plugin (core/tests/analysis/mock_plugin) is on the path too: the About tests (FR-GEN-010) need a
+# known plugin in the list.
+get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
+if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
+  add_dependencies(ovt_tests_app_models ${_ovt_mock_plugins})
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_MOCK_PLUGIN=1)
+endif()
+# about_info.cpp prints the product name (app/CMakeLists.txt defines it for ovt_studio only).
+target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
+add_dependencies(ovt_tests_app_models ovt_version_header)
+set(_ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+if(OVT_MOCK_PLUGIN_ROOT)
+  list(APPEND _ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${OVT_MOCK_PLUGIN_ROOT}/mock")
+endif()
+ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION ${_ovt_models_env})
 
 # ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
 # Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.
@@ -211,7 +226,12 @@ qt_finalize_executable(ovt_tests_app_qml)
 ovt_studio_silence_generated(ovt_tests_app_qml)
 _ovt_studio_describe_qt(ovt_tests_app_qml)
 add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
-set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
+  add_dependencies(ovt_tests_app_qml ${_ovt_mock_plugins})
+  set(_ovt_qml_plugin_env "OVT_PLUGIN_PATH=${OVT_MOCK_PLUGIN_ROOT}/mock")
+endif()
+set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT
+                                                  "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
 
 # ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
 # Its own directory, because a QML module needs its own output directory.
