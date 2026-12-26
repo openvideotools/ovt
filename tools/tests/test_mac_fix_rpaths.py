@@ -30,7 +30,11 @@ for arch in archs or [None]:
     print(path + (f" (architecture {arch}):" if arch else ":"))
     # "slice_deps" / "slice_rpaths" {arch: [...]}: a slice that differs (a lipo-merged file); the fake
     # install_name_tool does not edit them, like a name the fix never saw.
-    if flag == "-L":
+    if flag == "-D":
+        # the install name of a library; an executable and an MH_BUNDLE (a Qt plugin) have none: nothing under the header
+        if not e.get("bundle") and "/MacOS/" not in path:
+            print(e["deps"][0])
+    elif flag == "-L":
         for d in e.get("slice_deps", {}).get(arch, e["deps"]):
             print("\\t" + d + " (compatibility version 1.0.0, current version 1.0.0)")
     else:
@@ -335,6 +339,122 @@ def test_loader_path_reference_is_not_allowed_but_loader_path_rpath_is(tmp_path)
     assert r.returncode == 1
     assert "forbidden reference @loader_path/libx.dylib" in r.stderr
     assert "LC_RPATH" not in r.stderr
+
+
+def test_fix_rewrites_a_qt_plugin_loader_path_reference_to_rpath(tmp_path):
+    """macdeployqt writes a Qt plugin's reference as @loader_path/../../Frameworks/...; --fix makes it @rpath."""
+    e = clean_entries()
+    e["Frameworks/QtGui.framework/Versions/A/QtGui"] = {
+        "deps": ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../.."],
+    }
+    ref = "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui"
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "deps": ["@rpath/libqgif.dylib", ref, "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    # The real framework layout: Versions/Current and the top-level QtGui are symlinks.
+    fw = app / "Contents/Frameworks/QtGui.framework"
+    (fw / "Versions/Current").symlink_to("A")
+    (fw / "QtGui").symlink_to("Versions/Current/QtGui")
+    r = run(tmp_path, dbp, app)
+    assert r.returncode == 1 and f"forbidden reference {ref}" in r.stderr
+    r = run(tmp_path, dbp, app, "--fix")
+    assert r.returncode == 0, r.stderr
+    plugin = str(app / "Contents/PlugIns/imageformats/libqgif.dylib")
+    assert json.loads(dbp.read_text())[plugin]["deps"][1] == "@rpath/QtGui.framework/Versions/A/QtGui"
+
+
+def test_a_bundle_without_an_install_name_keeps_its_first_dependency(tmp_path):
+    """Qt's plugins are MH_BUNDLE files without LC_ID_DYLIB: the first `otool -L` line is a dependency (Mini run 3)."""
+    e = clean_entries()
+    e["Frameworks/QtGui.framework/Versions/A/QtGui"] = {
+        "deps": ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../.."],
+    }
+    ref = "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui"
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "bundle": True,
+        "deps": [ref, "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    # a bundle's first dependency is checked like any other
+    e["PlugIns/imageformats/libqx.dylib"] = {"bundle": True, "deps": ["/Users/x/lib/libx.dylib"], "rpaths": []}
+    app, dbp = make_bundle(tmp_path, e)
+    r = run(tmp_path, dbp, app)
+    assert r.returncode == 1
+    assert f"libqgif.dylib: forbidden reference {ref}" in r.stderr
+    assert "libqx.dylib: forbidden reference /Users/x/lib/libx.dylib" in r.stderr
+    r = run(tmp_path, dbp, app, "--fix")
+    db = json.loads(dbp.read_text())
+    gif = db[str(app / "Contents/PlugIns/imageformats/libqgif.dylib")]
+    assert gif["deps"] == ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"]  # no -id added
+    assert "libqx.dylib: cannot rewrite /Users/x/lib/libx.dylib" in r.stderr
+
+
+def test_fix_names_a_reference_it_cannot_rewrite(tmp_path):
+    e = clean_entries()
+    ref = "@loader_path/../../Frameworks/QtNope.framework/Versions/A/QtNope"
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "deps": ["@rpath/libqgif.dylib", ref],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    r = run(tmp_path, dbp, app, "--fix")
+    assert r.returncode == 1
+    assert f"libqgif.dylib: cannot rewrite {ref}" in r.stderr and f"forbidden reference {ref}" in r.stderr
+
+
+def test_qt_lib_copies_the_frameworks_the_bundle_lacks_and_their_dependencies(tmp_path):
+    e = clean_entries()
+    e["Frameworks/QtGraphs.framework/Versions/A/QtGraphs"] = {
+        "deps": [
+            "@rpath/QtGraphs.framework/Versions/A/QtGraphs",
+            "@rpath/QtQuick3D.framework/Versions/A/QtQuick3D",
+            "@rpath/QtNowhere.framework/Versions/A/QtNowhere",
+        ],
+        "rpaths": ["/Users/qt/lib"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    qt_lib = tmp_path / "qtlib"
+    for name, deps in (
+        (
+            "QtQuick3D",
+            [
+                "@rpath/QtQuick3D.framework/Versions/A/QtQuick3D",
+                "@rpath/QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils",
+            ],
+        ),
+        (
+            "QtQuick3DUtils",
+            ["@rpath/QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils"],
+        ),
+    ):
+        ver = qt_lib / f"{name}.framework/Versions/A"
+        ver.mkdir(parents=True)
+        (ver / name).write_bytes(MACHO)
+        (ver / f"{name}_debug").write_bytes(MACHO)
+        (qt_lib / f"{name}.framework/Versions/A/Headers").mkdir()
+        (qt_lib / f"{name}.framework/Versions/A/Headers/h.h").write_text("x")
+        (qt_lib / f"{name}.framework/{name}").symlink_to(f"Versions/A/{name}")
+        db = json.loads(dbp.read_text())
+        db[str(app / f"Contents/Frameworks/{name}.framework/Versions/A/{name}")] = {
+            "deps": deps,
+            "rpaths": ["/Users/qt/lib"],
+        }
+        dbp.write_text(json.dumps(db))
+    r = run(tmp_path, dbp, app, "--fix", "--qt-lib", str(qt_lib))
+    fw = app / "Contents/Frameworks"
+    assert "copied QtQuick3D.framework " in r.stdout and "copied QtQuick3DUtils.framework " in r.stdout
+    assert (fw / "QtQuick3DUtils.framework/Versions/A/QtQuick3DUtils").is_file()
+    assert (fw / "QtQuick3D.framework/QtQuick3D").is_symlink()
+    assert not (fw / "QtQuick3D.framework/Versions/A/Headers").exists()
+    assert not (fw / "QtQuick3D.framework/Versions/A/QtQuick3D_debug").exists()
+    # QtNowhere is not in Qt's lib directory either: the verification still names it.
+    assert r.returncode == 1
+    assert "QtNowhere" in r.stderr and "1 problem(s)" in r.stdout
+    assert f"QtNowhere.framework is needed by the bundle and is not in {qt_lib}" in r.stderr
 
 
 def test_fix_rewrites_an_absolute_reference_to_a_symlinked_library(tmp_path):
