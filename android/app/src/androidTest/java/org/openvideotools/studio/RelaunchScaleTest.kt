@@ -73,6 +73,9 @@ class RelaunchScaleTest {
             // A late fit is not enough: the root must never have been laid out wider than the view (#1272: 2560 dp
             // first, fitted to 1280 only later, on every relaunch).
             val widest = readRoot("widestLayout")
+            // The measure itself must have seen the window (Window.width reads 0 until the root is in one): a widest
+            // window below the final size would let a wrong layout pass unseen.
+            check(widest >= view - 1.0) { "launch ${n + 1}: widestLayout $widest never reached the $view dp view" }
             check(!relaunch || widest <= view + 1.0) {
                 "launch ${n + 1}: the QML root's window was $widest wide before it fitted the $view dp view " +
                     "(a ratio of ${widest / view})"
