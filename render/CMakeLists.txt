@@ -65,6 +65,14 @@ if(APPLE)
   target_link_libraries(ovt_render PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework Metal")
 endif()
 
+# WI-A.401: the EGL side of the Android NATIVE target (§10.4.3). The rules are portable (host tests with a fake EGL);
+# android_egl.cpp is the real EGL + ANativeWindow backend.
+target_sources(ovt_render PRIVATE src/platform/android_egl_rules.cpp)
+if(ANDROID)
+  target_sources(ovt_render PRIVATE src/platform/android_egl.cpp)
+  target_link_libraries(ovt_render PRIVATE android nativewindow log EGL)
+endif()
+
 # WI-1.407: display_probe() (§10.4.5). The rules are portable; one platform file queries the screen.
 target_sources(ovt_render PRIVATE src/platform/display_caps_rules.cpp)
 if(APPLE)

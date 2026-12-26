@@ -97,8 +97,13 @@ std::optional<Layout> preset(QStringView name);
 // Rounds to the 4 decimals that are serialised (WI-1.451 note), so that round trips are byte-identical.
 qreal round4(qreal value);
 
-// Drops empty groups, clamps currentIndex, renormalises sizeFraction per area (sum 1) and rounds sizes.
+// Drops empty groups, clamps currentIndex, renormalises sizeFraction per area (sum 1) and rounds sizes; the side
+// areas that are shown and the bottom area keep at most 70 % (#1694, fitSides).
 void normalise(Layout& layout);
+// Holds the side areas that are shown to 70 % of the width together, and a side shown alone to 70 % (#1694). With
+// `previous`, a splitter drag (one size changed, both sides shown before and after) makes that side give way;
+// otherwise (a restored file, a side shown again) both shrink in proportion.
+void fitSides(Layout& layout, const Layout* previous);
 // Every panel known and open at most once, exactly one Center group and it holds the Picture, no floating group
 // where floating is not supported, indices and sizes in range.
 bool validate(const Layout& layout, QString* reason);

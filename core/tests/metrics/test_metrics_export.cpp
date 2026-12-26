@@ -564,6 +564,12 @@ TEST_CASE("WI-3.312: the job fills MetricsReport.groups scene rows from a raw pa
     CHECK(rows.size() == 1 + 3 * components);  // all + two scenes
     CHECK(rows.at(1 + components).at(0) == "scene:0");
     CHECK(rows.at(1 + components).at(3) == "5");
+    // WI-3.312c AT2: a raw input has no StreamIndex, so frame_type, temporal_id and pts_seconds stay Unknown, 0, empty.
+    const auto frames = parse_csv(read_file(dir.path() / "job_frames.csv"));
+    REQUIRE(frames.size() > 1);
+    CHECK(frames[1][2] == "Unknown");
+    CHECK(frames[1][3] == "0");
+    CHECK(frames[1][4].empty());
     free_buffer(report);
   }
 }
@@ -600,4 +606,32 @@ TEST_CASE("WI-3.312: a coded distorted input gives type and tid rows from its St
   CHECK(type_frames == job->results()[0].frames.size());
   CHECK(tid_frames == job->results()[0].frames.size());
   CHECK(has_type_i);
+
+  // WI-3.312c AT1: each FrameScore carries the distorted picture's type, temporal id and pts from the StreamIndex,
+  // and the CSV columns 3–5 show them.
+  const auto& frames = job->results()[0].frames;
+  bool first_is_i = false;
+  for (size_t k = 0; k < frames.size(); ++k) {
+    const ovt::fb::FrameScoreT& f = *frames[k];
+    INFO("frame " << k);
+    CHECK(f.frame_type != ovt::fb::FrameType::Unknown);
+    CHECK_FALSE(std::isnan(f.pts_seconds));
+    REQUIRE(f.frame != nullptr);
+    // 25 fps; the fixture's first presentation time is 0.08 s (a two-frame reordering delay in the container).
+    CHECK(f.pts_seconds == Catch::Approx(0.08 + static_cast<double>(f.frame->display_index()) / 25.0));
+    first_is_i = first_is_i || (f.frame->display_index() == 0 && f.frame_type == ovt::fb::FrameType::I);
+  }
+  CHECK(first_is_i);
+  ovt::fb::MetricsReportT rep;
+  rep.results.emplace_back(std::make_unique<ovt::fb::MetricsResultT>(job->results()[0]));
+  const std::vector<uint8_t> buf = pack_prefixed(rep);
+  const TempDir dir;
+  const std::string base = (dir.path() / "coded").string();
+  REQUIRE(ovt_metrics_export_csv(buf.data(), buf.size(), base.c_str()) == OVT_OK);
+  const auto rows = parse_csv(read_file(dir.path() / "coded_frames.csv"));
+  REQUIRE(rows.size() > 1);
+  CHECK(rows[1][0] == std::to_string(frames[0]->frame->decode_index()));
+  CHECK(rows[1][2] == ovt::fb::EnumNameFrameType(frames[0]->frame_type));
+  CHECK(rows[1][3] == std::to_string(frames[0]->temporal_id));
+  CHECK(rows[1][4] == "0.080000");
 }
