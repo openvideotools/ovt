@@ -516,7 +516,7 @@ TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from th
     free_buffer(out);
   }
   SECTION("a non-UTF-8 string the CSV copies: both text exporters refuse, .ovtm passes") {
-    const auto check = [&](ovt::fb::MetricsReportT rep, std::string_view field) {
+    const auto check = [&](const ovt::fb::MetricsReportT& rep, std::string_view field) {
       INFO(field);
       const std::vector<uint8_t> buf = pack_prefixed(rep);
       CHECK(ovt_metrics_export_csv(buf.data(), buf.size(), base.c_str()) == OVT_E_CORRUPT);
@@ -532,16 +532,16 @@ TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from th
     };
     ovt::fb::MetricsReportT rep = report();
     rep.results[0]->descriptor->id = "ps\xc0nr";  // an overlong form
-    check(std::move(rep), "descriptor.id");
+    check(rep, "descriptor.id");
     rep = report();
     rep.results[1]->descriptor->outputs[0] = "\xed\xa0\x80";  // a surrogate
-    check(std::move(rep), "descriptor.outputs[]");
+    check(rep, "descriptor.outputs[]");
     rep = report();
     rep.results[0]->frames[2]->map_blob_id = "psnr/y/\xff";
-    check(std::move(rep), "frames[].map_blob_id");
+    check(rep, "frames[].map_blob_id");
     rep = report();
     rep.groups[1]->key = "scene:\xfe";
-    check(std::move(rep), "groups[].key");
+    check(rep, "groups[].key");
   }
 }
 

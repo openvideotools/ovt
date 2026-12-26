@@ -640,7 +640,8 @@ bool is_utf8(std::string_view text) noexcept {
       ++i;
       continue;
     }
-    const std::size_t length = utf8_sequence(text.substr(i));
+    // text.substr(i) could throw in theory (i is in range here); the pointer form keeps the function noexcept.
+    const std::size_t length = utf8_sequence(std::string_view(text.data() + i, text.size() - i));
     if (length == 0) {
       return false;
     }
