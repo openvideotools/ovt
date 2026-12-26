@@ -313,20 +313,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
 
-      # Not part of the cached build/syn (1.3 GB of raw video would crowd the 10 GB cache allowance, #1009): generated
-      # here every night, straight into build/corpora, and not handed to corpora-macos. Cited by WI-3.592 AT3.
-      - name: Generate syn_metrics_scale_range_pair (not cached)
-        env:
-          IMAGE: ghcr.io/openvideotools/ovt-oracles:main
-        run: |
-          df -h build | tail -1
-          docker pull "${IMAGE}"
-          docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
-            -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora \
-            --only syn_metrics_scale_range_pair || echo "::warning::generating syn_metrics_scale_range_pair failed; WI-3.592 AT3 will fail"
-          rm -rf build/corpora/.work
-          df -h build | tail -1
-
       - name: Configure and build
         run: |
           cmake --preset linux-x64-release
@@ -341,6 +327,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Not part of the cached build/syn (1.3 GB of raw video would crowd the 10 GB cache allowance, #1009): generated
+      # here every night, straight into build/corpora, and not handed to corpora-macos. Cited by WI-3.592 AT3. After
+      # the always-on GHCR login above; a failed pull or generation only warns, so the other corpora tests still run.
+      - name: Generate syn_metrics_scale_range_pair (not cached)
+        env:
+          IMAGE: ghcr.io/openvideotools/ovt-oracles:main
+        run: |
+          df -h build | tail -1
+          if ! { docker pull "${IMAGE}" &&
+            docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
+              -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora \
+              --only syn_metrics_scale_range_pair; }; then
+            echo "::warning::generating syn_metrics_scale_range_pair failed; WI-3.592 AT3 will fail"
+          fi
+          rm -rf build/corpora/.work
+          df -h build | tail -1
 
       # mkvinfo and mediainfo come the same way (WI-4.202 AT3 and AT2): the runner has no mkvinfo, so the tests that
       # need it skipped in the nightly (tool_exists() was false), and its own mediainfo is not the pinned 24.01.
