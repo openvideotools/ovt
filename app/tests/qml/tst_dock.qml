@@ -162,7 +162,7 @@ TestCase {
         wait(50)
         verify(!menu.opened, "a tap opened the tab menu")
         t.press(0, tab, tab.width / 2, tab.height / 2).commit()
-        wait(800)
+        wait(700)
         t.release(0, tab, tab.width / 2, tab.height / 2).commit()
         tryVerify(() => menu.opened, 1000, "a long-press opens the tab menu")
         menu.close()

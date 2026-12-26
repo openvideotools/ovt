@@ -66,6 +66,7 @@ TestCase {
 
             anchors.fill: parent
             ContextMenuArea {
+                longPressMs: 200  // short, to keep the suite fast; the 600 ms default is checked in tst_dock
                 onRequested: (x, y) => {
                     menuBox.requests += 1
                     menuBox.last = Qt.point(x, y)
@@ -336,7 +337,6 @@ TestCase {
     function test_contextMenuAreaGestures() {
         const box = menuBox
         box.requests = 0
-        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
         const t = touchEvent(box)
         t.press(0, box, 50, 50).commit()
         t.release(0, box, 50, 50).commit()
@@ -344,13 +344,13 @@ TestCase {
         compare(box.requests, 0, "a tap asked for the menu")
         t.press(0, box, 50, 50).commit()
         for (let i = 1; i <= 5; ++i) {
-            wait(150)
+            wait(60)
             t.move(0, box, 50 + 20 * i, 50).commit()
         }
         t.release(0, box, 150, 50).commit()
         compare(box.requests, 0, "a drag asked for the menu")
         t.press(0, box, 60, 40).commit()
-        wait(800)
+        wait(300)
         t.release(0, box, 60, 40).commit()
         compare(box.requests, 1, "a long-press didn't ask for the menu")
         fuzzyCompare(box.last.x, 60, 1)

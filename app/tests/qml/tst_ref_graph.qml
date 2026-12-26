@@ -140,7 +140,6 @@ TestCase {
         const panel = createPanel()
         const graph = panel.graph
         Selection.selectFrame(3, -1, "test")
-        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
         const pos = graph.nodePosition(40)
         const first = graph.windowFirst
         twoFingers(graph, pos.x + 40, pos.y, 40, 40, -200)
@@ -153,7 +152,6 @@ TestCase {
     function test_twoFingerDragFollowsTheFingers() {
         const panel = createPanel()
         const graph = panel.graph
-        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
         const x0 = graph.nodePosition(60).x
         twoFingers(graph, 500, graph.height / 2, 40, 40, -200)
         const x1 = graph.nodePosition(60).x
@@ -170,7 +168,6 @@ TestCase {
         const graph = panel.graph
         const menu = findChild(panel, "refGraphMenu")
         verify(menu !== null)
-        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
         const pos = graph.nodePosition(7)
         const t = touchEvent(graph)
         t.press(0, graph, pos.x, pos.y).commit()
