@@ -19,6 +19,7 @@
 
 #include "flatbuffers/flatbuffers.h"
 #include "models/container_tree_model.h"
+#include "models/file_diagnostics.h"
 #include "ovt_container_generated.h"
 #include "platform/android_content.h"
 
@@ -96,6 +97,10 @@ class CoreApi final : public StreamCoreApi {
     const ovt_status status = ovt_index_hrd_trace(stream, &options, &buffer);
     out = take(buffer);
     return status;
+  }
+  std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container) override {
+    const ovt_Buffer tree = ovt_container_tree(container);  // owned by the handle: not freed here
+    return ovt::app::container_diagnostics(tree.data, tree.size);
   }
   ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
                           std::vector<std::uint8_t>& out) override {
@@ -211,6 +216,10 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
                                                           const std::shared_ptr<std::timed_mutex>& /*stream_lock*/) {
   return nullptr;
+}
+
+std::vector<DiagnosticEntry> StreamCoreApi::container_diagnostics(ovt_Container* /*container*/) {
+  return {};
 }
 
 ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
@@ -375,6 +384,7 @@ struct StreamSession::Result {
   std::vector<TrackEntry> tracks;
   int track = -1;
   std::vector<std::uint8_t> index;
+  std::vector<DiagnosticEntry> container_diagnostics;
   std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
   std::optional<ovt_ColorDescription> stream_color;  // ovt_stream_color where there is no HdrMetadata (WI-1.240b)
   QString hdr_unavailable;
@@ -451,6 +461,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (const ovt_status status = api.container_open(handles.file, &handles.container); status != OVT_OK) {
     return fail(status);
   }
+  result.container_diagnostics = api.container_diagnostics(handles.container);
   (void)api.container_brief(handles.container, result.brief);
   const int count = api.track_count(handles.container);
   std::vector<std::vector<std::uint8_t>> infos;  // TrackInfo bytes, parallel to result.tracks
@@ -627,6 +638,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   tracks_ = result_->tracks;
   track_ = result_->track;
+  container_diagnostics_ = std::move(result_->container_diagnostics);
   if (status == OVT_OK) {
     index_ = StreamIndexHandle::adopt(std::move(result_->index));
     if (!index_) {
@@ -842,10 +854,31 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   connect(project_, &Project::fileOpened, this, &StreamSessions::on_file_opened);
   connect(project_, &Project::fileClosing, this, &StreamSessions::on_file_closing);
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
+  connect_project_diagnostics();  // setDiagnostics() may have come first
 }
 
 void StreamSessions::setDiagnostics(QObject* diagnostics) {
   diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+  connect_project_diagnostics();
+}
+
+void StreamSessions::connect_project_diagnostics() {
+  disconnect(diagnostics_connection_);  // a second call must not double the GUI-PROJ rows
+  if (diagnostics_ != nullptr && project_ != nullptr) {
+    diagnostics_connection_ =
+        connect(project_, &Project::diagnosticRaised, this,
+                [this](const QString& code, const QString& severity, const QString& message) {
+                  if (diagnostics_ != nullptr) {
+                    diagnostics_->addGui(severity == QLatin1String("Warning") ? 1 : 2, code, message);
+                  }
+                });
+  }
+}
+
+void StreamSessions::publish_container(const StreamSession* session) {
+  if (diagnostics_ != nullptr && session != nullptr) {  // an empty list clears the source too
+    diagnostics_->setSource(session->owner() + QStringLiteral("/container"), session->containerDiagnostics());
+  }
 }
 
 void StreamSessions::on_file_opened(const QString& id) {
@@ -869,6 +902,10 @@ void StreamSessions::on_file_closing(const QString& id) {
   StreamSession* session = sessions_.take(id);
   if (session == nullptr) {
     return;
+  }
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/container"));
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/index"));
   }
   if (session == active_) {
     active_ = nullptr;
@@ -900,6 +937,10 @@ void StreamSessions::on_index_ready(const QString& id) {
       project_->setTrackIndex(id, session->trackIndex());
     }
   }
+  publish_container(session);
+  if (diagnostics_ != nullptr) {
+    diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
+  }
   // SPEC-ASSUMPTION(#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
   // ("decoder plugin not installed (h264)"), downgraded from Error because the picture still plays.
   if (const QString& unavailable = session->analysisUnavailable(); diagnostics_ != nullptr && !unavailable.isEmpty()) {
@@ -921,9 +962,11 @@ void StreamSessions::on_failed(const QString& id, int code) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   if (file != nullptr && session != nullptr && code != OVT_E_CANCELLED) {
     // §11.7: the file chip shows the error with the core diagnostic; the project stays open.
+    // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's "CODE: message"; no second row of its own.
     project_->setFileError(id, QStringLiteral("GUI-PROJ-0003"),
                            QStringLiteral("cannot open %1: %2").arg(file->path, session->errorMessage()));
   }
+  publish_container(session);  // what the container reported before the failing step
   Q_EMIT failed(id, code);
   update_active();
 }
