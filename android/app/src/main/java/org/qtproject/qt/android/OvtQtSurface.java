@@ -131,7 +131,8 @@ public final class OvtQtSurface {
         options.dropNext = false;
         s_watches.put(window, watch);
         diag(view, "OVT: diag watching a Qt window's surface (" + view.getWidth() + "x" + view.getHeight()
-            + ", attached=" + view.isAttachedToWindow() + ", Qt state " + QtNative.getStateDetails().state + ")");
+            + ", attached=" + view.isAttachedToWindow() + ", Qt state " + QtNative.getStateDetails().state
+            + ", window " + id(window) + " in view " + id(qtViewOf(window)) + ")");
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable[] check = new Runnable[1];
         // Qt calls its state listeners with its listener list locked: take this one out on the UI thread instead.
@@ -245,6 +246,19 @@ public final class OvtQtSurface {
     }
 
     // Debuggable builds only: how the watch was set up, so that a start that logged nothing else can be read.
+    private static String id(Object object) {
+        return object == null ? "none" : Integer.toHexString(System.identityHashCode(object));
+    }
+
+    // The QtView (QtQuickView) a QtWindow sits in, for the diag lines: which Activity's view a surface belongs to.
+    private static QtView qtViewOf(View view) {
+        for (android.view.ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof QtView)
+                return (QtView)p;
+        }
+        return null;
+    }
+
     private static void diag(View view, String line) {
         if ((view.getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             Log.i(TAG, line);

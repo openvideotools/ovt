@@ -884,14 +884,23 @@ class MainActivity : AppCompatActivity() {
      * render thread waits for ever for a surface that its detached QtWindow never gets: a blank app, or Qt's "Failed to
      * initialize graphics backend for OpenGL" abort. Called from onPause and onStop (an Activity paused earlier and
      * finished later gets no second onPause); the wait is bounded, so a busy Qt thread cannot hold up the lifecycle.
+     * A hide that timed out is tried again at the next phase. onDestroy calls it for every destroy, also one that the
+     * system makes while the Activity was only stopped ("Don't keep activities", memory pressure), which onPause and
+     * onStop cannot tell from going to the background: Qt is suspended by then, so it posts the hide without waiting,
+     * and Qt runs it, in posting order, before anything the next Activity posts.
      */
     private fun hideQtWindowWhenGoingAway(phase: String) {
-        if (qtWindowHidden || !::qtView.isInitialized || !(isFinishing || isChangingConfigurations)) return
+        val destroying = phase == DESTROYING
+        if (qtWindowHidden || !::qtView.isInitialized || !(destroying || isFinishing || isChangingConfigurations)) return
         val window = OvtQtResume.windowReferenceOf(qtView)
         if (window == 0L) return
-        qtWindowHidden = true
-        val hidden = ShellBridgeNative.hideWindow(window, HIDE_TIMEOUT_MS)
-        Log.i(TAG, "OVT: $phase and going away, Qt window hidden=$hidden finishing=$isFinishing")
+        val hidden = ShellBridgeNative.hideWindow(window, if (destroying) 0 else HIDE_TIMEOUT_MS)
+        qtWindowHidden = hidden || destroying
+        Log.i(
+            TAG,
+            "OVT: $phase and going away, Qt window ${java.lang.Long.toHexString(window)} " +
+                (if (destroying && !hidden) "hide posted" else "hidden=$hidden") + " finishing=$isFinishing",
+        )
     }
 
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
@@ -920,6 +929,7 @@ class MainActivity : AppCompatActivity() {
         recentFiles.removeListener(recentListener)
         OvtSession.unbind(sessionListener)
         if (isFinishing) OvtSession.close()
+        hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe()}")
@@ -970,6 +980,9 @@ class MainActivity : AppCompatActivity() {
          */
         @Volatile
         var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
+
+        /** The phase of [hideQtWindowWhenGoingAway] that onDestroy passes: posts the hide without waiting. */
+        const val DESTROYING = "destroying"
 
         /** Longest wait for Qt to hide the window of an Activity that is going away (#1650). */
         const val HIDE_TIMEOUT_MS = 500
