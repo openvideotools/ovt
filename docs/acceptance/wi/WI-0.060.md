@@ -107,6 +107,15 @@ Controls, Layouts, Window, Shapes, Dialogs, and QtGraphs for `StatisticsCharts.q
 QtQuickTimeline. Run 6 on the same kit must give exit 0 for `bundle.sh` and `fix_rpaths.py`, no AssetUtils in the QML
 folder, and a Statistics panel that opens cleanly in the bundled Studio.
 
+**Run 6** (2026-12-25, Mini, 72727c2, same kit) failed with the same one problem. macdeployqt also puts the module's QML
+plugin at `Contents/PlugIns/quick/libqtquick3dassetutilsplugin.dylib`, which the first fix did not remove; it links the
+framework, so `fix_rpaths.py` copied the framework back. Fix: `bundle.sh` removes everything named `*assetutils*` (any
+letter case) under the bundle, and fails if anything named AssetUtils or QuickTimeline is left after `fix_rpaths.py`.
+The Statistics panel's QtGraphs QML is checked without a click by `tools/mac/check_bundle_qml.sh`: Qt's own `qml` tool,
+copied to a scratch folder and pointed at the bundle's Frameworks, loads `tools/mac/bundle_qml_check.qml` (GraphsView with
+bar, pie and scatter series) with `QML_IMPORT_TRACE=1`, `QT_PLUGIN_PATH` and `QML_IMPORT_PATH` set to the bundle's folders;
+it fails if a plugin cannot load or a file outside the bundle is used. Run 7 must show both.
+
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
 
