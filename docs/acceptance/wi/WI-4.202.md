@@ -127,5 +127,7 @@ The tests that skipped on 12-25 now run and pass:
 - `#689 hdr10.mkv MaxCLL and MaxFALL equal mediainfo --Output=JSON ... Passed`, now with the oracle `mediainfo` 24.01
 - `#579` and the `mkvinfo goldens` cases (WI-4.203) `... Passed`
 
-AT3 is closed. The job itself is red for other tests (ISOBMFF corpus, metrics and syntax cases); none is a Matroska or
-demux test.
+AT3 is closed. The job itself is red for other tests (ISOBMFF corpus, metrics and syntax cases). Two demux tests are
+among them:
+`demux_check: every corpus MP4 gives the diagnostics of match_tracks` and the demux packet-position parity test. Both
+cover MP4, IVF, ES and Y4M files only, not Matroska; no Matroska test fails.
