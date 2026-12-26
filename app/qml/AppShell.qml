@@ -40,8 +40,8 @@ Item {
     readonly property var recoveryItem: dialogs.recovery
 
     // Offers an autosave of the project for recovery (Main.qml calls it at start-up, WI-1.454d).
-    function offerRecovery() {
-        dialogs.offerRecovery()
+    function offerRecovery(launchFile) {
+        dialogs.offerRecovery(launchFile)
     }
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover

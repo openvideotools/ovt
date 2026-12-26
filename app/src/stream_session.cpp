@@ -853,6 +853,7 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   }
   connect(project_, &Project::fileOpened, this, &StreamSessions::on_file_opened);
   connect(project_, &Project::fileClosing, this, &StreamSessions::on_file_closing);
+  connect(project_, &Project::filesClosing, this, &StreamSessions::on_files_closing);
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
   connect_project_diagnostics();  // setDiagnostics() may have come first
 }
@@ -916,6 +917,20 @@ void StreamSessions::on_file_closing(const QString& id) {
   }
   session->close();
   session->deleteLater();
+}
+
+void StreamSessions::on_files_closing(const QStringList& ids) {
+  // Close All Files (WI-1.454e): every closing file's jobs are asked to stop before the first close waits, so the GUI
+  // waits about one JobsModel::kCancelWait in all rather than one per file.
+  if (jobs_ == nullptr) {
+    return;
+  }
+  for (const QString& id : ids) {
+    const StreamSession* session = sessions_.value(id);
+    if (session != nullptr) {
+      jobs_->requestCancelOwner(session->owner());
+    }
+  }
 }
 
 void StreamSessions::on_index_ready(const QString& id) {

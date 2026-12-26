@@ -109,7 +109,7 @@ Menu {
         MenuSeparator {}
     }
 
-    // Replaces the items of a menu whose entries change (File ▸ Open Recent), each time it is about to show.
+    // Replaces the items of a menu whose entries change (File ▸ Open Recent, File ▸ Switch File), each time it is about to show.
     function refill(newEntries) {
         while (menu.count > 0)
             menu.removeItem(menu.itemAt(0))
@@ -138,6 +138,8 @@ Menu {
                     subItem.implicitHeight = Qt.binding(() => OvtStyle.hitHeight(subItem))
                 if (entry.recent === true)
                     sub.aboutToShow.connect(() => sub.refill(menu.actions.recentItems()))
+                if (entry.switchFiles === true)
+                    sub.aboutToShow.connect(() => sub.refill(menu.actions.switchFileItems()))
             } else {
                 menu.addItem(itemComponent.createObject(menuParent, {"entry": entry}))
             }

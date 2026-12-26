@@ -184,10 +184,29 @@ class Project : public QObject {
   // <config>/untitled.ovtproj.autosave for an unsaved project), removed on a successful save.
   [[nodiscard]] QString autosavePath() const;
   Q_INVOKABLE bool autosaveNow();
+  // The autosave the recovery prompt offers: autosavePath() when it exists, else the one set aside by
+  // deferRecovery() (deferredAutosavePath()), "" when there is neither.
+  [[nodiscard]] QString recoveryPath() const;
+  [[nodiscard]] QString deferredAutosavePath() const { return autosavePath() + QStringLiteral(".prev"); }
   Q_INVOKABLE [[nodiscard]] bool hasRecovery() const;
   Q_INVOKABLE bool recover();
-  // Deletes the autosave (the recovery prompt's Discard, and closing an unsaved project), so it is not offered again.
+  // The recovery prompt's Discard: deletes the autosave and the one set aside, so neither is offered again.
   Q_INVOKABLE void discardRecovery() const;
+  // Closing an unsaved project: deletes this session's autosave only; one set aside by deferRecovery() stays offered.
+  Q_INVOKABLE void discardAutosave() const;
+  // The recovery prompt dismissed with Escape (D2 on WI-1.454e): the offered autosave moves to deferredAutosavePath(),
+  // where the next start offers it again, so autosaving can resume without overwriting it.
+  Q_INVOKABLE [[nodiscard]] bool deferRecovery() const;
+  // While the recovery prompt is open, nothing autosaves (neither the timer nor autosaveNow()), so the autosave on
+  // offer is not overwritten before the user chooses (#1388).
+  Q_INVOKABLE void setAutosaveSuspended(bool suspended) { autosave_suspended_ = suspended; }
+  [[nodiscard]] bool autosaveSuspended() const { return autosave_suspended_; }
+  // Recover with the file the app was launched with (#1388): restores the autosave, then adds `path_or_url` as the
+  // Distorted file (openAs, no Open-as dialog), or as the single file when the restored project is empty. When the
+  // restored project already holds two or more files (a Reference and a Distorted), no role changes: the launch file is
+  // added as one more Distorted file (Q1 on WI-1.454e). A file with the same normalised path is not added again. The
+  // launch file becomes the active one; the project stays dirty.
+  Q_INVOKABLE bool recoverWithLaunchFile(const QString& path_or_url);
   void setAutosaveIntervalMs(int ms);
 
   static constexpr int kDefaultAutosaveMs = 60'000;
@@ -204,6 +223,9 @@ class Project : public QObject {
   // A file is about to leave the project (removed, replaced, closed or a project loaded over it): its stream
   // session is torn down before the entry goes.
   void fileClosing(const QString& id);
+  // Several files are about to leave at once (Close All Files, closeAll(), a project loaded over this one), before
+  // their fileClosing(): StreamSessions asks all their jobs to stop first (WI-1.454e).
+  void filesClosing(const QStringList& ids);
   void secondFileRequested(const QString& path);
 
  private:
@@ -236,6 +258,7 @@ class Project : public QObject {
   int next_id_ = 1;
   bool dirty_ = false;
   QTimer autosave_timer_;
+  bool autosave_suspended_ = false;
 };
 
 // The 20-entry recent files list of FR-GUI-027, kept in <config>/recent_files.json (pinned entries first).

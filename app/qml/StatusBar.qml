@@ -25,10 +25,50 @@ ToolBar {
         anchors.rightMargin: OvtStyle.spacing
         spacing: OvtStyle.spacing * 2
 
-        Label {
-            text: Project.fileCount > 0 ? Project.files.map(f => f.name).join("  |  ") : "No file open"
-            color: OvtStyle.textMuted
+        // The active file's name. With two or more files open it is a button whose menu switches the active file
+        // (WI-1.454e, #1353), like File ▸ Switch File.
+        ToolButton {
+            id: fileButton
+
             objectName: "statusFile"
+            readonly property var active: Project.files.find(f => f.id === Project.activeFile) ?? null
+
+            text: Project.fileCount === 0 ? "No file open"
+                  : Project.fileCount === 1 ? Project.files[0].name
+                  : (active !== null ? active.name : "") + " ▾"
+            enabled: Project.fileCount > 1
+            flat: true
+            palette.buttonText: OvtStyle.textMuted
+            palette.brightText: OvtStyle.textMuted
+            Accessible.name: "Active file"
+            onClicked: fileMenu.open()
+
+            Menu {
+                id: fileMenu
+
+                objectName: "statusFileMenu"
+                y: -height  // above the status bar
+
+                Instantiator {
+                    model: Project.files
+                    delegate: MenuItem {
+                        required property var modelData
+
+                        objectName: "statusFileItem"
+                        text: modelData.role !== "single" ? modelData.name + " · " + modelData.role : modelData.name
+                        // Checkable only for the check mark: Fusion lays out the indicator for checkable items
+                        // alone. A click toggles `checked`, which would break the binding (and uncheck the active
+                        // file on a second click), so the toggle is undone at once and the binding is the only
+                        // source of the mark.
+                        checkable: true
+                        checked: modelData.id === Project.activeFile
+                        onToggled: checked = Qt.binding(() => modelData.id === Project.activeFile)
+                        onTriggered: Project.activeFile = modelData.id
+                    }
+                    onObjectAdded: (index, object) => fileMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => fileMenu.removeItem(object)
+                }
+            }
         }
         // The open stream's track (WI-2.490): "Track 1 · H.264 (avc1) · 1280×720".
         Label {

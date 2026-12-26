@@ -37,22 +37,41 @@ QtObject {
         if (Project.fileCount > 1)
             Project.removeFile(Project.activeFile)
         else if (Project.dirty)
-            closeConfirmDialog.open()
+            closeConfirmDialog.ask(false)
         else
             closeProject()
     }
 
-    // Discarding a project also deletes its autosave, so the next start offers no recovery of it.
+    // File ▸ Close All Files (Ctrl+Shift+W; WI-1.454e, #1353) closes the project the way closing the last file does,
+    // with the same question when it has unsaved changes. Jobs of the files (an index, an analysis, an export) are
+    // cancelled by the close: an export then reports that the file was closed and writes nothing.
+    function closeAllFiles() {
+        if (Project.fileCount === 0)
+            return
+        if (Project.dirty)
+            closeConfirmDialog.ask(true)
+        else
+            closeProject()
+    }
+
+    // Discarding a project also deletes its autosave, so the next start offers no recovery of it (an older autosave
+    // the recovery prompt set aside on Escape stays offered).
     function closeProject() {
-        Project.discardRecovery()
+        Project.discardAutosave()
         Project.closeAll()
     }
 
-    // At start-up (Main.qml, after a project given on the command line has loaded): an autosave of this project is
-    // offered for recovery (§11.2.6). Desktop only; Android restores its own state (WI-A.455).
-    function offerRecovery() {
-        if (Qt.platform.os !== "android" && Project.hasRecovery())
-            recoveryDialog.open()
+    // At start-up (Main.qml, after the file or project given on the command line has opened): an autosave of this
+    // project is offered for recovery (§11.2.6). Desktop only; Android restores its own state (WI-A.455). With a media
+    // file on the command line the untitled autosave is offered and Recover keeps that file (#1388); autosave is
+    // suspended until the prompt is answered, so the autosave on offer is not overwritten meanwhile.
+    function offerRecovery(launchFile) {
+        if (Qt.platform.os === "android" || !Project.hasRecovery())
+            return
+        const file = launchFile ?? ""
+        recoveryDialog.launchFile = /\.ovtproj$/i.test(file) ? "" : file
+        Project.setAutosaveSuspended(true)
+        recoveryDialog.open()
     }
 
     property Connections connections: Connections {
@@ -79,6 +98,8 @@ QtObject {
                 Project.save()
             else if (id === "file.close")
                 dialogs.closeActiveFile()
+            else if (id === "file.closeAll")
+                dialogs.closeAllFiles()
             else if (id.indexOf("file.export.") === 0)
                 exportDialog.openFor(id)  // an Export ▸ item, or the Export menu key (Ctrl+E)
         }
@@ -114,8 +135,18 @@ QtObject {
         standardButtons: Dialog.Discard | Dialog.Cancel
         closePolicy: Popup.CloseOnEscape
 
+        // True when Close All Files asked (WI-1.454e), false for Close File on the last file.
+        property bool closingAll: false
+
+        function ask(all) {
+            closingAll = all
+            open()
+        }
+
         Label {
-            text: qsTr("Closing the last file closes the project, and its unsaved changes are lost.")
+            text: closeConfirmDialog.closingAll
+                  ? qsTr("Closing all files closes the project, and its unsaved changes are lost.")
+                  : qsTr("Closing the last file closes the project, and its unsaved changes are lost.")
         }
 
         onDiscarded: {

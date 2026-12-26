@@ -123,6 +123,7 @@ void ExportActions::bind(QObject* sessions, QObject* selection) {
   selection_ = qobject_cast<SelectionModel*>(selection);
   if (sessions_ != nullptr) {
     connect(sessions_, &StreamSessions::activeChanged, this, &ExportActions::availabilityChanged);
+    connect(sessions_, &StreamSessions::activeChanged, this, &ExportActions::on_active_changed);
   }
   if (selection_ != nullptr) {
     connect(selection_, &SelectionModel::changed, this, &ExportActions::availabilityChanged);
@@ -427,7 +428,14 @@ bool ExportActions::run_png(const QString& path, const QString& option) {
       request == 0) {
     return false;
   }
-  pending_png_.insert(request, Pending{kFramePng, path, nullptr, nullptr, QString()});
+  // The frame is the one the Picture shows when it next renders: if another file becomes the active one first (Switch
+  // File, Close File, Close All Files; WI-1.454e), that would be another file's frame, so the request fails then.
+  StreamSession* s = session();
+  if (s != nullptr) {
+    connect(s, &StreamSession::closed, this, &ExportActions::on_session_closed, Qt::UniqueConnection);
+    connect(s, &QObject::destroyed, this, &ExportActions::on_session_gone, Qt::UniqueConnection);
+  }
+  pending_png_.insert(request, Pending{kFramePng, path, s, nullptr, QString()});
   // A hidden or closed window may never render the frame: the request then fails instead of waiting forever.
   QTimer::singleShot(png_timeout_ms_, this, [this, request] {
     // Only once the host has withdrawn it: a request the renderer has already written completes with its report.
@@ -549,8 +557,37 @@ void ExportActions::on_session_gone(QObject* session) {
       ++it;
     }
   }
+  // A Frame as PNG fails only once the host has withdrawn it; one already written completes with its own report.
+  for (auto it = pending_png_.begin(); it != pending_png_.end();) {
+    if (it->session == session && cancel_png(it.key())) {
+      gone.push_back(*it);
+      it = pending_png_.erase(it);
+    } else {
+      ++it;
+    }
+  }
   for (const Pending& p : gone) {
     complete(p.id, p.path, tr("The file was closed before the export finished."));
+  }
+}
+
+void ExportActions::on_active_changed() {
+  if (pending_png_.isEmpty()) {
+    return;
+  }
+  const QObject* now = session();
+  std::vector<Pending> gone;
+  for (auto it = pending_png_.begin(); it != pending_png_.end();) {
+    if (it->session != now && cancel_png(it.key())) {  // as in on_session_gone
+      gone.push_back(*it);
+      it = pending_png_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const Pending& p : gone) {
+    complete(p.id, p.path,
+             tr("The file was closed or another file became the active one before the frame was exported."));
   }
 }
 

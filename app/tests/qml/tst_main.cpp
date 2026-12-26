@@ -8,7 +8,9 @@
 #include <QtQuickTest/quicktest.h>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QDir>
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
@@ -24,6 +26,7 @@
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QUrl>
 #include <QVariant>
 #include <QtEndian>
@@ -299,6 +302,20 @@ class Setup : public QObject {
     const QObject* prompt = shellRecoveryPrompt();
     return prompt != nullptr && prompt->property("opened").toBool();
   }
+  // Presses Escape in the relaunched shell's window (the recovery prompt dismissed without a choice, D2 on WI-1.454e).
+  void shellPressEscape() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return;
+    }
+    if (auto* window = qobject_cast<QQuickWindow*>(shell_engine_->rootObjects().constFirst())) {
+      // A window shortcut fires only in the focus window: the test's own window has it until the shell's is active.
+      window->requestActivate();
+      if (!QTest::qWaitForWindowActive(window)) {
+        qWarning("the relaunched shell's window did not become active");
+      }
+      QTest::keyClick(window, Qt::Key_Escape);
+    }
+  }
   void shellChooseRecovery(bool recover) const {
     if (QObject* prompt = shellRecoveryPrompt()) {
       QMetaObject::invokeMethod(prompt, "choose", Q_ARG(QVariant, QVariant(recover)));
@@ -334,6 +351,36 @@ class Setup : public QObject {
     const int type_id = qmlTypeId("OvtStudio", 1, 0, "Project");
     const auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(type_id);
     return project == nullptr ? -1 : project->fileCount();
+  }
+  // The relaunched shell's Project.files (plain maps) and activeFile, a property of the recovery prompt, and
+  // autosaveNow()
+  // (#1388: suspended while the prompt is open).
+  [[nodiscard]] QVariantList shellFiles() const {
+    const auto* project =
+        shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project == nullptr ? QVariantList() : project->fileList();
+  }
+  [[nodiscard]] QString shellActiveFile() const {
+    const auto* project =
+        shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project == nullptr ? QString() : project->activeFile();
+  }
+  [[nodiscard]] bool shellAutosaveNow() const {
+    auto* project = shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project != nullptr && project->autosaveNow();
+  }
+  // SHA-256 of a file's bytes, hex ("" when it cannot be read): the autosave on offer stays as it was (#1388).
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a slot (QML calls it through the meta-object)
+  [[nodiscard]] QString fileDigest(const QString& path) const {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    return QString::fromLatin1(QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256).toHex());
+  }
+  [[nodiscard]] QVariant shellRecoveryProperty(const QString& name) const {
+    const QObject* prompt = shellRecoveryPrompt();
+    return prompt != nullptr ? prompt->property(name.toUtf8().constData()) : QVariant();
   }
   // Shuts the relaunched shell down the way the tests leave a file between cases: its files close (their sessions
   // stop) and its jobs finish or cancel before the engine and its singletons go, so that no worker or queued call
@@ -397,6 +444,12 @@ class Setup : public QObject {
     }
     tree->setSource(source_);
     return true;
+  }
+
+  // Called by tst_file_switch.qml (WI-1.454e): the export temporary files ("*.part") left in `dir`, none expected.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a slot (QML calls it through the meta-object)
+  [[nodiscard]] QStringList partFiles(const QString& dir) const {
+    return QDir(dir).entryList({QStringLiteral("*.part")}, QDir::Files | QDir::Hidden);
   }
 
   void cleanupTestCase() {

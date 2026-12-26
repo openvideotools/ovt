@@ -116,6 +116,12 @@ QtObject {
             return Qt.platform.os !== "android" && Project.fileCount > 0
         if (id === "file.close")
             return Project.fileCount > 0
+        // Close All Files and File ▸ Switch File (WI-1.454e, #1353).
+        if (id === "file.closeAll")
+            return Project.fileCount > 0
+        // File ▸ Switch File ▸ <file>: enabled while that file is still open.
+        if (id.indexOf(switchFilePrefix) === 0)
+            return Project.files.some(f => f.id === id.substring(switchFilePrefix.length))
         if (id.indexOf(recentOpenPrefix) === 0)
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
@@ -173,6 +179,9 @@ QtObject {
             return HdrMonitor.open
         if (id === "view.dualView")
             return dualViewActive
+        // File ▸ Switch File ▸ <file>: checked when it is the active file.
+        if (id.indexOf(switchFilePrefix) === 0)
+            return Project.activeFile === id.substring(switchFilePrefix.length)
         if (OverlayModes.handles(id))
             return OverlayModes.isChecked(id)
         return false
@@ -222,6 +231,21 @@ QtObject {
         onTriggered: actions.statusNote = ""
     }
 
+    // The Switch File entries carry the project's file id: "file.switch:<id>" (WI-1.454e, #1353).
+    readonly property string switchFilePrefix: "file.switch:"
+
+    // The open files as "name · role", the active one checked; "No file open" (disabled) when there is none. The File
+    // ▸ Switch File submenu and the status bar's file menu are both built from it, each time they open.
+    function switchFileItems() {
+        if (Project.fileCount === 0)
+            return [item("file.switch.none", "No file open")]
+        return Project.files.map(f => item(switchFilePrefix + f.id, fileLabel(f), true))
+    }
+
+    function fileLabel(f) {
+        return f.role !== undefined && f.role !== "" && f.role !== "single" ? f.name + " · " + f.role : f.name
+    }
+
     function trigger(id) {
         if (!isEnabled(id)) {
             const reason = disabledReason(id)
@@ -240,6 +264,8 @@ QtObject {
             openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
+        else if (id.indexOf(switchFilePrefix) === 0)
+            Project.activeFile = id.substring(switchFilePrefix.length)
         else if (id === "file.newWindow")
             Project.launchNewWindow("")
         else if (id === "file.quit")
@@ -298,6 +324,8 @@ QtObject {
             item("file.save", "Save Project"),
             item("file.saveAs", "Save Project As…"),
             item("file.close", "Close File"),
+            item("file.closeAll", "Close All Files"),
+            {"text": "Switch File", "switchFiles": true, "items": [item("file.switch.none", "No file open")]},
             separator,
             {"text": "Export", "items": [
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),
