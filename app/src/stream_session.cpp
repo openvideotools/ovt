@@ -202,6 +202,7 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
       info->sample_entry_fourcc() != nullptr ? QString::fromStdString(info->sample_entry_fourcc()->str()) : QString();
   entry.width = static_cast<int>(info->coded_width());
   entry.height = static_cast<int>(info->coded_height());
+  entry.elementary = info->timescale() == 0;  // the single record of an Annex B or OBU stream (#1554)
   return true;
 }
 
@@ -431,7 +432,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
       infos.push_back(std::move(bytes));
     }
   }
-  if (result.tracks.empty()) {  // an elementary stream: its single track 0 (no TrackInfo)
+  if (result.tracks.empty()) {  // a reader without track records: track 0
     TrackEntry entry;
     entry.video = true;
     entry.elementary = true;

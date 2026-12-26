@@ -254,3 +254,21 @@ TEST_CASE("ovt plugins fb output is an OVTFBS stream with a PluginList record; c
   CHECK(c.code == 2);
   CHECK(c.err.find("CLI-0002") != std::string::npos);
 }
+
+// FR-GEN-010 (WI-1.515): `ovt --version` lists the loaded plugins with id, version and licence, the same values as
+// `ovt plugins`; the list is not empty because the mock plugin directory is on OVT_PLUGIN_PATH.
+TEST_CASE("ovt --version lists the mock plugin with its id, version and licence", "[cli][plugins][fast]") {
+  const ScopedEnv env("OVT_PLUGIN_PATH", mock_dir("mock"));
+  json doc;
+  const Result r = invoke({"--version", "--format", "json"});
+  REQUIRE(r.code == 0);
+  doc = json::parse(r.out);
+  REQUIRE_FALSE(doc.at("plugins").empty());
+  const auto it = std::find_if(doc.at("plugins").begin(), doc.at("plugins").end(),
+                               [](const json& p) { return p.at("id") == "mock"; });
+  REQUIRE(it != doc.at("plugins").end());
+  CHECK(it->at("version") == "1.0.0");
+  CHECK(it->at("license") == "LGPL-2.1-or-later");
+  const Result text = invoke({"--version", "--format", "text"});
+  CHECK(text.out.find("\nplugins:\n  mock 1.0.0 (LGPL-2.1-or-later)\n") != std::string::npos);
+}
