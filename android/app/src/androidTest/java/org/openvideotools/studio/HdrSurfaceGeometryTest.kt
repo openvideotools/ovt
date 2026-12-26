@@ -137,19 +137,23 @@ class HdrSurfaceGeometryTest {
                 waitUntil("the configuration change completed") {
                     onMain { activity.resources.configuration.orientation } != orientation
                 }
-                waitUntil("the surface was resized or recreated and is ready") {
-                    val now = stats()
-                    now.ready && (now.resizes > before.resizes || now.inits > before.inits)
-                }
-                assertOneWindow(stats(), before)
-                if (waitForStableReport(activity).visible) {
+                val turned = waitForStableReport(activity)
+                if (turned.visible) {
+                    waitUntil("the surface was resized or recreated and is ready") {
+                        val now = stats()
+                        now.ready && (now.resizes > before.resizes || now.inits > before.inits)
+                    }
+                    assertOneWindow(stats(), before)
                     assertSurfaceMatchesReport(activity)
-                } else {
+                } else { // a GONE sibling has no surface to resize: its window is checked after rotating back
                     // TODO(#1616): drop this branch once a phone in landscape gives the Picture panel room.
                     val sw = onMain { activity.resources.configuration.smallestScreenWidthDp }
                     assertTrue("hidden only on a phone (sw $sw dp)", sw < 600)
                     assertTrue("hidden", onMain { activity.hdrSurfaceView.run { !pictureVisible && visibility == View.GONE } })
                     assertTrue("hidden natively", !stats().visible)
+                    assertTrue("hidden for want of room: $turned", turned.width == 0 || turned.height == 0)
+                    stats().let { assertTrue("at most one window, balanced: $it", it.held <= 1 && it.acquired - it.released == it.held) }
+                    assertEquals("no failed initialisation", before.failures, stats().failures)
                 }
                 assertTrue("still the same Activity (no recreation)", resumedMainActivity() === activity)
                 assertTrue("rotate back", instrumentation.uiAutomation.setRotation(rotation))
@@ -157,6 +161,8 @@ class HdrSurfaceGeometryTest {
                     onMain { activity.resources.configuration.orientation } == orientation
                 }
                 waitForVisibleSibling(activity)
+                waitUntil("the surface is ready again") { stats().ready }
+                assertOneWindow(stats(), before)
                 assertSurfaceMatchesReport(activity)
             } finally {
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
