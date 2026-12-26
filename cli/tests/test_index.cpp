@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -35,6 +36,7 @@
 #include "ovt/cache.h"
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -114,7 +116,7 @@ Result invoke(const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   Result r;
   const auto t0 = std::chrono::steady_clock::now();
   r.code = ovt::cli::run(args, ctx);
@@ -443,4 +445,27 @@ TEST_CASE("FbJson: a nested ref_state buffer is replaced by its table (§6.8.1)"
   flatbuffers::FlatBufferBuilder other;
   other.Finish(ovt::fb::FrameInfo::Pack(other, &fi));
   CHECK(print(other.GetBufferPointer()).at("ref_state").is_array());
+}
+
+// #1555: CTest (the `default` test preset) gives every test a cache folder of the build tree in OVT_CACHE_DIR, and
+// the in-process CLI tests pass it on, so a run without --cache-dir stores there and not under a default cache root
+// that outlives the run (the self-hosted Mac Mini keeps those).
+TEST_CASE("#1555: without --cache-dir the CLI tests cache in OVT_CACHE_DIR, the CTest cache folder",
+          "[cli][index][fast]") {
+  const fs::path root = ovt::cli::testing::isolated_getenv("OVT_CACHE_DIR").value_or("");
+  if (root.empty()) {
+    // In CI every ctest call goes through a test preset, which sets it: a lane that lost the preset fails here.
+    if (std::getenv("CI") != nullptr) {  // NOLINT(concurrency-mt-unsafe): read before the command runs
+      FAIL("OVT_CACHE_DIR is unset under CI: the test preset (CMakePresets.json `default`) must set it");
+    }
+    SKIP("OVT_CACHE_DIR is unset: run the test through a CTest preset (ctest --preset pr)");
+  }
+  CHECK(root.filename() == "ovt_test_cache");
+  const Scratch s(kHevc, "h265");
+  const Result r = index(s, {"--summary", "-f", "json"}, false);
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  const auto hash = json::parse(r.out).at("result").at("source_hash").get<std::string>();
+  CHECK(fs::exists(root / hash / "index.fb"));
+  CHECK_FALSE(fs::exists(s.cache));
 }

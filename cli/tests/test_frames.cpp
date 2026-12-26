@@ -27,6 +27,7 @@
 
 #include "app.h"
 #include "completions.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -91,7 +92,7 @@ Result invoke(const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   Result r;
   r.code = ovt::cli::run(args, ctx);
   r.out = slurp(out);

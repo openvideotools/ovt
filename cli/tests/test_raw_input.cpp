@@ -20,6 +20,7 @@
 
 #include "app.h"
 #include "completions.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -78,7 +79,7 @@ Result run_ovt(const Raw& raw, const std::vector<std::string>& args, bool from_s
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   std::vector<std::string> argv = {"--cache-dir", (raw.dir / "cache").string(), "--no-cache"};
   argv.insert(argv.end(), args.begin(), args.end());
   argv.insert(argv.begin() + 3 + 1, from_stdin ? std::string("-") : raw.file.string());
