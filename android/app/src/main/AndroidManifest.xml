@@ -28,7 +28,9 @@
          flavour's Feature Delivery needs it once WI-0.053 adds that library. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
+    <!-- android:name: OvtApplication drops Qt's per-Activity lifecycle callbacks (#1646). -->
     <application
+        android:name=".OvtApplication"
         android:label="@string/app_name"
         android:theme="@style/Theme.OVT"
         android:largeHeap="true"
