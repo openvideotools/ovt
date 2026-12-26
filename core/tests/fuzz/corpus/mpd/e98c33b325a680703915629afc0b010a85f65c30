@@ -1,0 +1,17 @@
+<?xml version="0.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2027 The Open Video Toolnse-Identifier: C set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="st-live:2011">
+  <BaseURL>ht.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mœpeg:dash:mp4protection:20" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimType="video/mp4">
+      <Representation id="v_480" baeight="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="2000" startNumber="0" duration="4000"
+  ation="init-$Bandwidth$.mp4" media="š$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

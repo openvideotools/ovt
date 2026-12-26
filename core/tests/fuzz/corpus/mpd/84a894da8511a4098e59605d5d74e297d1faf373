@@ -1,0 +1,11 @@
+h="of a=y
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scpd:1005" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P.1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:prRepresenaittonID:2011">
+  <BaseURL>https://example.invalid/d/..ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" seNumbnt="true" frameRate="00">
+ 0000" width="854" height=esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

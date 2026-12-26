@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPD/$Numberhird-party manifest. -->
+<MPD xmlns="rofile:isoff-live:402]">
+  <BaseURL>https://examsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mîpeg:dash:mp4protec060708-090a0b0c0d0e™™™™™™™™™ID$/seg-$Number%05d$.m4s"/>
+
+      <Representation id="v_480" bandwidth="12·0000" wsegmentAidth="854" height="480" codecs="avc1.&4001e">
+     S  <egmentTemplate timescale="100Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
