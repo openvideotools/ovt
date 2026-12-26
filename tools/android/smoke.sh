@@ -61,6 +61,19 @@ done
 [ -n "$out" ] || { echo "smoke: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
 
+# The emulator's adb transport can drop out for a moment ("adb: device offline"), seen once on main right after the
+# deliberate hang of step 2c, which `set -e` turned into an exit 1 with no message. Waits up to 60 s for the device
+# to answer; the check itself is unchanged, and a device that stays offline fails with its own message, not as a
+# verdict on #1386.
+adb_ready() {
+  for _ in $(seq 1 30); do
+    if adb shell true > /dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  adb devices || true
+  return 1
+}
+
 fail() {
   echo "::error::smoke: $*"
   excerpt | tee "$out/excerpt.txt"
@@ -107,6 +120,12 @@ excerpt() {
     adb shell settings get system font_scale 2>/dev/null || true
     adb shell getprop persist.sys.locale 2>/dev/null || true
   fi
+  # #1386 or #1583 (no Qt UI): whether Qt's window ever got its surface view (QtTextureView / QtSurface under QtWindow)
+  # and whether the app's windows have a surface. A frozen Qt thread (the title read of "QML root ready" never
+  # returns) with no surface view is #1386 or #1583; a surface view with nothing drawn is neither.
+  echo "---- Qt view tree and window surfaces ----"
+  adb shell dumpsys activity top 2>/dev/null | grep -E 'QtView|QtQuickView|QtWindow|QtTextureView|QtSurface|SurfaceView' | head -n 12 || true
+  adb shell dumpsys window windows 2>/dev/null | grep -E "Window #|mHasSurface|isReadyForDisplay" | grep -A2 "$PKG" | head -n 12 || true
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"
@@ -291,6 +310,7 @@ echo "found \"$APP_TEXT\""
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
+  adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
   adb shell am force-stop "$PKG"
   adb logcat -c
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options

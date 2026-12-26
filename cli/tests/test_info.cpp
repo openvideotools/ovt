@@ -336,9 +336,9 @@ TEST_CASE("info: index_summary appears only with --full", "[cli][info][fast]") {
   CHECK(full.at("result").contains("index_summary") != has_diag(full, "CLI-0012", "'index_summary' omitted"));
 }
 
-// A fixture of core/tests/data/container_stream copied next to the test's temporary files.
-Bytes fixture(const char* name) {
-  std::ifstream in(fs::path(OVT_CLI_TEST_CORE_DATA_DIR) / "container_stream" / name, std::ios::binary);
+// A fixture of core/tests/data/<dir> copied next to the test's temporary files.
+Bytes fixture(const char* name, const char* dir = "container_stream") {
+  std::ifstream in(fs::path(OVT_CLI_TEST_CORE_DATA_DIR) / dir / name, std::ios::binary);
   REQUIRE(in.good());
   return Bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
@@ -377,6 +377,43 @@ TEST_CASE("info: --full renders the IndexSummary of the video track (WI-1.125c)"
   CHECK(text.out.find("\nindex     ") != std::string::npos);
   CHECK(text.out.find("\ntypes     I ") != std::string::npos);
   CHECK(invoke({"info", f.path.string(), "-f", "text"}).out.find("\nindex     ") == std::string::npos);
+}
+
+TEST_CASE("info: a raw stream lists its elementary track; the colour needs --full (#1554)", "[cli][info][fast]") {
+  const TempFile f(fixture("hdr_pq.265", "hdr"), "hdr_pq.265");
+  const json plain = run_json({}, f);
+  const json& t = plain.at("result").at("tracks");
+  REQUIRE(t.size() == 1);
+  CHECK(t[0] == json{{"index", 0}, {"handler", "vide"}, {"codec", "H265"}});  // timescale 0: no TrackInfo-only fields
+  CHECK(has_diag(plain, "CLI-0012", "'tracks[0].color' omitted: the stream colour needs the index (run with --full)"));
+  CHECK(plain.at("status") == "OK");
+
+  const json full = run_json({"--full"}, f);
+  const json& color = full.at("result").at("tracks")[0].at("color");
+  CHECK(color.at("transfer") == 16);
+  CHECK(color.at("primaries") == 9);
+  CHECK(color.at("max_cll") == 1000);
+  CHECK(color.at("max_fall") == 400);
+  CHECK_FALSE(has_diag(full, "CLI-0012", "colour needs the index"));
+  CHECK(full.at("result").contains("index_summary"));
+
+  const Result text = invoke({"info", f.path.string(), "-f", "text"});
+  REQUIRE(text.code == 0);
+  CHECK(text.out.find("H265") != std::string::npos);
+}
+
+TEST_CASE("info: an MPEG-TS lists one track per PES PID (#1554)", "[cli][info][fast]") {
+  const TempFile f(fixture("syn_ts_video_audio.mpegts"), "syn_ts_video_audio.mpegts");
+  const json plain = run_json({}, f);
+  REQUIRE(plain.at("result").at("tracks").size() == 1);
+  CHECK(plain.at("result").at("tracks")[0].at("handler") == "vide");
+  CHECK(has_diag(plain, "CLI-0012", "'tracks[0].color' omitted"));
+  const json all = run_json({"--all-tracks"}, f).at("result").at("tracks");
+  REQUIRE(all.size() == 2);
+  CHECK(all[0].at("codec") == "H265");
+  CHECK(all[1].at("handler") == "soun");
+  const json full = run_json({"--full"}, f);
+  CHECK(full.at("result").at("tracks")[0].contains("color"));
 }
 
 TEST_CASE("info AT4 (WI-1.125c): --full on syn_h264_gop60_1080p is present and byte-identical twice",

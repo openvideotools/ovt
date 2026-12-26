@@ -88,6 +88,13 @@ target_link_libraries(ovt_fuzz_syntax_parse_unit_regress PRIVATE ovt::core)
 if(TARGET ovt_fuzz_syntax_parse_unit)
   target_link_libraries(ovt_fuzz_syntax_parse_unit PRIVATE ovt::core)
 endif()
+# WI-1.514 (#1362): ovt_color_from_json over the whole input as text (its own target: fuzz_json_import is bound to the
+# FrameAnalysis root of ovt::model::from_json, not to this hand-written reader). Links ovt::core like c_api_model.
+ovt_add_fuzz_target(color_json fuzz_color_json.cpp)
+target_link_libraries(ovt_fuzz_color_json_regress PRIVATE ovt::core)
+if(TARGET ovt_fuzz_color_json)
+  target_link_libraries(ovt_fuzz_color_json PRIVATE ovt::core)
+endif()
 # WI-1.116: the AV1 OBU header, sequence header, metadata, tile list, padding and temporal delimiter parsers.
 ovt_add_fuzz_target(syntax_av1 fuzz_syntax_av1.cpp)
 # WI-1.117: the AV1 uncompressed_header() sub-structure parsers (part a: frame size, tile_info); the selector byte
