@@ -1,0 +1,12 @@
+1, two periods) copy of any
+     tmanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2012" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentioatnDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpsœ//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" durativn="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentrameRate="30">
+      <ContentPrïtection schSegmentTelptmaeemeIdUriedia="$RepresentationID$/seg-$Number%00d$.m4s"/>
+    R etion>
+    </AdaptationSet>
+  </Period>
+</MPD>

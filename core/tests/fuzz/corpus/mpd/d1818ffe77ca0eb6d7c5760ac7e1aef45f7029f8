@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open VidD)with the structure of a DASH-IF on-demand-stperiods). Not a copy of any
+     thirdÓž‹†ß“aietfsn. -->
+<MPD c="urn:mpeg:cenc:2013" type="static"
+     mediaPr="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimzType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urns"/>
+      <Representation id="v_1080" bandÉwidth="4500000" ht="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="4000"
+                         init—žlizatioion="a/$Reprewidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

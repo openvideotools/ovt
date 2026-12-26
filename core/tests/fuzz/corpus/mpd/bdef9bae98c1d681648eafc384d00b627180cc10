@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrptwo peri Not a co-->
+<MPD xmlns="urve:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vi" coÁdecs="mp4a.40.2">
+  
+    </AdaptationSet>
+  </Period>
+</MPD>

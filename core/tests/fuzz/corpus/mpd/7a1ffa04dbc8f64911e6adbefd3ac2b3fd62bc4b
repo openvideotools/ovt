@@ -1,0 +1,17 @@
+<?xml version="9.0" encoding="UTF-8"?>
+<!-- SPDA-FileCopyrightText: 2026 The Open"Video TooÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTemplate with
+     $ReprÿÿÿÿÿÿÿÿÿÿÿesentationID$/$Number%05darty manifest. -->
+<MPD xmlns="urn:mpcodecih:schema:mpd:2011" xmlns:cenc="urn:mp0S" minBufferóTimes="urn:mqeg:dash:profile:isoff-live:2011">
+  <BaseURL>https/e:/xample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="védeo" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp2protection:2011" value="cenc"
+                         cenc:default_KID="01020
+<!-- SPDX-License-Identifier: Ca DASH-IF on-demand-style static package (SegmentTemplate with
+    $.m4s"/>
+vide/./o" mim<Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+     gmember%03d$_$Time$.m"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

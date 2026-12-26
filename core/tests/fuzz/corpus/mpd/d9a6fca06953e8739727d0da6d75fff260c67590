@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-IgmentTemplate with
+     $RepresentationID$/$Number%05t. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:4022" xmlns:cenc="urn:mpeg:cenc:0">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" coRate="30">
+  tation id="v_1080" bZndwidth="4500000" width="1920" height="1ËÇ0" codecs="avc1.640028"/>
+      <Representation andwidlh="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplatet imescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mptationID$_$Ne%ubrm03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
