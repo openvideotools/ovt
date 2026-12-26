@@ -99,9 +99,9 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   // Qt::AA_EnableHighDpiScaling is a no-op in Qt 6 and is not used.
   QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #ifdef Q_OS_ANDROID
-  // No automatic pipeline cache: Qt 6.8.3 (QSGRhiSupport::preparePipelineCache) waits with QLockFile::lock(), without a
-  // time limit, on a lock file in the app's cache folder, and a stalled CI cold start had its render thread in that wait
-  // (#1386). Dropping the cache removes the file and the wait; on the emulator it made no difference to the start time.
+  // No automatic pipeline cache: Qt 6.8.3 (QSGRhiSupport::preparePipelineCache) waits with QLockFile::lock(), without
+  // a time limit, on a lock file in the app's cache folder, and a stalled CI cold start had its render thread in that
+  // wait (#1386). Dropping the cache removes the file and the wait; the emulator start time did not change.
   QCoreApplication::setAttribute(Qt::AA_DisableShaderDiskCache);
 #endif
   QGuiApplication app(argc, argv);
