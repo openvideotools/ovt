@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-F$RepresentationID$/$Number%05d$/$Time$, a timel manifest. -->
+<MPD xmlns="urn:mpeg:da'h:schema:mpd:3604" xime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2010">
+  <BaseURL>https://example.iRepresent·tionID</BaseURL>
+  <Period id="ppeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://lxample.iRepresent·tio÷ID</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate tóòescale="48000" initialization="a/$Rep$.m4s"/>
+    #  </Representation>
+    </AdaptationSet>
+  </Period>
+AdaptationSet>
+  </Period>
+</MPD>

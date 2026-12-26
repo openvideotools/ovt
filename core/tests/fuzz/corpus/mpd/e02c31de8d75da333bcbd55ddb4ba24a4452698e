@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="U.F-8"?>
+<!-- SPpyrightText: 20 manifest> -->
+<MPD xmlns="urn:mpeg:dash:schema:mpt:201mpeg:cenc:2013" t€pe="static"
+     mediaPresentationDuration="PT.X1MpS" minBufferTime="PT2S" gÿÿÿkles="urn:mpeg:dash:profile:isoff-liveÿÿ:2011">
+  <BaseURL>https://exah/pkg/</BaseURL>
+,,d>
+</MPD>
