@@ -45,7 +45,11 @@ Page {
     onDevicePixelRatioChanged: logScale()
     onWidthChanged: logScale()
     property string lastScaleLog: ""
+    // #1272: the widest the root has been laid out, for RelaunchScaleTest (a late fit must not hide a pixel-size layout).
+    property real widestLayout: 0
     function logScale() {
+        if (width > widestLayout)
+            widestLayout = width
         const line = "OVT: scale devicePixelRatio=" + devicePixelRatio.toFixed(3) + " rootWidth=" + Math.round(width)
         if (line !== lastScaleLog) {
             lastScaleLog = line
