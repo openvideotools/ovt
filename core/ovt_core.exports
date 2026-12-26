@@ -97,6 +97,8 @@ _ovt_json_to_fb
 _ovt_last_error
 _ovt_last_error_json
 _ovt_log_write
+_ovt_metrics_export_csv
+_ovt_metrics_export_fb
 _ovt_metrics_job_alignment
 _ovt_metrics_job_create
 _ovt_metrics_job_release

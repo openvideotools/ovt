@@ -304,6 +304,15 @@ bool OffscreenGpu::create_gl(std::string& stage, std::string& reason) {
   gl_ = const_cast<void*>(static_cast<const void*>(gl));  // NOLINT(cppcoreguidelines-pro-type-const-cast)
   gpu_ = gl->gpu;
   gl_finish_ = env_is_1("OVT_RENDER_GL_FINISH");
+  // SPEC-ASSUMPTION(#1530): no dithering in this context. GL_DITHER is on by default and libplacebo never turns it off;
+  // ES 3.0 §4.1.8 lets a dithering driver store either neighbour of a value, which could change a byte of the RGBA8
+  // id buffer (PassDialect::id_output). libplacebo dithers the video in its shaders, so the picture is unaffected.
+  using GlDisable = void (*)(GLenum);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): EGL's generic __eglMustCastToProperFunctionPointerType
+  const auto gl_disable = reinterpret_cast<GlDisable>(eglGetProcAddress("glDisable"));
+  if (gl_disable != nullptr) {
+    gl_disable(GL_DITHER);
+  }
   return true;
 #else
   stage = "target";
