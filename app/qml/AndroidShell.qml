@@ -176,7 +176,7 @@ Page {
             const y = Math.round(p.y * dpr)
             const w = Math.max(0, Math.round((p.x + area.width) * dpr) - x) // a panel with no room: empty
             const h = Math.max(0, Math.round((p.y + area.height) * dpr) - y)
-            const shown = panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
+            const shown = insetsKnown && panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
         if (geometry !== pictureGeometry) {
@@ -190,6 +190,7 @@ Page {
         function onAfterAnimating() { root.updatePictureSurface() }
     }
     onHeightChanged: Qt.callLater(root.updatePictureSurface)
+    onInsetsKnownChanged: Qt.callLater(root.updatePictureSurface) // zero insets schedule no frame (#1713)
 
     // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
     function recentEntries(json) {
@@ -325,6 +326,9 @@ Page {
     property real insetTop: 0
     property real insetRight: 0
     property real insetBottom: 0
+    // #1713: MainActivity sets this after the first insets; until then the layout is not final and the HDR sibling
+    // stays hidden rather than sit off the picture (24 px on a phone) until the insets arrive.
+    property bool insetsKnown: false
     leftPadding: insetLeft
     rightPadding: insetRight
     // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
