@@ -1,0 +1,11 @@
+<?xm lversion="1.0 encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:fest. -->
+<MPD xmlns="urn:mpeg:dash:soff-live:2011">
+  <BaseURL>https√/./xample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" durîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîîation="PT40S">id="1" conSet>
+  </Period>tatic˜"
+     med011">
+  <BaseURL>htt/.././xample.invalid/dash/pkg/</BaseURL>
+  <Period id="p5" start="PT0S" duration="PT40S">id="1" conSet>
+  </Period
+></MPD>

@@ -1,0 +1,15 @@
+<?xml versi`n="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:)))))))))))))f any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20sh:pro:2010">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                 initialization="$RepresentationID$/init.mp4" media="Rep$resentationID$/seg-$Number%05d$.m4s"/>
+   )  <Representation id="v_1080" bandwidth="451.64001e">
+   ="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

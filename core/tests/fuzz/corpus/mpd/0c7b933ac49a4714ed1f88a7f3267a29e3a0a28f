@@ -1,0 +1,5 @@
+<!-- SPDX--->
+<MPD xmlns="file:isofF-live:1U11">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+ od>
+</MPD>
