@@ -61,22 +61,29 @@ adb_ready() {
 
 # How many roots this log shows, from a logcat dump on stdin. Every Activity logs `QML root status READY receiver=<id>
 # current=true destroyed=false` once for its root and, after an async read, one `QML root ready` line. A relaunch after
-# the first Activity was already ready (the late delays) makes one root in each of two Activities, which is correct.
+# the first Activity was already ready (the late delays) makes one root in each of two Activities, which is correct, but
+# ONLY when the first root came before the marker the script logs just before the second start (`OVT_RACE: second
+# start`): a first root that appears after it means the second start raced the first Activity, as #1478 did.
 # Prints 0 when the last Activity (the id of the last `diag Qt view created`) has no root yet or no title line was
-# logged, 1 when it has exactly one, and more than 1 when ANY Activity made a second root or there are more title lines
-# than roots. Grouped by the receiver id, not by position, so a late line of the first Activity cannot count against
-# the second.
+# logged, 1 when it has exactly one and nothing is wrong, and more than 1 when ANY Activity made a second root, an
+# earlier Activity's root came after the marker, or there are more title lines than roots. Grouped by the receiver id,
+# not by position.
 ready_lines() {
   awk '
     /diag Qt view created id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
+    /OVT_RACE: second start/ { for (i in roots) before[i] = 1 }
     /QML root status READY receiver=/ && /current=true destroyed=false/ {
       match($0, /receiver=[0-9a-f]+/); roots[substr($0, RSTART + 9, RLENGTH - 9)]++
     }
     /OVT: QML root ready/ { titles++ }
     END {
-      max = 0; ids = 0
-      for (i in roots) { ids++; if (roots[i] > max) max = roots[i] }
+      max = 0; ids = 0; late = 0
+      for (i in roots) {
+        ids++; if (roots[i] > max) max = roots[i]
+        if (i != last && !(i in before)) late = 1
+      }
       if (max > 1) print max
+      else if (late) print 2
       else if (titles > ids) print titles
       else if (titles == 0) print 0
       else print roots[last] + 0
@@ -104,6 +111,7 @@ run_race() {
   adb logcat -c
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
+  adb shell log -t OVT_RACE "second start" # ready_lines: a root made before this marker may stand beside the next one
   adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null
 
   # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
