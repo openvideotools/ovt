@@ -583,4 +583,53 @@ TestCase {
             resetPhone(shell, privacyWas)
         }
     }
+
+    // CI #1728: the emulator, a 320 dp tall phone turned to landscape (640 x 320 dp, the vertical class), with both
+    // banners and a file open. There is not room for the frame's 96 dp, the strip's row and the tabbed area's 60 dp:
+    // the tabbed area gives way first, so the frame keeps what the strip leaves, and a late inset change (the status
+    // bar) leaves it visible. Without the banners the tabbed area gets back what the frame does not need.
+    function test_phoneLandscapeTabsGiveWayToTheFrame() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+        const shell = createPhone(640, 320)
+        try {
+            shell.insetTop = 0
+            shell.insetBottom = 0
+            Project.openFile(Qt.resolvedUrl("tst_android_shell.qml"))
+            const app = shell.shellItem
+            const ws = app.dockWorkspace
+            compare(ws.layoutClass, "vertical")
+            verify(app.shortWindow)
+            const frame = findChild(ws.panelItem("picture"), "pictureInput")
+            const center = findChild(ws, "dockGroup_center")
+            const strip = findChild(ws, "dockArea_bottom")
+            const tabs = findChild(ws, "dockArea_right")
+            // What the frame gets: its 96 dp, or all that the handles, the strip's row and its own chrome leave.
+            const expected = () => Math.min(ws.frameMinHeight,
+                                            ws.height - 2 * ws.handleSize - ws.stripMinHeight - center.chromeHeight)
+            for (const top of [0, 24, 0]) {
+                shell.insetTop = top
+                tryVerify(() => visibleOnScreen(frame) && frame.height >= expected() - 1, 2000,
+                          "inset " + top + ": frame " + frame.height + " of " + expected() + " in a " + ws.height
+                          + " px workspace, tabs " + tabs.height)
+                verify(frame.height > 24, "frame " + frame.height)
+                verify(visibleOnScreen(ws.panelItem("timeline")) && strip.height >= ws.stripMinHeight - 0.5)
+                verify(tabs.height < 60)
+            }
+            // The banners dismissed: the frame gets the room first; the tabbed area what the frame and the strip leave.
+            const before = frame.height
+            Settings.setValue("privacy", "first_run_banner_dismissed", true)
+            Settings.setValue("privacy", "android_banner_dismissed", true)
+            tryVerify(() => frame.height > before && frame.height >= expected() - 1, 2000, "frame " + frame.height)
+            tryVerify(() => Math.abs(tabs.height - ws.tabbedMinHeight) < 1, 2000,
+                      "tabs " + tabs.height + " of " + ws.tabbedMinHeight + " in a " + ws.height + " px workspace")
+            // A taller window (not short): the tabbed area keeps its 60 dp again.
+            shell.height = 600
+            tryVerify(() => !app.shortWindow && ws.tabbedMinHeight === 60 && tabs.height >= 60 - 0.5, 2000,
+                      "tabs " + tabs.height)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
 }

@@ -66,15 +66,20 @@ Item {
     // its title and menu cost 48 dp the frame needs (the Help menu and the drawer still reach everything).
     property bool shortWindow: false
     readonly property real stripMinHeight: 48
+    // The vertical class's tabbed area keeps 60 dp, except on a short window, where it gives way first: the Picture's
+    // frame and the strip's one row come before it (a 320 dp tall phone in landscape left the frame 16 dp, CI #1728).
+    // Its splitter handle still gives it more; a taller window gives it its 60 dp back.
+    readonly property real tabbedMinHeight: shortWindow
+        ? Math.max(0, Math.min(60, height - 2 * handleSize - pictureMinHeight - stripMinHeight)) : 60
     readonly property real stripNominalHeight: layoutClass === "two" ? 120 : 96
     readonly property real stripHeight: {
         if (!tabbedArea)
             return 0
         // Two-pane: the strip shares the left column, the whole height, with the Picture (the workspace height, not
         // the column's, which the SplitView sets only on its next layout). Vertical: the Picture, the strip and the
-        // tabbed area (60 dp at least) stack in the whole height.
+        // tabbed area (tabbedMinHeight) stack in the whole height.
         const room = layoutClass === "two" ? height - handleSize - pictureMinHeight
-                                           : height - 60 - 2 * handleSize - pictureMinHeight
+                                           : height - tabbedMinHeight - 2 * handleSize - pictureMinHeight
         return Math.max(stripMinHeight, Math.min(stripNominalHeight, room))
     }
 
@@ -164,11 +169,15 @@ Item {
         if (layoutClass === "two")
             rightArea.SplitView.preferredWidth = width * 0.4
         bottomArea.SplitView.preferredHeight = stripHeight
-        // Vertical: half the height for the Picture, at least its minimum, as far as the tabbed area keeps its 60 dp.
-        const picture = Math.min(Math.max(height * 0.5, pictureMinHeight), height - 60 - 2 * handleSize - stripHeight)
+        // Vertical: half the height for the Picture, at least its minimum, as far as the tabbed area keeps its
+        // tabbedMinHeight.
+        const picture = Math.min(Math.max(height * 0.5, pictureMinHeight),
+                                 height - tabbedMinHeight - 2 * handleSize - stripHeight)
         column.SplitView.preferredHeight = stacked ? picture + handleSize + stripHeight : -1
     }
     onStripHeightChanged: if (compact) applySizes()
+    onTabbedMinHeightChanged: if (compact) applySizes()
+    onPictureMinHeightChanged: if (compact) applySizes()
     // Again once the row's orientation has followed the class: the bindings change in no set order.
     onLayoutClassChanged: {
         applySizes()
@@ -322,7 +331,7 @@ Item {
             mergedCurrent: workspace.tabbedPanel
             onMergedSelected: (panelId) => workspace.tabbedPanel = panelId
             SplitView.minimumWidth: workspace.stacked ? 0 : 120
-            SplitView.minimumHeight: workspace.stacked ? 60 : 0
+            SplitView.minimumHeight: workspace.stacked ? workspace.tabbedMinHeight : 0
             SplitView.fillHeight: workspace.stacked
         }
     }
