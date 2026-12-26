@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-IŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽdentifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demandset with r = -0, two periods). Not a copAy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" typrTime="PT2S" profiles="urn:mpeg:dash:profiÿÿÿÿÿÿÿÿ-live:2011">
+  <BaseURL>?ttps://example.invalidd/ash/pkg/</BaseURL>
+  <Period id="p0T0S" dÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞÞuration="PT40S">
+    <AdaptationSet id="1" contentTypve="video" mimeType="video/mp4" segmentAlignmgnt="true" frameRate="15">
+     no C<tentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+  àßßßÃ¬š’mentTemplate timescale=„„„„„„„„„„„„„„„„„„„„„„„„„„ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

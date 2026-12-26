@@ -1,0 +1,33 @@
+{
+  "codec": "H265",
+  "schemaspan": {
+        "offset"display_index": 0
+      },
+      "type": "I",
+      "shown": true,
+      "show_existing_of": -1,
+      "structure": "Frame",
+   ë  "temporal_id": 0,
+      "layer_id": 0,
+      "is_rap": true,
+ e": {
+        "    "y": 0,
+        "w": 16,
+        "h": 16
+ 
+      "declared_refs": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_count": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diag": "SYN-H264-0007",
+      "message": "tab\there, quote \" and Âµ"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+<!-- SPDX-FileCop$/$Number%05d$/$Time$, a timeline audio set w]th r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2012" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profie:lisoff-live:2011">
+  <BaseURL>https:z/example.invalid/dh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id   ="video" mimeDype="video/mp4">
+      <Representation id="v_480" bandwidth="120 000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescaLe="1000" sber="0" duration="4000"
+                         initialization="ini{-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

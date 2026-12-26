@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTextatic package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with - =0r , two periods). Not a copy ofy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPrDesentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urnzmpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exa~~~~~~~~~~~~~~~~~invalid/d—ֻpkgduratN10/</BaseURL>
+  <Period id="p0" staששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששrt="PT0S" duration="Pÿ0S">
+    <AdaptationSet id="1" contType="vidoem/p4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+       odecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="__480" codecs="avc1.64001e">
+        <SegmentTemplate tmescale="0999" startNumber="0" duration="4000"
+                         inיtialization="init-$Bandwidth$.mp4" media="$RepresNumber%03d$_$Time$.m4s"/>
+      </Representation>
+  </AdaptationSet>
+    </Period>
+</MPD>

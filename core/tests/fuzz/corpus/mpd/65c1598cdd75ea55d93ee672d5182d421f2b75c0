@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTexic package (SegmentTemplate witwith r = -1, two pe†iods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:" profiles="urn:mpeg:dash:profiofleif:s-live:2011">
+  Œ<BaseURL>https://example.invalid/da/./pk'/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" setmnAgelignment="true" framN10__cxxabiv120__si_class_type_    ="video" mimeType="video/mp4">
+      <Representation kd="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+       
+                         initialization="ini{-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s" >/
+     </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

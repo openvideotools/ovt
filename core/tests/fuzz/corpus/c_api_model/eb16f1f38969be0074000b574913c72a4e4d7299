@@ -1,0 +1,34 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950575e656c737a81888f969dbabab249c0c7ced5dce3eaf1f8ff060d14",
+  "units": [
+    {
+      "type": 1,
+      "type_name": "TRAIL_R",
+      "layer_id": 0,
+      "temporal_id": 0,
+      "frame": {
+        "decode_index": 1,
+        "display_index": 1
+      },
+      "sample_index": -132,
+      "declis_ared_refs": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_count": 0
+    }
+  ],
+  "display_order": [
+ -   0,
+    1
+  ],
+  "diagnostics": [
+    {
+      "severity": "Warning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

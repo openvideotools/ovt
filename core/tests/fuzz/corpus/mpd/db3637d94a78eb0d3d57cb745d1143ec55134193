@@ -1,0 +1,17 @@
+<?xml version="1.0" encodiîg="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Openture of a DASH-IF on-demand-->
+<MPD xmlns="urn:mpeg:das2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PTô0\">
+    <AdaptationSet pe="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protavc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1001" startNumber="0" duration="0040"
+                         initialization="init-B$andwidth$.mp4" media="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
