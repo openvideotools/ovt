@@ -80,6 +80,10 @@ class OverlayModes : public QObject {
   Q_PROPERTY(bool hasRenderLegend READ hasRenderLegend CONSTANT)
   // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
   Q_PROPERTY(QString legendState READ legendState NOTIFY changed)
+  // SPEC-ASSUMPTION(#1623): why the open stream can never be analysed ("No analysis plugin for H.264 is installed"),
+  // from StreamSessions when bound; empty while it can. Every mode that needs analysis then reads "n/a (plugin)".
+  Q_PROPERTY(QString analysisUnavailableReason READ analysisUnavailableReason WRITE setAnalysisUnavailableReason NOTIFY
+                 changed)
 
  public:
   OverlayModes() = default;
@@ -114,6 +118,8 @@ class OverlayModes : public QObject {
   void setHighlightClass(quint32 layer_bit);
   [[nodiscard]] QString modeName() const;
   [[nodiscard]] QString legendState() const;
+  [[nodiscard]] const QString& analysisUnavailableReason() const noexcept { return no_plugin_reason_; }
+  void setAnalysisUnavailableReason(const QString& reason);
   [[nodiscard]] static constexpr bool hasRenderLegend() {
 #if defined(OVT_HAVE_RENDER)
     return true;
@@ -156,6 +162,8 @@ class OverlayModes : public QObject {
   Q_INVOKABLE [[nodiscard]] QString modeText(int key) const;
   // The accessible name: "Prediction" or "Prediction, unavailable".
   Q_INVOKABLE [[nodiscard]] QString modeAccessibleName(int key) const;
+  // The tooltip of mode `key` while it reads "n/a (plugin)" because no analysis can exist (#1623); "" otherwise.
+  Q_INVOKABLE [[nodiscard]] QString modeReason(int key) const;
 
   // Legend panel: one entry per colour, {name, color (QColor), shape, layer, enabled, available, gradient}. A layer
   // the mode offers but the user turned off stays listed with enabled = false, so a click turns it back on. A layer
@@ -178,6 +186,8 @@ class OverlayModes : public QObject {
     bool picture = true;
   };
   [[nodiscard]] bool renderer_can_draw(int key) const;
+  // The plugin cannot serve mode `key`: a field it lacks (unavailable_), or no analysis at all (#1623).
+  [[nodiscard]] bool plugin_can_serve(int key) const;
   [[nodiscard]] const ModeState& state() const { return states_.at(static_cast<std::size_t>(mode_ - 1)); }
   ModeState& state() { return states_.at(static_cast<std::size_t>(mode_ - 1)); }
   [[nodiscard]] const ModePreset& preset() const { return overlayPresets().at(static_cast<std::size_t>(mode_ - 1)); }
@@ -201,6 +211,7 @@ class OverlayModes : public QObject {
   bool has_analysis_ = false;
   std::uint32_t highlight_class_ = 0xFFU;  // OverlayConfig::highlight_class; 0xFF = none
   std::uint32_t unavailable_ = 0;
+  QString no_plugin_reason_;
   std::uint32_t renderer_passes_ = 0;  // setRendererCaps(): OverlayPass bits the renderer cannot run
   bool renderer_measures_ = true;
   QPointer<AnalysisHost> host_;

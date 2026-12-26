@@ -139,6 +139,9 @@ class Setup : public QObject {
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
     engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
+    // The Reference graph's DPB strip (tst_ref_graph.qml, #1617): 40 frames, each with a full 16-frame DPB.
+    dpb_model_.setIndex(StreamIndexHandle::adopt(dpb_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testDpbIndex"), &dpb_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -431,6 +434,25 @@ class Setup : public QObject {
     return nullptr;
   }
 
+  static std::vector<std::uint8_t> dpb_index() {
+    using namespace ovt::fb;
+    constexpr int kFrames = 40;
+    constexpr int kDpb = 16;
+    const std::vector<std::uint8_t> bytes =
+        ovt::app::testing::build_index(ovt::app::testing::gop60(kFrames, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    for (int i = 0; i < kFrames; ++i) {
+      auto& dpb = index->frames[static_cast<std::size_t>(i)]->dpb_after;
+      for (int f = std::max(0, i - kDpb + 1); f <= i; ++f) {
+        dpb.push_back(f);
+      }
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
   static std::vector<std::uint8_t> syntax_index() {
     using namespace ovt::fb;
     const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
@@ -470,6 +492,7 @@ class Setup : public QObject {
   std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
+  ovt::app::StreamIndexModel dpb_model_;
   std::unique_ptr<ovt::app::StreamIndexModel> large_index_;  // tst_TimelineModel.qml
 };
 
