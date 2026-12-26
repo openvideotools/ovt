@@ -133,6 +133,8 @@ target_sources(ovt_tests_render PRIVATE test_display_caps.cpp)
 
 # WI-A.401: the Android NATIVE target's EGL rules against a fake EGL (§10.4.3).
 target_sources(ovt_tests_render PRIVATE test_android_dataspace.cpp)
+# TEMPORARY diagnostics for #1681 (remove before merge).
+target_sources(ovt_tests_render PRIVATE diag_tls_modules.cpp)
 
 # WI-1.406 step 5: the manual EDR tool for acceptance test 1 (needs a display; not registered with ctest).
 if(APPLE)
