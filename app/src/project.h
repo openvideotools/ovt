@@ -195,7 +195,8 @@ class Project : public QObject {
   // Closing an unsaved project: deletes this session's autosave only; one set aside by deferRecovery() stays offered.
   Q_INVOKABLE void discardAutosave() const;
   // The recovery prompt dismissed with Escape (D2 on WI-1.454e): the offered autosave moves to deferredAutosavePath(),
-  // where the next start offers it again, so autosaving can resume without overwriting it.
+  // where the next start offers it again, so autosaving can resume without overwriting it. It goes once superseded:
+  // on a save, or on the first autosave after recover() read it.
   Q_INVOKABLE [[nodiscard]] bool deferRecovery() const;
   // While the recovery prompt is open, nothing autosaves (neither the timer nor autosaveNow()), so the autosave on
   // offer is not overwritten before the user chooses (#1388).
@@ -259,6 +260,7 @@ class Project : public QObject {
   bool dirty_ = false;
   QTimer autosave_timer_;
   bool autosave_suspended_ = false;
+  bool recovered_deferred_ = false;  // recover() read deferredAutosavePath(); the next autosave or save removes it
 };
 
 // The 20-entry recent files list of FR-GUI-027, kept in <config>/recent_files.json (pinned entries first).

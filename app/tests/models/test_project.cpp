@@ -596,3 +596,45 @@ TEST_CASE("Project: deferRecovery sets the offered autosave aside and keeps offe
   CHECK_FALSE(project.hasRecovery());
   CHECK_FALSE(QFileInfo::exists(project.deferredAutosavePath()));
 }
+
+// R1 (reviewer D on #1714): an autosave set aside with Escape goes once it is superseded, so the start after a recover
+// does not offer the old state again. A save removes it; so does the first autosave after recovering from it, but not
+// recover() itself (a crash right after recovering still leaves a copy).
+TEST_CASE("Project: an autosave set aside is removed once a recover from it is saved or autosaved",
+          "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString a = dir.filePath(QStringLiteral("a.mp4"));
+  {
+    QFile out(a);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+  }
+  const auto set_aside = [&](Project& project) {
+    project.openFile(a);
+    REQUIRE(project.autosaveNow());
+    project.closeAll();
+    REQUIRE(project.deferRecovery());
+    REQUIRE(project.recoveryPath() == project.deferredAutosavePath());
+  };
+
+  {  // Escape, then Recover at the next start, then Save: nothing is offered after that.
+    Project project(dir.filePath(QStringLiteral("cfg")));
+    set_aside(project);
+    REQUIRE(project.recover());
+    CHECK(QFileInfo::exists(project.deferredAutosavePath()));  // still on disk right after the recover
+    REQUIRE(project.saveAs(dir.filePath(QStringLiteral("saved.ovtproj"))));
+    CHECK_FALSE(project.hasRecovery());
+    const Project untitled(dir.filePath(QStringLiteral("cfg")));  // the next start, untitled
+    CHECK_FALSE(untitled.hasRecovery());
+  }
+  {  // Recover, then the first autosave: the copy set aside goes, the new autosave is what is offered.
+    Project project(dir.filePath(QStringLiteral("cfg2")));
+    set_aside(project);
+    REQUIRE(project.recover());
+    REQUIRE(project.autosaveNow());
+    CHECK_FALSE(QFileInfo::exists(project.deferredAutosavePath()));
+    CHECK(project.recoveryPath() == project.autosavePath());
+    project.discardRecovery();
+  }
+}

@@ -639,6 +639,10 @@ bool Project::saveAs(const QString& path) {
   if (!write(target, QFileInfo(target).absolutePath())) {
     return false;
   }
+  // An autosave set aside on the recovery prompt (deferRecovery) is superseded by a saved project: without this, a
+  // project recovered from it and saved would be offered for recovery again at the next start (reviewer D, R1).
+  QFile::remove(deferredAutosavePath());
+  recovered_deferred_ = false;
   if (path_ != target) {
     // The autosave of the old (or unsaved) name is obsolete.
     QFile::remove(autosavePath());
@@ -750,7 +754,16 @@ bool Project::autosaveNow() {
   if (autosave_suspended_) {
     return false;
   }
-  return write(autosavePath(), path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath());
+  if (!write(autosavePath(), path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath())) {
+    return false;
+  }
+  // Recovered from the autosave set aside: its state is in this autosave now, so the older copy goes. Not on recover()
+  // itself, so a crash right after recovering still leaves a copy on disk.
+  if (recovered_deferred_) {
+    QFile::remove(deferredAutosavePath());
+    recovered_deferred_ = false;
+  }
+  return true;
 }
 
 QString Project::recoveryPath() const {
@@ -789,7 +802,11 @@ bool Project::recover() {
     return false;
   }
   const QString base = path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath();
-  return readDocument(source, base, false);
+  if (!readDocument(source, base, false)) {
+    return false;
+  }
+  recovered_deferred_ = source == deferredAutosavePath();
+  return true;
 }
 
 bool Project::recoverWithLaunchFile(const QString& path_or_url) {
