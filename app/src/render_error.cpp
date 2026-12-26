@@ -41,4 +41,11 @@ RenderErrorView render_error_view(const QString& error, bool init_failed) {
   return view;
 }
 
+QString overlay_pass_message(int index, const QString& reason) {
+  static constexpr std::array<const char*, 6> kNames = {"fill", "lines", "misc", "arrows", "labels", "id buffer"};
+  const char* name =
+      index >= 0 && index < static_cast<int>(kNames.size()) ? kNames.at(static_cast<std::size_t>(index)) : "?";
+  return QStringLiteral("RND-0080 overlay pass %1 unavailable: %2").arg(QLatin1String(name), reason);
+}
+
 }  // namespace ovt::app

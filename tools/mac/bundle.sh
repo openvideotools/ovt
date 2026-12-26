@@ -174,7 +174,7 @@ esac
 "$py" -I "$repo/tools/mac/fix_rpaths.py" "$app"
 
 # Licence notices must name what the bundle ships (FFmpeg, MoltenVK and Qt are the ones with obligations).
-check_notice() { # <file in Frameworks> <name in the notices>
+check_notice() { # <file in Frameworks> <grep -i pattern of the notices heading or name>
   [ "$have_notices" -eq 1 ] || return 0 # a test bundle without notices (--skip-notices-build)
   # shellcheck disable=SC2086 # the pattern argument is a glob on purpose
   if ls "$contents"/Frameworks/$1 >/dev/null 2>&1 && ! grep -qi "$2" "$contents/Resources/THIRD_PARTY_NOTICES.md"; then
@@ -183,7 +183,7 @@ check_notice() { # <file in Frameworks> <name in the notices>
 }
 check_notice 'libav*_ovt*.dylib' FFmpeg
 check_notice 'libMoltenVK.dylib' MoltenVK
-check_notice 'QtCore.framework' 'Qt'
+check_notice 'QtCore.framework' '^### Qt'
 
 # ---- (9) ad-hoc signature (WI-0.061 replaces this with real signing) -----------------------------------------------
 if [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" = 1 ]; then

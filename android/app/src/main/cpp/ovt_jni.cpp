@@ -6,13 +6,14 @@
 // call only the C API of chapter 12. Every body is noexcept: errors are returned, never thrown into the JVM.
 // WI-0.050 provides ovt_jni_version; WI-0.051 adds open_fd/close (plus ovt_jni_info_json and ovt_jni_file_size,
 // additive helpers of the debug overlay and of the 64-bit size check); WI-0.052 (surface, headroom, display) and
-// WI-0.053 (plugin paths) add the rest of the block.
+// WI-0.053 (plugin paths) add the rest of the block. #1624 adds ovt_jni_analysis_probe.
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <memory>
@@ -20,11 +21,14 @@
 #include <vector>
 
 #include "hdr_surface.h"
+#include "ovt/analysis.h"
 #include "ovt/container.h"
+#include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/plugins.h"
 #include "ovt/status.h"
 #include "ovt/version.h"
+#include "ovt_model_generated.h"
 
 namespace {
 
@@ -99,6 +103,77 @@ void close_session(Session* session) noexcept {
   ovt_container_close(session->container);  // NULL is a no-op
   ovt_file_close(session->file);            // closes the descriptor adopted in ovt_jni_open_fd
   delete session;
+}
+
+// Handles of one analysis probe, released in reverse order of creation (the analysis session before its stream).
+struct ProbeHandles {
+  ovt_Stream* stream = nullptr;
+  ovt_Analysis* analysis = nullptr;
+  ovt_Buffer index{};
+  ovt_Buffer frame{};
+  ProbeHandles() = default;
+  ProbeHandles(const ProbeHandles&) = delete;
+  ProbeHandles& operator=(const ProbeHandles&) = delete;
+  ProbeHandles(ProbeHandles&&) = delete;
+  ProbeHandles& operator=(ProbeHandles&&) = delete;
+  ~ProbeHandles() {
+    ovt_buffer_free(&frame);
+    ovt_buffer_free(&index);
+    ovt_analysis_close(analysis);  // NULL is a no-op
+    ovt_stream_close(stream);
+  }
+};
+
+std::string probe_error(const char* step, ovt_status status) {
+  log_failure(step, status);
+  return std::string(R"({"error":")") + step + ": " + json_escape(ovt_status_string(status)) + R"(","last_error":)" +
+         ovt_last_error_json() + "}";
+}
+
+// The body of ovt_jni_analysis_probe (see there).
+std::string analysis_probe(const Session* session, int track_index, int decode_index) {
+  if (session == nullptr) {
+    return probe_error("session", OVT_E_INVALID_ARG);
+  }
+  ProbeHandles h;
+  ovt_status status = ovt_stream_open(session->container, track_index, &h.stream);
+  if (status != OVT_OK) {
+    return probe_error("ovt_stream_open", status);
+  }
+  status = ovt_stream_build_index(h.stream, nullptr, &h.index);
+  if (status != OVT_OK) {
+    return probe_error("ovt_stream_build_index", status);
+  }
+  status = ovt_analysis_open(h.stream, nullptr, &h.analysis);  // the codec's default plugin (§7.5.1)
+  if (status != OVT_OK) {
+    return probe_error("ovt_analysis_open", status);
+  }
+  status = ovt_analysis_frame(h.analysis, decode_index, 0, nullptr, &h.frame);
+  if (status != OVT_OK) {
+    return probe_error("ovt_analysis_frame", status);
+  }
+  flatbuffers::Verifier verifier(h.frame.data, h.frame.size);
+  if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
+    return probe_error("FrameAnalysis verifier", OVT_E_CORRUPT);
+  }
+  const ovt::fb::FrameAnalysis* fa = ovt::fb::GetFrameAnalysis(h.frame.data);
+  std::size_t blocks = 0;
+  std::size_t leaves = 0;
+  if (fa->blocks() != nullptr) {
+    blocks = fa->blocks()->size();
+    for (const ovt::fb::Block* block : *fa->blocks()) {
+      if (block->children() == nullptr || block->children()->size() == 0) {
+        ++leaves;
+      }
+    }
+  }
+  const std::size_t cells =
+      fa->grid() == nullptr ? 0 : static_cast<std::size_t>(fa->grid()->cells_w()) * fa->grid()->cells_h();
+  const std::size_t mvs = fa->mvs() == nullptr ? 0 : fa->mvs()->size();
+  return std::string(R"({"plugin":")") + json_escape(ovt_analysis_plugin_id(h.analysis)) + R"(","codec":)" +
+         std::to_string(ovt_stream_codec(h.stream)) + R"(,"decode_index":)" + std::to_string(decode_index) +
+         R"(,"blocks":)" + std::to_string(blocks) + R"(,"leaf_blocks":)" + std::to_string(leaves) + R"(,"cells":)" +
+         std::to_string(cells) + R"(,"mvs":)" + std::to_string(mvs) + "}";
 }
 
 }  // namespace
@@ -225,6 +300,25 @@ static jstring ovt_jni_info_json(JNIEnv* env, jclass /*clazz*/, jlong session) n
   }
 }
 
+// #1624: analyses one frame of a track of the session through the C API, as the app's analysis band does
+// (ovt_stream_open, ovt_stream_build_index, ovt_analysis_open with the codec's default plugin, ovt_analysis_frame),
+// and reports what came back:
+// {"plugin":"<id>","codec":<ovt.fb.Codec>,"decode_index":<n>,"blocks":<n>,"leaf_blocks":<n>,"cells":<n>,"mvs":<n>},
+// or {"error":"<step>: <status>","last_error":<ovt_last_error_json()>}. It is the emulator check that a bundled
+// analysis plugin loads from nativeLibraryDir and yields block data (AnalysisPluginTest); internal like every
+// ovt_jni_* entry. Null only when memory runs out.
+static jstring ovt_jni_analysis_probe(JNIEnv* env, jclass /*clazz*/, jlong session, jint track_index,
+                                      jint decode_index) noexcept {
+  try {
+    const std::string json = analysis_probe(session_from(session), track_index, decode_index);
+    __android_log_print(ANDROID_LOG_INFO, kLogTag, "analysis probe: %s", json.c_str());
+    return env->NewStringUTF(json.c_str());
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_analysis_probe: %s", error.what());
+    return nullptr;
+  }
+}
+
 // WI-0.052: HdrSurfaceView's Surface → ANativeWindow → dataspace, EGL surface and PQ test pattern (hdr_surface.cpp),
 // which logs `OVT_HDR dataspace=<name>` whenever it sets the dataspace. `session` is unused until WI-0.051 brings
 // sessions: phase 0 has one picture surface per process.
@@ -273,7 +367,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     return JNI_ERR;
   }
   // Kotlin name, JNI signature, function (§13.4.4 JNI block).
-  const std::array<JNINativeMethod, 11> methods{{
+  const std::array<JNINativeMethod, 12> methods{{
       {"version", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_version)},
       {"openFd", "(IJLjava/lang/String;)J", reinterpret_cast<void*>(&ovt_jni_open_fd)},
       {"close", "(J)V", reinterpret_cast<void*>(&ovt_jni_close)},
@@ -285,6 +379,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
       {"setDisplayCaps", "(J[IFFFFI)V", reinterpret_cast<void*>(&ovt_jni_set_display_caps)},
       {"addPluginPath", "(Ljava/lang/String;)V", reinterpret_cast<void*>(&ovt_jni_add_plugin_path)},
       {"pluginsList", "()[B", reinterpret_cast<void*>(&ovt_jni_plugins_list)},
+      {"analysisProbe", "(JII)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_analysis_probe)},
   }};
   const jint registered = env->RegisterNatives(native_class, methods.data(), static_cast<jint>(methods.size()));
   env->DeleteLocalRef(native_class);

@@ -148,12 +148,18 @@ class OverlayModes : public QObject {
 
   // Modes the plugin cannot serve (bit n-1 = F<n>): shown disabled as "n/a (plugin)", never as an empty picture.
   Q_INVOKABLE void setUnavailableModes(quint32 mask);
+  // SPEC-ASSUMPTION(#1530): what the picture's renderer cannot draw (VideoSurface::caps(): OverlayPass bits, and
+  // whether it measures). A mode that needs such a pass is shown disabled as "n/a (renderer)".
+  Q_INVOKABLE void setRendererCaps(quint32 unavailablePasses, bool measurementsAvailable);
   Q_INVOKABLE [[nodiscard]] bool modeAvailable(int key) const;
-  // "Prediction" or "Motion vectors — n/a (plugin)".
+  // "Prediction", "Motion vectors — n/a (plugin)" or "Prediction — n/a (renderer)".
   Q_INVOKABLE [[nodiscard]] QString modeText(int key) const;
+  // The accessible name: "Prediction" or "Prediction, unavailable".
+  Q_INVOKABLE [[nodiscard]] QString modeAccessibleName(int key) const;
 
-  // Legend panel: one entry per colour, {name, color (QColor), shape, layer, enabled, gradient}. A layer the mode
-  // offers but the user turned off stays listed with enabled = false, so a click turns it back on.
+  // Legend panel: one entry per colour, {name, color (QColor), shape, layer, enabled, available, gradient}. A layer
+  // the mode offers but the user turned off stays listed with enabled = false, so a click turns it back on. A layer
+  // the renderer cannot draw has available = false and its name ends in "n/a (renderer)".
   Q_INVOKABLE [[nodiscard]] QVariantList legend() const;
   // The heatmap bar: {label, min, max, unit, log, auto}; empty without a heatmap. QP spans 0-51 (H.264, H.265) and
   // 0-255 (AV1) whatever the frame holds.
@@ -171,6 +177,7 @@ class OverlayModes : public QObject {
     std::uint32_t layers = 0;
     bool picture = true;
   };
+  [[nodiscard]] bool renderer_can_draw(int key) const;
   [[nodiscard]] const ModeState& state() const { return states_.at(static_cast<std::size_t>(mode_ - 1)); }
   ModeState& state() { return states_.at(static_cast<std::size_t>(mode_ - 1)); }
   [[nodiscard]] const ModePreset& preset() const { return overlayPresets().at(static_cast<std::size_t>(mode_ - 1)); }
@@ -194,6 +201,8 @@ class OverlayModes : public QObject {
   bool has_analysis_ = false;
   std::uint32_t highlight_class_ = 0xFFU;  // OverlayConfig::highlight_class; 0xFF = none
   std::uint32_t unavailable_ = 0;
+  std::uint32_t renderer_passes_ = 0;  // setRendererCaps(): OverlayPass bits the renderer cannot run
+  bool renderer_measures_ = true;
   QPointer<AnalysisHost> host_;
   QPointer<SelectionModel> selection_;
   QPointer<StreamSessions> sessions_;

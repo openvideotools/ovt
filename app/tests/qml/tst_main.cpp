@@ -42,6 +42,7 @@
 #include "models/container_tree_model.h"
 #include "models/diagnostics_model.h"
 #include "models/frame_analysis_store.h"
+#include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
@@ -92,6 +93,37 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
   }
 };
 
+// The low byte of splitmix64(offset): it never repeats with a period a cut-down offset could alias (#1548 review R1),
+// so a read that drops the offset's high bits returns different bytes.
+namespace {
+std::uint8_t generated_byte(std::uint64_t offset) {
+  std::uint64_t z = offset + 0x9E3779B97F4A7C15ULL;
+  z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+  return static_cast<std::uint8_t>((z ^ (z >> 31U)) & 0xFFU);
+}
+}  // namespace
+
+class GeneratedByteSource final : public ovt::app::ByteSource {
+ public:
+  explicit GeneratedByteSource(std::uint64_t size) : size_(size) {}
+  [[nodiscard]] std::uint64_t size() const override { return size_; }
+  [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override {
+    if (offset >= size_) {
+      return 0;
+    }
+    const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(len, size_ - offset));
+    const std::span<std::uint8_t> out(dst, n);
+    for (std::size_t i = 0; i < n; ++i) {
+      out[i] = generated_byte(offset + i);
+    }
+    return n;
+  }
+
+ private:
+  std::uint64_t size_;
+};
+
 class Setup : public QObject {
   Q_OBJECT
 
@@ -120,6 +152,37 @@ class Setup : public QObject {
     if (auto* selection = engine_->singletonInstance<ovt::app::SelectionModel*>(type_id)) {
       selection->setIndex(index_model_.selectionIndex());
     }
+  }
+
+  // Called by tst_HexViewModel.qml: gives the panel's HexModel a generated file of `size` bytes (2 GiB and more).
+  // A slot QML calls on the testSetup object, so it cannot be static.
+  void openGeneratedHex(QObject* hex, qulonglong size) {  // NOLINT(readability-convert-member-functions-to-static)
+    if (auto* model = qobject_cast<ovt::app::HexModel*>(hex)) {
+      model->setSource(std::make_shared<GeneratedByteSource>(size));
+    }
+  }
+
+  // The byte that openGeneratedHex's source holds at `offset`.
+  int generatedByte(qulonglong offset) const {  // NOLINT(readability-convert-member-functions-to-static)
+    return generated_byte(offset);
+  }
+
+  // Called by tst_TimelineModel.qml: a 100 000-frame index (GOP 60) whose inter frames are reordered in pairs, so
+  // display and decode order differ. Built once and kept for every engine of the run.
+  QObject* largeIndex() {
+    if (large_index_ == nullptr) {
+      using namespace ovt::app::testing;
+      std::vector<SyntheticFrame> frames = gop60(100000, 1500);
+      for (std::size_t i = 1; i + 1 < frames.size(); i += 2) {
+        if (i % 60 != 59) {
+          std::swap(frames[i].pts, frames[i + 1].pts);
+        }
+      }
+      large_index_ = std::make_unique<ovt::app::StreamIndexModel>();
+      large_index_->setIndex(ovt::app::StreamIndexHandle::adopt(build_index(frames, 1, 90000)));
+      QQmlEngine::setObjectOwnership(large_index_.get(), QQmlEngine::CppOwnership);
+    }
+    return large_index_.get();
   }
 
   // Called by tst_SpecRefPopup.qml: one Errors-tab row, with or without a spec_ref (DiagnosticsModel::addGui has none).
@@ -395,6 +458,7 @@ class Setup : public QObject {
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
   ovt::app::StreamIndexModel dpb_model_;
+  std::unique_ptr<ovt::app::StreamIndexModel> large_index_;  // tst_TimelineModel.qml
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(tst_main, Setup)
