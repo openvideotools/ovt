@@ -123,8 +123,12 @@ only the cocoa platform plugin, which is not usable on a runner without a screen
 `libqoffscreen.dylib` next to its copy of `qml` (thinned, retargeted to the bundle's Frameworks and signed the same way;
 never into the bundle), and it proves what loaded: `DYLD_PRINT_LIBRARIES` (set inside perl, as dyld strips it for system
 programs) must list only images from the bundle, the scratch folder and the system, with QtCore, QtGui, QtQml, QtGraphs
-and QtQuick3D from the bundle, and the pass line is printed only after that. Run 9 checks the script alone on run 7's
-bundle, then one full run.
+and QtQuick3D from the bundle, and the pass line is printed only after that. Run 9 part 1: the QML file ran to its end and
+printed its pass line (GraphsView works without a window), but on macOS 15.8.2 `DYLD_PRINT_LIBRARIES` gave only bare
+`move delayed to loaded: <name>` lines, no paths, so the image check failed. The proof now samples the live process
+(`lsof -p <pid> -Fn`, which keeps paths with spaces, plus `vmmap -w` when it works), requires the same bundle images, fails
+when no image is listed, prints qml's output and keeps the scratch folder on any failure, and has a `--probe` mode that
+only prints what each source gives. Run 10 starts with the probe.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

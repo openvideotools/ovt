@@ -26,9 +26,9 @@ QtObject {
         ScatterSeries { color: "red" }
     }
 
-    // Qt.quit() is queued from a timer: called while the component completes, it can come before the event loop runs.
+    // The script samples the live process after the pass line and then stops it by its pid; this is only the last stop.
     property Timer quitter: Timer {
-        interval: 100
+        interval: 90000
         running: true
         onTriggered: Qt.quit()
     }
