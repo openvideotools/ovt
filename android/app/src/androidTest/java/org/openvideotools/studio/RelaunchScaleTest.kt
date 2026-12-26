@@ -24,7 +24,7 @@ import kotlin.math.abs
  * the QML laid out in pixels at a ratio of 2. Each of three Activities in one process, the first included, must lay
  * the QML root out at the Qt view's width in dp: the view's width in pixels over the display density, within 1 dp.
  * The view rather than Configuration.screenWidthDp, which can leave out the system bars the edge-to-edge view spans.
- * On a relaunch (Qt already running) the root must also never have been laid out wider than the view
+ * On a relaunch (Qt already running) the root's window must also never have been wider than the view
  * (AndroidShell.qml's widestLayout): on main it was laid out at the pixel size first, and display_density.cpp's fit
  * repaired it only later, or not in time. With this check the test fails on main at every relaunch (launches 2, 3).
  */
@@ -74,7 +74,7 @@ class RelaunchScaleTest {
             // first, fitted to 1280 only later, on every relaunch).
             val widest = readRoot("widestLayout")
             check(!relaunch || widest <= view + 1.0) {
-                "launch ${n + 1}: the QML root was laid out $widest wide before it fitted the $view dp view " +
+                "launch ${n + 1}: the QML root's window was $widest wide before it fitted the $view dp view " +
                     "(a ratio of ${widest / view})"
             }
             onMain { activity.finish() }

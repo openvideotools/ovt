@@ -45,11 +45,16 @@ Page {
     onDevicePixelRatioChanged: logScale()
     onWidthChanged: logScale()
     property string lastScaleLog: ""
-    // #1272: the widest the root has been laid out, for RelaunchScaleTest (a late fit must not hide a pixel-size layout).
+    // #1272: the widest window the root has been laid out in, for RelaunchScaleTest (a late fit must not hide a layout
+    // at the view's pixel size). The window's width, not the root's: the root starts at its implicit width (1247 here)
+    // before the view sizes it, which is no window size and wider than a phone's view.
     property real widestLayout: 0
+    readonly property real windowWidth: Window.width
+    onWindowWidthChanged: {
+        if (windowWidth > widestLayout)
+            widestLayout = windowWidth
+    }
     function logScale() {
-        if (width > widestLayout)
-            widestLayout = width
         const line = "OVT: scale devicePixelRatio=" + devicePixelRatio.toFixed(3) + " rootWidth=" + Math.round(width)
         if (line !== lastScaleLog) {
             lastScaleLog = line
