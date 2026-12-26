@@ -64,9 +64,12 @@ class HdrSurfaceGeometryTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val next = activityOf(scenario)
             waitUntil("a new shell is ready", SHELL_TIMEOUT_MS) { onMain { next.isShellReady && next.qtStarted } }
-            repeat(GC_ROUNDS) { if (watcher.retainedObjectCount > 0) GcTrigger.Default.runGc() }
+            // Qt drops its holders on its own thread, which a busy machine delays: GC until clear, LEAK_WAIT_MS at most.
+            val deadline = SystemClock.uptimeMillis() + LEAK_WAIT_MS
+            var rounds = 0
+            while (watcher.retainedObjectCount > 0 && SystemClock.uptimeMillis() < deadline) GcTrigger.Default.runGc().also { ++rounds }
             val retained = watcher.retainedObjectCount
-            Log.i("OVT", "OVT: leak check activities=$activitiesWatched views=$viewsWatched retained=$retained")
+            Log.i("OVT", "OVT: leak check activities=$activitiesWatched views=$viewsWatched retained=$retained gc=$rounds")
             assertTrue("no MainActivity was watched: the check checked nothing", activitiesWatched > 0)
             assertTrue("no HdrSurfaceView was watched: the check checked nothing", viewsWatched > 0)
             assertEquals("still reachable after GC: ${watcher.retainedObjects}", 0, retained)
@@ -475,7 +478,7 @@ class HdrSurfaceGeometryTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
-        const val GC_ROUNDS = 5 // LeakCanary's own retry count before it calls an object retained
+        const val LEAK_WAIT_MS = 10_000L // LeakCanary waits 5 s before it calls an object retained
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
