@@ -911,7 +911,7 @@ CODE_MODES |= {
 CODE_MODES |= {"frag-samples-overlap": ("CNT-2016", Frag(overlap=100))}
 
 # WI-1.224e part a: the §8.5 rows that had no emitter. CNT-1031 (hdlr decoder), CNT-1033..1035 (validation driver,
-# Standard level), CNT-2032 (fragment part, SPEC-ASSUMPTION(#1473)), CNT-2033 (sample table expansion) and
+# Standard level), CNT-2032 (fragment part, Spec rc126 (#1473)), CNT-2033 (sample table expansion) and
 # CNT-6011..6013 (CENC map and tenc decoder).
 CODE_MODES |= {
     # in a moov `meta`, so the trak keeps its video handler (a sample entry is read by its track's handler)

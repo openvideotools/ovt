@@ -60,7 +60,7 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
-        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // Spec rc126 (#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
         // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
         backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
         backgroundCheckerboard: view.background === "checkerboard"
@@ -266,7 +266,7 @@ Item {
         view.reportedRenderError = shown
         DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
-    // SPEC-ASSUMPTION(#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
+    // Spec rc126 (#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
     // RND-0080 entry per newly unavailable group (once per surface), and the dependent modes and Legend entries read
     // "n/a (renderer)". The monitor window adds nothing, as above.
     property int reportedPasses: 0

@@ -847,7 +847,7 @@ jobs:
           if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
 
-      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # WI-0.057, chapter 13 §13.4.6 item 2 (#1390, rc123): 16 KB page support of
       # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
       # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
       # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second

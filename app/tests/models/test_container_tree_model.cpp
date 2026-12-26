@@ -447,6 +447,22 @@ TEST_CASE("Container field: the §11.4.1 rules and a field that starts inside a 
   REQUIRE_FALSE(selection.is_container_field());
 }
 
+TEST_CASE("Container tabs: the Tracks row of an Annex B stream says codec H264 and duration unknown (#1669)",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  SelectionModel selection;
+  ContainerTreeModel model;
+  model.set_selection(&selection);
+  const OpenFile f("h264.264");  // elementary stream: one track, no sample entry, no container clock
+  model.setSource(f.source);
+  const TrackTableModel& tracks = *model.tracks();
+  REQUIRE(tracks.rowCount() == 1);
+  CHECK(tracks.data(tracks.index(0, TrackTableModel::ColHandler)).toString() == QStringLiteral("vide"));
+  CHECK(tracks.data(tracks.index(0, TrackTableModel::ColCodec)).toString() == QStringLiteral("H264"));
+  CHECK(tracks.data(tracks.index(0, TrackTableModel::ColDuration)).toString() == QObject::tr("unknown"));
+  CHECK(tracks.data(tracks.index(0, TrackTableModel::ColSize)).toString().isEmpty());
+}
+
 TEST_CASE("Container tabs: Tracks lists the tracks; Fragments lists every moof with its tfdt",
           "[fast][gui][container]") {
   testing::qt_app();
