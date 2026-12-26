@@ -10,10 +10,9 @@ DPR, follows a resize), `test_splitterDragMovesThePictureSurface` (follows each 
 `test_popupOverThePictureHidesTheSibling` (0 under a popup, 1 after). 2026-12-25: all PASS (288 passed, 0 failed).
 
 Emulator, `HdrSurfaceGeometryTest.surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: every frame's laid-out bounds
-must match (≤ 1 px) an area reported in the two frames before it (#849). Injected drags do not move the SplitView on
-Android (#862), or on a phone move it once to its limit, so the test then narrows the Qt view one step per report
-(§11.5.3); Karl accepted that (project chat, 2026-12-25 19:04 UTC: "Yes shrink step-by-step is fine."). Owed: a real
-divider drag on Karl's Lenovo Googlebook.
+must match (≤ 1 px) an area reported in the two frames before it (#849). Injected drags don't move the SplitView on
+Android (#862), or move it once to its limit on a phone, so the test narrows the Qt view one step per report (§11.5.3);
+Karl accepted that (project chat, 2026-12-25 19:04 UTC: "Yes shrink step-by-step is fine."); a Googlebook drag is owed.
 
 ## Test 2: after a rotation, the surface is reinitialised without leaking the previous ANativeWindow
 
@@ -24,8 +23,7 @@ zero at the end. `ovt_tests_android_hdr`: all passed (112 assertions in 12 test 
 Emulator (each also runs the leak check): `rotationKeepsExactlyOneWindowAndAReadySurface` (`UiAutomation.setRotation`:
 held == 1, acquired − released == 1, ready, bounds equal the report) and
 `recreationReleasesThePreviousWindowAndInitialisesTheNewOne` (old window released, new one taken, native visible), both
-balanced after finish; `reattachingTheSiblingKeepsItsPictureArea` (#1626 re-attach). Guard: `SurfaceOwnershipTest`
-(#1464).
+balanced after finish; `reattachingTheSiblingKeepsItsPictureArea` (#1626). Guard: `SurfaceOwnershipTest` (#1464).
 
 ## Emulator runs
 
@@ -39,8 +37,7 @@ adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace=|leak check"
 
 Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (x86_64 is not accelerated there):
 
-- Runs 1 and 2 (ec45322, 10884fd): rotation and drag fixes (#862). Runs 3 (ae3b3b3) and 4 (1c1d87d,
-  `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching.
+- Runs 1 and 2 (ec45322, 10884fd) led to the rotation and drag fixes (#862); runs 3 and 4 (ae3b3b3, 1c1d87d): all PASS.
 - Run 5 (2026-12-25, main e3630e3 + the #1652 relaunch fix + #854; `/mnt/project-files/wi-A.400-drag-rerun-result.md`,
   load ~45): the drag test alone twice, OK each; then ActivityReleaseTest, RelaunchScaleTest and HdrSurfaceGeometryTest
   in one process, 6 of 6 OK, every leak check `retained=0`. An earlier run on d543614 failed the drag test (#1272).

@@ -418,12 +418,15 @@ class HdrSurfaceGeometryTest {
     /** Waits until the report has not changed for [SETTLE_MS] and returns it. */
     private fun waitForStableReport(activity: MainActivity): PictureGeometry {
         var seen = activity.reportedPictureGeometry
-        var since = SystemClock.uptimeMillis()
+        val start = SystemClock.uptimeMillis()
+        var since = start
+        Log.i("OVT", "OVT: stable-report wait: $seen at 0 ms")
         waitUntil("the reported area is stable", SHELL_TIMEOUT_MS) {
             val now = activity.reportedPictureGeometry
             if (now != seen) {
                 seen = now
                 since = SystemClock.uptimeMillis()
+                Log.i("OVT", "OVT: stable-report wait: $now at ${since - start} ms")
             }
             SystemClock.uptimeMillis() - since >= SETTLE_MS
         }
