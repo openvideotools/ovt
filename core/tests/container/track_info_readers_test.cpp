@@ -182,6 +182,9 @@ TEST_CASE("track_info: an MXF file serves the tracks its tree lists", "[containe
   ovt_Buffer b{};
   CHECK(ovt_container_track_info(o.container, 2, &b) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_track_info(o.container, -1, &b) == OVT_E_INVALID_ARG);
+  // fuzz_isobmff_tree expands every node of the tree: the root of the placeholder is a no-op, nothing else exists.
+  CHECK(ovt_container_expand(o.container, 0) == OVT_OK);
+  CHECK(ovt_container_expand(o.container, 16) == OVT_E_INVALID_ARG);
 }
 
 // fuzz_isobmff_tree's invariant: ovt_container_track_count() equals tree.tracks.size() for every opened file. The

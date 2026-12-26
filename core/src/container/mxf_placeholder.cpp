@@ -188,6 +188,8 @@ class MxfPlaceholderReader final : public Reader {
   explicit MxfPlaceholderReader(Built built) : built_(std::move(built)) {}
   [[nodiscard]] int track_count() const noexcept override { return static_cast<int>(built_.tracks.size()); }
   [[nodiscard]] std::vector<uint8_t> tree() const override { return built_.tree; }
+  // The one root node has no children to materialise: expanding it is a no-op, as for raw YUV (#1668).
+  ovt_status expand(uint64_t box_offset) override { return box_offset == 0 ? OVT_OK : OVT_E_INVALID_ARG; }
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
     if (track_index < 0 || static_cast<size_t>(track_index) >= built_.tracks.size()) {
       return {};
