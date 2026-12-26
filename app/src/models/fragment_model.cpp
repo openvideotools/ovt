@@ -167,8 +167,16 @@ QVariant TrackTableModel::data(const QModelIndex& index, int role) const {
     case ColHandler:
       return str(t->handler_fourcc());
     case ColCodec: {
+      // codec_string, else the sample entry, else the codec enum: an elementary stream has neither string (#1669).
       const QString codec = str(t->codec_string());
-      return codec.isEmpty() ? str(t->sample_entry_fourcc()) : codec;
+      if (!codec.isEmpty()) {
+        return codec;
+      }
+      const QString fourcc = str(t->sample_entry_fourcc());
+      if (!fourcc.isEmpty()) {
+        return fourcc;
+      }
+      return t->codec() == fb::Codec::Unknown ? QString() : QString::fromLatin1(fb::EnumNameCodec(t->codec()));
     }
     case ColSize:
       return t->coded_width() > 0 ? QStringLiteral("%1×%2").arg(t->coded_width()).arg(t->coded_height()) : QString();
