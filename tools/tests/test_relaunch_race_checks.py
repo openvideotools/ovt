@@ -323,3 +323,72 @@ def test_an_unreadable_pid_fails_instead_of_passing() -> None:
     # A logcat format without the time and pid fields must not turn the process check off.
     log = "OVT: lifecycle onCreate count=1 recreated=false\nOVT: lifecycle onCreate count=2 recreated=false\n"
     assert _counts(log) == (2, 0, 0, 0, 2)
+
+
+def _verdict(log: str, found: int = 1) -> str:
+    """The failures run_race reports for a saved log: the script's own verdict() (empty = the run passes)."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    variables = "\n".join(re.findall(r"^(?:PKG|APP_TEXT)=.*$", text, re.MULTILINE))
+    functions = "\n".join(_function(n) for n in ("ready_lines", "frame_lines", "activity_counts", "verdict"))
+    with_file = subprocess.run(
+        ["bash", "-c", f'{variables}\n{functions}\nf=$(mktemp); cat > "$f"; verdict "$f" {found}; rm -f "$f"'],
+        input=log,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return with_file.stdout.strip()
+
+
+def _good_log() -> str:
+    return _log(CREATE.format(n=1), ATTACH.format(id="aa1"), READY.format(id="aa1"), TITLE, FRAME)
+
+
+def test_the_verdict_of_a_good_run_is_empty() -> None:
+    assert _verdict(FOLD_TRY_1) == ""
+    assert _verdict(_good_log()) == ""
+
+
+def test_the_verdict_fails_a_run_whose_ui_node_never_appeared() -> None:
+    # main's own no-frame check: no "OVT Studio" node in 40 s fails even when the log looks good.
+    assert "no-frame(" in _verdict(_good_log(), found=0)
+
+
+def test_the_verdict_fails_a_run_whose_last_activity_logged_no_first_qt_frame() -> None:
+    log = _log(CREATE.format(n=1), ATTACH.format(id="aa1"), READY.format(id="aa1"), TITLE)
+    assert "no-qt-frame(" in _verdict(log)
+
+
+def test_the_verdict_fails_crashes_and_a_missing_root() -> None:
+    assert "crash(FATAL EXCEPTION)" in _verdict(_good_log() + "E AndroidRuntime: FATAL EXCEPTION: main\n")
+    assert "crash(native)" in _verdict(
+        _good_log() + "F libc    : Fatal signal 6 (SIGABRT) in org.openvideotools.studio.debug\n"
+    )
+    assert "qml-root-ready=0(want 1)" in _verdict(_log(CREATE.format(n=1), FRAME))
+
+
+def test_the_verdict_fails_a_third_activity_a_bad_recreation_and_an_unreadable_pid() -> None:
+    assert "too-many-activities(" in _verdict(
+        _log(*(CREATE.format(n=i) for i in (1, 2, 3)), ATTACH.format(id="c"), READY.format(id="c"), TITLE, FRAME)
+    )
+    assert "unexplained-recreation(" in _verdict(
+        _log(CREATE.format(n=1), RECREATED.format(n=2), ATTACH.format(id="c"), READY.format(id="c"), TITLE, FRAME)
+    )
+    assert "unreadable-pid(" in _verdict("OVT: lifecycle onCreate count=1 recreated=false\n")
+
+
+def test_every_failure_the_script_can_report_is_in_the_verdict() -> None:
+    # A guard for the slip of 4e5616c, which deleted two checks from run_race: the words must stay in verdict().
+    text = _function("verdict")
+    for word in (
+        "crash(FATAL EXCEPTION)",
+        "crash(native)",
+        "qml-root-ready=",
+        "no-qt-frame(",
+        "no-frame(",
+        "too-many-activities(",
+        "unexplained-recreation(",
+        "unreadable-pid(",
+    ):
+        assert word in text, word
+    assert 'bad="$(verdict "$log" "$found")"' in SCRIPT.read_text(encoding="utf-8")

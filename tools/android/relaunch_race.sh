@@ -136,6 +136,27 @@ dismiss_compat_dialog() {
   echo "pressed OK on the Android App Compatibility dialog"
 }
 
+# The failures of one run, as words for `bad` (empty = ok), from the run's log file and whether the UI node was found.
+# Everything that can fail a run is here so that tools/tests/test_relaunch_race_checks.py runs the script's own verdict on
+# saved logs: main's four checks (FATAL EXCEPTION, native crash, QML root ready != 1, no "OVT Studio" node) and the ones
+# added for the late relaunch (no first Qt frame, too many Activities or processes, an unexplained recreation, an
+# unreadable pid).
+verdict() {
+  local log="$1" found="$2" bad="" ready drawn n p r u e
+  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
+  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
+  ready="$(ready_lines < "$log")"
+  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  drawn="$(frame_lines < "$log")"
+  if [ "$drawn" -lt 1 ]; then bad="$bad no-qt-frame(the last Activity logged no \"first Qt frame\")"; fi
+  if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  read -r n p r u e <<< "$(activity_counts < "$log")"
+  if [ "$n" -gt 2 ] || [ "$p" -gt 1 ]; then bad="$bad too-many-activities($n Activities started, $p processes; want at most 2 in 1)"; fi
+  if [ "$r" -gt 1 ] || [ "$u" -gt 0 ]; then bad="$bad unexplained-recreation($r recreated, $u without the #1652 recovery line; want at most 1, with it)"; fi
+  if [ "$e" -gt 0 ]; then bad="$bad unreadable-pid($e onCreate lines: logcat format changed?)"; fi
+  echo "$bad"
+}
+
 failures=0
 n=0
 fix_runs=0
@@ -183,19 +204,14 @@ run_race() {
   sleep 3 # a second root, if there is one, announces itself in this time
   adb logcat -d > "$log" 2>&1 || true
 
-  local bad=""
-  if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
-  if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
+  local bad
+  bad="$(verdict "$log" "$found")"
   ready="$(ready_lines < "$log")"
-  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
-  drawn="$(frame_lines < "$log")"
-  local counts_n counts_p counts_r counts_u counts_e
-  read -r counts_n counts_p counts_r counts_u counts_e <<< "$(activity_counts < "$log")"
-  if [ "$counts_n" -gt 2 ] || [ "$counts_p" -gt 1 ]; then bad="$bad too-many-activities($counts_n Activities started, $counts_p processes; want at most 2 in 1)"; fi
-  if [ "$counts_r" -gt 1 ] || [ "$counts_u" -gt 0 ]; then bad="$bad unexplained-recreation($counts_r recreated, $counts_u without the #1652 recovery line; want at most 1, with it)"; fi
-  if [ "$counts_e" -gt 0 ]; then bad="$bad unreadable-pid($counts_e onCreate lines: logcat format changed?)"; fi
+  local counts_r
+  read -r _ _ counts_r _ _ <<< "$(activity_counts < "$log")"
   if [ "$counts_r" -ge 1 ]; then echo "recovery in run $tag: the app recreated the Activity $counts_r time(s) after a lost scene graph (#1652); the recreated Activity still needed its own root and frame"; fi
 
+  # Did the second start make a second Activity, and did the fix's code run?
   local activities fix_lines
   activities="$(grep -c 'OVT: lifecycle onCreate' "$log" || true)"
   fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|(pausing|stopping) before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
