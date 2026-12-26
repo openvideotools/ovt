@@ -162,9 +162,8 @@ TEST_CASE("tree.tracks of an elementary stream lists the one track that track_in
       {"zero-padded start code (sniffed)",
        [] {
          Bytes b(60, 0);
-         for (const uint8_t x : {0x00, 0x00, 0x01, 0x72, 0x6d, 0x64, 0x69, 0x61}) {
-           b.push_back(x);
-         }
+         const Bytes start_code_and_type = {0x00, 0x00, 0x01, 0x72, 0x6d, 0x64, 0x69, 0x61};
+         b.insert(b.end(), start_code_and_type.begin(), start_code_and_type.end());
          return b;
        }(),
        nullptr, "annexb", fb::Codec::Unknown},
