@@ -24,16 +24,10 @@ internal class SurfaceOwnership<T : Any> {
     /** `surfaceChanged` and `surfaceRedrawNeeded`: true when [view] owns the native surface and may redraw it. */
     fun mayRedraw(view: T): Boolean = owner === view
 
-    /**
-     * WI-A.400 visibility: true when no view owns the native surface yet or [view] owns it, so a replaced view going
-     * GONE cannot hide the owner's picture.
-     */
+    /** WI-A.400: no owner yet, or [view] owns it; a replaced view going GONE cannot hide the owner's picture. */
     fun mayControl(view: T): Boolean = owner == null || owner === view
 
-    /**
-     * `surfaceCreated` (WI-A.400): [view] takes over as in [created] and pushes its [visible], because a replaced view
-     * may have turned the native flag off before its own surface went.
-     */
+    /** `surfaceCreated`: [view] takes over and pushes its [visible] (a replaced view may have hidden it first). */
     fun created(
         view: T,
         visible: Boolean,

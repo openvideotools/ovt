@@ -174,8 +174,8 @@ Page {
             const p = area.mapToItem(null, 0, 0)
             const x = Math.round(p.x * dpr)
             const y = Math.round(p.y * dpr)
-            const w = Math.round((p.x + area.width) * dpr) - x
-            const h = Math.round((p.y + area.height) * dpr) - y
+            const w = Math.max(0, Math.round((p.x + area.width) * dpr) - x) // a panel with no room: empty
+            const h = Math.max(0, Math.round((p.y + area.height) * dpr) - y)
             const shown = panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }

@@ -473,10 +473,7 @@ class MainActivity : AppCompatActivity() {
         Log.i(TAG, "OVT: QML root ready, title '$title'")
     }
 
-    /**
-     * WI-A.400 (chapter 11 §11.5.5 items 1 and 3): the root reports the Picture panel's picture area and the popup
-     * rule's verdict through `pictureSurfaceChanged(string)` whenever either changes; the HDR surface follows.
-     */
+    /** WI-A.400 (§11.5.5 items 1, 3): the HDR surface follows the root's `pictureSurfaceChanged(string)`. */
     private fun bindPictureSurface() {
         qtView.connectSignalListener(
             SHELL_PICTURE_SIGNAL,

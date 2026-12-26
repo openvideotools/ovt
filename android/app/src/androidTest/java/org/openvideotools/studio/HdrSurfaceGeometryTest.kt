@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -138,8 +139,20 @@ class HdrSurfaceGeometryTest {
                     now.ready && (now.resizes > before.resizes || now.inits > before.inits)
                 }
                 assertOneWindow(stats(), before)
-                assertSurfaceMatchesReport(activity)
+                if (waitForStableReport(activity).visible) {
+                    assertSurfaceMatchesReport(activity)
+                } else {
+                    // A phone in landscape can leave the Picture panel no room (#1616): the sibling must be hidden.
+                    assertTrue("hidden", onMain { activity.hdrSurfaceView.run { !pictureVisible && visibility == View.GONE } })
+                    assertTrue("hidden natively", !stats().visible)
+                }
                 assertTrue("still the same Activity (no recreation)", resumedMainActivity() === activity)
+                assertTrue("rotate back", instrumentation.uiAutomation.setRotation(rotation))
+                waitUntil("the configuration change back completed") {
+                    onMain { activity.resources.configuration.orientation } == orientation
+                }
+                waitForVisibleSibling(activity)
+                assertSurfaceMatchesReport(activity)
             } finally {
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             }
