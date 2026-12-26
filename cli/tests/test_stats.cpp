@@ -381,6 +381,20 @@ TEST_CASE("toolset: HEVC pred tools, transform skip TUs and frame-level SAO", "[
         "toolset,transform_skip,1,3.125\ntoolset,sao,4,50\n");
 }
 
+TEST_CASE("toolset: without block ids a frame-level tool counts every cell, not every Block", "[cli][stats][fast]") {
+  ovt::analysis::ToolsetAggregator tools(ovt::fb::Codec::H265);
+  ovt::fb::FrameAnalysisT a = tool_frame(ovt::fb::PredKind::Intra);
+  a.grid->block_id.clear();  // the 4-block tree stays; 16 cells
+  ovt::fb::HevcFilterParamsT sao;
+  sao.sample_adaptive_offset_enabled_flag = 1;
+  sao.slice_sao_luma_flag = {1};
+  a.filter_params_type = "HevcFilterParams";
+  a.filter_params = finish_table(sao);
+  add_frame(tools, a);
+  CHECK(tools.usage(ovt::analysis::Tool::Sao).blocks == 16);
+  CHECK(tools.usage(ovt::analysis::Tool::Sao).frames == 1);
+}
+
 TEST_CASE("toolset: AV1 motion flags and frame-level filters", "[cli][stats][fast]") {
   using ovt::analysis::Tool;
   ovt::analysis::ToolsetAggregator tools(ovt::fb::Codec::AV1);

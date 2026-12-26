@@ -493,7 +493,8 @@ void ToolsetAggregator::add(const fb::FrameAnalysis& frame) {
         }
       }
     }
-    frame_blocks = block_id != nullptr ? leaves.size() : (frame.blocks() != nullptr ? frame.blocks()->size() : 0);
+    // Without block ids every cell stands for a block, as for the pred tools (Block holds the whole tree, not leaves).
+    frame_blocks = block_id != nullptr ? leaves.size() : cells;
     for (std::size_t k = 0; k < kPredTools.size(); ++k) {
       ft.reported[at(kPredTools[k].second)] = pred != nullptr;
       ft.blocks[at(kPredTools[k].second)] = by_pred[k].size();
@@ -550,6 +551,7 @@ void ToolsetAggregator::add(const fb::FrameAnalysis& frame) {
     u.reported = true;
     u.blocks += ft.blocks[t];
     u.area_cells += ft.area[t];
+    // A frame counts when it uses the tool in some block: a frame-level tool on a frame without a grid adds nothing.
     u.frames += ft.blocks[t] != 0 ? 1 : 0;
   }
 }
