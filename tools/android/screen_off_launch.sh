@@ -60,6 +60,12 @@ nofix_runs=0
 repairs=0
 fix_runs=0
 
+# The files in Qt's pipeline cache folder, one line, empty when there are none (the folder is not there when the cache is
+# off). Only "no such folder" is tolerated, on the device side; a broken run-as or adb fails the caller.
+pipeline_cache_files() {
+  adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null || true'" | tr -d '\r' | tr '\n' ' '
+}
+
 # run_one <delay ms> <label: fix|nofix> [extra am start args...]
 run_one() {
   local d="$1" label="$2"
@@ -114,8 +120,10 @@ run_one() {
 
   # Qt's automatic pipeline cache is off (#1386): it must create no lock or cache file. Debuggable builds only (run-as).
   local cache_files
-  cache_files="$(adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null'" 2> /dev/null | tr -d '\r' | tr '\n' ' ' || true)"
-  if [ "$label" = fix ] && [ -n "$cache_files" ]; then bad="$bad pipeline-cache-files($cache_files)"; fi
+  cache_files="$(pipeline_cache_files)" || { echo "FAIL: run-as failed while listing Qt's cache folder (not a result)" >&2; exit 1; }
+  if [ "$label" = fix ] && [ -n "$cache_files" ]; then
+    bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
+  fi
 
   local stops reexposed would
   stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
@@ -143,9 +151,14 @@ run_one() {
   fi
 }
 
-# Start from empty app data: cache files left by an older build on a reused emulator must not fail the cache check.
+# run-as must work (debuggable build), or an empty cache listing would mean nothing.
 adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
-adb shell pm clear "$PKG" > /dev/null
+adb shell "run-as $PKG true" > /dev/null 2>&1 || { echo "FAIL: run-as $PKG does not work (not a debuggable build?)" >&2; exit 1; }
+# Start from empty app data on an emulator: cache files left by an older build on a reused emulator must not fail the
+# cache check. Never on a real phone (its app data is not ours to wipe): there a leftover file fails with a hint.
+if [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ]; then
+  adb shell pm clear "$PKG" > /dev/null
+fi
 
 for d in $delays; do run_one "$d" fix; done
 for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
