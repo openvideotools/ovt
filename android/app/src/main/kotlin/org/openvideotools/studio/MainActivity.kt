@@ -423,6 +423,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Issue #1687 test seam (QtViewWindowRaceTest), debuggable builds: when the Qt thread is held just before Qt calls
+     * this Activity's QtView.addQtWindow (the view has no window reference yet), lets it go and waits, 2 s at most,
+     * until addQtWindow has stored the window and posted its runnable. The destroy that follows then detaches the view
+     * before that runnable runs, as when an Activity is destroyed while Qt builds its window.
+     */
+    private fun releaseHeldQtWindowForTest() {
+        if (QtViewNative.windowSeamStateForTest() != QtViewNative.HELD || OvtQtResume.windowReferenceOf(qtView) != 0L) {
+            return
+        }
+        QtViewNative.releaseWindowForTest()
+        val deadline = SystemClock.uptimeMillis() + SEAM_ADD_WINDOW_WAIT_MS
+        while (OvtQtResume.windowReferenceOf(qtView) == 0L && SystemClock.uptimeMillis() < deadline) Thread.sleep(5L)
+        Thread.sleep(30L) // addQtWindow stores the parent's reference and posts its runnable right after
+        val added = OvtQtResume.windowReferenceOf(qtView) != 0L
+        Log.w(TAG, "OVT: test seam: destroying with addQtWindow's runnable pending, window added=$added")
+    }
+
     /** Called on the UI thread whenever the QML root's status changes (QtQmlStatusChangeListener). */
     private fun onShellStatus(status: QtQmlStatus) {
         when (status) {
@@ -997,6 +1015,7 @@ class MainActivity : AppCompatActivity() {
             Log.i(TAG, "OVT: destroyed before Qt started, finishing=$isFinishing")
             OvtQtResume.dropStartupActionsOf(this)
         }
+        if (logKeys && qtStarted && ::qtView.isInitialized) releaseHeldQtWindowForTest()
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
@@ -1068,6 +1087,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
+
+        /** Issue #1687 test seam: the longest onDestroy waits for Qt's addQtWindow after letting the Qt thread go. */
+        const val SEAM_ADD_WINDOW_WAIT_MS = 2_000L
 
         /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
         const val SHELL_HEADER_FRACTION = 0.25f
