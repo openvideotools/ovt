@@ -142,7 +142,9 @@ class HdrSurfaceGeometryTest {
                 if (waitForStableReport(activity).visible) {
                     assertSurfaceMatchesReport(activity)
                 } else {
-                    // A phone in landscape can leave the Picture panel no room (#1616): the sibling must be hidden.
+                    // TODO(#1616): drop this branch once a phone in landscape gives the Picture panel room.
+                    val sw = onMain { activity.resources.configuration.smallestScreenWidthDp }
+                    assertTrue("hidden only on a phone (sw $sw dp)", sw < 600)
                     assertTrue("hidden", onMain { activity.hdrSurfaceView.run { !pictureVisible && visibility == View.GONE } })
                     assertTrue("hidden natively", !stats().visible)
                 }
