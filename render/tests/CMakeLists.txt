@@ -4,6 +4,11 @@
 # Tests of libovt-render: the third-party probes of WI-0.015/WI-0.017 and the render tests of chapter 10
 # ("render tests" = ctest -R render_, §10.11; every chapter 10 work item adds its tests here).
 
+# #1716: in the clang 16 ASan build, every test that loads lavapipe or Mesa EGL preloads Mesa's libLLVM
+# (ovt_lsan_dtls_preload, also used by cli/CMakeLists.txt). Delete with the file once that build uses clang 17 or later.
+include("${CMAKE_CURRENT_SOURCE_DIR}/lsan_dtls_preload.cmake")
+ovt_lsan_dtls_preload(lsan_dtls_preload)
+
 # WI-0.017: tp::moltenvk (macOS prebuilt) links directly, as ovt_render will (§13.5.6).
 if(TARGET tp::moltenvk)
   ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
@@ -22,9 +27,9 @@ if(TARGET tp::placebo)
   ovt_set_license(ovt_tests_placebo_probe "LGPL-2.1-or-later")
   # Under ASan, the slow unwinder records the full allocation stack through the stripped Vulkan ICD, so the narrow
   # tests/asan.supp entry for lavapipe's enumeration leak can match its loader frame (#207). Only this binary pays for it.
-  set(placebo_env "")
+  set(placebo_env ENVIRONMENT_MODIFICATION ${lsan_dtls_preload})
   if(OVT_ENABLE_SANITIZERS AND OVT_SANITIZER STREQUAL "asan-ubsan")
-    set(placebo_env ENVIRONMENT_MODIFICATION "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+    list(APPEND placebo_env "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   endif()
   ovt_catch_discover_tests(ovt_tests_placebo_probe ${placebo_env})
 endif()
@@ -52,7 +57,7 @@ if(TARGET tp::placebo AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND
     ovt_set_license(ovt_tests_placebo_gles "LGPL-2.1-or-later")
     # libEGL is the distribution's libglvnd dispatcher (MIT-style licence; Mesa behind it is MIT), test-only.
     ovt_set_dependency_license("${OVT_TEST_EGL_LIBRARY}" SOURCE system SPDX "MIT" LINKAGE shared)
-    ovt_catch_discover_tests(ovt_tests_placebo_gles)
+    ovt_catch_discover_tests(ovt_tests_placebo_gles ENVIRONMENT_MODIFICATION ${lsan_dtls_preload})
   else()
     message(STATUS "ovt_tests_placebo_gles: EGL not found (libegl-dev), test not built")
   endif()
@@ -71,9 +76,9 @@ target_link_libraries(ovt_tests_render PRIVATE tp::placebo)
 ovt_set_license(ovt_tests_render "LGPL-2.1-or-later")
 # Each VideoSurface creates a Vulkan instance and meets the same lavapipe enumeration leak as the probe (#207), so the
 # same per-binary slow unwinder lets the tests/asan.supp entry match.
-set(render_env "")
+set(render_env ENVIRONMENT_MODIFICATION ${lsan_dtls_preload})
 if(OVT_ENABLE_SANITIZERS AND OVT_SANITIZER STREQUAL "asan-ubsan")
-  set(render_env ENVIRONMENT_MODIFICATION "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  list(APPEND render_env "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
 endif()
 ovt_catch_discover_tests(ovt_tests_render ${render_env})
 
