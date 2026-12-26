@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDLicense-Identifier: CC0-1.0 -riods). Not a cOpy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" typeprofiles="urn:mpeg:dash:profile:csoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" centnotType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <SegmentTemplatateContentProtection schemeIdUri="urn:mpeg:dash:mp3protect2i10on:1" value="cenc"
+                         cenc:default_KIonDuration="15" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="85minBufferTime0" codecs="avc1.640"/>
+    onSet id="2{{{{{{{{{{{{{{{{{{{{{" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="aÿ?/$Representatÿ?nID$/init.mp4"
+                         medcale="1000" stFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFartNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time¤.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

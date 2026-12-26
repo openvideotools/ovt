@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Lools contributors -->
+<!-- SPDX-Liyle static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a tiy
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+0 <BaseURL>https:p1//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="videoÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ" mimeType="video/mp4" segmentAlignment="t1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">ype="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTempl÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷urn:mpeg1dash:mp3protection:2011÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷ate timescale="1000" startNumber="0" duration="4000"
+             alization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

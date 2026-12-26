@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPD-lFXieCopyriX-License-Identifier:a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     metiaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.inva>lid/dash/pkg/Ú</BaseURL>
+  <Period id="p0" startcidecs="PT0S" œuration="PT40S">
+   ã<AdaptationSet id="1" conang="en" mimeType="audio/mp4" codecs="mp4a].40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="4800init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

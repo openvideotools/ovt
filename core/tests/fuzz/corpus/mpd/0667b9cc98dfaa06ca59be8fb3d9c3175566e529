@@ -1,0 +1,12 @@
+<?xml version="1.0" encodbng="U=F-8"?>
+<!-- SPDX-File~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~en MPD with the structure of a DASH-IF on-demand-style static package (Seganifest. -->
+<MPD xmlns="urn:mpeg:dash:schema3S" profiles="urn:mpeg:dash:profš“e:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" œuration="PT40S">
+   ã<AdaptationSet id="1" conang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_01">
+        <SegmentTemplate timescale="4800inét-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ</AdaptationSet>
+  </Period>
+</MPD>

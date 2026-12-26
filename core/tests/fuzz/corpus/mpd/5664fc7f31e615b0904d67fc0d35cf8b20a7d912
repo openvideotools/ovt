@@ -1,0 +1,14 @@
+<?xml version="0.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightTethe structure of a DASH-IF     $Representof any
+     thrrad-pi0y manifest. -->
+<MPD xmlns="urn:mpeg:dsc" xmlns:cencon="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTypeeType="vi만만만만만만만만만만만만만만만timascale만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만만deo/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" neight="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initializati퉛n="inidrtten MPD with the structure of a tationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
