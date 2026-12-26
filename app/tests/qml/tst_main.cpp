@@ -6,6 +6,7 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QEvent>
@@ -25,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariant>
+#include <QtEndian>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -239,6 +241,36 @@ class Setup : public QObject {
     if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
       jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
+  }
+
+  // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
+  // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
+  QString writeMp4(const QString& name, bool text) {
+    QFile out(config_dir_.filePath(name));
+    if (!out.open(QIODevice::WriteOnly)) {
+      return {};
+    }
+    if (text) {
+      out.write("this is not a media file\n");
+      return out.fileName();
+    }
+    QFile in(QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4"));
+    if (!in.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    QByteArray bytes = in.readAll();
+    qsizetype cut = -1;
+    for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
+      const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.mid(pos, 4).constData()));
+      if (bytes.mid(pos + 4, 4) == "mdat") {
+        cut = pos + 8 + (size - 8) / 2;
+      }
+      pos += size;
+    }
+    bytes.truncate(cut);
+    bytes.append(QByteArray(4, '\0'));
+    out.write(bytes);
+    return out.fileName();
   }
 
   // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
