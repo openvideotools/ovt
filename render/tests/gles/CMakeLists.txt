@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# WI-A.408a acceptance tests 1 and 3 (SPEC-ASSUMPTION(#1530)): the render tests tagged [gles] again, on libplacebo's
-# GLES backend over Mesa's surfaceless EGL (GLSL ES 3.00, render/tests/gles_context.h), against the same lavapipe
-# goldens and the same §10.12 rule. They link ovt_render_gles_test (render/CMakeLists.txt). Their ctest names repeat
-# those of ovt_tests_render, in this directory; the label `gles` tells them apart.
+# WI-A.408a and WI-A.408b acceptance tests 1 to 3 (SPEC-ASSUMPTION(#1530)): the render tests tagged [gles] again, on
+# libplacebo's GLES backend over Mesa's surfaceless EGL (GLSL ES 3.00, render/tests/gles_context.h), against the same
+# lavapipe goldens and the same §10.12 rule. They link ovt_render_gles_test (render/CMakeLists.txt). Their ctest names
+# repeat those of ovt_tests_render, in this directory; the label `gles` tells them apart.
 
 add_executable(
   ovt_tests_render_gles
@@ -14,6 +14,9 @@ add_executable(
   ../test_grid_lines.cpp
   ../test_view_transform.cpp
   ../test_renderer_caps.cpp
+  ../test_overlay_arrows.cpp
+  ../test_labels.cpp
+  ../test_pick.cpp
   ../fixtures/make_synthetic.cpp
   ../fixtures/make_grid.cpp
   ../fixtures/make_misc.cpp)
