@@ -3,9 +3,16 @@
 
 package org.qtproject.qt.android;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.ApplicationInfo;
+import android.graphics.PixelFormat;
 import android.graphics.SurfaceTexture;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
@@ -14,7 +21,11 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.VisibleForTesting;
+
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -37,6 +48,15 @@ import java.util.WeakHashMap;
  * surface is not usable (destroyed, or the view detached) before a frame, it logs that and checks the next surface or
  * attach. Every check writes one line, one check is pending at a time, and each window is handed its surface again at
  * most once.
+ *
+ * <p>It also unblocks Qt when a window's first surface can never come (issue #1650). Qt's render thread waits in
+ * QAndroidPlatformOpenGLWindow::eglSurface(), with no timeout, from createSurface() until the QtTextureView delivers
+ * its surface, and the Qt main thread waits for the render thread while it exposes the window. When the Activity goes
+ * away first (a recreation or a finish right after the QML root is ready), the QtTextureView is added to, or stays in,
+ * a QtWindow that is no longer attached, and a detached TextureView never delivers a surface: Qt stays blocked for good
+ * (a blank app, or Qt's "Failed to initialize graphics backend for OpenGL" abort). In that case, and only then, Qt gets
+ * a stand-in surface that nothing shows (an ImageReader that drops every frame), so it can finish the expose, run the
+ * hide MainActivity posted and delete the window. No timing is involved: it acts when the view is added or detached.
  * Re-check on every Qt version change (platform_android.cpp stops the build on another Qt).
  */
 public final class OvtQtSurface {
@@ -51,6 +71,18 @@ public final class OvtQtSurface {
      * (a recreation, #1464, #1561) gets a watch of its own and the old window's frames are not counted for it.
      */
     private static final Map<QtWindow, OvtSurfaceWatch> s_watches = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * The stand-in surfaces of each QtWindow that got one (#1650), one ImageReader per hand-over. Nothing closes a
+     * reader explicitly: the map keeps them
+     * as long as Qt keeps the QtWindow (native code holds the window until it destroys its platform window, so the
+     * reader cannot be finalised while Qt can still render into its surface), and ImageReader's finaliser closes it
+     * after that. One 16x16 reader of two buffers per hand-over, rare and bounded. A value must never reference the
+     * window or its Activity (the drain listener captures only the reader). UI thread only.
+     */
+    private static final Map<QtWindow, List<ImageReader>> s_standIns = Collections.synchronizedMap(new WeakHashMap<>());
+    private static Handler s_standInHandler;
+    private static volatile int s_standInCount;
 
     /**
      * Called by native code (Platform::attachShell, platform.cpp) on Qt's render thread at a Qt Quick window's first
@@ -131,8 +163,11 @@ public final class OvtQtSurface {
         options.dropNext = false;
         s_watches.put(window, watch);
         diag(view, "OVT: diag watching a Qt window's surface (" + view.getWidth() + "x" + view.getHeight()
-            + ", attached=" + view.isAttachedToWindow() + ", Qt state " + QtNative.getStateDetails().state + ")");
+            + ", attached=" + view.isAttachedToWindow() + ", Qt state " + QtNative.getStateDetails().state
+            + ", window " + id(window) + " in view " + id(qtViewOf(window)) + ")");
         final Handler handler = new Handler(Looper.getMainLooper());
+        // Whether Qt has had a surface from this view (#1650: after that, Qt no longer waits for one).
+        final boolean[] gotSurface = {false};
         final Runnable[] check = new Runnable[1];
         // Qt calls its state listeners with its listener list locked: take this one out on the UI thread instead.
         final QtNative.AppStateDetailsListener resumed = new QtNative.AppStateDetailsListener() {
@@ -182,6 +217,7 @@ public final class OvtQtSurface {
             case HAND_OVER:
                 Log.w(TAG, "OVT: no Qt frame " + RECOVERY_DELAY_MS + " ms after Qt's surface (" + size
                     + "), Qt active; handing the surface to Qt again (#1386)");
+                gotSurface[0] = true;
                 window.onSurfaceChanged(new Surface(texture));
                 return;
             }
@@ -189,14 +225,18 @@ public final class OvtQtSurface {
         view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
-                if (deliver())
+                if (deliver()) {
+                    gotSurface[0] = true;
                     view.onSurfaceTextureAvailable(texture, width, height);
+                }
             }
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
-                if (deliver())
+                if (deliver()) {
+                    gotSurface[0] = true;
                     view.onSurfaceTextureSizeChanged(texture, width, height);
+                }
             }
 
             @Override
@@ -236,15 +276,101 @@ public final class OvtQtSurface {
                 QtNative.unregisterAppStateListener(resumed);
                 handler.removeCallbacks(check[0]);
                 watch.surfaceLost();
+                if (!gotSurface[0])
+                    standInIfGoingAway(view, window, "detached before its first surface");
             }
         });
+        if (!view.isAttachedToWindow())
+            standInIfGoingAway(view, window, "added to a detached window");
         // Not reached in practice (the listener goes in when Qt adds the view, before its first layout); a view that
         // was already laid out has delivered its surface, so start the clock now.
         if (view.getWidth() > 0 && watch.delivered(SystemClock.uptimeMillis()) != OvtSurfaceWatch.Delivery.FORWARD)
             schedule(handler, check[0]);
     }
 
+    /**
+     * #1650: hands Qt a stand-in surface for {@code window} when its Activity is going away and the window's own
+     * QtTextureView cannot deliver one (see the class comment). A window that is merely not attached yet, in an
+     * Activity that stays (MainActivity attaches its view once Qt has started), is left alone. UI thread only (the
+     * hierarchy and attach-state listeners, watchTexture): the thread on which QtTextureView itself calls
+     * onSurfaceChanged, so Qt sees the stand-in as it would a real surface, and a real one arriving later replaces it.
+     * A window that already has a stand-in and makes a new QtTextureView (Qt destroys and recreates its surface, for
+     * example on a re-expose before the posted hide runs) gets a new reader of its own, never the old surface again:
+     * Qt clears its EGL surface on the render thread later than this hand-over, and a Surface whose producer is still
+     * connected can fail eglCreateWindowSurface (EGL_BAD_ALLOC), on which Qt aborts.
+     */
+    private static void standInIfGoingAway(QtTextureView view, QtWindow window, String why) {
+        // The QtView's context is its Activity. No fallback to the QtWindow's own context: that is whichever Activity
+        // Qt's native side held when the window was made, which with a reduced OvtQtResume.releaseSteps can be an
+        // older one. A QtWindow with no QtView left is detached from everything; its texture view's detach ran while
+        // the QtView was still known.
+        QtView qtView = qtViewOf(window);
+        if (qtView == null) {
+            Log.i(TAG, "OVT: Qt window " + id(window) + " " + why + " but in no QtView; no stand-in surface (#1650)");
+            return;
+        }
+        Activity activity = activityOf(qtView.getContext());
+        if (activity == null || !(activity.isDestroyed() || activity.isFinishing() || activity.isChangingConfigurations()))
+            return;
+        List<ImageReader> readers = s_standIns.get(window);
+        if (readers == null) {
+            readers = new ArrayList<>();
+            s_standIns.put(window, readers);
+        }
+        ImageReader reader = ImageReader.newInstance(STAND_IN_SIZE, STAND_IN_SIZE, PixelFormat.RGBA_8888, 2);
+        // Every frame is dropped at once, so the render thread never waits for a free buffer.
+        reader.setOnImageAvailableListener(r -> {
+            Image image = r.acquireLatestImage();
+            if (image != null)
+                image.close();
+        }, standInHandler());
+        readers.add(reader);
+        ++s_standInCount;
+        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt stand-in surface "
+            + readers.size() + " (#1650)");
+        window.onSurfaceChanged(reader.getSurface());
+    }
+
+    /** Test hook (RecreationTest): how many times Qt has been handed a stand-in surface in this process. */
+    @VisibleForTesting
+    public static int standInCount() {
+        return s_standInCount;
+    }
+
+    private static final int STAND_IN_SIZE = 16;
+
+    private static synchronized Handler standInHandler() {
+        if (s_standInHandler == null) {
+            HandlerThread thread = new HandlerThread("OvtStandInSurface");
+            thread.start();
+            s_standInHandler = new Handler(thread.getLooper());
+        }
+        return s_standInHandler;
+    }
+
+    private static Activity activityOf(Context context) {
+        while (context instanceof ContextWrapper) {
+            if (context instanceof Activity)
+                return (Activity)context;
+            context = ((ContextWrapper)context).getBaseContext();
+        }
+        return null;
+    }
+
     // Debuggable builds only: how the watch was set up, so that a start that logged nothing else can be read.
+    private static String id(Object object) {
+        return object == null ? "none" : Integer.toHexString(System.identityHashCode(object));
+    }
+
+    // The QtView (QtQuickView) a QtWindow sits in, for the diag lines: which Activity's view a surface belongs to.
+    private static QtView qtViewOf(View view) {
+        for (android.view.ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof QtView)
+                return (QtView)p;
+        }
+        return null;
+    }
+
     private static void diag(View view, String line) {
         if ((view.getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             Log.i(TAG, line);

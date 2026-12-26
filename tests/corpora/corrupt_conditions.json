@@ -76,6 +76,8 @@
     "SYN-H265-0004": "needs sps_extension_4bits or pps_extension_4bits set, which sit after variable-length fields; not in this table yet",
     "SYN-AV1-0004": "needs a reserved obu_type or chroma_sample_position = 3; the OBU edits of this table move whole units; not in this table yet (WI-1.116)",
     "SYN-AV1-0005": "needs a metadata OBU of an unregistered type; no recipe input writes metadata OBUs; not in this table yet (WI-1.116)",
-    "SYN-AV1-0006": "needs a large-scale tile list OBU; no recipe produces one"
+    "SYN-AV1-0006": "needs a large-scale tile list OBU; no recipe produces one",
+    "SYN-GEN-0106": "Warning on implausible VUI/VPS/timing_info values (chapter 6 section 6.2.6, #1539): a plausibility check on legal syntax, not a corruption; registered by spec pass 93 ahead of its emitter, covered by the #1539 PR unit tests",
+    "SYN-H264-0108": "Info when timing_info_present_flag = 1 without fixed_frame_rate_flag (chapter 6 section 6.2.6, #1539): legal syntax, not a corruption; registered by spec pass 93 ahead of its emitter, covered by the #1539 PR unit tests"
   }
 }

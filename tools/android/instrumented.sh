@@ -76,7 +76,7 @@ if grep -Eq 'FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=' "$out
   grep -E 'FATAL EXCEPTION|OVT: (lifecycle|destroyed)' "$out/instrumentation-logcat.txt" | tail -n 30 || true
   exit 1
 fi
-ran="$(sed -n 's/^OK (\([0-9][0-9]*\) tests\?)/\1/p' "$out/instrumentation.txt" | tail -n 1)"
+ran="$(sed -nE 's/^OK \(([0-9]+) tests?\)/\1/p' "$out/instrumentation.txt" | tail -n 1)"  # -E: BSD sed has no \?
 if [ -z "$ran" ] || [ "$ran" -lt "$count" ]; then
   echo "::error::$count test classes were listed but '${ran:-no}' tests ran (a skipped or empty run is not a pass)"
   exit 1
