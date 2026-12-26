@@ -4,6 +4,7 @@
 package org.openvideotools.studio
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The QML root's properties, written and read on the Qt thread (WI-A.452b; issue #1255).
@@ -23,12 +24,21 @@ internal class ShellBridge {
     /** The last value a [refresh] read for each property, for test hooks that poll. */
     private val lastRead = ConcurrentHashMap<String, Any>()
 
+    private val writeCount = AtomicInteger()
+
+    /** How many writes were handed to the Qt thread (a test hook: #1712 checks that a finishing Activity writes none). */
+    val writes: Int
+        get() = writeCount.get()
+
     /** `root.<name> = value` on the Qt thread; [value] is a String, Int, Double, Float or Boolean. */
     fun write(
         name: String,
         value: Any,
     ) {
-        if (open) ShellBridgeNative.write(name, value)
+        if (open) {
+            writeCount.incrementAndGet()
+            ShellBridgeNative.write(name, value)
+        }
     }
 
     /** Reads `root.<name>` on the Qt thread and hands the value (null when there is none) to [onValue] there. */
