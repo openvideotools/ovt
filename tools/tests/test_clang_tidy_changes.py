@@ -97,7 +97,7 @@ def test_merge_commit_ignores_a_stale_base_sha(repo: Path) -> None:
 
 def test_comment_only_change_skips(repo: Path) -> None:
     base = _git(repo, "rev-parse", "HEAD")
-    _commit(repo, "core/a.cpp", "int a; // why a exists\n")
+    _commit(repo, "core/a.cpp", "// why a exists\nint a;\n")
     run, diff = _run(repo, base)
     assert run == "run=false"
     assert diff == ""

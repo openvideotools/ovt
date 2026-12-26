@@ -23,19 +23,17 @@ def code(old: str, new: str) -> int:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("int a; // old\n", "int a; // new words\n"),
-        ("/* a */ int a;\n", "/* a much\n   longer block */ int a;\n"),
+        ("// old\nint a;\n", "// new words\nint a;\n"),
+        ("/// doc\nint a;\n", "/// better doc\n/// on two lines\nint a;\n"),
         ("int a;\n", "// added\nint a;\n"),
-        ("int a; // gone\n", "int a;\n"),
-        ("int  a ;\n", "int a; /* x */\n"),
-        # A comment inside a macro body and on a directive line.
-        ("#define X 1 // one\n", "#define X 1 // the value one\n"),
-        ("#define F(x) ((x) /* a */ + 1)\n", "#define F(x) ((x) /* b */ + 1)\n"),
-        # A comment after a line splice in a macro.
-        ("#define G(x) \\\n  (x) // c1\n", "#define G(x) \\\n  (x) // c2\n"),
-        ('int s = sizeof("a"); // q\n', 'int s = sizeof("a"); // r\n'),
-        ('auto r = R"(x)"; // a\n', 'auto r = R"(x)"; // b\n'),
-        ("int n = 1'000; // a\n", "int n = 1'000; // b\n"),
+        ("// gone\nint a;\n", "int a;\n"),
+        ("int a;\n\nint b;\n", "int a;\n\n\nint b;\n"),
+        ("    // indented note\n    int a;\n", "    // indented, reworded\n    int a;\n"),
+        # A comment line beside a macro, and inside a function-like macro's neighbourhood.
+        ("// one\n#define X 1\n", "// the value one\n#define X 1\n"),
+        ('int s = sizeof("a");\n// q\n', 'int s = sizeof("a");\n// r\n'),
+        ('auto r = R"(x)";\n// a\n', 'auto r = R"(x)";\n// b\n'),
+        ("int n = 1'000;\n// a\n", "int n = 1'000;\n// b\n"),
     ],
 )
 def test_comment_only(old: str, new: str) -> None:
@@ -51,6 +49,8 @@ def test_comment_only(old: str, new: str) -> None:
         ('const char* s = "/* a */";\n', 'const char* s = "/* b */";\n'),
         ('const char* s = "// a";\n', 'const char* s = "// b";\n'),
         ('auto r = R"x(/* a */)x";\n', 'auto r = R"x(/* b */)x";\n'),
+        # A line starting with // inside a raw string is string content.
+        ('auto r = R"x(\n// a\n)x";\n', 'auto r = R"x(\n// b\n)x";\n'),
         ("char c = '/';\n", "char c = '*';\n"),
         # A comment that joins or splits tokens.
         ("int a/**/b;\n", "int ab;\n"),
@@ -58,9 +58,26 @@ def test_comment_only(old: str, new: str) -> None:
         ("#define F(x) x\n", "#define F/**/(x) x\n"),
         # Code that a comment change moves into or out of a directive.
         ("#define A 1\nint b;\n", "#define A 1 /*\n*/ int b;\n"),
-        # A macro body that changes behind a comment edit.
         ("#define X 1 // one\n", "#define X 2 // two\n"),
         ("// int a;\nint b;\n", "int a;\nint b;\n"),
+        # Review of #1682 (Reviewer C): a trailing comment on a code line is code, whatever it says.
+        ("int a; // old\n", "int a; // new\n"),
+        ("#define X 1 // one\n", "#define X 1 // the value one\n"),
+        ("#define G(x) \\\n  (x) // c1\n", "#define G(x) \\\n  (x) // c2\n"),
+        # A NOLINT moved to another code line.
+        ("int a; // NOLINT(misc-x)\nint b;\n", "int a;\nint b; // NOLINT(misc-x)\n"),
+        # An argument comment (bugprone-argument-comment).
+        ("f(/*count=*/1);\n", "f(/*size=*/1);\n"),
+        ("f(\n    /*count=*/\n    1);\n", "f(\n    /*size=*/\n    1);\n"),
+        # A block comment, even on its own line.
+        ("/* a */\nint a;\n", "/* b */\nint a;\n"),
+        ("/**\n * a\n */\nint a;\n", "/**\n * b\n */\nint a;\n"),
+        # Backslash, space, newline: compilers splice it, so the // comment swallows the next line.
+        ("// note\nint a;\n", "// note \\ \nint a;\n"),
+        ("// note\nint a;\n", "// note \\\nint a;\n"),
+        # A // inside an include path is not a comment.
+        ("#include <a/b.h>\n", "#include <a//b.h>\n"),
+        ("#include <a//b.h>\n", "#include <a//c.h>\n"),
     ],
 )
 def test_code_change(old: str, new: str) -> None:
@@ -87,8 +104,8 @@ def test_directive_comment_counts_as_change(old: str, new: str) -> None:
 
 
 def test_unchanged_directive_comment_does_not_count() -> None:
-    old = "int a; // NOLINT(misc)\n// old note\n"
-    new = "int a; // NOLINT(misc)\n// new note\n"
+    old = "int a; // NOLINT(misc)\n// old note\nint b;\n"
+    new = "int a; // NOLINT(misc)\n// new note\nint b;\n"
     assert code(old, new) == 0
 
 
@@ -110,13 +127,13 @@ def test_not_utf8_is_unsure() -> None:
 
 
 def test_crlf_and_lf_compare_equal() -> None:
-    assert code("int a; // x\r\nint b;\r\n", "int a; // y\nint b;\n") == 0
+    assert code("// x\r\nint b;\r\n", "// y\nint b;\n") == 0
 
 
 def test_cli_exit_codes(tmp_path: Path) -> None:
     old, new = tmp_path / "old.cpp", tmp_path / "new.cpp"
-    old.write_text("int a; // a\n")
-    new.write_text("int a; // b\n")
+    old.write_text("// a\nint a;\n")
+    new.write_text("// b\nint a;\n")
     run = subprocess.run(
         [sys.executable, "-I", str(SCRIPT), str(old), str(new)], capture_output=True, text=True, check=False
     )

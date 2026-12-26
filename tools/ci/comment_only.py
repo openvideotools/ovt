@@ -24,7 +24,7 @@ used.
 
 from __future__ import annotations
 
-import collections
+import difflib
 import sys
 from pathlib import Path
 
@@ -112,17 +112,39 @@ class Unsure(Exception):
     """The input cannot be lexed with certainty."""
 
 
-def splice(text: str) -> str:
-    """Translation phase 2: drop every backslash-newline (also with \\r\\n)."""
-    return text.replace("\\\r\n", "").replace("\\\n", "")
+def splice(text: str) -> tuple[str, list[int]]:
+    """Translation phase 2: drop every backslash-newline. A backslash followed by spaces or tabs and then a newline is
+    dropped too, as GCC and Clang do (with a warning). Returns the spliced text and, for each of its characters, the
+    0-based line of the input it came from."""
+    out: list[str] = []
+    lines: list[int] = []
+    line = 0
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            j = i + 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if j < n and text[j] == "\n":
+                i = j + 1
+                line += 1
+                continue
+        out.append(c)
+        lines.append(line)
+        if c == "\n":
+            line += 1
+        i += 1
+    return "".join(out), lines
 
 
-def lex(text: str) -> tuple[list[tuple], list[str]]:
+def lex(text: str, code_lines: set[int] | None = None) -> tuple[list[tuple], list[str]]:
     """Return (tokens, comments). A token is (kind, spelling, in_directive, space_before) for directive tokens and
-    (kind, spelling) otherwise."""
+    (kind, spelling) otherwise. When code_lines is given, every input line that holds part of a token or of a block
+    comment is added to it."""
     if "\0" in text:
         raise Unsure("NUL byte")
-    s = splice(text.replace("\r\n", "\n"))
+    s, line_of = splice(text.replace("\r\n", "\n"))
     tokens: list[tuple] = []
     comments: list[str] = []
     i, n = 0, len(s)
@@ -130,8 +152,13 @@ def lex(text: str) -> tuple[list[tuple], list[str]]:
     in_directive = False
     space = False
 
+    def mark(start: int, end: int) -> None:
+        if code_lines is not None and end > start:
+            code_lines.update(range(line_of[start], line_of[end - 1] + 1))
+
     def emit(kind: str, spelling: str) -> None:
         nonlocal space, line_start, in_directive
+        mark(i, i + len(spelling))
         if line_start and spelling == "#":
             in_directive = True
         if in_directive:
@@ -167,6 +194,7 @@ def lex(text: str) -> tuple[list[tuple], list[str]]:
             if j < 0:
                 raise Unsure("unterminated block comment")
             comments.append(s[i : j + 2])
+            mark(i, j + 2)  # a block comment line is not a plain // comment line
             space = True
             i = j + 2
             continue
@@ -263,20 +291,45 @@ def is_directive(comment: str) -> bool:
     return any(w in low for w in DIRECTIVE_WORDS)
 
 
+def plain_comment_line(line: str) -> bool:
+    """A blank line, or a line that is a `//` (or `///`) comment and nothing else, with no line splice at its end."""
+    stripped = line.strip()
+    if not stripped:
+        return True
+    return stripped.startswith("//") and not stripped.endswith("\\") and not is_directive(stripped)
+
+
+def changed_lines(old: list[str], new: list[str]) -> tuple[list[int], list[int]]:
+    """0-based indexes of the lines of old and of new that a line diff marks as removed or added."""
+    removed: list[int] = []
+    added: list[int] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
+        if tag != "equal":
+            removed.extend(range(i1, i2))
+            added.extend(range(j1, j2))
+    return removed, added
+
+
 def classify(old: bytes, new: bytes) -> tuple[int, str]:
+    """Comments only (0) needs both: every changed line is a plain `//` comment line or blank, on a line that holds no
+    token and no part of a block comment; and the token streams match. Anything else is a change (1)."""
     try:
         old_text, new_text = old.decode("utf-8"), new.decode("utf-8")
-        old_tokens, old_comments = lex(old_text)
-        new_tokens, new_comments = lex(new_text)
+        old_code: set[int] = set()
+        new_code: set[int] = set()
+        old_tokens, _ = lex(old_text, old_code)
+        new_tokens, _ = lex(new_text, new_code)
     except (UnicodeDecodeError, Unsure) as e:
         return 2, f"cannot lex: {e}"
     if old_tokens != new_tokens:
         return 1, "code changed"
-    removed = collections.Counter(old_comments) - collections.Counter(new_comments)
-    added = collections.Counter(new_comments) - collections.Counter(old_comments)
-    for c in list(removed) + list(added):
-        if is_directive(c):
-            return 1, f"directive comment changed: {c.strip()[:80]}"
+    old_lines = old_text.replace("\r\n", "\n").split("\n")
+    new_lines = new_text.replace("\r\n", "\n").split("\n")
+    removed, added = changed_lines(old_lines, new_lines)
+    for lines, code, idx in ((old_lines, old_code, removed), (new_lines, new_code, added)):
+        for k in idx:
+            if k in code or not plain_comment_line(lines[k]):
+                return 1, f"changed line {k + 1} is not a plain // comment line: {lines[k].strip()[:80]}"
     return 0, "comments only"
 
 
