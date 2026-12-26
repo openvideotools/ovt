@@ -9,19 +9,30 @@
 #if defined(__ANDROID__)
 
 #include <jni.h>
+#include <qpa/qplatformwindow.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <QByteArray>
+#include <QEvent>
+#include <QEventLoop>
+#include <QGuiApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QMetaType>
 #include <QPointer>
+#include <QRect>
+#include <QRegion>
 #include <QString>
 #include <QVariant>
 #include <QWindow>
 #include <QtGlobal>
 
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <map>
 #include <mutex>
-#include <set>
+#include <thread>
 
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
@@ -89,40 +100,66 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
   });
 }
 
-// Issue #1650: the windows of Activities that are going away, until Qt deletes them (platform.cpp lets a scene graph
-// error on such a window pass instead of aborting).
-std::mutex& goingAwayMutex() {
+// Marks on live Qt windows, kept until Qt deletes the window (platform.cpp reads them in its scene graph error
+// handler). An address reused by a later window must never inherit a mark, so each mark is dropped at the window's
+// destroyed signal, connected when the first mark is set.
+enum WindowMark : unsigned {
+  kGoingAway = 1U,  // #1650: its Activity is being finished or recreated (hideWindow)
+  kDrawn = 2U,      // #1652: the window has drawn a frame
+  kForced = 4U,     // #1652 test seam: the window's first expose was processed with Qt stopped on purpose
+};
+
+std::mutex& marksMutex() {
   static std::mutex mutex;
   return mutex;
 }
 
-std::set<const void*>& goingAway() {
-  static std::set<const void*> windows;
+std::map<const void*, unsigned>& marks() {
+  static std::map<const void*, unsigned> windows;
   return windows;
 }
 
 void forget(const void* window) {
-  const std::scoped_lock lock(goingAwayMutex());
-  goingAway().erase(window);
+  const std::scoped_lock lock(marksMutex());
+  marks().erase(window);
+}
+
+// Sets `mark` on `window`; connects the window's destroyed signal on its first mark. Call while the window is alive.
+void setMark(QWindow* window, unsigned mark) {
+  bool first = false;
+  {
+    const std::scoped_lock lock(marksMutex());
+    auto [entry, inserted] = marks().try_emplace(window, 0U);
+    first = inserted;
+    entry->second |= mark;
+  }
+  if (first) {
+    QObject::connect(window, &QObject::destroyed, [window] { forget(window); });
+  }
+}
+
+bool hasMark(const void* window, unsigned mark) {
+  const std::scoped_lock lock(marksMutex());
+  const auto found = marks().find(window);
+  return found != marks().end() && (found->second & mark) != 0U;
+}
+
+QWindow* windowOf(jlong window_ref) {
+  return reinterpret_cast<QWindow*>(
+      window_ref);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
 }
 
 // Issue #1650: hides the Qt Quick window of an Activity that is going away, on the Qt thread, without waiting, and
 // marks it as going away at once. A window that Qt exposes again after its Activity is gone waits for a surface that
 // its detached QtWindow never gets (OvtQtSurface hands it a stand-in then); a hidden window is not exposed again. The
 // caller never waits: the Qt thread may itself be waiting for the UI thread (a first surface still to be delivered),
-// and the hide then simply runs later. The mark is dropped when the window is deleted.
+// and the hide then simply runs later.
 void nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref) {
-  auto* window = reinterpret_cast<QWindow*>(window_ref);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  QWindow* window = windowOf(window_ref);
   if (window == nullptr) {
     return;
   }
-  {
-    const std::scoped_lock lock(goingAwayMutex());
-    goingAway().insert(window);
-  }
-  // Connected here, while the caller's view still holds the window, so the mark goes with the window whenever it is
-  // deleted, even before the posted hide runs: an address reused by a later window must not stay marked.
-  QObject::connect(window, &QObject::destroyed, [window] { forget(window); });
+  setMark(window, kGoingAway);
   const QPointer<QWindow> guarded(window);
   shell_bridge::runOnQtThread([guarded] {
     if (!guarded.isNull()) {
@@ -131,21 +168,298 @@ void nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref) {
   });
 }
 
+// Issue #1652 test seam (debuggable builds; armed by a test through MainActivity.holdNextQtExposesForTest): the shell
+// window's exposes are held back until the next MainActivity onStop (the window's own Activity at Home, or the older
+// Activity of a relaunch). There the seam replays the launch race on purpose: once the window is shown, and before
+// super.onStop (Qt still Inactive), the Qt thread queues one expose, which Qt flags exposed when it is queued, and
+// then waits; Java lets it go right after super.onStop, once Qt's stopAll() has run, and the Qt thread processes the
+// expose with Qt stopped. Its render thread then asks for its first surface with Qt stopped, as it does by chance in
+// the real race. Nothing in super.onStop waits for the Qt thread (updateApplicationState queues the state change and
+// stopAll only flags the dispatchers), so the wait cannot hold up the stop; it is capped all the same, and every way
+// the seam can miss the race is recorded as an outcome other than kHeldExposeAfterStop, so the test fails instead of
+// testing nothing.
+class ExposeHolder : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject* /*watched*/, QEvent* event) override {
+    if (event->type() != QEvent::Expose) {
+      return false;
+    }
+    if (!logged_) {
+      logged_ = true;
+      qWarning("OVT: test seam: the shell window's exposes held back until onStop (#1652)");
+    }
+    return true;
+  }
+
+ private:
+  bool logged_ = false;
+};
+
+QPointer<ExposeHolder>& heldExposes() {  // Qt thread only; the holder's parent is the window
+  static QPointer<ExposeHolder> holder;
+  return holder;
+}
+
+// What became of the held expose; ShellBridgeNative.heldExposeOutcomeForTest returns it to the test.
+enum HeldExposeOutcome : int {
+  kHeldExposeNone = 0,            // the seam has not run
+  kHeldExposeAfterStop = 1,       // queued flagged exposed while Inactive, processed after super.onStop: the race
+  kHeldExposeCapReleased = 2,     // the cap released the Qt thread, not onStop: Qt may still have been running
+  kHeldExposeNotFlagged = 3,      // the expose was not flagged exposed when queued: Qt would never start rendering
+  kHeldExposeNoWindow = 4,        // no held window, or the Qt thread did not take the task within the arm wait
+  kHeldExposeNotStopped = 5,      // super.onStop returned with Qt not Suspended: nothing was raced
+  kHeldExposeNotProcessed = 6,    // the Qt thread did not process the expose within 2 s of the release
+  kHeldExposeNeverExposable = 7,  // the held window was not shown (exposable) within 3 s of onStop: nothing raced
+};
+
+struct HeldExposeLatch {
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool queued = false;     // the Qt thread has queued the expose and waits for the release (or gave up: no window)
+  bool notReady = false;   // the held window is not shown yet: the UI thread asks again
+  bool released = false;   // Java: super.onStop has returned
+  bool suspended = false;  // Java: and Qt's state was Suspended then
+  bool processed = false;  // the Qt thread has processed the expose
+  bool abandoned = false;  // Java stopped waiting for `queued`
+};
+
+HeldExposeLatch& heldExposeLatch() {
+  static HeldExposeLatch latch;
+  return latch;
+}
+
+std::atomic<int>& heldExposeOutcome() {
+  static std::atomic<int> outcome{kHeldExposeNone};
+  return outcome;
+}
+
+constexpr auto kArmWait = std::chrono::seconds(2);        // UI thread, for the Qt thread to take the task
+constexpr auto kExposableWait = std::chrono::seconds(3);  // UI thread, in onStop, for the held window to be shown
+constexpr auto kExposableRetry = std::chrono::milliseconds(20);
+constexpr auto kReleaseCap = std::chrono::seconds(5);  // Qt thread, for super.onStop to return
+
+// Qt thread: gives the held window its exposes back, unraced (the seam gave up).
+void releaseHeldWindow() {
+  ExposeHolder* holder = heldExposes().data();
+  heldExposes().clear();
+  QWindow* window = holder == nullptr ? nullptr : static_cast<QWindow*>(holder->parent());
+  delete holder;  // also removes the filter
+  if (window != nullptr && window->handle() != nullptr) {
+    QWindowSystemInterface::handleExposeEvent(window, QRegion(QRect(QPoint(), window->handle()->geometry().size())));
+  }
+}
+
+// Qt thread. Once the held window is shown (Qt would flag its expose exposed), queues the held expose and waits for
+// the release (or the cap), then processes it. A window not shown yet is left held: the UI thread asks again.
+void replayHeldExpose() {
+  HeldExposeLatch& latch = heldExposeLatch();
+  ExposeHolder* holder = heldExposes().data();
+  QWindow* window = holder == nullptr ? nullptr : static_cast<QWindow*>(holder->parent());
+  std::unique_lock lock(latch.mutex);
+  if (latch.abandoned) {
+    lock.unlock();
+    releaseHeldWindow();
+    return;
+  }
+  if (window == nullptr || window->handle() == nullptr) {
+    heldExposeOutcome() = kHeldExposeNoWindow;
+    latch.queued = true;
+    latch.changed.notify_all();
+    qWarning("OVT: test seam: no held window; the expose is not replayed (#1652)");
+    return;
+  }
+  // Qt takes an expose's exposed flag from the platform window when the event is created: visible, a size, and an
+  // application state above Hidden. Before the window is shown it would be false, and nothing would race.
+  if (!window->handle()->isExposed()) {
+    latch.notReady = true;
+    latch.changed.notify_all();
+    return;
+  }
+  heldExposes().clear();
+  delete holder;  // also removes the filter
+  setMark(window, kForced);
+  // Asynchronous: the event is queued, and Qt takes its exposed flag from the platform window now (Inactive).
+  const bool flagged = window->handle()->isExposed();
+  QWindowSystemInterface::handleExposeEvent(window, QRegion(QRect(QPoint(), window->handle()->geometry().size())));
+  qWarning("OVT: test seam: held expose queued before onStop: flagged exposed=%d, Qt state=%d (#1652)",
+           static_cast<int>(flagged), static_cast<int>(QGuiApplication::applicationState()));
+  latch.queued = true;
+  latch.changed.notify_all();
+  const bool released = latch.changed.wait_for(lock, kReleaseCap, [&latch] { return latch.released; });
+  const bool suspended = latch.suspended;
+  lock.unlock();
+  if (!released) {
+    heldExposeOutcome() = kHeldExposeCapReleased;
+    qWarning(
+        "OVT: test seam: the 5 s cap released the Qt thread, not onStop: Qt may still run; the test fails (#1652)");
+  } else {
+    heldExposeOutcome() = !suspended ? kHeldExposeNotStopped : flagged ? kHeldExposeAfterStop : kHeldExposeNotFlagged;
+    qWarning(
+        "OVT: test seam: released after super.onStop, Qt suspended=%d; processing the held expose, flagged "
+        "exposed=%d (#1652)",
+        static_cast<int>(suspended), static_cast<int>(flagged));
+  }
+  QWindowSystemInterface::sendWindowSystemEvents(QEventLoop::AllEvents);
+  {
+    const std::scoped_lock done(latch.mutex);
+    latch.processed = true;
+    latch.changed.notify_all();
+  }
+  qWarning("OVT: test seam: held expose processed, window exposed=%d, Qt state=%d (#1652)",
+           static_cast<int>(window->isExposed()), static_cast<int>(QGuiApplication::applicationState()));
+}
+
+// UI thread, in onStop before super.onStop. True once the Qt thread has queued the expose and waits for the release.
+// Asks the Qt thread again every 20 ms while the held window is not shown yet (a newer Activity's window may still be
+// loading its QML when the older Activity stops), for 3 s at most; the Qt thread runs meanwhile.
+jboolean nativeArmHeldExposeForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  HeldExposeLatch& latch = heldExposeLatch();
+  {
+    const std::scoped_lock lock(latch.mutex);
+    latch.released = false;
+    latch.suspended = false;
+    latch.processed = false;
+    latch.abandoned = false;
+  }
+  heldExposeOutcome() = kHeldExposeNone;
+  const auto deadline = std::chrono::steady_clock::now() + kExposableWait;
+  int asks = 0;
+  for (;;) {
+    {
+      const std::scoped_lock lock(latch.mutex);
+      latch.queued = false;
+      latch.notReady = false;
+    }
+    ++asks;
+    shell_bridge::runOnQtThread(replayHeldExpose);
+    std::unique_lock lock(latch.mutex);
+    if (!latch.changed.wait_for(lock, kArmWait, [&latch] { return latch.queued || latch.notReady; })) {
+      latch.abandoned = true;
+      heldExposeOutcome() = kHeldExposeNoWindow;
+      qWarning("OVT: test seam: the Qt thread did not take the held expose within 2 s; not replayed (#1652)");
+      return JNI_FALSE;
+    }
+    if (latch.queued) {
+      if (asks > 1) {
+        qWarning("OVT: test seam: the held window was shown after %d asks (#1652)", asks);
+      }
+      return heldExposeOutcome().load() == kHeldExposeNone ? JNI_TRUE : JNI_FALSE;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      latch.abandoned = true;
+      heldExposeOutcome() = kHeldExposeNeverExposable;
+      lock.unlock();
+      shell_bridge::runOnQtThread(releaseHeldWindow);
+      qWarning("OVT: test seam: the held window was not shown within 3 s of onStop (%d asks); not replayed (#1652)",
+               asks);
+      return JNI_FALSE;
+    }
+    lock.unlock();
+    std::this_thread::sleep_for(kExposableRetry);
+  }
+}
+
+// UI thread, right after super.onStop: lets the Qt thread process the expose.
+void nativeReleaseHeldExposeForTest(JNIEnv* /*env*/, jclass /*clazz*/, jboolean qt_suspended) {
+  HeldExposeLatch& latch = heldExposeLatch();
+  const std::scoped_lock lock(latch.mutex);
+  latch.suspended = qt_suspended == JNI_TRUE;
+  latch.released = true;
+  latch.changed.notify_all();
+}
+
+// UI thread, after the release: waits until the Qt thread has processed the expose (its render thread has asked for
+// its first surface by then), so that a caller's next step, such as putting Qt back to Active, cannot overtake it.
+void nativeAwaitHeldExposeProcessedForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  HeldExposeLatch& latch = heldExposeLatch();
+  std::unique_lock lock(latch.mutex);
+  if (!latch.changed.wait_for(lock, kArmWait, [&latch] { return latch.processed; })) {
+    heldExposeOutcome() = kHeldExposeNotProcessed;
+    qWarning("OVT: test seam: the Qt thread did not process the held expose within 2 s of the release (#1652)");
+  }
+}
+
+// The draw gate's question (MainActivity, UI thread, at every pre-draw): is the held window shown (Qt would flag its
+// expose exposed)? Never waits: it returns the Qt thread's last answer and asks again, one question at a time, so a
+// Qt thread still busy loading the window's QML just leaves the answer false.
+std::atomic<bool>& heldWindowReady() {
+  static std::atomic<bool> ready{false};
+  return ready;
+}
+
+std::atomic<bool>& heldWindowAsked() {
+  static std::atomic<bool> asked{false};
+  return asked;
+}
+
+jboolean nativeHeldWindowReadyForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  if (!heldWindowAsked().exchange(true)) {
+    shell_bridge::runOnQtThread([] {
+      ExposeHolder* holder = heldExposes().data();
+      auto* window = holder == nullptr ? nullptr : static_cast<QWindow*>(holder->parent());
+      heldWindowReady() = window != nullptr && window->handle() != nullptr && window->handle()->isExposed();
+      heldWindowAsked() = false;
+    });
+  }
+  return heldWindowReady().load() ? JNI_TRUE : JNI_FALSE;
+}
+
+jint nativeHeldExposeOutcomeForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  return heldExposeOutcome().load();
+}
+
 }  // namespace
 
 bool windowGoingAway(const void* window) {
-  const std::scoped_lock lock(goingAwayMutex());
-  return goingAway().count(window) != 0;
+  return hasMark(window, kGoingAway);
+}
+
+bool windowDrawn(const void* window) {
+  return hasMark(window, kDrawn);
+}
+
+void windowDrew(QWindow* window) {
+  setMark(window, kDrawn);
+}
+
+bool windowForcedByTestSeam(const void* window) {
+  return hasMark(window, kForced);
+}
+
+void holdExposesIfAsked(QWindow* window) {
+  // MainActivity sets the request (debuggable builds, armed by a test) before it creates its QtQuickView.
+  if (window == nullptr || !QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                                                   "takeHoldExposesForTest", "()Z")) {
+    return;
+  }
+  auto* holder = new ExposeHolder(window);
+  window->installEventFilter(holder);
+  heldExposes() = holder;
+  heldWindowReady() = false;
 }
 
 bool registerShellBridgeNatives() {
-  const std::array<JNINativeMethod, 3> methods{{
+  const std::array<JNINativeMethod, 8> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
        reinterpret_cast<void*>(&nativeRead)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"hideWindow", "(J)V",
        reinterpret_cast<void*>(&nativeHideWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"armHeldExposeForTest", "()Z",
+       reinterpret_cast<void*>(&nativeArmHeldExposeForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"releaseHeldExposeForTest", "(Z)V",
+       reinterpret_cast<void*>(
+           &nativeReleaseHeldExposeForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"awaitHeldExposeProcessedForTest", "()V",
+       reinterpret_cast<void*>(
+           &nativeAwaitHeldExposeProcessedForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"heldWindowReadyForTest", "()Z",
+       reinterpret_cast<void*>(&nativeHeldWindowReadyForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"heldExposeOutcomeForTest", "()I",
+       reinterpret_cast<void*>(
+           &nativeHeldExposeOutcomeForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),

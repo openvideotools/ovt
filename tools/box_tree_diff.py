@@ -348,7 +348,7 @@ def cmd_samples(args: argparse.Namespace) -> int:
 
 # -- nal-list --------------------------------------------------------------------------------------------------
 
-# SPEC-ASSUMPTION(#1456): the nal-list family and its OVT side (sample rows from the index, the i = -1 row from the
+# Spec rc126 (#1456): the nal-list family and its OVT side (sample rows from the index, the i = -1 row from the
 # avcC/hvcC decode) are not in §14.4.0/§14.4.6 yet.
 
 # The Bytes fields of OVT's avcC/hvcC decode that hold one parameter-set NAL unit each (ISO/IEC 14496-15 §5.3.3.1.2,

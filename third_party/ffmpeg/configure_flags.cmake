@@ -120,7 +120,7 @@ function(ovt_ffmpeg_configure_flags out_var)
     if(arg_HW_DECODE)
       list(APPEND flags --enable-mediacodec --enable-jni)
     endif()
-    # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2 as staged in spec pass 91: every packaged .so is
+    # WI-0.057, chapter 13 §13.4.6 item 2 (#1390, rc123: every packaged .so is
     # 16 KB-aligned): 16 KB alignment of every ELF LOAD segment, so libavcodec_ovt.so & co. load on 16 KB-page
     # devices and Android 15+ shows no "isn't 16 KB compatible" dialog. NDK r27c does not default to it (r28 does);
     # these are the two flags of Android's "Support 16 KB page sizes" guide for NDK r27 and lower

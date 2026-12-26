@@ -75,4 +75,56 @@ object ShellBridgeNative {
      */
     @JvmStatic
     external fun hideWindow(windowRef: Long)
+
+    /** Issue #1652 test seam (debuggable builds only): MainActivity asks for the next shell window's exposes held. */
+    @Volatile
+    internal var holdExposesForTest = false
+
+    /** Called by the native side once, for the shell window: whether to hold its exposes back (and forget the ask). */
+    @JvmStatic
+    fun takeHoldExposesForTest(): Boolean =
+        holdExposesForTest.also {
+            holdExposesForTest = false
+        }
+
+    /**
+     * Issue #1652 test seam, UI thread, in onStop before super.onStop: the Qt thread queues the held expose (flagged
+     * exposed, Qt still Inactive) and waits for [releaseHeldExposeForTest]. True once it waits; false when there was no
+     * held window or the Qt thread did not take the task within 2 s.
+     */
+    @JvmStatic
+    external fun armHeldExposeForTest(): Boolean
+
+    /**
+     * Issue #1652 test seam, UI thread, right after super.onStop: the Qt thread processes the expose. [qtSuspended] is
+     * whether super.onStop did suspend Qt; when it did not, the outcome says so and the test fails.
+     */
+    @JvmStatic
+    external fun releaseHeldExposeForTest(qtSuspended: Boolean)
+
+    /** Issue #1652 test seam, UI thread, after [releaseHeldExposeForTest]: waits (2 s at most) until it is processed. */
+    @JvmStatic
+    external fun awaitHeldExposeProcessedForTest()
+
+    /**
+     * Issue #1652 test seam, UI thread, never waits: whether the held window is shown (the Qt thread's last answer;
+     * each call asks it again). MainActivity's draw gate polls it.
+     */
+    @JvmStatic
+    external fun heldWindowReadyForTest(): Boolean
+
+    /** Issue #1652 test seam: what became of the held expose, one of the HELD_EXPOSE_* values. */
+    @JvmStatic
+    external fun heldExposeOutcomeForTest(): Int
+
+    /** The held expose was queued flagged exposed before onStop and processed after it, with Qt stopped. */
+    const val HELD_EXPOSE_AFTER_STOP = 1
+
+    /**
+     * Issue #1652, called by platform.cpp on the Qt thread: the Qt window [windowRef] drew nothing and cannot create its
+     * scene graph, and never will. True when its Activity has been stopped since it was created (the launch race) and
+     * rebuilds itself; false leaves the error fatal.
+     */
+    @JvmStatic
+    fun sceneGraphLost(windowRef: Long): Boolean = MainActivity.sceneGraphLost(windowRef)
 }
