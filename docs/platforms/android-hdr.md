@@ -14,14 +14,10 @@ the "Device results" section below and, for Chromebooks, in `docs/platforms/chro
   so the surface shows through wherever the QML draws nothing. The full shell of WI-A.450 is opaque; the transparent
   hole over the picture in NATIVE mode arrives with WI-A.454.
 
-Geometry and visibility (WI-A.400, chapter 11 §11.5.5 items 1 and 3):
-
-- `AndroidShell.qml` checks the Picture panel's picture area (`PicturePanel.pictureArea`, mapped to the window and
-  multiplied by `Screen.devicePixelRatio`) on every frame Qt renders and emits `pictureSurfaceChanged("x,y,w,h,v")`
-  when it changes. `v` is 1 when the panel is on screen, the area is not empty and no popup, menu or dialog
-  overlaps it (issue #849 explains the single-string form).
-- `HdrSurfaceView` applies the latest report once per frame on the UI thread, clipped to the window, and is `GONE`
-  while hidden or before the first report (`OvtNative.nativeSetVisible()` is called first).
+Geometry and visibility (WI-A.400, §11.5.5 items 1 and 3): on every frame Qt renders, `AndroidShell.qml` emits
+`pictureSurfaceChanged("x,y,w,h,v")` when the Picture panel's picture area (window pixels) changes; `v` is 1 when the
+area is on screen, not empty and under no popup (#849). `HdrSurfaceView` applies it once per frame, clipped to the
+window, and is `GONE` while hidden (`OvtNative.nativeSetVisible()` first).
 
 Start-up order:
 
@@ -37,9 +33,8 @@ Start-up order:
    tags the window with `ANativeWindow_setBuffersDataSpace`, creates an EGL window surface (RGB10A2 and
    `EGL_EXT_gl_colorspace_bt2020_pq`/`_hlg` when the driver has them, RGBA8 for SDR), tags the window again
    (Android's `eglCreateWindowSurface` resets the dataspace), logs `OVT_HDR dataspace=<name>` and draws the test
-   pattern. `surfaceChanged` (`nativeSurfaceChanged`) redraws at the new size on the same EGL surface, and
-   `surfaceDestroyed` (`nativeSurfaceDestroyed`) releases everything, including the window reference
-   (`surface_lifecycle.h`; debug-build test hook `OvtNativeTest.surfaceStats()`).
+   pattern. `surfaceChanged` redraws at the new size; `surfaceDestroyed` releases everything, including the window
+   reference (`surface_lifecycle.h`; debug test hook `OvtNativeTest.surfaceStats()`).
 5. On API 34+ an `HdrSdrRatioChangedListener` forwards the live headroom with `OvtNative.setHeadroom()`.
 
 | Encoding | Dataspace (field constants) | NDK name | Log line |

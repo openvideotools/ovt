@@ -30,9 +30,8 @@ import kotlin.math.abs
 /**
  * Instrumentation tests of WI-A.400 (chapter 10 §10.11, chapter 11 §11.5.5): the HDR SurfaceView sibling follows the
  * Picture panel's picture area, and its native window survives rotation and recreation without a leaked reference.
- * Run from `android/` with `./gradlew :app:connectedFossDebugAndroidTest
- * -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HdrSurfaceGeometryTest` on the x86_64
- * API 36 tablet emulator (`-gpu host`); the CI emulator job runs it too. Record: docs/acceptance/wi/WI-A.400.md.
+ * Run on an API 36 tablet emulator (`-gpu host`) or in the CI emulator job; command and record in
+ * docs/acceptance/wi/WI-A.400.md.
  *
  * AT2 "LeakCanary clean": LeakCanary's [ObjectWatcher] (its full install needs resources only the test APK has) watches
  * each destroyed MainActivity and its HdrSurfaceView; after each test, a relaunch (#1646) and a forced GC none may be
@@ -54,13 +53,15 @@ class HdrSurfaceGeometryTest {
         }
 
     @Before
-    fun watchDestroyedActivities() = ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed)
+    fun watchDestroyedActivities() {
+        FirstQtActivity.ensureClosed() // Qt's QtClipboardManager keeps the first Activity for good (#1622, #1647)
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed)
+    }
 
     @After
     fun noDestroyedActivityIsRetained() {
         ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watchDestroyed)
-        // #1646: Qt frees the last closed Activity's native view only when its event loop runs again, so the check
-        // runs while a new (unwatched) MainActivity shows a ready QML root. Every watched object must be gone.
+        // #1646: Qt frees the last closed Activity only once it runs again; check while a new, unwatched one is ready.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val next = activityOf(scenario)
             waitUntil("a new shell is ready", SHELL_TIMEOUT_MS) { onMain { next.isShellReady && next.qtStarted } }
