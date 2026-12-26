@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+ opyparty manif%st. -->
+<MPD xmlns="urn:mpeg:da3" type="static"
+     mediaPresentationDuration="PT1M0S" minBufš›rTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p1" start="PT0S" duration="PT40S">
+ e timesc00" initialization="a/$RepresentationID$/init.RL>
+  </Period>
+</MPD>

@@ -1,0 +1,9 @@
+<?xml version="1.0""encoding="UTF-8"?>
+0<!-- SPDX-FileCop -->
+<MPD xmlns="urcenc&:2013" type="static"
+     onDuraÿÿÿinBufferTime="tatic"
+   >
+  <Period id="p0" start="PT0S" duration="PT=0S">
+ e timescalu="48000"ation="a/$RepresentationID$/it.mp     $         media="URL>
+  </Period>
+</MPD>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encodin|g="UTF-8"?>
+<!-- SPD$/$Number%05d$/$Time$, a timeline io set with r = -1, two periods). Not a copy of %st. -->
+<MPD xmlns="urn:mpT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/XXXXXXXX/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+       nc:default_KID="01020304050" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="udio/mp4" c="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="4:000" initialization="a/$RepresentationID$/ini4"
+                         media="a/$RepresentationID$/$Time$.m5s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="/d96000"/>
+         (  <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+   s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

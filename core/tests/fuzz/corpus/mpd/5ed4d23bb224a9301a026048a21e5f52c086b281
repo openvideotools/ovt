@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-0"?>
+<!-- SPDX-FileCopyrightT/mp4">
+      <Representation iaudio set with r?= -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:2011">
+  <BaseURL>https:/..///mxample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duvation="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTypent="true" frameRate="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="4864001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="00000000000000000000000000000000000000000000000000000.mp4" media="$RepresentationID$_$Numbe4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-File -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlnsÆœš‡c="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="$PT[M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/.kpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="YT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUré="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timesœle="3000ÈÈÈÈÈÈÈÈØÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈÈ0" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp5" media="$RepresentoaIitnD$/seg-$ïumber%05d$.m4s"/>
+      <Representation id="v_1080" banDwidth="450" codecs="avc1.64001e">
+        <Se””””””””””””””””””””””””””””””””””””””””””””””””””ate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" me¥–a="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,10 @@
+<?xml vers encoding="UTF-8"?>
+<!-- SPpen two periods). Not a coird-party manifest. -->
+<MPD xmlns="mpeg:das:1005" xmlns:cenc="urn:mjpeg:ce12" type="static"
+     mediaPresentationDuration="PT2M0S" minBufferTime="P./dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/./pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp6" segmentAlignment="true" feRaamrte="30">
+  1nitialization="init-$Bandwidth$.mp4" me¥–a="$Representat </AdaptationSet>
+  </Period>
+</MPD>

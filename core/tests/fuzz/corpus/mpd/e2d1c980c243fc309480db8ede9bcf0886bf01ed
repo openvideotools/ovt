@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigtTemplate wit˜õßß   $Representation third-party manifeƒ. -->
+<MPD xmlPresentationDuration=":mpÿÿÿfile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmenignment="true" frameRate="30">
+      ber%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4.50ContentPrhtection" codecs="avc1.64001e">
+        <SegmentTemplate timescale="mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm1000" startNumber="0" duratioWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWn="4000"
+                         initialization="init-$Bandwidth$.mp4" me¥–a="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

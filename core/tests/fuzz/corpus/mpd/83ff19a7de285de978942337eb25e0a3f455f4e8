@@ -1,0 +1,10 @@
+<?xm, version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:c=hird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schesoff-live:2011">
+  <BaseURL>•ttps://example.invalid/dash/./pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vijeo" mtAlignment="true" frameRate="30">
+  1   <CAntentProtection schemeIdUré="urn:mpeg:dash3040D$/segme$N-bur%05d$.m4s"/>
+   arme¥–a="$Representat </AdaptationSet>
+  </Period>
+</MPD>
