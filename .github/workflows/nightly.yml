@@ -328,23 +328,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: ffprobe from the oracle image
+      # mkvinfo and mediainfo come the same way (WI-4.202 AT3 and AT2): the runner has no mkvinfo, so the tests that
+      # need it skipped in the nightly (tool_exists() was false), and its own mediainfo is not the pinned 24.01.
+      - name: ffprobe, mkvinfo and mediainfo from the oracle image
         env:
           IMAGE: ghcr.io/openvideotools/ovt-oracles:main
         run: |
           docker pull -q "${IMAGE}"
-          wrapper="${RUNNER_TEMP}/ffprobe-oracle/ffprobe"
-          mkdir -p "$(dirname "$wrapper")"
-          # Same paths inside and outside: the workspace (corpora), the runner temp dir and /tmp (test scratch files).
-          cat > "$wrapper" <<EOF
+          bindir="${RUNNER_TEMP}/oracle-tools"
+          mkdir -p "${bindir}"
+          for tool in ffprobe mkvinfo mediainfo; do
+            wrapper="${bindir}/${tool}"
+            # Same paths inside and outside: the workspace (corpora), the runner temp dir and /tmp (test scratch files).
+            cat > "$wrapper" <<EOF
           #!/bin/sh
           case "\$PWD" in "${GITHUB_WORKSPACE}"*|"${RUNNER_TEMP}"*|/tmp*) wd="\$PWD" ;; *) wd=/tmp ;; esac
           exec docker run --rm -i --user "\$(id -u):\$(id -g)" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}:ro" \\
-            -v "${RUNNER_TEMP}:${RUNNER_TEMP}:ro" -v /tmp:/tmp:ro -w "\$wd" "${IMAGE}" ffprobe "\$@"
+            -v "${RUNNER_TEMP}:${RUNNER_TEMP}:ro" -v /tmp:/tmp:ro -w "\$wd" "${IMAGE}" ${tool} "\$@"
           EOF
-          chmod +x "$wrapper"
-          "$wrapper" -hide_banner -version | grep -E '^(ffprobe version|libavformat)'
-          echo "$(dirname "$wrapper")" >> "$GITHUB_PATH"
+            chmod +x "$wrapper"
+          done
+          "${bindir}/ffprobe" -hide_banner -version | grep -E '^(ffprobe version|libavformat)'
+          "${bindir}/mkvinfo" --version
+          "${bindir}/mediainfo" --Version
+          echo "${bindir}" >> "$GITHUB_PATH"
 
       # needs_corpus_demo is the deliberate missing-corpus demo of WI-0.550 (fails by design under OVT_REQUIRE_CORPORA).
       - name: Corpus and slow tests

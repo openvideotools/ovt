@@ -21,6 +21,8 @@
 #include <QRect>
 #include <QScreen>
 #include <QString>
+#include <QTimer>
+#include <QVariant>
 #include <QWindow>
 #include <QtGlobal>
 
@@ -116,7 +118,42 @@ class RatioWatcher final : public QObject {
   }
 };
 
+// A child window the application became Active under, without it ever being exposed (reexposeChildWindow).
+void reexposeChildWindows() {
+  if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+    return;  // paused again meanwhile: the next change to Active asks again
+  }
+  const QList<QWindow*> windows = QGuiApplication::allWindows();
+  for (QWindow* window : windows) {
+    reexposeChildWindow(window);
+  }
+}
+
 }  // namespace
+
+bool childNeedsReexposure(bool is_child, bool visible, bool exposed, int app_state, bool already_done) {
+  return is_child && visible && !exposed && app_state == Qt::ApplicationActive && !already_done;
+}
+
+bool reexposeChildWindow(QWindow* window) {
+  constexpr const char* kDone = "ovtReexposed";
+  if (window == nullptr ||
+      !childNeedsReexposure(window->parent() != nullptr, window->isVisible(), window->isExposed(),
+                            static_cast<int>(QGuiApplication::applicationState()), window->property(kDone).toBool())) {
+    return false;
+  }
+  window->setProperty(kDone, true);
+  // Debug builds on Android set this from MainActivity's ovt_no_expose_fix intent extra, for the emulator check: it
+  // logs that the bug's condition occurred, and repairs nothing.
+  if (qEnvironmentVariableIsSet("OVT_NO_EXPOSE_FIX")) {
+    qInfo("OVT: a child window was never exposed; repair off, so it stays that way (would have been hidden and shown)");
+    return false;
+  }
+  qInfo("OVT: a child window was shown while Qt was suspended and was never exposed; hiding and showing it once");
+  window->hide();
+  window->show();
+  return true;
+}
 
 bool keyCodeIsLoggable(int key, const QString& text) {
   // A dead key types the accent of the next character, as a printable key does (Android's getUnicodeChar says so too).
@@ -167,6 +204,13 @@ void watchDevicePixelRatio() {
   // that exists only later and of a ratio that changes again (a fold, a display-size setting).
   auto* watcher = new RatioWatcher(QCoreApplication::instance());  // NOLINT(cppcoreguidelines-owning-memory)
   QCoreApplication::instance()->installEventFilter(watcher);
+  // Queued, so that Qt's own handling of the new state (the screen's re-exposure of its top-level windows, the event
+  // dispatcher restart) has run first.
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, watcher, [](Qt::ApplicationState state) {
+    if (state == Qt::ApplicationActive) {
+      QTimer::singleShot(0, qGuiApp, [] { reexposeChildWindows(); });
+    }
+  });
 #if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
   // Qt before 6.6 has no DevicePixelRatioChange event: the screens' signal, emitted after the factors are updated and
   // before the windows' ratios, will do (the geometry is converted with the screen's new factor).

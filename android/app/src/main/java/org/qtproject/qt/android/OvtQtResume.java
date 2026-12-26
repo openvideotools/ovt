@@ -3,6 +3,8 @@
 
 package org.qtproject.qt.android;
 
+import androidx.annotation.VisibleForTesting;
+
 /**
  * Tells Qt 6.8 that the hosting Activity is already resumed, for a QtQuickView created after the first onResume.
  *
@@ -87,6 +89,102 @@ public final class OvtQtResume {
         QtEmbeddedViewInterface delegate = QtEmbeddedViewInterfaceFactory.create(activity);
         if (delegate instanceof QtNative.AppStateDetailsListener)
             QtNative.unregisterAppStateListener((QtNative.AppStateDetailsListener)delegate);
+    }
+
+    /**
+     * Lets Qt 6.8.3 forget {@code activity} once it is destroyed (issue #1646). Call on the UI thread right after
+     * {@code super.onDestroy()}, with the Activity's QtQuickView.
+     *
+     * <p>Qt drops its per-Activity QtEmbeddedDelegate only on a destroy that is not a configuration change, and only
+     * by quitting Qt; MainActivity reports every destroy as one (#614), and a recreation is one anyway. The delegate,
+     * which holds the Activity, stayed registered as an app-state listener, as a DisplayManager listener (each delegate
+     * registers one when its view starts Qt) and in the factory map, and the newest one also as Qt's window, menu and
+     * input backend, so every destroyed Activity stayed reachable with its views. Its Application lifecycle callback is
+     * dropped by OvtApplication, and Qt's native Activity reference moves to each new Activity ({@link
+     * #qtDelegateCreated()}).
+     */
+    public static void releaseDestroyed(android.app.Activity activity, android.view.View qtView) {
+        // A View in the signature: QtView is package-private, and a caller in another package that names it fails at
+        // run time (IllegalAccessError), which neither the compiler nor the stubs report.
+        QtView view = qtView instanceof QtView ? (QtView)qtView : null;
+        QtEmbeddedViewInterface viewInterface = view != null ? view.m_viewInterface : null;
+        final int steps = releaseSteps;
+        if (viewInterface instanceof QtEmbeddedDelegate) {
+            QtEmbeddedDelegate delegate = (QtEmbeddedDelegate)viewInterface;
+            if ((steps & RELEASE_APP_STATE_LISTENER) != 0) {
+                QtNative.unregisterAppStateListener(delegate);
+                delegate.removeView(view); // view is a QtView here: the delegate came from it
+            }
+            if ((steps & RELEASE_DISPLAY_LISTENER) != 0)
+                delegate.displayManager().unregisterDisplayListener(); // a no-op when it never registered
+        }
+        if ((steps & RELEASE_FACTORY_ENTRY) != 0)
+            QtEmbeddedViewInterfaceFactory.remove(activity);
+        android.util.Log.i("OVT", "OVT: released destroyed activity " + Integer.toHexString(System.identityHashCode(activity))
+            + " steps=" + steps + " delegate=" + (viewInterface instanceof QtEmbeddedDelegate) + " " + describe());
+        // Not dropped here: Qt's native Activity reference and, for the newest delegate, the window/menu/input
+        // backends. Qt's platform plugin still runs posted work (a QWindow setVisible) between this destroy and the next
+        // Activity's onCreate, and aborts on a null Activity (JNI GetMethodID with a NULL jclass; Mini run at 4039b49).
+        // The next delegate replaces both in one step (qtDelegateCreated, and its backend registration at its first
+        // state change), so at most the last destroyed Activity stays reachable until then.
+    }
+
+    /** Whether Qt has started in this process (its main() runs). */
+    public static boolean isQtStarted() {
+        return QtNative.getStateDetails().isStarted;
+    }
+
+    /**
+     * Called by OvtApplication when Qt has just constructed a QtEmbeddedDelegate (its constructor registers the
+     * lifecycle callback, after QtNative.setActivity). Qt 6.8.3 never calls QtNative.updateNativeActivity(), so its
+     * native side (QtAndroidPrivate::activity() and context()) kept the first Activity of the process for good: a
+     * direct JNI global reference to a destroyed Activity (#1646), whose configuration native code then read. Before
+     * Qt has started there is nothing to update: Qt's start reads the current Activity.
+     */
+    public static void qtDelegateCreated() {
+        if ((releaseSteps & RELEASE_NATIVE_ACTIVITY) != 0 && QtNative.getStateDetails().isStarted)
+            QtNative.updateNativeActivity();
+    }
+
+    /** The releases of #1646, one bit each (see {@link #releaseSteps}). */
+    public static final int RELEASE_FACTORY_ENTRY = 1;
+    public static final int RELEASE_DISPLAY_LISTENER = 2;
+    /** The delegate's app-state listener, and the view's entry in the delegate ({@code removeView}). */
+    public static final int RELEASE_APP_STATE_LISTENER = 4;
+    /** OvtApplication's drop of the delegate's Application lifecycle callback. */
+    public static final int RELEASE_LIFECYCLE_CALLBACK = 8;
+    /** qtDelegateCreated's move of Qt's native Activity reference to the new Activity. */
+    public static final int RELEASE_NATIVE_ACTIVITY = 16;
+    public static final int RELEASE_ALL = 31;
+
+    /**
+     * The releases that run (#1646), all by default. Tests set it before the first MainActivity starts, to find out
+     * which release a misbehaviour comes from (ActivityReleaseTest's {@code ovt.release_steps} argument). A diagnostic
+     * only: acceptance evidence must use {@link #RELEASE_ALL}, and a smaller mask makes the leak check fail, not pass.
+     */
+    @VisibleForTesting
+    public static volatile int releaseSteps = RELEASE_ALL;
+
+    /**
+     * The QWindow pointer of the Qt Quick window that {@code qtView} (a QtQuickView) shows, or 0 while it has none
+     * (issue #1650). A View in the signature, as in {@link #releaseDestroyed}: QtView is package-private.
+     */
+    public static long windowReferenceOf(android.view.View qtView) {
+        return qtView instanceof QtView ? ((QtView)qtView).windowReference() : 0L;
+    }
+
+    /** Whether {@code callback} is the Application lifecycle callback a QtEmbeddedDelegate registers (#1646). */
+    public static boolean isQtDelegateCallback(Object callback) {
+        if (callback == null)
+            return false;
+        Class<?> type = callback.getClass();
+        return type.getEnclosingClass() == QtEmbeddedDelegate.class
+            || type.getName().startsWith(QtEmbeddedDelegate.class.getName() + "$");
+    }
+
+    /** The Activity Qt's Java side holds now (a weak reference; null when there is none). */
+    public static android.app.Activity qtActivity() {
+        return QtNative.activity();
     }
 
     /**

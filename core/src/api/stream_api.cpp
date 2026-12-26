@@ -28,6 +28,7 @@
 #include "api/last_error.hpp"
 #include "api/stream_internal.hpp"
 #include "color/stream_color.hpp"
+#include "container/annexb.hpp"
 #include "container/byte_service.h"
 #include "container/container.hpp"
 #include "container/format.hpp"
@@ -72,34 +73,6 @@ ovt_status status_of_current_exception() noexcept {
   return ovt::api::record_current_exception("index");
 }
 
-// H.264 or H.265: the format sniffer looks at the first NAL unit only and often cannot tell (§8.6.1 step 8), so
-// the stream decides by the first parameter set. An H.264 SPS header byte (nal_unit_type 7) and the first header
-// byte of an H.265 VPS / SPS / PPS of layer 0 never coincide.
-fb::Codec annexb_codec(const RandomAccessFile& file) {
-  const ovt::container::AnnexBCodec guess = ovt::container::sniff_detail(file).annexb_codec;
-  if (guess == ovt::container::AnnexBCodec::H264) {
-    return fb::Codec::H264;
-  }
-  if (guess == ovt::container::AnnexBCodec::H265) {
-    return fb::Codec::H265;
-  }
-  fb::Codec codec = fb::Codec::Unknown;
-  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kSniffWindow)));
-  syn::scan_annexb(head.bytes, 0, syn::kNoContainerSample, [&codec](const syn::ScannedUnit& u) {
-    if (codec != fb::Codec::Unknown || u.bytes.size() < 2) {
-      return;
-    }
-    const uint8_t b0 = u.bytes[0];
-    const uint8_t b1 = u.bytes[1];
-    if ((b0 == 0x40 || b0 == 0x42 || b0 == 0x44) && (b1 & 0xF8U) == 0 && (b1 & 0x07U) != 0) {
-      codec = fb::Codec::H265;
-    } else if ((b0 & 0x9FU) == 0x07) {
-      codec = fb::Codec::H264;
-    }
-  });
-  return codec;
-}
-
 // Resolves the stream's codec and framing; OVT_E_UNSUPPORTED for a format without a unit map. The elementary streams
 // (annexb, obu, ivf) have one track, 0 (or -1, the FR-GEN-005 default); a container's track is resolved by its unit
 // source (WI-1.131): ISOBMFF through the SampleTable, the Role B formats through libavformat packets (§8.1.1 rule 4).
@@ -114,7 +87,7 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
   switch (container.format) {
     case ovt::container::Format::AnnexB:
       stream.framing = Framing::AnnexB;
-      stream.codec = annexb_codec(file);
+      stream.codec = ovt::container::annexb_stream_codec(file);
       return stream.codec == fb::Codec::Unknown ? OVT_E_UNSUPPORTED : OVT_OK;
     case ovt::container::Format::Obu: {
       const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kSniffWindow)));

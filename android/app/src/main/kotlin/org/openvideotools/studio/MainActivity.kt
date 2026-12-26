@@ -147,6 +147,9 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
+    /** True once [hideQtWindowWhenGoingAway] has hidden the Qt window (issue #1650). */
+    private var qtWindowHidden = false
+
     /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
@@ -185,6 +188,11 @@ class MainActivity : AppCompatActivity() {
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
+        // Debuggable builds: `am start --ez ovt_no_expose_fix true` switches off the #1583 repair (display_density.cpp
+        // reexposeChildWindow, which reads this variable), so screen_off_launch.sh can compare with and without it.
+        if (logKeys && intent?.getBooleanExtra("ovt_no_expose_fix", false) == true) {
+            Os.setenv("OVT_NO_EXPOSE_FIX", "1", true)
+        }
         super.onCreate(savedInstanceState)
         if (logKeys && !statesTraced) {
             statesTraced = true
@@ -711,6 +719,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
+        hideQtWindowWhenGoingAway("pausing")
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
@@ -728,6 +737,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         dropQtStartupWhenGoingAway("stopping")
+        hideQtWindowWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
@@ -909,6 +919,29 @@ class MainActivity : AppCompatActivity() {
         super.finish()
     }
 
+    /**
+     * Issue #1650: hides this Activity's Qt window, on the Qt thread, when the Activity is being finished or recreated
+     * (from onPause, or onStop for an Activity paused earlier and finished later) and at every destroy (also one that
+     * the system makes while the Activity was only stopped, which onPause and onStop cannot tell from going to the
+     * background). Qt only deleteLater's the window after onDestroy; a window still visible then can be exposed again
+     * and wait for ever for a surface. The hide is posted once, without waiting: the Qt thread may be waiting for the UI
+     * thread itself (a window's first surface still to be delivered), and a wait here would only hold that up. When the
+     * wait for a first surface can never end, OvtQtSurface gives Qt a stand-in surface instead.
+     */
+    private fun hideQtWindowWhenGoingAway(phase: String) {
+        val destroying = phase == DESTROYING
+        if (qtWindowHidden || !::qtView.isInitialized || !(destroying || isFinishing || isChangingConfigurations)) return
+        val window = OvtQtResume.windowReferenceOf(qtView)
+        if (window == 0L) return
+        qtWindowHidden = true
+        ShellBridgeNative.hideWindow(window)
+        Log.i(
+            TAG,
+            "OVT: $phase and going away, Qt window ${java.lang.Long.toHexString(window)} hide posted " +
+                "finishing=$isFinishing",
+        )
+    }
+
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
@@ -936,6 +969,7 @@ class MainActivity : AppCompatActivity() {
         recentFiles.removeListener(recentListener)
         OvtSession.unbind(sessionListener)
         if (isFinishing) OvtSession.close()
+        hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe()}")
@@ -945,6 +979,20 @@ class MainActivity : AppCompatActivity() {
             keepQtAlive = false
         }
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
+        if (::qtView.isInitialized) releaseQt(qtView)
+    }
+
+    /**
+     * Issue #1646: OvtQtResume.releaseDestroyed drops Qt's registrations of this Activity's delegate. Runs after
+     * super.onDestroy(), where Qt's own lifecycle callback has seen the destroy. Qt's native Activity reference and its
+     * backends move only at the next Activity, and the native view (with the root signal listeners, which capture this
+     * Activity) is deleted once Qt runs again (its event loop is stopped while no Activity is started), so the last
+     * destroyed Activity stays reachable until the next one starts. The listeners are not disconnected here:
+     * QtQuickView.disconnectSignalListener edits Qt's listener table on the calling thread while the Qt thread may be
+     * emitting through it (qandroidviewsignalmanager.cpp), and deleting the view releases them anyway.
+     */
+    private fun releaseQt(view: QtQuickView) {
+        OvtQtResume.releaseDestroyed(this, view)
     }
 
     /**
@@ -972,6 +1020,9 @@ class MainActivity : AppCompatActivity() {
          */
         @Volatile
         var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
+
+        /** The phase of [hideQtWindowWhenGoingAway] that onDestroy passes: hides at every destroy. */
+        const val DESTROYING = "destroying"
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
