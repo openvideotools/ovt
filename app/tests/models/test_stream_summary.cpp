@@ -32,6 +32,7 @@
 #include "models/stream_summary.h"
 #include "models/stream_summary_model.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
@@ -87,7 +88,7 @@ std::vector<std::uint8_t> with_sps(const std::vector<SyntheticFrame>& frames, st
   index.parameter_sets.push_back(h265_sps(high_tier, rate_text));
   if (timing_assumed) {
     auto d = std::make_unique<fb::DiagnosticT>();
-    d->code = "SYN-GEN-0104";
+    d->code = std::string(ovt::model::kFrameCountBaseCode);
     index.diagnostics.push_back(std::move(d));
   }
   for (auto& f : index.frames) {
@@ -173,8 +174,8 @@ TEST_CASE("StreamSummary: an assumed 1/1 time base is timed at the assumed rate 
   CHECK(s.timing_assumed);
   CHECK(s.rate_assumed);
   REQUIRE(s.duration_s.has_value());
-  CHECK(s.duration_s.value_or(-1.0) ==
-        9.0 / kAssumedFrameRate * 10.0 / 9.0);  // the span of 9 intervals, one more for the last frame
+  CHECK(s.duration_s.value_or(-1.0) == 9.0 / ovt::model::kAssumedFrameRate.fps() * 10.0 /
+                                           9.0);  // the span of 9 intervals, one more for the last frame
   REQUIRE(s.mean_bitrate_bps.has_value());
   CHECK(s.mean_bitrate_bps.value_or(-1.0) == static_cast<double>(s.total_bytes) * 8.0 / s.duration_s.value_or(-1.0));
   REQUIRE(s.peak_bitrate_bps.has_value());
