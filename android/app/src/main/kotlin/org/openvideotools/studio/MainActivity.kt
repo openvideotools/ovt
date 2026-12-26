@@ -259,17 +259,19 @@ class MainActivity : AppCompatActivity() {
             window.colorMode = ActivityInfo.COLOR_MODE_HDR
         }
 
-        // Bottom child: the HDR picture surface with the PQ test pattern of WI-0.052. WI-A.400: it follows the Picture
-        // panel's picture area as the QML root reports it (onShellStatus), and stays GONE until the first report.
+        // Bottom child: the HDR picture surface with the PQ test pattern of WI-0.052, below the top quarter. The opaque
+        // WI-A.450 shell covers it until WI-A.400 gives it the Picture panel's geometry.
         hdrSurface = HdrSurfaceView(this)
         hdrSurface.configure(caps, PATTERN_HEADROOM)
         surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        host.addView(hdrSurface, surfaceParams) // HdrSurfaceView sets the margins and size from the picture area
+        host.addView(hdrSurface, surfaceParams)
         lastFontScale = resources.configuration.fontScale
-        host.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                hdrSurface.relayout() // the clip to the window changed
+        host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
+            if (surfaceParams.topMargin != top) {
+                surfaceParams.topMargin = top
+                view.post { hdrSurface.layoutParams = surfaceParams } // not inside the layout pass
             }
         }
 
@@ -425,7 +427,6 @@ class MainActivity : AppCompatActivity() {
         }
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
-        hdrSurface.qtOrigin = view // the QML window pixels start at the Qt view's corner
         // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
         // extras act in debuggable builds only (QtSurfaceSwitches).
         val surface = QtSurfaceSwitches.from(logKeys) { intent?.getBooleanExtra(it, false) == true }
@@ -506,7 +507,6 @@ class MainActivity : AppCompatActivity() {
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
                 applyInsets() // insets that arrived while the QML loaded
-                bindPictureSurface()
                 bindUiState()
                 bindFiles()
             }
@@ -548,37 +548,6 @@ class MainActivity : AppCompatActivity() {
             }
         Log.i(TAG, "OVT: QML root ready, title '$title'")
     }
-
-    /** WI-A.400 (§11.5.5 items 1, 3): the HDR surface follows the root's `pictureSurfaceChanged(string)`. */
-    private fun bindPictureSurface() {
-        qtView.connectSignalListener(
-            SHELL_PICTURE_SIGNAL,
-            String::class.java,
-            QtSignalListener<String> { _, text ->
-                val geometry = PictureGeometry.parse(text)
-                if (geometry == null) {
-                    Log.w(TAG, "OVT: bad picture geometry '$text'")
-                } else {
-                    pictureGeometry = geometry
-                    hdrSurface.onPictureGeometry(geometry)
-                }
-            },
-        )
-    }
-
-    /** The last picture area the QML root reported (WI-A.400); written on the Qt thread. */
-    @Volatile
-    private var pictureGeometry: PictureGeometry? = null
-
-    /** Test hook (HdrSurfaceGeometryTest): the last picture area and visibility the QML root reported. */
-    @VisibleForTesting
-    internal val reportedPictureGeometry: PictureGeometry?
-        get() = pictureGeometry
-
-    /** Test hook (HdrSurfaceGeometryTest): the HDR sibling. */
-    @VisibleForTesting
-    internal val hdrSurfaceView: HdrSurfaceView
-        get() = hdrSurface
 
     /**
      * WI-A.455 (§11.5.7): listens to the root's `uiStateSaved(json)` and hands it the saved state. The root publishes
@@ -962,7 +931,7 @@ class MainActivity : AppCompatActivity() {
                 Log.i(TAG, "OVT: display HDR capability changed ($before -> $now; $reason)")
                 window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
                 val host = findViewById<FrameLayout>(R.id.ovt_host)
-                host.removeView(hdrSurface) // surfaceDestroyed -> nativeSurfaceDestroyed
+                host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
                 hdrSurface.configure(now, PATTERN_HEADROOM)
                 host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
             } else {
@@ -1273,6 +1242,9 @@ class MainActivity : AppCompatActivity() {
         /** Issue #1687 test seam: the longest onDestroy waits for Qt's addQtWindow after letting the Qt thread go. */
         const val SEAM_ADD_WINDOW_WAIT_MS = 2_000L
 
+        /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
+        const val SHELL_HEADER_FRACTION = 0.25f
+
         // Issue #1652 test seam: the longest a held window's Activity puts its first draw off (Android itself stops the
         // replaced Activity after 10 s of waiting).
         const val DRAW_GATE_CAP_MS = 8_000L
@@ -1297,9 +1269,6 @@ class MainActivity : AppCompatActivity() {
 
         /** Root property of AndroidShell.qml taking Configuration.screenWidthDp (WI-A.451). */
         const val SHELL_WIDTH_PROPERTY = "configurationWidthDp"
-
-        /** Root signal of AndroidShell.qml carrying the picture area and visibility of the HDR sibling (WI-A.400). */
-        const val SHELL_PICTURE_SIGNAL = "pictureSurfaceChanged"
 
         /** Root properties of AndroidShell.qml taking the system-bar insets in dp (WI-A.451, see keepInsideSystemBars). */
         const val SHELL_INSET_LEFT_PROPERTY = "insetLeft"

@@ -56,7 +56,6 @@ struct State {
   float headroom = 1.0F;
   bool hdr_disabled = false;  // set by RND-0050 for the rest of the process (§10.4.3 "for this session")
 
-  SurfaceLifecycle lifecycle;  // which window is attached and what the callbacks must do (WI-A.400)
   ANativeWindow* window = nullptr;
   OutputEncoding encoding = OutputEncoding::Srgb8;
   EGLDisplay display = EGL_NO_DISPLAY;
@@ -227,15 +226,10 @@ bool draw_pattern(State& s) {
   return swapped;
 }
 
-ANativeWindow* as_window(SurfaceLifecycle::Window window) {
-  return static_cast<ANativeWindow*>(window);
-}
-
-// Tears down the EGL state of the attached window and releases `window`, the reference the lifecycle handed back.
-void teardown_locked(State& s, SurfaceLifecycle::Window window) {
+void detach_locked(State& s) {
   destroy_egl(s);
-  if (window != nullptr) {
-    ANativeWindow_release(as_window(window));
+  if (s.window != nullptr) {
+    ANativeWindow_release(s.window);
   }
   s.window = nullptr;
   s.encoding = OutputEncoding::Srgb8;
@@ -298,55 +292,24 @@ bool hdr_surface_attach(ANativeWindow* window) noexcept {
   }
   State& s = state();
   const std::lock_guard lock(s.mutex);
-  const SurfaceLifecycle::Created step = s.lifecycle.created(window);
-  if (step.release != nullptr) {
-    ANativeWindow_release(as_window(step.release));  // the extra reference of ANativeWindow_fromSurface
+  if (window == s.window) {
+    ANativeWindow_release(window);  // the extra reference of ANativeWindow_fromSurface
+    return s.surface != EGL_NO_SURFACE && draw_pattern(s);
   }
-  if (!step.init) {
-    return s.lifecycle.should_draw() && draw_pattern(s);  // the attached window: only redraw
-  }
-  if (step.teardown != nullptr) {
-    // Per #849: a new Surface without surfaceDestroyed for the old one: release the old window now.
-    teardown_locked(s, step.teardown);
-  }
+  detach_locked(s);
   s.window = window;
   const OutputEncoding wanted = s.hdr_disabled ? OutputEncoding::Srgb8 : choose_encoding(s.hdr_types);
   bool ready = tag_and_create(s, wanted);
   if (!ready && wanted != OutputEncoding::Srgb8) {
     ready = tag_and_create(s, OutputEncoding::Srgb8);  // RND-0050 or no 10-bit config: SDR fallback
   }
-  s.lifecycle.init_result(ready);
-  return ready && (!s.lifecycle.should_draw() || draw_pattern(s));
+  return ready && draw_pattern(s);
 }
 
 void hdr_surface_detach() noexcept {
   State& s = state();
   const std::lock_guard lock(s.mutex);
-  teardown_locked(s, s.lifecycle.destroyed());  // ANativeWindow_fromSurface's reference goes here (WI-A.400 pitfall)
-}
-
-bool hdr_surface_resize(int width, int height) noexcept {
-  State& s = state();
-  const std::lock_guard lock(s.mutex);
-  const bool draw = s.lifecycle.resized(width, height);
-  __android_log_print(ANDROID_LOG_DEBUG, kLogTag, "hdr_surface: resize %dx%d", width, height);
-  return draw && draw_pattern(s);
-}
-
-void hdr_set_visible(bool visible) noexcept {
-  State& s = state();
-  const std::lock_guard lock(s.mutex);
-  const bool redraw = s.lifecycle.set_visible(visible);
-  __android_log_print(ANDROID_LOG_INFO, kLogTag, "hdr_surface: visible=%d", visible ? 1 : 0);
-  if (redraw) {
-    static_cast<void>(draw_pattern(s));  // a failure is logged there
-  }
-}
-
-SurfaceLifecycle::Stats hdr_surface_stats() noexcept {
-  State& s = state();
-  const std::lock_guard lock(s.mutex);
-  return s.lifecycle.stats();
+  detach_locked(s);
 }
 
 void hdr_set_headroom(float hdr_sdr_ratio) noexcept {

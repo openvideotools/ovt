@@ -12,13 +12,12 @@
 // (WI-0.050 acceptance test 2).
 //
 // WI-0.052 painted only a header band so that the HDR test pattern of HdrSurfaceView (below QtQuickView, chapter 13
-// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 reports the picture
-// area (pictureSurfaceChanged below) and the surface follows it; WI-A.454 cuts the NATIVE-mode hole.
+// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 cuts the Picture
+// panel's hole and replaces MainActivity.SHELL_HEADER_FRACTION with the panel's geometry.
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 import OvtStudio
 
 Page {
@@ -44,10 +43,7 @@ Page {
     // against `wm density`, together with the root width in dp (the window less the system bars).
     readonly property real devicePixelRatio: Screen.devicePixelRatio
     onDevicePixelRatioChanged: logScale()
-    onWidthChanged: {
-        logScale()
-        Qt.callLater(root.updatePictureSurface) // WI-A.400
-    }
+    onWidthChanged: logScale()
     property string lastScaleLog: ""
     // #1272: the widest window the root has been laid out in, for RelaunchScaleTest (a late fit must not hide a layout
     // at the view's pixel size). The window's width, not the root's: the root starts at its implicit width (1247 here)
@@ -137,59 +133,6 @@ Page {
         }
         return false
     }
-
-    // WI-A.400 (§11.5.5 items 1, 3; #849): the HDR sibling's "x,y,width,height,visible" in window pixels, checked on
-    // every rendered frame (afterAnimating) and emitted on change. Visible: the Picture panel is on screen, its area
-    // is not empty and no Overlay.overlay item (popup, menu, dialog) overlaps it (#702: window focus does not count).
-    signal pictureSurfaceChanged(string geometry)
-    property string pictureGeometry: ""
-
-    function picturePanel() {
-        const panel = shell.dockWorkspace ? shell.dockWorkspace.panelItems["picture"] : undefined
-        return panel && panel.pictureArea ? panel : null
-    }
-
-    function popupOver(x, y, w, h) {
-        const overlay = root.Overlay.overlay
-        if (!overlay)
-            return false
-        const children = overlay.children
-        for (let i = 0; i < children.length; ++i) {
-            const child = children[i]
-            if (!child.visible || child.width <= 0 || child.height <= 0)
-                continue
-            const p = child.mapToItem(null, 0, 0)
-            if (p.x < x + w && x < p.x + child.width && p.y < y + h && y < p.y + child.height)
-                return true
-        }
-        return false
-    }
-
-    function updatePictureSurface() {
-        const panel = picturePanel()
-        const area = panel ? panel.pictureArea : null
-        let geometry = "0,0,0,0,0"
-        if (area && area.Window.window) {
-            const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
-            const p = area.mapToItem(null, 0, 0)
-            const x = Math.round(p.x * dpr)
-            const y = Math.round(p.y * dpr)
-            const w = Math.max(0, Math.round((p.x + area.width) * dpr) - x) // a panel with no room: empty
-            const h = Math.max(0, Math.round((p.y + area.height) * dpr) - y)
-            const shown = panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
-            geometry = [x, y, w, h, shown ? 1 : 0].join(",")
-        }
-        if (geometry !== pictureGeometry) {
-            pictureGeometry = geometry
-            root.pictureSurfaceChanged(geometry)
-        }
-    }
-
-    Connections {
-        target: root.Window.window
-        function onAfterAnimating() { root.updatePictureSurface() }
-    }
-    onHeightChanged: Qt.callLater(root.updatePictureSurface)
 
     // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
     function recentEntries(json) {
@@ -392,6 +335,5 @@ Page {
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
         shell.actions.exportHandler = function () { root.exportRequested() }
         shell.actions.platformRecents = root.recentEntries(recentDocuments)
-        Qt.callLater(root.updatePictureSurface)
     }
 }
