@@ -333,8 +333,10 @@ void HexModel::setSource(std::shared_ptr<const ByteSource> source) {
   pages_.clear();
   page_order_.clear();
   pending_.clear();
+  window_first_ = 0;
   endResetModel();
   rebuild_view();
+  Q_EMIT windowChanged();
   Q_EMIT sourceChanged();
   Q_EMIT searchChanged();
 }
@@ -436,18 +438,27 @@ void HexModel::rebuild_view() {
   beginResetModel();
   view_begin_ = begin;
   view_end_ = end;
+  window_first_ = 0;
   endResetModel();
+  Q_EMIT windowChanged();
 }
 
 // ---- HexModel: the table ----------------------------------------------------------------------------------------
 
-int HexModel::rowCount(const QModelIndex& parent) const {
-  if (parent.isValid() || view_end_ <= view_begin_) {
+qlonglong HexModel::total_rows() const {
+  if (view_end_ <= view_begin_) {
     return 0;
   }
   const std::uint64_t first = view_begin_ / kBytesPerRow;
   const std::uint64_t last = (view_end_ + kBytesPerRow - 1) / kBytesPerRow;
-  return static_cast<int>(std::min<std::uint64_t>(last - first, 0x7FFFFFFFU));
+  return static_cast<qlonglong>(last - first);
+}
+
+int HexModel::rowCount(const QModelIndex& parent) const {
+  if (parent.isValid()) {
+    return 0;
+  }
+  return static_cast<int>(std::clamp<qlonglong>(total_rows() - window_first_, 0, kWindowRows));
 }
 
 int HexModel::columnCount(const QModelIndex& parent) const {
@@ -455,17 +466,62 @@ int HexModel::columnCount(const QModelIndex& parent) const {
 }
 
 qlonglong HexModel::offsetOfRow(int row) const {
-  const std::uint64_t first_row = view_begin_ / kBytesPerRow;
-  const std::uint64_t offset = (first_row + static_cast<std::uint64_t>(row)) * kBytesPerRow;
-  return static_cast<qlonglong>(offset);
+  const std::uint64_t view_row = static_cast<std::uint64_t>(window_first_) + static_cast<std::uint64_t>(row);
+  return static_cast<qlonglong>((view_origin_row() + view_row) * kBytesPerRow);
 }
 
-int HexModel::rowOfOffset(qlonglong offset) const {
+qlonglong HexModel::viewRowOfOffset(qlonglong offset) const {
   const auto off = static_cast<std::uint64_t>(offset);
   if (offset < 0 || off < view_begin_ || off >= view_end_) {
     return -1;
   }
-  return static_cast<int>(off / kBytesPerRow - view_begin_ / kBytesPerRow);
+  return static_cast<qlonglong>(off / kBytesPerRow - view_origin_row());
+}
+
+int HexModel::rowOfOffset(qlonglong offset) const {
+  const qlonglong view_row = viewRowOfOffset(offset);
+  if (view_row < window_first_ || view_row >= window_first_ + rowCount()) {
+    return -1;
+  }
+  return static_cast<int>(view_row - window_first_);
+}
+
+int HexModel::showViewRow(qlonglong view_row) {
+  const qlonglong total = total_rows();
+  if (view_row < 0 || view_row >= total) {
+    return -1;
+  }
+  const qlonglong in_window = view_row - window_first_;
+  const bool first_ok = window_first_ == 0 || in_window >= kWindowMargin;
+  const bool last_ok = window_first_ + kWindowRows >= total || in_window < kWindowRows - kWindowMargin;
+  if (in_window < 0 || !first_ok || !last_ok) {
+    const qlonglong next =
+        std::clamp<qlonglong>(view_row - kWindowRows / 2, 0, std::max<qlonglong>(0, total - kWindowRows));
+    if (next != window_first_) {
+      // A reset handler that asks for another window move (the panel's followWindow) gets -1, never a nested reset.
+      if (moving_window_) {
+        return -1;
+      }
+      // No model reset: the table has the same number of rows (kWindowRows) before and after, so it keeps its delegates
+      // and its top row and only re-reads the data. A reset makes the TableView walk row by row from its old top row to
+      // the new position (minutes for 2^18 rows in a debug build, WI-1.576).
+      moving_window_ = true;
+      window_first_ = next;
+      if (rowCount() > 0) {
+        Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
+      }
+      moving_window_ = false;
+      Q_EMIT windowChanged();
+    }
+  }
+  return static_cast<int>(view_row - window_first_);
+}
+
+bool HexModel::nearWindowEdge(int top, int bottom) const {
+  const qlonglong total = total_rows();
+  const bool more_above = window_first_ > 0 && top < kWindowMargin;
+  const bool more_below = window_first_ + kWindowRows < total && bottom > kWindowRows - kWindowMargin;
+  return more_above || more_below;
 }
 
 QString HexModel::offsetText(qlonglong offset) const {
@@ -571,13 +627,14 @@ void HexModel::loadPendingPages() {
     while (page_order_.size() > static_cast<qsizetype>(kMaxCachedPages)) {
       pages_.remove(page_order_.takeFirst());
     }
-    const std::uint64_t first_row = view_begin_ / kBytesPerRow;
-    const std::uint64_t row0 = base / kBytesPerRow;
+    // The page's rows as table rows: the page's first file row, less the window's first file row.
+    const auto first_row = static_cast<qlonglong>(view_origin_row()) + window_first_;
+    const auto row0 = static_cast<qlonglong>(base / kBytesPerRow);
     if (row0 + kPageRows > first_row && rowCount() > 0) {
-      const int top = row0 > first_row ? static_cast<int>(row0 - first_row) : 0;
-      const int bottom = std::min(rowCount() - 1, static_cast<int>(row0 + kPageRows - 1 - first_row));
+      const qlonglong top = std::max<qlonglong>(0, row0 - first_row);
+      const qlonglong bottom = std::min<qlonglong>(rowCount() - 1, row0 + kPageRows - 1 - first_row);
       if (top <= bottom) {
-        Q_EMIT dataChanged(index(top, 0), index(bottom, ColumnCount - 1));
+        Q_EMIT dataChanged(index(static_cast<int>(top), 0), index(static_cast<int>(bottom), ColumnCount - 1));
       }
     }
   }
@@ -760,7 +817,8 @@ QVariantList HexModel::ribbon() const {
 }
 
 void HexModel::reveal(std::uint64_t offset) {
-  const int row = rowOfOffset(static_cast<qlonglong>(offset));
+  // The window moves first when the row is outside it, so that the table never positions past 2^24 px (#1547).
+  const int row = showViewRow(viewRowOfOffset(static_cast<qlonglong>(offset)));
   if (row >= 0) {
     Q_EMIT revealRequested(row);
   }
