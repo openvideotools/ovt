@@ -21,6 +21,7 @@
 #include <libplacebo/gpu.h>
 
 #include "overlay/overlay_set_impl.h"
+#include "overlay/pass_dialect.h"
 #include "ovt/render/render_api.h"
 #include "ovt/render/video_surface.h"
 
@@ -92,13 +93,16 @@ class LabelPasses {
  private:
   bool ensure_atlas(pl_gpu gpu, std::string& err);
   bool ensure_corners(pl_gpu gpu, size_t vertices, std::string& err);
+  void set_vertices(struct pl_pass_run_params& run) const;  // corners_, or corner_data_ on GL
 
   pl_tex atlas_ = nullptr;
-  pl_tex glyph_pos_ = nullptr;   // RGBA32F
+  pl_tex glyph_pos_ = nullptr;   // RGBA32F (RGBA16UI pairs on GL, PassDialect::wide_sampler)
   pl_tex glyph_attr_ = nullptr;  // RGBA8
   pl_buf corners_ = nullptr;     // float corner index 0..5 per vertex, grown on demand
   size_t corner_capacity_ = 0;
+  std::vector<float> corner_data_;   // GL: the corners streamed as vertex_data (no pl_buf there, #1530)
   std::array<pl_pass, 2> passes_{};  // labels, samples
+  std::array<PassDialect, 2> dialects_{};
 };
 
 }  // namespace ovt::render::detail

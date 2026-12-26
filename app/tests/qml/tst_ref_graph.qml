@@ -103,13 +103,14 @@ TestCase {
     }
 
     // Two fingers moving from +-`from` to +-`to` about (cx, cy) while the pair drifts by `shift` pixels, in 10 timed steps.
-    function twoFingers(item, cx, cy, from, to, shift) {
+    function twoFingers(item, cx, cy, from, to, shift, steps) {
+        const n = steps || 10
         const t = touchEvent(item)
         t.press(0, item, cx - from, cy).press(1, item, cx + from, cy).commit()
-        for (let i = 1; i <= 10; ++i) {
+        for (let i = 1; i <= n; ++i) {
             wait(20)
-            const d = from + (to - from) * i / 10
-            const s = shift * i / 10
+            const d = from + (to - from) * i / n
+            const s = shift * i / n
             t.move(0, item, cx - d + s, cy).move(1, item, cx + d + s, cy).commit()
         }
         t.release(0, item, cx - to + shift, cy).release(1, item, cx + to + shift, cy).commit()
@@ -147,19 +148,46 @@ TestCase {
         compare(Selection.frameDecodeIndex, 3)
     }
 
-    // #1595: a two-finger drag moves the graph by the fingers' travel, less the drag threshold (one frame per column
-    // width; it was width / 128, which was only close while the graph fitted its panel).
-    function test_twoFingerDragFollowsTheFingers() {
+    // #1595, #1688: a two-finger drag moves the graph by the whole travel of the fingers, however coarse the move
+    // events are. A slow device can deliver the drag as one or two large events; the handler activates on the first
+    // one, and that movement used to be dropped (one 200 px event scrolled nothing, ten scrolled 176 px).
+    function test_twoFingerDragFollowsTheFingers_data() {
+        return [{ tag: "1 event", steps: 1 }, { tag: "2 events", steps: 2 }, { tag: "10 events", steps: 10 }]
+    }
+    function test_twoFingerDragFollowsTheFingers(row) {
         const panel = createPanel()
         const graph = panel.graph
         const x0 = graph.nodePosition(60).x
-        twoFingers(graph, 500, graph.height / 2, 40, 40, -200)
-        const x1 = graph.nodePosition(60).x
-        const moved = x0 - x1
-        // The pinch handler's drag threshold eats the start of the travel, and a scroll is in whole columns.
-        const slack = 2 * Qt.styleHints.startDragDistance + 2 * graph.columnWidth()
-        verify(moved > 200 - slack && moved < 200 + graph.columnWidth(),
-               "moved " + moved + " px for a 200 px drag")
+        twoFingers(graph, 500, graph.height / 2, 40, 40, -200, row.steps)
+        const moved = x0 - graph.nodePosition(60).x
+        // The scroll is in whole columns, so it may stop up to one column short of the fingers.
+        verify(Math.abs(moved - 200) < graph.columnWidth() + 0.5,
+               "moved " + moved + " px for a 200 px drag in " + row.steps + " move events")
+    }
+
+    // #1688 (reviewer D): finger 0 moves 60 px alone, then the second finger lands and both move 200 px. The graph
+    // follows the two-finger travel only: 200 px, not 230 (half of the lone finger's 60 px).
+    function test_twoFingerDragAfterALoneFingerMoves() {
+        const panel = createPanel()
+        const graph = panel.graph
+        const x0 = graph.nodePosition(60).x
+        const cy = graph.height / 2
+        const t = touchEvent(graph)
+        t.press(0, graph, 400, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, graph, 400 + 20 * i, cy).commit()
+        }
+        const afterLone = graph.nodePosition(60).x
+        t.stationary(0).press(1, graph, 560, cy).commit()
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            t.move(0, graph, 460 - 20 * i, cy).move(1, graph, 560 - 20 * i, cy).commit()
+        }
+        t.release(0, graph, 260, cy).release(1, graph, 360, cy).commit()
+        const moved = afterLone - graph.nodePosition(60).x
+        verify(Math.abs(moved - 200) < graph.columnWidth() + 0.5, "moved " + moved + " px for a 200 px two-finger drag")
+        compare(afterLone, x0)  // one finger alone doesn't scroll the graph
     }
 
     // #1595 bug 3: a one-finger tap on a node selects it and opens no menu; a right-click still opens the menu.

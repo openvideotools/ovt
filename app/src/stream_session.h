@@ -81,6 +81,8 @@ class StreamCoreApi {
                                                      const std::shared_ptr<std::timed_mutex>& stream_lock);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The Diagnostics of the container tree (WI-1.453b): every box's and the tree's. The default has none.
+  virtual std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container);
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
   // default has none (OVT_E_UNSUPPORTED).
   virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
@@ -206,6 +208,8 @@ class StreamSession : public QObject {
   [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
   [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
   [[nodiscard]] QString errorMessage() const { return error_; }
+  // The container tree's Diagnostics, read when the container opened (also when a later step failed).
+  [[nodiscard]] const std::vector<DiagnosticEntry>& containerDiagnostics() const { return container_diagnostics_; }
   [[nodiscard]] bool hasAnalysis() const;
   // SPEC-ASSUMPTION(#1623): "CODE: message" when this stream's analysis session cannot exist (no plugin for the codec,
   // DEC-PLUGIN-0001, or a plugin that does not load); empty otherwise, also while opening. Fixed at open.
@@ -295,6 +299,7 @@ class StreamSession : public QObject {
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
+  std::vector<DiagnosticEntry> container_diagnostics_;
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
 };
 
@@ -324,8 +329,10 @@ class StreamSessions : public QObject {
   // Connects to the application's singletons (Main.qml, before the first file opens). Arguments are QObject* so QML
   // can pass the singletons; `selection` and `host` may be null.
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
-  // Where each stream's "no analysis plugin" Warning goes (SPEC-ASSUMPTION(#1623)): one row per stream, source
-  // "<file id>/analysis", added when its index is ready and removed when the file closes.
+  // Where the diagnostics of the open files go (WI-1.453b, #1623): the container's and the index's of every file
+  // ("<owner>/container", "<owner>/index"), the Project's own GUI-PROJ-* rows, and each stream's "no analysis plugin"
+  // Warning ("<file id>/analysis", SPEC-ASSUMPTION(#1623)). Main.qml and AndroidShell.qml call it right after bind();
+  // calling it again replaces the model and the Project connection. `diagnostics` may be null.
   Q_INVOKABLE void setDiagnostics(QObject* diagnostics);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
@@ -362,13 +369,16 @@ class StreamSessions : public QObject {
   void on_index_ready(const QString& id);
   void on_failed(const QString& id, int code);
   void update_active();
+  void publish_container(const StreamSession* session);
+  void connect_project_diagnostics();
 
   std::shared_ptr<StreamCoreApi> api_;
+  QPointer<DiagnosticsModel> diagnostics_;
+  QMetaObject::Connection diagnostics_connection_;  // Project::diagnosticRaised -> the model
   QPointer<Project> project_;
   QPointer<JobsModel> jobs_;
   QPointer<AnalysisHost> host_;
   QPointer<SelectionModel> selection_;
-  QPointer<DiagnosticsModel> diagnostics_;
   QHash<QString, StreamSession*> sessions_;  // children
   QPointer<StreamSession> active_;
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;

@@ -93,6 +93,41 @@ std::string PassDialect::sampler(int binding, const char* decl) const {
   return std::string("uniform ") + decl + ";\n";  // libplacebo binds GL samplers by name (glUniform1i)
 }
 
+std::string PassDialect::wide_sampler(int binding, const char* name, const char* fn, bool as_float) const {
+  const std::string n(name);
+  const std::string f(fn);
+  if (vulkan_) {
+    return sampler(binding, ((as_float ? "sampler2D " : "usampler2D ") + n).c_str()) + (as_float ? "vec4 " : "uvec4 ") +
+           f + "(ivec2 t) {\n  return texelFetch(" + n + ", t, 0);\n}\n";
+  }
+  // Texel 2x holds the low and high halves of the first two words, texel 2x + 1 those of the last two.
+  std::string src = sampler(binding, ("usampler2D " + n).c_str());
+  src += "uvec4 " + f + "_bits(ivec2 t) {\n";
+  src += "  uvec4 a = texelFetch(" + n + ", ivec2(2 * t.x, t.y), 0);\n";
+  src += "  uvec4 b = texelFetch(" + n + ", ivec2(2 * t.x + 1, t.y), 0);\n";
+  src += "  return uvec4(a.x | (a.y << 16), a.z | (a.w << 16), b.x | (b.y << 16), b.z | (b.w << 16));\n}\n";
+  src += (as_float ? "vec4 " : "uvec4 ") + f + "(ivec2 t) {\n  return " +
+         (as_float ? "uintBitsToFloat(" + f + "_bits(t))" : f + "_bits(t)") + ";\n}\n";
+  return src;
+}
+
+std::string PassDialect::id_fetch(const char* fn, const char* sampler_name) const {
+  const std::string n(sampler_name);
+  if (vulkan_) {
+    return std::string("uint ") + fn + "(ivec2 t) {\n  return texelFetch(" + n + ", t, 0).r;\n}\n";
+  }
+  return std::string("uint ") + fn + "(ivec2 t) {\n  uvec4 v = texelFetch(" + n +
+         ", t, 0);\n  return v.r | (v.g << 16);\n}\n";
+}
+
+std::string PassDialect::id_output() const {
+  if (vulkan_) {
+    return "layout(location = 0) out uint out_id;\n#define OVT_WRITE_ID(v) out_id = (v)\n";
+  }
+  return "layout(location = 0) out vec4 out_id;\n"
+         "#define OVT_WRITE_ID(v) out_id = (vec4(uvec4((v), (v) >> 8, (v) >> 16, (v) >> 24) & 0xFFu) + 0.25) / 255.0\n";
+}
+
 void PassDialect::set_constants(struct pl_pass_params& params, std::span<const ConstantField> fields,
                                 std::size_t size) {
   vars_.clear();

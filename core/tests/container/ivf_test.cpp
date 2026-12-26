@@ -277,8 +277,9 @@ TEST_CASE("ivf: sample table", "[container][ivf][fast]") {
   CHECK(w->offset()->Get(0) == t->offset()->Get(2));
   CHECK(w->dts()->Get(2) == t->dts()->Get(4));
 
-  CHECK(reader->sample_table(1, 0, 0).empty());   // only track 0 exists
-  CHECK(reader->sample_table(0, 99, 0).empty());  // first beyond the end
+  CHECK(reader->sample_table(1, 0, 0).empty());  // only track 0 exists
+  CHECK(table_of(reader->sample_table(0, 99, 0))->count() ==
+        0);  // beyond the end: clamped here, rejected by the C API (#1671)
 }
 
 TEST_CASE("ivf: is_sync per codec", "[container][ivf][fast]") {

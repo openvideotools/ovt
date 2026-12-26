@@ -46,7 +46,12 @@ class Reader {
   [[nodiscard]] virtual std::optional<uint64_t> tree_revision() const noexcept { return std::nullopt; }
   // RawVideoFormat FlatBuffer (Y4M and raw readers); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> raw_format() const { return {}; }
-  // SampleTable FlatBuffer of `count` samples from `first` (count 0 = all); empty when unsupported.
+  // The track's sample count as the §12.3.7 slice rule reads it (SPEC-ASSUMPTION(#1671)): `first` past it is
+  // OVT_E_INVALID_ARG. The default reads TrackInfo.sample_count; a reader that learns the count only by building
+  // its table (Matroska) overrides it. nullopt when the track is unknown.
+  [[nodiscard]] virtual std::optional<uint64_t> sample_count(int track_index) const;
+  // SampleTable FlatBuffer of `count` samples from `first` (count 0 = all); empty when unsupported. The reader clamps
+  // `first` and `count` to its table; the entry point applies the §12.3.7 range rule (#1671) before the caller sees it.
   [[nodiscard]] virtual std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const {
     (void)track_index;
     (void)first;
