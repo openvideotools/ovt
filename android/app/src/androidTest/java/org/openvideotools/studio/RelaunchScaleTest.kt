@@ -4,6 +4,7 @@
 package org.openvideotools.studio
 
 import android.content.Intent
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,6 +40,8 @@ class RelaunchScaleTest {
     @Test
     fun everyLaunchInTheProcessLaysTheRootOutInDp() {
         var previous = 0
+        // Every launch is checked and reported, so a failing build shows each relaunch's measure, not only the first.
+        val failures = mutableListOf<String>()
         repeat(LAUNCHES) { n ->
             // A cold start lays the root out at ratio 1 until the density arrives (display_density.cpp rescales it):
             // only an Activity that finds Qt running already must never be laid out wider than its view.
@@ -67,22 +70,25 @@ class RelaunchScaleTest {
                 if (abs(root - view) <= 1.0) break
                 Thread.sleep(POLL_MS)
             }
-            check(abs(root - view) <= 1.0) {
-                "launch ${n + 1}: the QML root is $root wide, the Qt view $view dp (a ratio of ${root / view})"
+            if (abs(root - view) > 1.0) {
+                failures += "launch ${n + 1}: the QML root is $root wide, the Qt view $view dp " +
+                    "(a ratio of ${root / view})"
             }
             // A late fit is not enough: the root must never have been laid out wider than the view (#1272: 2560 dp
             // first, fitted to 1280 only later, on every relaunch).
             val widest = readRoot("widestLayout")
             // The measure itself must have seen the window (Window.width reads 0 until the root is in one): a widest
             // window below the final size would let a wrong layout pass unseen.
-            check(widest >= view - 1.0) { "launch ${n + 1}: widestLayout $widest never reached the $view dp view" }
-            check(!relaunch || widest <= view + 1.0) {
-                "launch ${n + 1}: the QML root's window was $widest wide before it fitted the $view dp view " +
-                    "(a ratio of ${widest / view})"
+            Log.i(TAG, "OVT: relaunch scale launch ${n + 1} relaunch=$relaunch root=$root view=$view widest=$widest")
+            if (widest < view - 1.0) failures += "launch ${n + 1}: widestLayout $widest never reached the $view dp view"
+            if (relaunch && widest > view + 1.0) {
+                failures += "launch ${n + 1}: the QML root's window was $widest wide before it fitted the " +
+                    "$view dp view (a ratio of ${widest / view})"
             }
             onMain { activity.finish() }
             waitFor<MainActivity>("launch ${n + 1} is destroyed") { if (activity.isDestroyed) activity else null }
         }
+        check(failures.isEmpty()) { failures.joinToString("; ") }
     }
 
     /** A number property of the QML root (in its own units: dp when the ratio is right), read on the Qt thread. */
@@ -135,6 +141,7 @@ class RelaunchScaleTest {
     }
 
     private companion object {
+        const val TAG = "OVT"
         const val LAUNCHES = 3
         const val POLL_MS = 50L
         const val FIT_TIMEOUT_NS = 10_000_000_000L

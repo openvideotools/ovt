@@ -319,6 +319,7 @@ Page {
     // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
     // joins the saved state (it is created with the dock, before this runs).
     Component.onCompleted: {
+        widestLayout = Math.max(widestLayout, windowWidth)  // #1272: a window the root already had at creation
         Platform.attachShell(root)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
