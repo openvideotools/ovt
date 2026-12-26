@@ -20,7 +20,9 @@ from wi1576_support import (
     golden_field_span,
     h265_field_file_bytes,
     h265_sps_field_span,
+    retry_ipc,
     studio_with,
+    wait_for,
 )
 
 IN_TREE = DATA / "container_stream" / "hevc.265"
@@ -44,14 +46,20 @@ def test_a_syntax_field_highlights_its_bits_in_the_hex_view(ovt_studio_exe: str,
     with studio_with(ovt_studio_exe, PANELS) as studio:
         studio.open(path)
         studio.wait_idle()
-        studio.select_syntax_node(NODE)
-        studio.wait_idle()
-        span = studio.get("hexPanel.highlightedBitSpan")
+        retry_ipc(lambda: studio.select_syntax_node(NODE), f"select-syntax-node {NODE}")
+        span = wait_for(studio, "hexPanel.highlightedBitSpan", lambda v: bool(v))
         print(f"{path.name}: {NODE} -> {span}; expected {expected}, bytes {first_byte}..{last_byte}")
         assert span["unit"] == expected.unit
         assert span["bitOffset"] == expected.bit_offset
         assert span["bitLength"] == expected.bit_length
         assert (span["firstByte"], span["lastByte"]) == (first_byte, last_byte)
-        first = studio.get("hexPanel.firstVisibleOffset")
-        last = studio.get("hexPanel.lastVisibleOffset")
-        assert first <= span["firstByte"] <= last, f"highlight at {span['firstByte']}, rows in view {first}..{last}"
+
+        # The panel scrolls to the highlight on a 50 ms timer: poll until the rows in view hold it.
+        def in_view(_: object) -> bool:
+            return (
+                studio.get("hexPanel.firstVisibleOffset")
+                <= span["firstByte"]
+                <= studio.get("hexPanel.lastVisibleOffset")
+            )
+
+        wait_for(studio, "hexPanel.firstVisibleOffset", in_view)

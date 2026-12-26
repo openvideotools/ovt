@@ -128,8 +128,8 @@ int SyntaxTree::child(int row, int k) const {
                    static_cast<std::size_t>(k)];
 }
 
+int SyntaxTree::find(const QString& path) const {
   // SPEC-ASSUMPTION(#1535): a path may leave out the root (`nal_unit`, `obu`); §14.10.3 script 1 names
-  // A path may leave out the root (`nal_unit`, `obu`): §14.10.3 script 1 names
   // `units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples`.
   const int at = by_path_.value(path, -1);
   if (at >= 0 || rows_.empty() || path.isEmpty()) {

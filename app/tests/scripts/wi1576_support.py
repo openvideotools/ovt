@@ -23,7 +23,8 @@ import struct
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,40 @@ import pytest
 from conftest import REPO, IpcError, Studio, launch_studio
 
 DATA = REPO / "core" / "tests" / "data"
+
+
+POLL_S = 0.05
+
+
+def wait_for(studio: Studio, prop: str, pred: Callable[[object], bool], timeout_s: float = 10.0) -> object:
+    """Poll ``get prop`` until ``pred(value)`` holds and return that value; fail after ``timeout_s`` with the last value.
+
+    ``wait_idle`` alone can return before an open's index job is registered, or before a 50 ms view timer fires, on a
+    busy runner. A property that does not exist yet (its panel still loading) counts as not ready."""
+    deadline = time.monotonic() + timeout_s
+    value: object = None
+    while True:
+        try:
+            value = studio.get(prop)
+            if pred(value):
+                return value
+        except IpcError as exc:
+            value = exc
+        if time.monotonic() >= deadline:
+            pytest.fail(f"{prop} not ready after {timeout_s} s: last {value!r}")
+        time.sleep(POLL_S)
+
+
+def retry_ipc(action: Callable[[], object], what: str, timeout_s: float = 10.0) -> object:
+    """Repeat an IPC command that fails until the model is ready (e.g. a syntax node before the tree is built)."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            return action()
+        except IpcError as exc:
+            if time.monotonic() >= deadline:
+                pytest.fail(f"{what} still failing after {timeout_s} s: {exc}")
+        time.sleep(POLL_S)
 
 
 def corpora_dir() -> Path:

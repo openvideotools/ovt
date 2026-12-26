@@ -105,7 +105,8 @@ What the small files cover and what they do not (deviation logged on #1535):
   build, so their run is owed on the Mac Mini (run file `/mnt/project-files/wi-1.576/partb-mini-run.md`). Part b
   is not Done until that record is added here.
 
-Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-25):
+Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-26, on this PR's tree
+rebased on main 24b30a8, after the scripts were changed to poll until the app state is ready):
 
 ```
 $ python3 -m pytest -q -rs -s -p no:cacheprovider app/tests/scripts/test_open_click_field_hex.py \
@@ -114,13 +115,13 @@ $ python3 -m pytest -q -rs -s -p no:cacheprovider app/tests/scripts/test_open_cl
 hevc.265: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 13, 'bitOffset': 124, 'firstByte': 50, 'lastByte': 52, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=124, bit_length=13, value=64), bytes 50..52
 hidden_altref_64x48.ivf: click 37 -> decode 37, display 30, hidden 12; expected Av1Frame(decode_index=37, shown=True, show_existing=False, display_index=30), hidden 12
 hdr10_boxes.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
-SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file jctvc_AMP_A_Samsung_7 not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
-SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file syn_av1_hidden_altref_showexisting not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
-SKIPPED [1] app/tests/scripts/wi1576_support.py:71: corpus file syn_h265_main10_pq_hdr not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
-3 passed, 3 skipped in 3.32s
+SKIPPED [1] app/tests/scripts/wi1576_support.py:106: corpus file jctvc_AMP_A_Samsung_7 not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+SKIPPED [1] app/tests/scripts/wi1576_support.py:106: corpus file syn_av1_hidden_altref_showexisting not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+SKIPPED [1] app/tests/scripts/wi1576_support.py:106: corpus file syn_h265_main10_pq_hdr not fetched in /root/.cache/ovt/corpora (tools/fetch_corpora.py; chapter 14 14.2.4)
+3 passed, 3 skipped in 2.31s
 ```
 
 The corpus cases skip here because itu.int is blocked in this container; in the gui job the fast set brings
 `jctvc_AMP_A_Samsung_7`. Also run here: `ovt_tests_index_builder "index_av1_hidden_altref_64x48*"` (99 assertions
-pass), `ovt_tests_app_models "[hdr],[hex],[syntax]"` (the new cases pass) and `ovt_tests_app_qml` (301 passed, 0
-failed).
+pass), `ovt_tests_app_models` "HdrMetadataModel: the mastering display of the mdcv box and of the SEI side by side
+(WI-1.576)" and "SyntaxTreeModel*" (pass) and `ctest -R ovt_tests_app_qml` (Passed, 47.90 s).

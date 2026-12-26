@@ -11,7 +11,7 @@ and in SEI 137. The values are the core's summary text of each source, so equal 
 from __future__ import annotations
 
 import pytest
-from wi1576_support import DATA, fixture_or_skip, studio_with
+from wi1576_support import DATA, fixture_or_skip, studio_with, wait_for
 
 IN_TREE = DATA / "hdr" / "hdr10_boxes.mp4"
 CORPUS_ID = "syn_h265_main10_pq_hdr"
@@ -27,9 +27,9 @@ def test_the_hdr_panel_shows_maxcll_and_the_same_mdcv_from_box_and_sei(ovt_studi
     with studio_with(ovt_studio_exe, PANELS) as studio:
         studio.open(path)
         studio.wait_idle()
-        max_cll = studio.get("hdrPanel.maxCll")
-        box = studio.get("hdrPanel.mdcvFromBox")
-        sei = studio.get("hdrPanel.mdcvFromSei")
+        box = wait_for(studio, "hdrPanel.mdcvFromBox", lambda v: bool(v))
+        sei = wait_for(studio, "hdrPanel.mdcvFromSei", lambda v: bool(v))
+        max_cll = wait_for(studio, "hdrPanel.maxCll", lambda v: bool(v))
         print(f"{path.name}: maxCll {max_cll}; mdcv box '{box}'; SEI '{sei}'")
         assert max_cll == 1000
         assert box, "no mdcv box"

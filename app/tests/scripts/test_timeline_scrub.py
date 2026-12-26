@@ -18,7 +18,7 @@ of ``Selection`` (``frameDisplayIndex`` / ``frameDecodeIndex``), which the Pictu
 from __future__ import annotations
 
 import pytest
-from wi1576_support import DATA, av1_frames, fixture_or_skip, studio_with
+from wi1576_support import DATA, av1_frames, fixture_or_skip, studio_with, wait_for
 
 IN_TREE = DATA / "av1" / "hidden_altref_64x48.ivf"
 CORPUS_ID = "syn_av1_hidden_altref_showexisting"
@@ -40,10 +40,10 @@ def test_a_timeline_click_selects_the_frame_in_both_orders(ovt_studio_exe: str, 
     with studio_with(ovt_studio_exe, PANELS) as studio:
         studio.open(path)
         studio.wait_idle()
-        assert studio.get("timelineChart.model.frameCount") == len(frames)
+        assert wait_for(studio, "timelineChart.model.frameCount", lambda v: v == len(frames)) == len(frames)
         studio.click("timelineChart", target.decode_index)
         studio.wait_idle()
-        decode = studio.get("Selection.frameDecodeIndex")
+        decode = wait_for(studio, "Selection.frameDecodeIndex", lambda v: v == target.decode_index)
         display = studio.get("Selection.frameDisplayIndex")
         counted = studio.get("timelinePanel.hiddenFrameCount")
         print(
