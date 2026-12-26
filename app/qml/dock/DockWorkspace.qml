@@ -177,7 +177,8 @@ Item {
     }
     onStripHeightChanged: if (compact) applySizes()
     onTabbedMinHeightChanged: if (compact) applySizes()
-    onPictureMinHeightChanged: if (compact) applySizes()
+    // Only on a short window, where the frame needs the room: elsewhere a file opening must not reset a dragged splitter.
+    onPictureMinHeightChanged: if (compact && shortWindow) applySizes()
     // Again once the row's orientation has followed the class: the bindings change in no set order.
     onLayoutClassChanged: {
         applySizes()
