@@ -590,10 +590,19 @@ PYBIND11_MODULE(_core, m) {  // NOLINT(misc-use-anonymous-namespace,readability-
              return c.buffer_call("ovt_container_ts_timing",
                                   [&](ovt_Buffer* o) { return ovt_container_ts_timing(c.get(), nullptr, o); });
            })
-      .def("validate", [](const Container& c) {
-        return c.buffer_call("ovt_container_validate",
-                             [&](ovt_Buffer* o) { return ovt_container_validate(c.get(), o); });
-      });
+      // WI-1.224h: the §8.5 level as its ovt_ValidationLevel value (0 quick, 1 standard, 2 deep); ovt.Container maps
+      // the names.
+      .def(
+          "validate",
+          [](const Container& c, int level) {
+            if (level < OVT_VALIDATION_QUICK || level > OVT_VALIDATION_DEEP) {
+              throw py::value_error("validate: level must be 0 (quick), 1 (standard) or 2 (deep)");
+            }
+            return c.buffer_call("ovt_container_validate_ex", [&](ovt_Buffer* o) {
+              return ovt_container_validate_ex(c.get(), static_cast<ovt_ValidationLevel>(level), nullptr, o);
+            });
+          },
+          py::arg("level") = static_cast<int>(OVT_VALIDATION_STANDARD));
 
   py::class_<Stream, std::shared_ptr<Stream>>(m, "Stream")
       .def_static("open", &Stream::open, py::arg("container"), py::arg("track") = -1)

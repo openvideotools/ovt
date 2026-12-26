@@ -64,11 +64,10 @@ class IsobmffReader final : public Reader {
   // `moof` still waiting for expand() is not validated. Returns the number of diagnostics added; the tree revision
   // moves when that is not zero. Idempotent.
   size_t validate(ValidationLevel level);
-  // ovt_container_validate (WI-1.224g): validate() at Standard.
-  bool run_rules() override {
-    static_cast<void>(validate(ValidationLevel::Standard));
-    return true;
-  }
+  // ovt_container_validate_ex (WI-1.224h): the rules of validate() at `level` over a copy of the tree; the tree itself
+  // is not changed. Three passes (driver, brands, sample layout), each reported to `sink`.
+  std::optional<std::vector<uint8_t>> rules_tree(ValidationLevel level, jobs::Cancel& cancel,
+                                                 const jobs::Pool::ProgressSink& sink) override;
   // Number of boxes still waiting for expand().
   [[nodiscard]] size_t unexpanded() const noexcept { return deferred_.size(); }
   // The top-level boxes as they are now (expanded `moof`s included), in file order. For in-process consumers that
@@ -78,6 +77,9 @@ class IsobmffReader final : public Reader {
 
  private:
   void index(const BoxNodes& nodes);
+  // The three rule passes of validate() over `root` (the reader's tree or a copy of it), each reported to `sink`.
+  size_t apply_rules(BoxNodes& root, ValidationLevel level, jobs::Cancel& cancel,
+                     const jobs::Pool::ProgressSink& sink) const;
   // The fragment build of trak `ordinal`, built on first use. The caller holds tables_mutex_. `moov_table` is the
   // track's moov SampleTable when the caller has it (else it is expanded here).
   [[nodiscard]] FragmentBuild& fragment_build(size_t ordinal, const fb::SampleTableT* moov_table,

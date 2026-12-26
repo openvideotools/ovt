@@ -21,9 +21,8 @@
 
 namespace ovt::container::isobmff {
 
-// `quick` runs the structural rules only (§8.5 groups 0 and 1). `standard` adds every rule that needs no sample reads.
-// `deep` also reads sample bytes (the brand rows of brands.h, CNT-7004/7008/7009).
-enum class ValidationLevel : uint8_t { Quick, Standard, Deep };
+// The §8.5 levels (container/diagnostics.h).
+using ovt::container::ValidationLevel;
 
 // Required, duplicate and wrong-parent box rules over `top_level` (the file-order top-level boxes of a walk). Findings
 // are appended to the diagnostics of the box they describe (a missing child goes to its parent, with the span of the
