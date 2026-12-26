@@ -90,6 +90,21 @@ ready_lines() {
     }'
 }
 
+# Android shows "Android App Compatibility" (a system dialog, package android) over a debuggable app whose native libraries are
+# not 16 KB aligned, which is the case on a 16 KB-page phone such as the Pixel Fold; uiautomator then sees only that dialog and
+# never the app's node. Presses its OK button (not "Don't Show Again", which would change the phone's settings), from the
+# dump already taken. It changes nothing in the checks: the "OVT Studio" node and the ready lines are still required.
+dismiss_compat_dialog() {
+  local xml="$1" bounds
+  grep -Fq 'text="Android App Compatibility"' "$xml" 2> /dev/null || return 0
+  bounds="$(grep -o 'text="OK"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$xml" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -n 1 || true)"
+  [ -n "$bounds" ] || return 0
+  local x1 y1 x2 y2
+  read -r x1 y1 x2 y2 <<< "$(echo "$bounds" | tr -c '0-9' ' ')"
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  echo "pressed OK on the Android App Compatibility dialog"
+}
+
 failures=0
 n=0
 fix_runs=0
@@ -107,11 +122,13 @@ run_race() {
   local log="$out/race-$tag.logcat.txt"
   echo "== relaunch race ($label), second start after $d ms"
   adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a race result)" >&2; exit 1; }
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard || true
   adb shell am force-stop "$PKG"
   adb logcat -c
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
-  adb shell log -t OVT_RACE "second start" # ready_lines: a root made before this marker may stand beside the next one
+  adb shell log -t OVT_RACE "second start $PKG" # ready_lines: a root made before this marker may stand beside the next one
   adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null
 
   # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
@@ -121,6 +138,7 @@ run_race() {
     sleep 1
     adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
     adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || true
+    dismiss_compat_dialog "$out/race-$tag.xml"
     if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
