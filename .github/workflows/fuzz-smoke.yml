@@ -348,6 +348,37 @@ jobs:
             fi
           done
 
+      # The reproducers also go to the log as base64: a session that can read job logs but not artifact downloads
+      # (the artifact blob host is not reachable from every agent container) can still replay them (#976). Each
+      # file comes with the target that wrote it (-artifact_prefix is shared, so the name alone does not say) and
+      # its sha256, to check the decoded bytes. At most 64 KiB per file and 1 MiB per shard, so a PR that makes
+      # every input slow cannot flood the log; the rest stay in the uploaded artifact.
+      - name: Print reproducers
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          total=0
+          skipped=0
+          for f in fuzz-artifacts/crash-* fuzz-artifacts/leak-* fuzz-artifacts/timeout-* fuzz-artifacts/oom-* fuzz-artifacts/slow-unit-*; do
+            n=$(stat -c %s "$f")
+            if [ "$n" -gt 65536 ] || [ $((total + n)) -gt 1048576 ]; then
+              skipped=$((skipped + 1))
+              continue
+            fi
+            total=$((total + n))
+            log=$(grep -l -F "Test unit written to $f" fuzz-artifacts/*.log | head -n 1)
+            t=${log##*/}
+            t=${t%.log}
+            echo "::group::$f (target ${t:-unknown}, $n bytes, base64)"
+            echo "sha256 $(sha256sum "$f" | cut -d' ' -f1)"
+            base64 -w 76 "$f"
+            echo "::endgroup::"
+          done
+          if [ "$skipped" -gt 0 ]; then
+            echo "$skipped more files not printed (over 64 KiB, or past 1 MiB per shard); see the fuzz-crashes-shard-${{ matrix.shard }} artifact"
+          fi
+
       - name: Upload reproducers
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
