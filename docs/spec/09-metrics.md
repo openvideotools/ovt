@@ -1407,7 +1407,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Produces:** the three fields in `core/schema/ovt_metrics.fbs` and the regenerated `docs/spec/schemas/*.json`; `core/src/metrics/host/metric_job.cpp` and `core/src/metrics/export/csv.cpp` changes; CSV cases in `core/tests/metrics/test_metrics_export.cpp`.
 **Interface:** `FrameScore` (§9.2.2, chapter 06 §6.5); `_frames.csv` columns 3–5 of §9.9.1. Lands before WI-3.530 emits CSV.
 **Steps:** 1. Schema fields and the chapter 06 mirror. 2. The job fills them from the distorted `FrameInfo` (type, temporal id, pts). 3. CSV columns and tests. 4. Drop the `SPEC-ASSUMPTION(#1621)` note in `csv.cpp`.
-**Acceptance tests:** 1. Given the coded pair of WI-3.312's tests (`ref_h264.mp4` / `dist_h264.mp4`), When exported to CSV, Then every `_frames.csv` row carries the distorted picture's type (`I`/`P`/`B`), its temporal id and its pts in seconds, matching the `StreamIndex`. 2. Given a raw pair, When exported, Then the three columns read `Unknown`, `0` and empty.
+**Acceptance tests:** 1. Given the coded H.264 reference/distorted pair of WI-3.312's tests (the `core/tests/data/metrics_job/` MP4 pair, not a corpus item), When exported to CSV, Then every `_frames.csv` row carries the distorted picture's type (`I`/`P`/`B`), its temporal id and its pts in seconds, matching the `StreamIndex`. 2. Given a raw pair, When exported, Then the three columns read `Unknown`, `0` and empty.
 **Size:** S.
 **Notes / pitfalls:** NaN is the "absent" pts and prints as an empty CSV field and as `null` in JSON (WI-3.312b rule); frame indices in the row stay the distorted picture's.
 
