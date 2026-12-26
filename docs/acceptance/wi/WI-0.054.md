@@ -51,7 +51,36 @@ PASS: resized without recreation
 No `FATAL EXCEPTION` or `Fatal signal`; `dumpsys activity` showed the task in `mode=freeform`. Weakness: both
 requested sizes (1200x800 and 800x950 px) were below the task minimum of 2100x1575 px (800x600 dp at 420 dpi), so both
 clamped to 800x600 dp and only the first resize changed the window. The script now chooses two sizes above the minimum
-and requires a resize line for each. Run 2 on the new head: pending.
+and requires a resize line for each.
+
+### Run 2: 2026-12-25 about 21:38 UTC, head a1910b7, PASS
+
+Same Mac Mini AVD and command; APK built from a1910b7 (native line `"commit":"a1910b7"`). Output:
+
+```text
+density 420, display 1080x2400 px, minimum 2100x1575 px
+display too small for two sizes above the minimum: wm size 2730x2400
+am task resize 30 105 105 2415 1890: ok
+am task resize 30 105 105 2625 2100: ok
+onCreate lines: 1 (want 1); resize lines: 2, distinct sizes: 2 (want >= 2)
+12-25 13:38:16.742  9483  9483 I OVT     : OVT: lifecycle onCreate count=1 recreated=false
+12-25 13:38:22.842  9483  9483 I OVT     : OVT: window resized to 880x680 dp without recreation (onCreate count=1, multiWindow=true)
+12-25 13:38:23.148  9483  9483 I OVT     : OVT: window resized to 960x760 dp without recreation (onCreate count=1, multiWindow=true)
+PASS: resized without recreation
+```
+
+No `FATAL EXCEPTION` or `Fatal signal`. Two more complete runs gave the same two sizes and PASS. Settings, read with
+`settings get global` and `wm size`:
+
+| When | enable_freeform_support | force_resizable_activities | wm size |
+| --- | --- | --- | --- |
+| Before | 0 | 0 | Physical 1080x2400, no override |
+| During a run (6 s in) | 1 | 1 | Override 2730x2400 |
+| After a complete run | 0 | 0 | Physical 1080x2400, no override |
+| After Ctrl-C to the script's process group, 6 s in | 0 | 0 | Physical 1080x2400, no override |
+
+The same script code is on 719978b (only docs and a main merge since a1910b7); reviewer C accepted the run for that
+head (PR comment 8079935190).
 
 ## Tests 1 and 2: Lenovo Googlebook 15 (x86_64); Dell XPS Googlebook (arm64) optional extra
 
