@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "analysis/stats_csv.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
 #include "models/frame_analysis_store.h"
@@ -333,12 +334,44 @@ TEST_CASE("StatisticsModel: the Frame scope follows the frame and the Selection 
   CHECK_FALSE(model.available());
 }
 
-TEST_CASE("StatisticsModel: CSV export is the core's YUView exporter", "[fast][gui][stats]") {
+TEST_CASE("StatisticsModel: CSV export is the core's statistics CSV writer", "[fast][gui][stats]") {
+  // SPEC-ASSUMPTION(#1288): the panel's Export CSV writes the §12.2.20 statistics CSV of its scope (WI-2.524a).
   ovt::app::testing::qt_app();
   JobsModel jobs(2, nullptr);
   GridAnalyzer analyzer;
   FrameAnalysisStore store(&jobs, &analyzer);
   for (const int i : {1, 0}) {  // arrival order is not display order
+    store.request(frame_id(i), true);
+    REQUIRE(spin_until([&] { return store.contains(frame_id(i)); }, 3s));
+  }
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("stats.csv"));
+  ovt::app::StatisticsModel model;
+  CHECK_FALSE(model.exportCsv(path));  // no store yet
+  model.setStore(&store);
+  model.setScope(ovt::app::StatisticsModel::Range);
+  model.setRangeFirst(0);
+  model.setRangeLast(1);
+  REQUIRE(model.framesAnalysed() == 2);
+  REQUIRE(model.exportCsv(path));
+
+  std::ifstream in(path.toStdString(), std::ios::binary);
+  const std::string actual{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  CHECK(actual == ovt::analysis::stats_csv(model.aggregate()));
+  CHECK(actual.starts_with("histogram,bin,count,area_pct\n"));
+  CHECK_FALSE(model.exportCsv(dir.filePath(QStringLiteral("missing/dir/stats.csv"))));
+}
+
+// Moved from the panel export test above when the panel stopped writing YUView CSV (#1288 ruling, condition a): the
+// same frames, in either arrival order, give the same YUView CSV from the core writer of WI-0.089.
+TEST_CASE("yuview_csv: the store's frames export in display order whatever their arrival order", "[fast][gui][stats]") {
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2, nullptr);
+  GridAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  for (const int i : {1, 0}) {
     store.request(frame_id(i), true);
     REQUIRE(spin_until([&] { return store.contains(frame_id(i)); }, 3s));
   }
@@ -352,32 +385,21 @@ TEST_CASE("StatisticsModel: CSV export is the core's YUView exporter", "[fast][g
   auto handle = ovt::app::StreamIndexHandle::adopt({index_bytes.begin(), index_bytes.end()});
   REQUIRE(handle != nullptr);
 
-  ovt::app::StatisticsModel model;
-  model.setStore(&store);
-  model.setScope(ovt::app::StatisticsModel::Range);
-  model.setRangeFirst(0);
-  model.setRangeLast(1);
-  const QTemporaryDir dir;
-  REQUIRE(dir.isValid());
-  const QString path = dir.filePath(QStringLiteral("stats.csv"));
-  CHECK_FALSE(model.exportCsv(path));  // no index yet
-  model.setIndex(handle);
-  REQUIRE(model.exportCsv(path, QStringLiteral("clip"), 30.0));
-
   const ovt::fb::FrameAnalysis* f0 = store.get(frame_id(0));
   const ovt::fb::FrameAnalysis* f1 = store.get(frame_id(1));
   REQUIRE(f0 != nullptr);
   REQUIRE(f1 != nullptr);
-  const std::vector<const ovt::fb::FrameAnalysis*> frames{f0, f1};
   ovt::model::YuviewOptions options;
   options.basename = "clip";
   options.fps = 30.0;
-  std::ostringstream expected;
-  ovt::model::write_yuview_csv(expected, handle->index(), frames, options);
-  std::ifstream in(path.toStdString(), std::ios::binary);
-  const std::string actual{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-  CHECK(actual == expected.str());
-  CHECK(actual.starts_with("%;"));
+  const std::vector<const ovt::fb::FrameAnalysis*> in_display_order{f0, f1};
+  const std::vector<const ovt::fb::FrameAnalysis*> in_arrival_order{f1, f0};
+  std::ostringstream display_order;
+  ovt::model::write_yuview_csv(display_order, handle->index(), in_display_order, options);
+  std::ostringstream arrival_order;
+  ovt::model::write_yuview_csv(arrival_order, handle->index(), in_arrival_order, options);
+  CHECK(arrival_order.str() == display_order.str());
+  CHECK(display_order.str().starts_with("%;"));
 }
 
 TEST_CASE("StatisticsModel: AT1 and AT2 on syn_h265_gop60_1080p through the file-open chain",
@@ -427,6 +449,6 @@ TEST_CASE("StatisticsModel: AT1 and AT2 on syn_h265_gop60_1080p through the file
   model.setScope(ovt::app::StatisticsModel::Range);
   REQUIRE(spin_until([&] { return model.framesAnalysed() == 10; }, 300s));
   const QString csv = dir.filePath(QStringLiteral("stats.csv"));
-  CHECK(model.exportCsv(csv, QStringLiteral("syn_h265_gop60_1080p"), 30.0));
+  CHECK(model.exportCsv(csv));
   project.closeAll();
 }
