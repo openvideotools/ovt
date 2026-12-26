@@ -278,6 +278,156 @@ def test_system_zlib_and_qt_texts(tree: dict, tmp_path: Path) -> None:
     assert text.count("### Qt6::") == 1  # one component, one copy of the text
 
 
+# --- --gradle: the Java/Kotlin libraries of an Android package (#1628) ------------------------------------------------
+
+
+def gradle_entry(name: str, version: str, lic: str) -> dict:
+    return {"component": name, "version": version, "license": lic, "chosen": lic, "source": "gradle", "targets": []}
+
+
+@pytest.fixture
+def gradle_tree(tree: dict) -> dict:
+    root = tree["root"]
+    report = {
+        "inventory": [
+            entry("libaom", "3.12.1", "BSD-2-Clause", ["ovt_plugin_aom"]),  # a native row: not in the JVM file
+            gradle_entry("org.jetbrains.kotlin:kotlin-stdlib", "2.0.21", "Apache-2.0"),
+            gradle_entry("androidx.core:core", "1.15.0", "Apache-2.0"),
+            gradle_entry("example:dual", "1.0", "MIT AND BSD-3-Clause"),
+        ]
+    }
+    (root / "gradle_report.json").write_text(json.dumps(report))
+    # Not "LICENSES": the tree fixture has licenses/, and macOS file systems ignore case.
+    spdx = root / "spdx-texts"
+    spdx.mkdir()
+    for spdx_id in ("Apache-2.0", "MIT", "BSD-3-Clause"):
+        (spdx / f"{spdx_id}.txt").write_text(f"{spdx_id} text\n")
+    return {**tree, "spdx": spdx}
+
+
+def run_gradle(tree: dict, out: Path, *extra: str) -> tuple[int, str]:
+    err = io.StringIO()
+    root = tree["root"]
+    with contextlib.redirect_stderr(err):
+        code = gn.main(
+            [
+                "--gradle",
+                "--report", str(root / "gradle_report.json"),
+                "--versions", str(root / "VERSIONS.md"),
+                "--spdx-texts", str(tree["spdx"]),
+                "--artifact", "android",
+                "--out", str(out),
+                "--root", str(root),
+                *extra,
+            ]
+        )  # fmt: skip
+    return code, err.getvalue()
+
+
+def test_gradle_lists_the_jvm_libraries_with_their_texts(gradle_tree: dict, tmp_path: Path) -> None:
+    out = tmp_path / "JVM.md"
+    code, err = run_gradle(gradle_tree, out)
+    assert code == 0, err
+    text = out.read_text()
+    assert text.startswith("# Third-party notices for Open Video Tools 0.1.0 (android, Java and Kotlin)\n")
+    rows = [ln.split(" | ")[0] for ln in text.splitlines() if ln.startswith("| ") and not ln.startswith("| Component")]
+    assert rows == ["| androidx.core:core", "| example:dual", "| org.jetbrains.kotlin:kotlin-stdlib"]
+    assert "libaom" not in text
+    assert gn.AV1_SENTENCE not in text and gn.FFMPEG_SENTENCE not in text
+    # Each licence text once, with the libraries it applies to.
+    assert text.count("Apache-2.0 text\n") == 1
+    assert "### Apache-2.0\n\nApplies to: androidx.core:core, org.jetbrains.kotlin:kotlin-stdlib.\n" in text
+    assert "### BSD-3-Clause\n\nApplies to: example:dual.\n" in text
+    assert "### MIT\n\nApplies to: example:dual.\n" in text
+
+
+def test_gradle_missing_spdx_text_fails(gradle_tree: dict, tmp_path: Path) -> None:
+    (gradle_tree["spdx"] / "BSD-3-Clause.txt").unlink()
+    out = tmp_path / "JVM.md"
+    code, err = run_gradle(gradle_tree, out)
+    assert code == 1
+    assert "E-NOTICE-MISSING example:dual" in err
+    assert not out.exists()
+
+
+def test_gradle_is_byte_identical_across_runs(gradle_tree: dict, tmp_path: Path) -> None:
+    a, b = tmp_path / "a" / "J.md", tmp_path / "b" / "J.md"
+    assert run_gradle(gradle_tree, a)[0] == 0
+    assert run_gradle(gradle_tree, b)[0] == 0
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_gradle_usage_errors(gradle_tree: dict, tmp_path: Path) -> None:
+    assert run_gradle(gradle_tree, tmp_path / "J.md", "--patent-notice")[0] == 2
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"androidx.core:core": [{"path": 1}]}')
+    assert run_gradle(gradle_tree, tmp_path / "J.md", "--jar-notices", str(bad))[0] == 2
+
+
+def test_gradle_without_jar_notices_says_none(gradle_tree: dict, tmp_path: Path) -> None:
+    out = tmp_path / "J.md"
+    empty = tmp_path / "none.json"
+    empty.write_text("{}")
+    assert run_gradle(gradle_tree, out, "--jar-notices", str(empty))[0] == 0
+    assert "## NOTICE files\n\nNone of these libraries ships a NOTICE file.\n" in out.read_text()
+
+
+def test_gradle_copies_jar_notice_files_verbatim(gradle_tree: dict, tmp_path: Path) -> None:
+    # Apache-2.0 §4(d): a NOTICE file a library ships goes into the notices, word for word.
+    notices = tmp_path / "jar_notices.json"
+    notices.write_text(
+        json.dumps(
+            {
+                "org.jetbrains.kotlin:kotlin-stdlib": [{"path": "META-INF/NOTICE.txt", "text": "Kotlin\r\nNotice\r\n"}],
+                "androidx.core:core": [
+                    {"path": "classes.jar!/META-INF/NOTICE", "text": "B"},
+                    {"path": "NOTICE", "text": "A"},
+                ],
+                "example:dual": [],
+            }
+        )
+    )
+    out = tmp_path / "J.md"
+    code, err = run_gradle(gradle_tree, out, "--jar-notices", str(notices))
+    assert code == 0, err
+    text = out.read_text()
+    section = text[text.index("## NOTICE files\n") :]
+    assert section == (
+        "## NOTICE files\n\n"
+        "### androidx.core:core\n\n**NOTICE**\n\n```text\nA\n```\n\n"
+        "**classes.jar!/META-INF/NOTICE**\n\n```text\nB\n```\n\n"
+        "### org.jetbrains.kotlin:kotlin-stdlib\n\n**META-INF/NOTICE.txt**\n\n```text\nKotlin\nNotice\n```\n"
+    )
+
+
+def test_spdx_ids() -> None:
+    assert gn.spdx_ids("(MIT OR Apache-2.0) AND BSD-3-Clause") == ["MIT", "Apache-2.0", "BSD-3-Clause"]
+    assert gn.spdx_ids("Apache-2.0 WITH LLVM-exception") == ["Apache-2.0", "LLVM-exception"]
+
+
+def test_gradle_components_narrow_to_one_variant(gradle_tree: dict, tmp_path: Path) -> None:
+    ids = tmp_path / "ids.txt"
+    ids.write_text("org.jetbrains.kotlin:kotlin-stdlib\n\n")
+    out = tmp_path / "J.md"
+    code, err = run_gradle(gradle_tree, out, "--gradle-components", str(ids))
+    assert code == 0, err
+    text = out.read_text()
+    rows = [ln.split(" | ")[0] for ln in text.splitlines() if ln.startswith("| ") and not ln.startswith("| Component")]
+    assert rows == ["| org.jetbrains.kotlin:kotlin-stdlib"]
+    assert "androidx.core:core" not in text and "MIT text" not in text
+
+
+def test_gradle_component_missing_from_the_report_fails(gradle_tree: dict, tmp_path: Path) -> None:
+    # A library of the variant's classpath that the licence report never saw has not been through the gate.
+    ids = tmp_path / "ids.txt"
+    ids.write_text("androidx.core:core\ncom.squareup.leakcanary:leakcanary-android\n")
+    out = tmp_path / "J.md"
+    code, err = run_gradle(gradle_tree, out, "--gradle-components", str(ids))
+    assert code == 1
+    assert "E-NOTICE-MISSING com.squareup.leakcanary:leakcanary-android (not in the Gradle licence report)" in err
+    assert not out.exists()
+
+
 def test_key_of_curl_and_openssl_use_the_vcpkg_port_names() -> None:
     """The Mini run of WI-0.060 stopped on E-NOTICE-MISSING CURL::libcurl, OpenSSL::Crypto, OpenSSL::SSL: vcpkg's
     curl[ssl] links OpenSSL on macOS too, and the ports' share/<port>/copyright files are named curl and openssl."""

@@ -72,3 +72,35 @@ def test_manifest_lists_only_libraries(tmp_path: Path) -> None:
         "/v/lib/liblcms2.a": ("MIT", "static"),
         "/v/lib/libundescribed.a": ("NOASSERTION", "shared"),
     }
+
+
+ANDROID_CORE = """\
+add_library(EGL::EGL INTERFACE IMPORTED)
+add_library(core STATIC "${CMAKE_BINARY_DIR}/a.c")
+target_link_libraries(core PRIVATE log android EGL::EGL GLESv3 nativewindow "/v/lib/libundescribed.a"
+  "/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/libvulkan.so")
+ovt_set_license(core "LGPL-2.1-or-later")
+"""
+
+
+@pytest.mark.skipif((cmake_version() or (0, 0)) < (3, 25), reason="needs CMake >= 3.25")
+@pytest.mark.skipif(
+    not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")), reason="needs a C compiler"
+)
+@pytest.mark.parametrize("android", [True, False])
+def test_android_platform_libraries_are_not_dependencies(tmp_path: Path, android: bool) -> None:
+    # #1628: the NDK's platform libraries live in the device's system image and are never packaged in the APK.
+    src = tmp_path / "src"
+    (src / "core").mkdir(parents=True)
+    (src / "CMakeLists.txt").write_text(TOP.format(cmake_dir=CMAKE_DIR.as_posix()))
+    (src / "core" / "CMakeLists.txt").write_text(ANDROID_CORE)
+    args = ["cmake", "-S", str(src), "-B", str(tmp_path / "b")] + (["-DANDROID=1"] if android else [])
+    r = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr
+    manifest = json.loads((tmp_path / "b" / "CMakeFiles" / "ovt_license_manifest.staged.json").read_text())
+    (core,) = manifest["targets"]
+    names = {lk["name"] for lk in core["links"]}
+    if android:
+        assert names == {"/v/lib/libundescribed.a"}
+    else:  # elsewhere the same names are not system libraries OVT knows about, so the gate still sees them
+        assert {"log", "android", "EGL::EGL", "GLESv3", "nativewindow", "/v/lib/libundescribed.a"} <= names

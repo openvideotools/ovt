@@ -13,6 +13,18 @@ derived from other projects. With `--patent-notice` (the codec pack) it also wri
 next to `--out`. The output is a pure function of the inputs: sorted, no timestamps, `\\n` line ends, so two
 builds of one tag are byte-identical.
 
+    gen_notices.py --gradle --report <gradle gate report.json> --versions third_party/VERSIONS.md
+        --spdx-texts LICENSES [--gradle-components <ids.txt>] [--jar-notices <jar_notices.json>] --artifact <id>
+        --out THIRD_PARTY_NOTICES_JVM.md
+
+`--gradle` (#1628) writes the notices of an Android package's Java/Kotlin libraries instead: the `gradle` rows of a
+gate report made by `license_gate.py --gradle` (the jk1 report of the runtime classpaths, which link no
+CMake target), each with the licences its chosen expression names; every text, `<spdx-texts>/<SPDX id>.txt`, is
+written once with the libraries it applies to. `--jar-notices` adds the NOTICE files that the libraries' jars and
+AARs ship (Apache-2.0 §4(d)), verbatim: `{"<group:module>": [{"path": ..., "text": ...}]}`, as the Gradle task
+ovtJvmNotices finds them. `--gradle-components` narrows the list to one variant's libraries (`group:module` per
+line); one that the report lacks is E-NOTICE-MISSING. The native statements (AV1, FFmpeg) belong to the native notices file and are left out.
+
 Licence texts are looked up, in this order, and never fetched from the network:
   1. `<licenses-dir>/<key>/*`            (ovt_tp_declare LICENSE_FILES, installed per dependency; also
                                           `<licenses-dir>/<key>/share/ovt/licenses/<key>/*`)
@@ -207,13 +219,45 @@ def read_derived(path: Path | None) -> list[dict]:
     return sorted(rows, key=lambda r: r["path"])
 
 
-def components(report: dict) -> list[dict]:
-    """Inventory rows that some build target links, one per component, sorted by name."""
+def components(report: dict, gradle: bool = False) -> list[dict]:
+    """Inventory rows that some build target links (with @p gradle: the `gradle` rows), one per component, sorted
+    by name."""
     seen: dict[str, dict] = {}
     for e in lg.inventory(report):
-        if e.get("targets"):
+        wanted = e.get("source") == "gradle" if gradle else bool(e.get("targets"))
+        if wanted:
             seen.setdefault(key_of(e["component"]), e)
     return sorted(seen.values(), key=lambda e: (e["component"].lower(), e["component"]))
+
+
+SPDX_OPERATORS = {"AND", "OR", "WITH"}
+
+
+def spdx_ids(expression: str) -> list[str]:
+    """The licence ids of an SPDX expression, in order, without operators and parentheses."""
+    ids: list[str] = []
+    for token in re.findall(r"[A-Za-z0-9.+:-]+", expression):
+        if token not in SPDX_OPERATORS and token not in ids:
+            ids.append(token)
+    return ids
+
+
+def read_jar_notices(path: Path | None) -> dict[str, list[dict]]:
+    """`--jar-notices`: component -> [{"path", "text"}]; a malformed file is a usage error."""
+    if path is None:
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise UsageError(f"cannot read {path}: {e}") from e
+    ok = isinstance(data, dict) and all(
+        isinstance(v, list)
+        and all(isinstance(e, dict) and isinstance(e.get("path"), str) and isinstance(e.get("text"), str) for e in v)
+        for v in data.values()
+    )
+    if not ok:
+        raise UsageError(f"{path}: expected {{component: [{{path, text}}]}}")
+    return {k: v for k, v in data.items() if v}
 
 
 # --- licence texts ----------------------------------------------------------------------------------------------
@@ -225,6 +269,16 @@ def read_files(files: list[Path]) -> list[tuple[str, str]]:
 
 def regular(d: Path, pattern: str = "*") -> list[Path]:
     return sorted((p for p in d.glob(pattern) if p.is_file()), key=lambda p: p.name) if d.is_dir() else []
+
+
+def find_spdx_texts(component: dict, args: argparse.Namespace) -> list[tuple[str, str]]:
+    """`--gradle`: one text per licence id of the component's chosen expression; [] when one is missing."""
+    if args.spdx_texts is None:
+        return []
+    files = [args.spdx_texts / f"{i}.txt" for i in spdx_ids(component.get("chosen") or component["license"])]
+    if not files or not all(f.is_file() for f in files):
+        return []
+    return read_files(files)
 
 
 def find_texts(name: str, args: argparse.Namespace) -> list[tuple[str, str]]:
@@ -263,24 +317,45 @@ def modified_cell(patches: list[tuple[str, str]]) -> str:
     return f"**yes** — patches: {listed}"
 
 
+def written_count(report: dict, args: argparse.Namespace) -> int:
+    """The number of components the written file lists (`--gradle-components` narrows the report's)."""
+    comps = components(report, args.gradle)
+    only = getattr(args, "gradle_component_set", None)
+    return len(comps) if only is None else sum(1 for c in comps if c["component"] in only)
+
+
 def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dict]) -> tuple[str, list[str]]:
-    comps = components(report)
+    comps = components(report, args.gradle)
     missing: list[str] = []
+    only = getattr(args, "gradle_component_set", None)
+    if only is not None:
+        # One variant's libraries: the report covers every runtime classpath, the file lists only this APK's.
+        listed = {c["component"] for c in comps}
+        missing += [f"{name} (not in the Gradle licence report)" for name in sorted(only - listed)]
+        comps = [c for c in comps if c["component"] in only]
     texts: dict[str, list[tuple[str, str]]] = {}
     for c in comps:
-        found = find_texts(c["component"], args)
+        found = find_spdx_texts(c, args) if args.gradle else find_texts(c["component"], args)
         if found:
             texts[c["component"]] = found
         else:
             missing.append(c["component"])
 
     out: list[str] = []
-    out.append(f"# Third-party notices for Open Video Tools {args.version} ({args.artifact})\n")
-    out.append(
-        "This document lists the third-party components included in this artefact, their licences and required "
-        "notices. Open Video Tools itself is licensed as described in LICENSE and LICENSES/. Generated by "
-        "tools/gen_notices.py; do not edit.\n"
-    )
+    if args.gradle:
+        out.append(f"# Third-party notices for Open Video Tools {args.version} ({args.artifact}, Java and Kotlin)\n")
+        out.append(
+            "This document lists the Java and Kotlin libraries included in this Android package and their licences. "
+            "The native libraries are listed in THIRD_PARTY_NOTICES.md. Generated by tools/gen_notices.py; do not "
+            "edit.\n"
+        )
+    else:
+        out.append(f"# Third-party notices for Open Video Tools {args.version} ({args.artifact})\n")
+        out.append(
+            "This document lists the third-party components included in this artefact, their licences and required "
+            "notices. Open Video Tools itself is licensed as described in LICENSE and LICENSES/. Generated by "
+            "tools/gen_notices.py; do not edit.\n"
+        )
     out.append("## Summary\n")
     out.append("| Component | Version | Licence | Modified | Homepage |")
     out.append("|---|---|---|---|---|")
@@ -292,12 +367,40 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
             f"{cell(modified_cell(pin.get('patches', [])))} | {cell(pin.get('url') or '–')} |"
         )
     out.append("")
-    out.append("## Required statements\n")
-    statements = [AV1_SENTENCE, FFMPEG_SENTENCE]
-    if args.patent_notice:
-        statements.append(PATENT_NOTICE)
-    out.append("\n\n".join(statements) + "\n")
+    if not args.gradle:
+        out.append("## Required statements\n")
+        statements = [AV1_SENTENCE, FFMPEG_SENTENCE]
+        if args.patent_notice:
+            statements.append(PATENT_NOTICE)
+        out.append("\n\n".join(statements) + "\n")
     out.append("## Licence texts\n")
+    if args.gradle:
+        # The JVM libraries share a few standard licences: each text once, with the libraries it applies to.
+        users: dict[str, list[str]] = {}
+        bodies: dict[str, str] = {}
+        for c in comps:
+            if c["component"] not in texts:
+                continue
+            for fname, body in texts[c["component"]]:
+                users.setdefault(fname, []).append(c["component"])
+                bodies[fname] = body
+        for fname in sorted(users):
+            out.append(f"### {fname.removesuffix('.txt')}\n")
+            out.append("Applies to: " + ", ".join(users[fname]) + ".\n")
+            fence = fence_for(bodies[fname])
+            out.append(f"{fence}text\n{bodies[fname]}{fence}\n")
+        out.append("## NOTICE files\n")
+        notices = getattr(args, "jar_notice_map", {})
+        if not notices:
+            out.append("None of these libraries ships a NOTICE file.\n")
+        for name in sorted(notices, key=lambda n: (n.lower(), n)):
+            out.append(f"### {name}\n")
+            for entry in sorted(notices[name], key=lambda e: e["path"]):
+                body = normalise(entry["text"])
+                out.append(f"**{entry['path']}**\n")
+                fence = fence_for(body)
+                out.append(f"{fence}text\n{body}{fence}\n")
+        return "\n".join(out), missing
     for c in comps:
         files = texts.get(c["component"])
         if not files:
@@ -345,6 +448,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="codec pack: add the statement, write PATENT_NOTICE.md",
     )
+    ap.add_argument(
+        "--gradle",
+        action="store_true",
+        help="Android Java/Kotlin libraries: the report's gradle rows, texts from --spdx-texts (#1628)",
+    )
+    ap.add_argument("--spdx-texts", type=Path, help="directory of <SPDX id>.txt licence texts (LICENSES/)")
+    ap.add_argument(
+        "--gradle-components",
+        type=Path,
+        help="with --gradle: file of the group:module ids to list, one per line (one variant's runtime classpath)",
+    )
+    ap.add_argument(
+        "--jar-notices",
+        type=Path,
+        help="with --gradle: JSON of the NOTICE files in the libraries' jars and AARs",
+    )
     ap.add_argument("--version", help="product version (default: the VERSION file under --root)")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     return ap
@@ -368,6 +487,18 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             raise UsageError(f"cannot read {args.versions}: {e}") from e
         derived = read_derived(args.derived)
+        if args.gradle and (args.spdx_texts is None or args.patent_notice):
+            raise UsageError("--gradle needs --spdx-texts and takes no --patent-notice")
+        args.jar_notice_map = read_jar_notices(args.jar_notices) if args.gradle else {}
+        if (args.jar_notices is not None or args.gradle_components is not None) and not args.gradle:
+            raise UsageError("--jar-notices and --gradle-components need --gradle")
+        args.gradle_component_set = None
+        if args.gradle_components is not None:
+            try:
+                lines = args.gradle_components.read_text(encoding="utf-8").splitlines()
+            except OSError as e:
+                raise UsageError(f"cannot read {args.gradle_components}: {e}") from e
+            args.gradle_component_set = {ln.strip() for ln in lines if ln.strip()}
     except UsageError as e:
         print(f"gen_notices: {e}", file=sys.stderr)
         return 2
@@ -383,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
             "# Patent notice\n\n" + PATENT_NOTICE + "\n",
         )
     print(
-        f"gen_notices: wrote {args.out} ({len(components(report))} components)",
+        f"gen_notices: wrote {args.out} ({written_count(report, args)} components)",
         file=sys.stderr,
     )
     return 0
