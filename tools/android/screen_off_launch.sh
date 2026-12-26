@@ -107,8 +107,16 @@ run_one() {
   ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  # uiautomator finds the node through Qt's accessibility tree even when nothing is drawn (#1651), so the surface view
+  # is the evidence that Qt draws: a run without one is the bug, whatever else it printed.
+  if [ "$textures" = 0 ]; then bad="$bad no-qt-surface-view(QtTextureView/QtSurface missing under Qt's window)"; fi
 
-  local stops reexposed
+  # Qt's automatic pipeline cache is off (#1386): it must create no lock or cache file. Debuggable builds only (run-as).
+  local cache_files
+  cache_files="$(adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null'" 2> /dev/null | tr -d '\r' | tr '\n' ' ')"
+  if [ "$label" = fix ] && [ -n "$cache_files" ]; then bad="$bad pipeline-cache-files($cache_files)"; fi
+
+  local stops reexposed would
   stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
   reexposed="$(grep -c 'never exposed; hiding and showing it once' "$log" || true)"
   would="$(grep -c 'repair off, so it stays that way' "$log" || true)"
