@@ -41,6 +41,7 @@
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "output/text_writer.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/log.h"
 #include "ovt_model_generated.h"
 
@@ -56,6 +57,7 @@ struct Row {
   const fb::StreamIndex* idx = nullptr;
   std::uint64_t cum_bytes = 0;
   std::optional<double> window_bps;
+  bool frame_count_base = false;  // the index carries SYN-GEN-0104: 1/1 is timed at the assumed rate (#1539)
 };
 
 struct Column {
@@ -78,11 +80,14 @@ std::string bool01(bool b) {
   return std::string(CsvWriter::boolean(b));
 }
 
-std::optional<double> time_s(const fb::FrameInfo& f) {
+// Seconds of the frame's pts; the frame-count base (1/1 with SYN-GEN-0104) is timed at the assumed rate of chapter 06
+// §6.2.6 (#1539).
+std::optional<double> time_s(const fb::FrameInfo& f, bool frame_count_base) {
   if (f.timebase_num() <= 0 || f.timebase_den() <= 0) {
     return std::nullopt;
   }
-  return static_cast<double>(f.pts()) * f.timebase_num() / f.timebase_den();
+  const model::TimeBase tb = model::effective_time_base(frame_count_base, f.timebase_num(), f.timebase_den());
+  return static_cast<double>(f.pts()) * static_cast<double>(tb.num) / static_cast<double>(tb.den);
 }
 
 std::string first_unit_offset(const Row& r) {
@@ -121,7 +126,7 @@ const std::vector<Column>& registry() {
       {"dts", true, [](const Row& r) { return std::to_string(r.f->dts()); }},
       {"time_s", true,
        [](const Row& r) {
-         const auto t = time_s(*r.f);
+         const auto t = time_s(*r.f, r.frame_count_base);
          return t ? CsvWriter::number(*t) : std::string();
        }},
       {"size_bytes", true, [](const Row& r) { return std::to_string(r.f->size_bytes()); }},
@@ -232,8 +237,9 @@ std::vector<std::uint32_t> ordered(const fb::StreamIndex& idx, bool decode) {
 }
 
 // bitrate_window_bps per decode index: 8 * bytes of the frames with pts in (pts - 1 s, pts]. A frame without a time
-// base or a valid pts has none and takes part in no window.
+// base or a valid pts has none and takes part in no window. The frame-count base is timed at the assumed rate.
 std::vector<std::optional<double>> window_rates(const fb::StreamIndex& idx) {
+  const bool counted = model::has_frame_count_base(idx);
   const std::size_t n = idx.frames() == nullptr ? 0 : idx.frames()->size();
   std::vector<std::optional<double>> rate(n);
   std::vector<std::uint32_t> by_pts;
@@ -256,9 +262,10 @@ std::vector<std::optional<double>> window_rates(const fb::StreamIndex& idx) {
       ++end;
     }
     // A frame leaves the window when it is a full second or more behind: (pts - p) * num >= den.
+    const model::TimeBase tb = model::effective_time_base(counted, cur.timebase_num(), cur.timebase_den());
     while (lo < hi) {
       const auto behind = static_cast<long double>(cur.pts() - idx.frames()->Get(by_pts[lo])->pts());
-      if (behind * static_cast<long double>(cur.timebase_num()) < static_cast<long double>(cur.timebase_den())) {
+      if (behind * static_cast<long double>(tb.num) < static_cast<long double>(tb.den)) {
         break;
       }
       sum -= idx.frames()->Get(by_pts[lo])->size_bytes();
@@ -305,10 +312,11 @@ std::vector<Row> rows_of(const fb::StreamIndex& idx, const std::vector<std::uint
     running += idx.frames()->Get(d)->size_bytes();
     cum[d] = running;
   }
+  const bool counted = model::has_frame_count_base(idx);
   std::vector<Row> rows;
   rows.reserve(picked.size());
   for (const std::uint32_t d : picked) {
-    rows.push_back(Row{idx.frames()->Get(d), &idx, cum[d], rates[d]});
+    rows.push_back(Row{idx.frames()->Get(d), &idx, cum[d], rates[d], counted});
   }
   return rows;
 }

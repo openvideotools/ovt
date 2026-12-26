@@ -41,19 +41,39 @@ constexpr std::string_view kMissingPps = "SYN-H265-0011";          // thrown by 
 constexpr std::string_view kReaderOverrun = "BR-0001";             // a read past the stripped prefix
 
 // vui_parameters() timing as the elementary-stream time base of chapter 6 §6.2.6: one clock tick per picture, or
-// elemental_duration_in_tc_minus1 + 1 ticks when the VUI HRD fixes the picture rate.
-std::optional<StreamTiming> stream_timing(const Sps& sps) {
-  if (!sps.vui || !sps.vui->vui_timing_info_present_flag) {
+// elemental_duration_in_tc_minus1 + 1 ticks when the VUI HRD fixes the picture rate. When the SPS VUI carries no
+// timing, the vps_timing_info() of the SPS's VPS is used with the same rule, the ticks taken from the VPS
+// hrd_parameters() of layer set 0. Values that fail the plausibility check are recorded in `implausible` for Warning
+// SYN-GEN-0106.
+// SPEC-ASSUMPTION(#1539): §6.2.6 names no VPS fallback and no plausibility range until the ruling is folded in.
+std::optional<StreamTiming> stream_timing(const Sps& sps, const Vps* vps,
+                                          std::optional<ImplausibleTiming>& implausible) {
+  uint32_t num = 0;
+  uint32_t den = 0;
+  int64_t ticks = 1;
+  if (sps.vui && sps.vui->vui_timing_info_present_flag) {
+    num = sps.vui->vui_num_units_in_tick;
+    den = sps.vui->vui_time_scale;
+    ticks = h265_ticks_per_picture(*sps.vui);
+  } else if (vps != nullptr && vps->vps_timing_info_present_flag) {
+    num = vps->vps_num_units_in_tick;
+    den = vps->vps_time_scale;
+    for (const VpsHrd& h : vps->hrd) {
+      if (h.hrd_layer_set_idx == 0) {
+        ticks = h265_ticks_per_picture(h.hrd_parameters);
+        break;
+      }
+    }
+  } else {
     return std::nullopt;
   }
-  const VuiParameters& v = *sps.vui;
-  constexpr auto kMax = static_cast<uint32_t>(INT32_MAX);
-  if (v.vui_num_units_in_tick == 0 || v.vui_time_scale == 0 || v.vui_num_units_in_tick > kMax ||
-      v.vui_time_scale > kMax) {
+  if (!plausible_timing(num, den, ticks)) {
+    if (!implausible) {
+      implausible = ImplausibleTiming{num, den};
+    }
     return std::nullopt;
   }
-  return StreamTiming{static_cast<int32_t>(v.vui_num_units_in_tick), static_cast<int32_t>(v.vui_time_scale),
-                      h265_ticks_per_picture(v)};
+  return StreamTiming{static_cast<int32_t>(num), static_cast<int32_t>(den), ticks};
 }
 
 class H265Dispatch final : public CodecDispatch {
@@ -170,7 +190,8 @@ class H265Dispatch final : public CodecDispatch {
         Sps sps = parse_sps(br, sb, h.nuh_layer_id);
         if (base) {
           if (!core.timing) {
-            core.timing = stream_timing(sps);
+            const std::shared_ptr<const Vps> vps = sets_.vps(sps.sps_video_parameter_set_id);
+            core.timing = stream_timing(sps, vps.get(), core.implausible_timing);
           }
           sets_.put_sps(std::move(sps), rbsp, unit, set_diags_);
         }

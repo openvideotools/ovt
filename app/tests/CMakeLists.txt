@@ -181,7 +181,8 @@ endif()
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
-# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
+# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed. OVT_CACHE_DIR: the analyses these
+# tests open use a cache folder of the build tree, not the runner user's cache (#1539: the Mini keeps that one).
 # The mock analysis plugin (core/tests/analysis/mock_plugin) is on the path too: the About tests (FR-GEN-010) need a
 # known plugin in the list.
 get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
@@ -192,7 +193,8 @@ endif()
 # about_info.cpp prints the product name (app/CMakeLists.txt defines it for ovt_studio only).
 target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
 add_dependencies(ovt_tests_app_models ovt_version_header)
-set(_ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+set(_ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib"
+                    "OVT_CACHE_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/ovt_test_cache")
 if(OVT_MOCK_PLUGIN_ROOT)
   list(APPEND _ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${OVT_MOCK_PLUGIN_ROOT}/mock")
 endif()
