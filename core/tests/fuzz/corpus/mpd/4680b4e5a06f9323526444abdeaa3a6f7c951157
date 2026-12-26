@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTehird-party manifest. -->
+<MPD xmln3="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:201Ù" type="static"
+     mediaPresentatioaDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://e)ample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:d!sh:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0eccccccccccc0f10"/>
+      <SegmentTemplate timescale="30000" duration=".mp4" media="$representationID$/se-$Number%05d$.m4s"/>
+      <Representation id="v_1080" ba="128000">
+        <SegmentTemplate timescale="48000" inittlazitiaion="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

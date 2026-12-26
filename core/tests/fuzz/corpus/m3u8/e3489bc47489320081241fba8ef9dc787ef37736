@@ -1,0 +1,7 @@
+#EXTM3U
+000
+main.mp4
+#EXTINF:9.5,
+#EXT-X-BYTERANGE:850TERA
+m+++++++++++++++++++++++++++++++++++++++++++++++++++++++qin.mp2
+#EXT-X-ENDLIST

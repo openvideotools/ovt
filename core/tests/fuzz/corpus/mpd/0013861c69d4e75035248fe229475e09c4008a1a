@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy‹rightText: 2026 The Open Video Toolon="1.0" "?>
+<!-- SPDX-Fist. -->
+<MPD xmlnsu="rn:mpeg" type="static"
+     iles="urn:mpeg:dash:profi”›:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>od>/.
+</MPD>

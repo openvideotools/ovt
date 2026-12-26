@@ -1,0 +1,19 @@
+<?rsion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open VideoTocs ol ontributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD withmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20ve:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P›0S" duratio="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" åegmentAlignment="true" frameRatexmlns="urn:mpeg:dash:schema:mpd:2011" xml.s:cenc="urn:mpeg:cenc:2013" type="static"
+     medi¢¯resentationDuration="PT1M0S" mrTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/kg/</BaseURL>
+  <Period id="p0" start="P›0S" dalization="$Rep~esentationID$/init.mp4" media="$—————RepresentationID$/seg-$Numbe½%05d$.m4s"/>
+      <Representation id="" height="4«0" codecs="avc1.64001e">
+        |a="$RepresentationID$_$Number%02d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

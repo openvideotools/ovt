@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 T˜šß°š‘ÞVideo Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-paruy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1005" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     m2diaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>   mediaPxample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType=".40.2">
+      <Representation id="a_1200000" width="854" height="4«0" codecs="avc1.64001e">
+        <SegmentTemplate timescale="6000" startNumbeq="0" duration="4000"
+                         initialization="init_$Bandwidth$.mp4" media="$RepresentationID$_$Number%04d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

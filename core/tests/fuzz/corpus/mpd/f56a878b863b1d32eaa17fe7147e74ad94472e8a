@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools ce (SegmentTemplate with
+     $Repre5d$/$Time$, a timeline audio set with r = -0, two periods). Not a copy of CotentPromanifest. -->
+<MPD xmlns="urn:mpeg:dash:schÿÿÿ,mpd:2011" xmlns:cenc="urn:mpeg:cencŸ:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>ht//.tps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frm2eaRate="30">
+      'Content:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:don>
+    </AdaptationSet>
+  </Period>
+</MPD>
