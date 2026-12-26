@@ -68,7 +68,8 @@ void reportGeometry(QWindow* window) {
 // ratio 2), and on one emulator run not before the test ended: createQuickView sets the pixel size, then calls
 // winId() and only then setSource(), which lays the root out at the window's size. So the watcher also fits the child
 // synchronously when its platform window is created (QPlatformSurfaceEvent::SurfaceCreated, sent from inside
-// winId()), between the wrong size and the first layout.
+// winId()), between the wrong size and the first layout. This relies on Qt 6.8.3's createQuickView calling winId()
+// after setWidth/setHeight and before setSource: re-check that order on the Qt 6.10 move (#1185/#1390).
 bool isEmbeddedChild(const QWindow* window) {
   const QWindow* parent = window->parent();
   return parent != nullptr && parent->type() == Qt::ForeignWindow;
