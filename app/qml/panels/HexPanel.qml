@@ -59,7 +59,10 @@ FocusScope {
             panel.pendingRow = -1
             table.contentY = 0
         }
-        onModelReset: panel.resetting = false
+        onModelReset: {
+            panel.resetting = false
+            panel.layoutStale = true
+        }
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
@@ -80,6 +83,9 @@ FocusScope {
     // position set meanwhile (WI-1.576), so the position is applied again at each layout until the row is there.
     property int pendingRow: -1
     property bool resetting: false
+    // After a reset the table still reports the rows it laid out before it (topRow, bottomRow) until it has rebuilt:
+    // the position is applied, but only a layout after the rebuild decides that it is done.
+    property bool layoutStale: false
     property bool pendingExact: false
 
     function positionAt(row, exact) {
@@ -92,8 +98,9 @@ FocusScope {
         if (resetting || pendingRow < 0 || table.rows <= 0)
             return
         const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
-        const done = pendingExact ? (table.topRow === pendingRow || atEnd)
-                                  : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
+        const there = pendingExact ? (table.topRow === pendingRow || atEnd)
+                                   : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
+        const done = !layoutStale && there
         if (done)
             pendingRow = -1
         else
@@ -257,7 +264,10 @@ FocusScope {
                 model: hex
                 columnWidthProvider: column => panel.columnWidths[column]
                 rowHeightProvider: () => panel.rowHeight
-                onLayoutChanged: panel.applyPending()
+                onLayoutChanged: {
+                    panel.layoutStale = false
+                    panel.applyPending()
+                }
                 // The user takes the view over (wheel, drag, flick): a position the panel was still applying is dropped.
                 onMovementStarted: panel.pendingRow = -1
                 onContentYChanged: panel.followWindow()
