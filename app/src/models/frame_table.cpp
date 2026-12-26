@@ -8,6 +8,8 @@
 #include <limits>
 #include <numeric>
 
+#include "ovt/cxx/model/frame_rate.hpp"
+
 namespace ovt::app {
 
 FrameTable::FrameTable(const fb::StreamIndex& index) {
@@ -45,8 +47,13 @@ FrameTable::FrameTable(const fb::StreamIndex& index) {
   ref_begin_.push_back(refs_.size());
   dpb_begin_.push_back(dpb_.size());
   if (n != 0) {
-    timebase_num_ = (*frames)[0]->timebase_num();
-    timebase_den_ = (*frames)[0]->timebase_den();
+    // A stream in the frame-count base (1/1 with SYN-GEN-0104) is timed at the assumed rate of chapter 06 §6.2.6
+    // (#1539): its pts counts display slots, so one tick lasts 1/25 s for playback, Timeline seconds and ±1 s steps.
+    const model::TimeBase tb = model::effective_time_base(model::has_frame_count_base(index),
+                                                          (*frames)[0]->timebase_num(), (*frames)[0]->timebase_den());
+    timebase_num_ = tb.num;
+    timebase_den_ = tb.den;
+    rate_assumed_ = tb.assumed;
   }
 
   sorted_pts_ = pts_;

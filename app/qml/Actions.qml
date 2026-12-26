@@ -38,7 +38,7 @@ QtObject {
         "view.focusPanel9",
         "view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray",
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
-        "view.hdrOutput",
+        "view.hdrOutput", "help.about",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
         "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
         "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
@@ -109,6 +109,13 @@ QtObject {
         // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
+        // WI-1.454d: New Window, Save Project and Save Project As… are desktop only, like the chooser; Close File is not.
+        if (id === "file.newWindow")
+            return Qt.platform.os !== "android"
+        if (id === "file.save" || id === "file.saveAs")
+            return Qt.platform.os !== "android" && Project.fileCount > 0
+        if (id === "file.close")
+            return Project.fileCount > 0
         if (id.indexOf(recentOpenPrefix) === 0)
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
@@ -208,6 +215,8 @@ QtObject {
             openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
+        else if (id === "file.newWindow")
+            Project.launchNewWindow("")
         else if (id === "file.quit")
             Qt.quit()
         else if (id === "analysis.cancelAll")

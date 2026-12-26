@@ -28,7 +28,7 @@ Pending, on the Mini (real `otool`, real Qt, real `macdeployqt`), as the `ovt-bu
 
 ```sh
 tools/bootstrap.sh --no-qt   # only if the toolchain is not there yet
-export QT_ROOT_DIR=<Qt 6.8.3 install, from tools/install_qt.py>
+export QT_ROOT_DIR=<Qt version directory from tools/install_qt.py, e.g. $HOME/Qt/ovt/6.8.3, not its macos/ subdirectory>
 cmake --preset macos-arm64-release
 cmake --build --preset macos-arm64-release
 tools/mac/bundle.sh macos-arm64-release      # prints the .app path; exit 0 includes fix_rpaths.py verification
@@ -43,6 +43,16 @@ ls "build/macos-arm64-release/bundle/OVT Studio.app/Contents/Resources" | head -
 ```
 
 Record: command output, date, machine (to fill in).
+
+Mini run on main 9e32d98 (2026-12-25, macOS 15.8.2 arm64, Apple M4, Qt 6.8.3; the Mini's report is
+`/mnt/project-files/wi-0.060-bundle-result.md`): `tools/mac/bundle.sh macos-arm64-release` exit 1 in the `ovt_notices`
+target. The licence gate passed (0 findings, 85 components); `gen_notices.py` stopped with `E-NOTICE-MISSING` for
+`CURL::libcurl`, `OpenSSL::Crypto` and `OpenSSL::SSL`. Cause: vcpkg's `curl[ssl]` is the `openssl` feature on every
+platform that is not Windows or UWP (the port at the pinned vcpkg commit), so the macOS bundle carries a vcpkg-built,
+statically linked libcurl and OpenSSL, and their texts are in the vcpkg port's `share/curl/copyright` and
+`share/openssl/copyright`. `gen_notices.py` looked for `libcurl` and `ssl`/`crypto` there. It now maps the CMake names to
+the port names (`tools/tests/test_gen_notices.py`). No bundle was built; the re-run on the head of the PR that fixes this
+is pending, and AT1 and AT2 stay open until then.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

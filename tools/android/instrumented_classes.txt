@@ -3,6 +3,10 @@
 # Instrumentation test classes that the android-emulator-smoke job runs after smoke.sh (tools/android/instrumented.sh),
 # one fully qualified class per line. Only classes that pass on the CI emulator without setup belong here: not
 # StateRestoreTest (needs "Don't keep activities" and a reboot), not CodecPackSiblingInstrumentedTest (needs a sibling APK).
-# A new class that should gate CI is one more line here.
+# A new class that should gate CI is one more line here. ActivityReleaseTest stays first: its FirstQtActivity warm-up
+# must open the process's first MainActivity itself (#1646).
+org.openvideotools.studio.ActivityReleaseTest
 org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.StartupRecreationTest
+org.openvideotools.studio.RecreationTest
+org.openvideotools.studio.AnalysisPluginTest

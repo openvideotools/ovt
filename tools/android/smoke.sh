@@ -18,6 +18,11 @@
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      The same step runs WI-A.408's AT4 (SPEC-ASSUMPTION(#1530)): with the fill, lines and misc overlays on, a shown
+#      frame prints result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list
+#      below: the arrows, labels and id buffer passes, whose entries WI-A.408b removes, and the measurements (#1534,
+#      no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw (fill_drawn,
+#      lines_drawn, misc_drawn). There is no SwiftShader exemption for AT4.
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
 # The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
 # check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
@@ -55,6 +60,19 @@ done
 [ -f "$apk" ] || { echo "smoke: --apk <file> is required" >&2; exit 2; }
 [ -n "$out" ] || { echo "smoke: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
+
+# The emulator's adb transport can drop out for a moment ("adb: device offline"), seen once on main right after the
+# deliberate hang of step 2c, which `set -e` turned into an exit 1 with no message. Waits up to 60 s for the device
+# to answer; the check itself is unchanged, and a device that stays offline fails with its own message, not as a
+# verdict on #1386.
+adb_ready() {
+  for _ in $(seq 1 30); do
+    if adb shell true > /dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  adb devices || true
+  return 1
+}
 
 fail() {
   echo "::error::smoke: $*"
@@ -102,6 +120,12 @@ excerpt() {
     adb shell settings get system font_scale 2>/dev/null || true
     adb shell getprop persist.sys.locale 2>/dev/null || true
   fi
+  # #1386 or #1583 (no Qt UI): whether Qt's window ever got its surface view (QtTextureView / QtSurface under QtWindow)
+  # and whether the app's windows have a surface. A frozen Qt thread (the title read of "QML root ready" never
+  # returns) with no surface view is #1386 or #1583; a surface view with nothing drawn is neither.
+  echo "---- Qt view tree and window surfaces ----"
+  adb shell dumpsys activity top 2>/dev/null | grep -E 'QtView|QtQuickView|QtWindow|QtTextureView|QtSurface|SurfaceView' | head -n 12 || true
+  adb shell dumpsys window windows 2>/dev/null | grep -E "Window #|mHasSurface|isReadyForDisplay" | grep -A2 "$PKG" | head -n 12 || true
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"
@@ -286,6 +310,7 @@ echo "found \"$APP_TEXT\""
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
+  adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
   adb shell am force-stop "$PKG"
   adb logcat -c
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
@@ -456,6 +481,26 @@ else
       *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
     esac
   done
+  # WI-A.408 AT4. The allow-list is fixed: WI-A.408b removes the arrows, labels and id-buffer entries, WI-A.409 the
+  # measurements entry.
+  line="$(grep -E 'picture-selftest AT4 .*result=' "$out/selftest.txt" | tail -n 1 || true)"
+  case "$line" in
+    *result=PASS*) echo "AT4: PASS ($line)" ;;
+    *) fail "picture self-check AT4 did not pass: ${line:-no result line}" ;;
+  esac
+  if grep -q 'RND-0002' "$out/logcat.txt"; then
+    grep 'RND-0002' "$out/logcat.txt" | head -n 5
+    fail "AT4: the picture self-check raised RND-0002"
+  fi
+  allowed='RND-0080 (overlay pass (arrows|labels|id buffer)|measurements) unavailable'
+  if grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | grep -q .; then
+    grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | head -n 5
+    fail "AT4: RND-0080 for a pass outside the allow-list (fill, lines or misc)"
+  fi
+  if grep -Eq "$allowed" "$out/logcat.txt"; then
+    echo "AT4: allowed until WI-A.408b (arrows, labels, id buffer) and WI-A.409 (measurements); no evidence for those:"
+    grep -Eo "$allowed.*" "$out/logcat.txt" | sort -u
+  fi
 fi
 excerpt > "$out/excerpt.txt"
 echo "smoke: OK (screenshot: $out/screenshot.png)"
