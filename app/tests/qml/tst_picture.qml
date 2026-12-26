@@ -545,4 +545,34 @@ TestCase {
         compare(DiagnosticsModel.errorCount, 0)
         panel.host.setRendererStateForTest("", false)
     }
+
+    // ---- WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): a pass the renderer cannot run is a Warning, not an error ----------
+
+    function test_1530_unavailablePassIsOneWarningRow() {
+        const panel = errorPanel()
+        OverlayModes.setUnavailableModes(0)
+        panel.host.setRendererStateForTest("", false)  // no error, and a picture when the host has none
+        panel.host.setRendererCapsForTest(1, true)     // OverlayPass::Fill
+        tryCompare(DiagnosticsModel, "warningCount", 1)
+        for (let i = 0; i < 3; ++i) {
+            panel.host.update()  // more frames, more stats syncs
+            waitForRendering(panel)
+        }
+        compare(DiagnosticsModel.warningCount, 1)
+        compare(DiagnosticsModel.errorCount, 0)
+        compare(panel.host.lastError, "")
+        verify(!findByName(panel, "pictureRenderError").visible)  // no badge
+        verify(!findByName(panel, "pictureEmptyState").visible)   // the picture still renders
+        compare(panel.host.overlayPassMessage(1), "RND-0080 overlay pass fill unavailable: forced by the test")
+        verify(!OverlayModes.modeAvailable(5))
+        verify(OverlayModes.modeText(5).endsWith("n/a (renderer)"))
+        verify(OverlayModes.modeAvailable(1))
+
+        // The measurements too: one more Warning row, and the false colour view is n/a.
+        panel.host.setRendererCapsForTest(1, false)
+        tryCompare(DiagnosticsModel, "warningCount", 2)
+        verify(!panel.host.measurementsAvailable)
+        verify(!OverlayModes.modeAvailable(12))
+        OverlayModes.setRendererCaps(0, true)
+    }
 }

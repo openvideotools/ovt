@@ -54,3 +54,5 @@ for ext in mp4 mkv; do
   ff -fflags +genpts+bitexact -r 25 -i h264_fmo.264 -c copy -bsf:v "filter_units=remove_types=7|8" -fflags +bitexact \
     "h264_fmo_out_of_band.$ext"
 done
+# WI-1.240c (#1554): an MPEG-TS with a video and an audio PID (0x100 HEVC, 0x101 AAC) for the per-PID TrackInfo.
+ff -i three_tracks.mp4 -map 0:v:1 -map 0:a -c copy -f mpegts syn_ts_video_audio.mpegts

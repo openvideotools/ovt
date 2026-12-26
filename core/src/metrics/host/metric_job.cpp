@@ -378,7 +378,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.frames = std::move(m.frames);
     r.alignment_offset_frames = alignment_.offset_frames;
     r.alignment_confidence = alignment_.confidence;
-    r.engine = engine_of(*m.plugin);
+    r.engine = m.engine.empty() ? engine_of(*m.plugin) : m.engine;  // a sidecar's own (#1520)
     r.schema_version = 1;
     // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
     // frames_scored < frames_total only when frames were lost.

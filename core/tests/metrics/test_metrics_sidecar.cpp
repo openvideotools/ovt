@@ -737,3 +737,23 @@ TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fa
     CHECK(v == 1.5F);
   }
 }
+
+// #1520: the configure reply's optional "engine" becomes MetricsResult.engine; protocol version 1 is unchanged.
+TEST_CASE("sidecar: the configure reply may name the engine", "[metrics][sidecar][fast]") {
+  for (const char* mode : {"mse", "engine", "badengine"}) {
+    CAPTURE(mode);
+    auto started = sc::SidecarHost::start(fake(mode));
+    REQUIRE(started);
+    auto& host = *started.value();
+    CHECK(host.engine() == "fake_mse");  // the descriptor has no version
+    const auto fin = one_frame(host);
+    if (std::string_view(mode) == "badengine") {
+      REQUIRE_FALSE(fin);
+      CHECK(fin.message().find("VQ-SIDE-0003") != std::string::npos);
+      CHECK_FALSE(host.running());
+      continue;
+    }
+    REQUIRE(fin);
+    CHECK(host.engine() == (std::string_view(mode) == "engine" ? "fake engine 2.0 (display None)" : "fake_mse"));
+  }
+}

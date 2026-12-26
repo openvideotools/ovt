@@ -89,6 +89,10 @@ class PluginRegistry {
   // VQ-PLUG-0001 and `origin` as the path); OVT_E_PLUGIN when the id is already registered. Thread-safe.
   ovt_status register_builtin(const ovt_MetricApi* api, std::string origin);
 
+  // WI-4.304c, for tests: replace $OVT_SIDECAR_PATH ("" = unset) and <prefix>/share/ovt/sidecars ("" = none) from
+  // the next scan()/rescan().
+  void set_sidecar_dirs(std::optional<std::string> ovt_sidecar_path, std::optional<std::string> share_dir);
+
   // Adds a directory searched first, from the next scan()/rescan(). OVT_E_INVALID_ARG for an empty string.
   ovt_status add_search_path(std::string dir);
 
@@ -108,10 +112,13 @@ class PluginRegistry {
 
   // Registered metrics sorted by id. Scans first if no scan has run.
   [[nodiscard]] std::vector<const MetricPlugin*> plugins();
-  // The metric with this id, or nullptr. Scans first if no scan has run.
+  // The metric with this id, or nullptr. Scans first if no scan has run. A sidecar (WI-4.304c) is handshaken the
+  // first time it is found, outside the lock, and the result has its handshake descriptor; a failed handshake is a
+  // VQ-PLUG-0001 rejection and returns nullptr. SPEC-ASSUMPTION(#1585).
   [[nodiscard]] const MetricPlugin* find(std::string_view id);
   // The ovt_metrics_list_descriptors() document: a JSON array of the descriptors sorted by id, each object with
-  // the ovt.fb.MetricDescriptor fields in schema order and enum values as names. Scans first if needed.
+  // the ovt.fb.MetricDescriptor fields in schema order and enum values as names. Scans first if needed. Never
+  // starts a sidecar: one never handshaken is listed with its cached descriptor or the placeholder (#1585).
   [[nodiscard]] std::string descriptors_json();
 
   // Files rejected since construction, oldest first.
@@ -122,6 +129,8 @@ class PluginRegistry {
   ovt_status register_locked(const ovt_MetricApi* api, std::string path, std::string origin, void* handle,
                              const std::string* expected_id);
   void reject_locked(std::string path, std::string code, std::string message);
+  void scan_sidecars_locked();
+  [[nodiscard]] const MetricPlugin* handshake_sidecar(const MetricPlugin* plugin);
   [[nodiscard]] const MetricPlugin* find_locked(std::string_view id) const;
   [[nodiscard]] std::vector<const MetricPlugin*> sorted_locked() const;
 
@@ -129,6 +138,13 @@ class PluginRegistry {
   mutable std::mutex mutex_;
   std::vector<std::string> added_paths_;
   std::vector<std::unique_ptr<MetricPlugin>> plugins_;
+  // WI-4.304c: the sidecar manifests bound to a slot (by path), the sidecars handshaken in this process, and the
+  // entries a handshake replaced (kept: callers may still hold pointers to them).
+  std::optional<std::string> sidecar_path_;
+  std::optional<std::string> sidecar_share_dir_;
+  std::set<std::string> sidecar_paths_;
+  std::set<std::string> sidecars_live_;
+  std::vector<std::unique_ptr<MetricPlugin>> retired_;
   std::vector<PluginRejection> rejections_;
   std::set<std::string> seen_files_;
   bool scanned_ = false;

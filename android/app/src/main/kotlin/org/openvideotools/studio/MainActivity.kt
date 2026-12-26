@@ -185,6 +185,11 @@ class MainActivity : AppCompatActivity() {
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
+        // Debuggable builds: `am start --ez ovt_no_expose_fix true` switches off the #1583 repair (display_density.cpp
+        // reexposeChildWindow, which reads this variable), so screen_off_launch.sh can compare with and without it.
+        if (logKeys && intent?.getBooleanExtra("ovt_no_expose_fix", false) == true) {
+            Os.setenv("OVT_NO_EXPOSE_FIX", "1", true)
+        }
         super.onCreate(savedInstanceState)
         if (logKeys && !statesTraced) {
             statesTraced = true
