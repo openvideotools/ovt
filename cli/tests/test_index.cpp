@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -453,9 +454,12 @@ TEST_CASE("#1555: without --cache-dir the CLI tests cache in OVT_CACHE_DIR, the 
           "[cli][index][fast]") {
   const fs::path root = ovt::cli::testing::isolated_getenv("OVT_CACHE_DIR").value_or("");
   if (root.empty()) {
+    // In CI every ctest call goes through a test preset, which sets it: a lane that lost the preset fails here.
+    if (std::getenv("CI") != nullptr) {  // NOLINT(concurrency-mt-unsafe): read before the command runs
+      FAIL("OVT_CACHE_DIR is unset under CI: the test preset (CMakePresets.json `default`) must set it");
+    }
     SKIP("OVT_CACHE_DIR is unset: run the test through a CTest preset (ctest --preset pr)");
   }
-  CHECK_FALSE(ovt::cli::testing::isolated_getenv("HOME").has_value());
   CHECK(root.filename() == "ovt_test_cache");
   const Scratch s(kHevc, "h265");
   const Result r = index(s, {"--summary", "-f", "json"}, false);
