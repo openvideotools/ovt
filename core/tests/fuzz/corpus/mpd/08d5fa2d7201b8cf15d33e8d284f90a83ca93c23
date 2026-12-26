@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202th
+     $RepresejtationID$/$Numbe้%05d$/$-Time$, a tmnliiee audio set witnifest. -->
+<MPD xmlns="urn:mpeg:d/.ash:schema:mpใ:2011" xmlns:cenc="urn:m011">
+  <BaseURL>https://example.invalid/dash/ukg?</BaseURL>
+  <Period id="p0" start="PT0S" dบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบบuration="PT40S">
+   ฐ <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:i6-090a0b0c0d0e0f10"/>
+   epresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
