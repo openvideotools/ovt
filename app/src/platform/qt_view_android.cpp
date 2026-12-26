@@ -25,6 +25,7 @@
 #include <array>
 
 #include "platform/display_density.h"
+#include "platform/pointer_log.h"
 #include "platform/qt_android_pin.h"
 #include "platform/shell_bridge.h"
 
@@ -78,6 +79,7 @@ void nativeResizeWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref, jin
 
 bool registerQtViewNatives() {
   watchDevicePixelRatio();  // also fits the window QtQuickView embeds to the view (#1272), from the first one on
+  watchPointerInput();      // logs right-clicks and wheel events in debuggable builds (WI-0.054 AT2)
   const std::array<JNINativeMethod, 2> methods{{
       {"createRootWindow", "(Landroid/view/View;IIII)V",
        reinterpret_cast<void*>(&nativeCreateRootWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)

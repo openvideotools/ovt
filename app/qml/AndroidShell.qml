@@ -50,6 +50,15 @@ Page {
         Qt.callLater(root.updatePictureSurface) // WI-A.400
     }
     property string lastScaleLog: ""
+    // #1272: the widest window the root has been laid out in, for RelaunchScaleTest (a late fit must not hide a layout
+    // at the view's pixel size). The window's width, not the root's: the root starts at its implicit width (1247 here)
+    // before the view sizes it, which is no window size and wider than a phone's view.
+    property real widestLayout: 0
+    readonly property real windowWidth: Window.width
+    onWindowWidthChanged: {
+        if (windowWidth > widestLayout)
+            widestLayout = windowWidth
+    }
     function logScale() {
         const line = "OVT: scale devicePixelRatio=" + devicePixelRatio.toFixed(3) + " rootWidth=" + Math.round(width)
         if (line !== lastScaleLog) {
@@ -363,6 +372,7 @@ Page {
     }
 
     footer: StatusBar {
+        actions: shell.actions
         leftPadding: padding + root.insetLeft
         rightPadding: padding + root.insetRight
         bottomPadding: padding + root.insetBottom
@@ -371,10 +381,12 @@ Page {
     // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
     // joins the saved state (it is created with the dock, before this runs).
     Component.onCompleted: {
+        widestLayout = Math.max(widestLayout, windowWidth)  // #1272: a window the root already had at creation
         Platform.attachShell(root)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        StreamSessions.setDiagnostics(DiagnosticsModel)  // SPEC-ASSUMPTION(#1623): the "no analysis plugin" rows
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)

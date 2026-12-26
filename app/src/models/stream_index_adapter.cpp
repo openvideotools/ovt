@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "models/stream_index_adapter.h"
+#include "ovt/cxx/model/verifier_options.hpp"
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -34,7 +35,7 @@ StreamIndexHandle::StreamIndexHandle(Private /*tag*/, std::vector<std::uint8_t> 
 }
 
 std::shared_ptr<const StreamIndexHandle> StreamIndexHandle::adopt(std::vector<std::uint8_t> bytes) {
-  flatbuffers::Verifier verifier(bytes.data(), bytes.size());
+  flatbuffers::Verifier verifier(bytes.data(), bytes.size(), ovt::model::verifier_options(bytes.size()));
   if (bytes.empty() || !verifier.VerifyBuffer<fb::StreamIndex>(nullptr)) {
     return nullptr;
   }

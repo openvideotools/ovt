@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "container/isobmff/box_walk.h"
@@ -46,6 +47,99 @@ const ovt::fb::ContainerTree* verified_tree(ovt_Container* c) {
   flatbuffers::Verifier v(b.data, b.size);
   require(v.VerifyBuffer<ovt::fb::ContainerTree>(nullptr));
   return flatbuffers::GetRoot<ovt::fb::ContainerTree>(b.data);
+}
+
+// What the reader of ContainerTree.format answers for the per-track views of §8.4 (sample table whole and from
+// sample 3, fragments, encryption, HDR metadata): OVT_OK with a buffer, or OVT_E_UNSUPPORTED, the C API's answer to a
+// view the reader leaves empty. Exact per format, so a reader that starts or stops answering a view is noticed:
+// - isobmff: every view (WI-1.218, 1.219c, 1.221, 1.223).
+// - ebml (Matroska, WI-4.202e): the table (sliced with a clamp, never empty); HdrMetadata for video tracks only
+//   (TrackType 1, handler Video); EncryptionInfo only when the TrackEntry has ContentEncryption, which is exactly
+//   TrackInfo.is_encrypted; no fragments.
+// - ivf, y4m, raw (WI-1.240c): the table, but a slice that starts past the last frame is empty (first > frames);
+//   nothing else.
+// - mpegts: the table (the window is clamped, never empty); nothing else.
+// - annexb, obu (elementary streams, #1554/#1618), mxf (libavformat placeholder): a track list and nothing else.
+// Any other string: a reader this list does not know. The target aborts so it gets a row here.
+struct Expected {
+  ovt_status table_whole = OVT_E_UNSUPPORTED;
+  ovt_status table_slice = OVT_E_UNSUPPORTED;
+  ovt_status fragments = OVT_E_UNSUPPORTED;
+  ovt_status encryption = OVT_E_UNSUPPORTED;
+  ovt_status hdr = OVT_E_UNSUPPORTED;
+};
+
+Expected expected_views(std::string_view format, const ovt::fb::TrackInfo& track, uint32_t slice_first) {
+  Expected e;
+  if (format == "isobmff") {
+    e.table_whole = e.table_slice = e.fragments = e.encryption = e.hdr = OVT_OK;
+  } else if (format == "ebml") {
+    e.table_whole = e.table_slice = OVT_OK;
+    e.encryption = track.is_encrypted() ? OVT_OK : OVT_E_UNSUPPORTED;
+    e.hdr = track.handler() == ovt::fb::HandlerType::Video ? OVT_OK : OVT_E_UNSUPPORTED;
+  } else if (format == "ivf" || format == "y4m" || format == "raw") {
+    e.table_whole = OVT_OK;
+    e.table_slice = slice_first <= track.sample_count() ? OVT_OK : OVT_E_UNSUPPORTED;
+  } else if (format == "mpegts") {
+    e.table_whole = e.table_slice = OVT_OK;
+  } else if (format == "annexb" || format == "obu" || format == "mxf") {
+    // the defaults
+  } else {
+    std::abort();
+  }
+  return e;
+}
+
+// One track of the tree: its TrackInfo verifies, and every per-track view answers exactly what expected_views says for
+// the format, with a buffer that verifies when the answer is OVT_OK.
+void check_track_views(ovt_Container* c, int i, std::string_view format) {
+  ovt_Buffer b{};
+  require(ovt_container_track_info(c, i, &b) == OVT_OK);
+  flatbuffers::Verifier v(b.data, b.size);
+  require(v.VerifyBuffer<ovt::fb::TrackInfo>(nullptr));
+  const auto* track = flatbuffers::GetRoot<ovt::fb::TrackInfo>(b.data);
+  // WI-1.218: the moov SampleTable of every track (whole, then a slice) is a verified buffer too.
+  for (const uint32_t first : {0U, 3U}) {
+    const Expected sliced = expected_views(format, *track, first);
+    ovt_Buffer table{};
+    const ovt_status table_st = ovt_container_sample_table(c, i, first, first == 0 ? 0 : 5, &table);
+    require(table_st == (first == 0 ? sliced.table_whole : sliced.table_slice));
+    if (table_st == OVT_OK) {
+      flatbuffers::Verifier sv(table.data, table.size);
+      require(sv.VerifyBuffer<ovt::fb::SampleTable>(nullptr));
+      delete[] table.data;
+    }
+  }
+  const Expected want = expected_views(format, *track, 0);
+  delete[] b.data;  // §12.3.1 rule 3a: new[]-allocated; the fuzz targets do not link status.cpp
+  // WI-1.219c: the FragmentTimeline of every track is a verified buffer.
+  ovt_Buffer timeline{};
+  require(ovt_container_fragments(c, i, nullptr, &timeline) == want.fragments);
+  if (want.fragments == OVT_OK) {
+    flatbuffers::Verifier fv(timeline.data, timeline.size);
+    require(fv.VerifyBuffer<ovt::fb::FragmentTimeline>(nullptr));
+    delete[] timeline.data;
+  }
+  // WI-1.221: the CENC map of every track (whole, then a slice) is a verified buffer.
+  for (const uint64_t first : {uint64_t{0}, uint64_t{3}}) {
+    ovt_Buffer enc{};
+    require(ovt_container_encryption(c, i, first, first == 0 ? 0 : 5, &enc) == want.encryption);
+    if (want.encryption == OVT_OK) {
+      flatbuffers::Verifier ev(enc.data, enc.size);
+      require(ev.VerifyBuffer<ovt::fb::EncryptionInfo>(nullptr));
+      delete[] enc.data;
+    }
+  }
+  // WI-1.223: the HdrMetadata of every track (box level and sync-sample probe) verifies, with a 44-byte image.
+  ovt_Buffer hdr{};
+  ovt_ColorDescription color{};
+  require(ovt_container_hdr_metadata(c, i, nullptr, &hdr, &color) == want.hdr);
+  if (want.hdr == OVT_OK) {
+    flatbuffers::Verifier hv(hdr.data, hdr.size);
+    require(hv.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
+    require(color.struct_size == sizeof(ovt_ColorDescription));
+    delete[] hdr.data;
+  }
 }
 
 // Offsets of every box, parents before children (a bounded depth keeps this iterative walk small).
@@ -90,42 +184,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const auto* tracks = verified_tree(c)->tracks();
     const int count = ovt_container_track_count(c);
     require(count == (tracks == nullptr ? 0 : static_cast<int>(tracks->size())));
+    // The sniffer can take a mutated seed for another format (zero bytes then a start code read as Annex B, #1618's
+    // elementary track), so each per-track view is held to what that format's reader documents (expected_views).
+    const auto* format = verified_tree(c)->format();
+    require(format != nullptr);
     for (int i = 0; i < count; ++i) {
-      ovt_Buffer b{};
-      require(ovt_container_track_info(c, i, &b) == OVT_OK);
-      flatbuffers::Verifier v(b.data, b.size);
-      require(v.VerifyBuffer<ovt::fb::TrackInfo>(nullptr));
-      delete[] b.data;  // §12.3.1 rule 3a: new[]-allocated; the fuzz targets do not link status.cpp
-      // WI-1.218: the moov SampleTable of every track (whole, then a slice) is a verified buffer too.
-      for (const uint32_t first : {0U, 3U}) {
-        ovt_Buffer table{};
-        require(ovt_container_sample_table(c, i, first, first == 0 ? 0 : 5, &table) == OVT_OK);
-        flatbuffers::Verifier sv(table.data, table.size);
-        require(sv.VerifyBuffer<ovt::fb::SampleTable>(nullptr));
-        delete[] table.data;
-      }
-      // WI-1.219c: the FragmentTimeline of every track is a verified buffer.
-      ovt_Buffer timeline{};
-      require(ovt_container_fragments(c, i, nullptr, &timeline) == OVT_OK);
-      flatbuffers::Verifier fv(timeline.data, timeline.size);
-      require(fv.VerifyBuffer<ovt::fb::FragmentTimeline>(nullptr));
-      delete[] timeline.data;
-      // WI-1.221: the CENC map of every track (whole, then a slice) is a verified buffer.
-      for (const uint64_t first : {uint64_t{0}, uint64_t{3}}) {
-        ovt_Buffer enc{};
-        require(ovt_container_encryption(c, i, first, first == 0 ? 0 : 5, &enc) == OVT_OK);
-        flatbuffers::Verifier ev(enc.data, enc.size);
-        require(ev.VerifyBuffer<ovt::fb::EncryptionInfo>(nullptr));
-        delete[] enc.data;
-      }
-      // WI-1.223: the HdrMetadata of every track (box level and sync-sample probe) verifies, with a 44-byte image.
-      ovt_Buffer hdr{};
-      ovt_ColorDescription color{};
-      require(ovt_container_hdr_metadata(c, i, nullptr, &hdr, &color) == OVT_OK);
-      flatbuffers::Verifier hv(hdr.data, hdr.size);
-      require(hv.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
-      require(color.struct_size == sizeof(ovt_ColorDescription));
-      delete[] hdr.data;
+      check_track_views(c, i, format->string_view());
     }
     ovt_container_close(c);
     // The validation driver over the complete walk: idempotent, whatever the bytes.

@@ -60,6 +60,7 @@ __all__ = [
 ]
 
 PROTOCOL = 1  # the "ovt_sidecar" value of the handshake (§9.7.2) and of $OVT_SIDECAR_PROTOCOL
+MAX_ENGINE_BYTES = 1024  # the configure reply's "engine" (#1520), as the host checks it
 BLOCK_SIZE = 16  # §9.7.3: the map object holds ceil(W/16) x ceil(H/16) float32 blocks
 MAX_LINE_BYTES = 1 << 20  # §9.7.1: at most 1 MiB per line, the newline excluded
 
@@ -270,7 +271,11 @@ def run(
                 write({"error": _error(code, e)}, out)
                 continue
             configured = True
-            write({"ok": True}, out)
+            reply: dict[str, Any] = {"ok": True}
+            engine = metric.engine()
+            if engine:  # SPEC-ASSUMPTION(#1520): the optional "engine" of the configure reply, 1 to 1024 bytes
+                reply["engine"] = engine.encode()[:MAX_ENGINE_BYTES].decode(errors="ignore")
+            write(reply, out)
         elif cmd == "score":
             frame = msg.get("frame")
             if not configured:

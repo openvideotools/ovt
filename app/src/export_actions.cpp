@@ -217,7 +217,11 @@ QString ExportActions::unavailableReason(const QString& id) const {
     if (picture_host_ == nullptr) {
       return tr("No Picture panel.");
     }
-    return picture_host_->property("hasPicture").toBool() ? QString() : tr("No picture is shown.");
+    if (!picture_host_->property("hasPicture").toBool()) {
+      return tr("No picture is shown.");
+    }
+    // After Switch File the previous file's picture stays until the new one's first is decoded (D on #1661).
+    return picture_host_->property("exportBlocker").toString();
   }
   if (id == kStatisticsCsv) {
     if (statistics_ == nullptr) {
@@ -426,7 +430,8 @@ bool ExportActions::run_png(const QString& path, const QString& option) {
   pending_png_.insert(request, Pending{kFramePng, path, nullptr, nullptr, QString()});
   // A hidden or closed window may never render the frame: the request then fails instead of waiting forever.
   QTimer::singleShot(png_timeout_ms_, this, [this, request] {
-    if (pending_png_.contains(request)) {
+    // Only once the host has withdrawn it: a request the renderer has already written completes with its report.
+    if (pending_png_.contains(request) && cancel_png(request)) {
       const Pending p = pending_png_.take(request);
       complete(p.id, p.path, tr("The picture was not rendered, so the frame was not exported."));
     }
@@ -435,7 +440,25 @@ bool ExportActions::run_png(const QString& path, const QString& option) {
   return true;
 }
 
+bool ExportActions::cancel_png(quint64 request) {
+  if (picture_host_ == nullptr) {
+    return true;  // the host and its renderer are gone, so nothing writes the file
+  }
+  bool cancelled = false;
+  if (!QMetaObject::invokeMethod(picture_host_.data(), "cancelPngExport", Qt::DirectConnection,
+                                 Q_RETURN_ARG(bool, cancelled), Q_ARG(quint64, request))) {
+    return true;  // a host without cancelPngExport (a test double) writes nothing on its own
+  }
+  return cancelled;
+}
+
 void ExportActions::fail_png(const QString& error) {
+  // Every request is withdrawn from the host first, so a request reported failed is never written later (D1 on
+  // WI-1.454e); one already written keeps its file, and fails here because its report would no longer reach us.
+  const QList<quint64> ids = pending_png_.keys();
+  for (const quint64 id : ids) {
+    (void)cancel_png(id);
+  }
   const QList<Pending> gone = pending_png_.values();
   pending_png_.clear();
   for (const Pending& p : gone) {

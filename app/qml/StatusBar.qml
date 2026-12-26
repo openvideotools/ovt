@@ -12,6 +12,9 @@ import OvtStudio
 ToolBar {
     id: statusBar
 
+    // The shell's Actions (its statusNote); null in a bar without them.
+    property var actions: null
+
     objectName: "statusBar"
     Accessible.name: "Status bar"
     position: ToolBar.Footer
@@ -34,13 +37,24 @@ ToolBar {
             text: StreamSessions.trackText
             color: OvtStyle.textMuted
         }
+        // SPEC-ASSUMPTION(#1623): a one-line note, such as why A does nothing for this stream.
+        Label {
+            objectName: "statusNote"
+            visible: text !== ""
+            text: statusBar.actions?.statusNote ?? ""
+            color: OvtStyle.text
+        }
         Item { Layout.fillWidth: true }
-        // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing.
+        // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing; "25.0 fps (assumed)" for a stream
+        // without timing, with SYN-GEN-0104's text as the tooltip (#1539).
         Label {
             objectName: "statusPlayback"
             visible: Playback.playing
             text: Playback.statusText
             color: OvtStyle.textMuted
+            ToolTip.visible: playbackHover.hovered && Playback.rateAssumed
+            ToolTip.text: Playback.rateAssumedReason
+            HoverHandler { id: playbackHover }
         }
         Label { text: "100 %"; color: OvtStyle.textMuted; objectName: "statusZoom" }
         // The display's HDR capability (FR-GUI-016): "SDR", "HDR headroom 4.0×" or "PQ pass-through".
