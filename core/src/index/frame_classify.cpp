@@ -90,10 +90,10 @@ fb::FrameType merge_frame_type(fb::FrameType a, fb::FrameType b) noexcept {
 }
 
 int64_t h265_ticks_per_picture(const syntax::h265::VuiParameters& vui) {
-  if (!vui.hrd_parameters) {
-    return 1;
-  }
-  const syntax::h265::HrdParameters& hrd = *vui.hrd_parameters;
+  return vui.hrd_parameters ? h265_ticks_per_picture(*vui.hrd_parameters) : 1;
+}
+
+int64_t h265_ticks_per_picture(const syntax::h265::HrdParameters& hrd) {
   const syntax::h265::SubLayerHrdInfo& top = hrd.sub_layer.at(std::min<size_t>(hrd.max_num_sub_layers_minus1, 6));
   return top.fixed_pic_rate_within_cvs_flag ? int64_t{top.elemental_duration_in_tc_minus1} + 1 : 1;
 }

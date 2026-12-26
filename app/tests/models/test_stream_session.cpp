@@ -39,6 +39,7 @@
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "overlay_modes.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "project.h"
@@ -100,6 +101,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::vector<ovt::app::DiagnosticEntry> container_diags;  // what the container tree reports (WI-1.453b)
   ovt_status stream_open_status = OVT_OK;
   bool analysis_available = true;
+  ovt_status analysis_open_failure = OVT_E_UNSUPPORTED;  // what analysis_open returns when unavailable
   int frames = 120;
 
   void record(std::string event) {
@@ -149,7 +151,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   }
   ovt_status analysis_open(ovt_Stream* /*stream*/, ovt_Analysis** out) override {
     if (!analysis_available) {
-      return OVT_E_UNSUPPORTED;
+      return analysis_open_failure;
     }
     *out = handle<ovt_Analysis>(3);
     return opened_one();
@@ -475,7 +477,7 @@ TEST_CASE("StreamSession: WI-1.453b AT2 the container's diagnostics reach the pa
           "[fast][gui][open][diagnostics]") {
   Fixture fx;
   ovt::app::DiagnosticsModel diagnostics;
-  fx.sessions->bindDiagnostics(&diagnostics);
+  fx.sessions->setDiagnostics(&diagnostics);
   fx.core->container_diags = {container_entry("CNT-0201", "moov/trak[1]/stsz")};
   REQUIRE(fx.open_ready(fx.file("a.265")) != nullptr);
   REQUIRE(diagnostics.rowCount() == 1);
@@ -493,6 +495,16 @@ TEST_CASE("StreamSession: WI-1.453b AT2 the container's diagnostics reach the pa
   CHECK(diagnostics.entry(0).code == QStringLiteral("CNT-0101"));
   fx.project.closeAll();
   CHECK(diagnostics.rowCount() == 0);
+}
+
+// Warnings and errors that name a container or index finding (CNT-*), not the host's own (an absent plugin).
+int core_findings(const ovt::app::DiagnosticsModel& model) {
+  int count = 0;
+  for (int row = 0; row < model.rowCount(); ++row) {
+    const auto& entry = model.entry(row);
+    count += entry.code.startsWith(QStringLiteral("CNT-")) && entry.severity >= ovt::app::DiagSeverity::Warning ? 1 : 0;
+  }
+  return count;
 }
 
 int rows_with_code(const ovt::app::DiagnosticsModel& model, const QString& code) {
@@ -548,11 +560,10 @@ TEST_CASE("StreamSession: WI-1.453b AT3 a broken MP4 opened through the app shel
           "[fast][gui][open][diagnostics]") {
   Fixture fx(ovt::app::coreStreamApi());
   ovt::app::DiagnosticsModel diagnostics;
-  fx.sessions->bindDiagnostics(&diagnostics);
+  fx.sessions->setDiagnostics(&diagnostics);
   // The clean fixture raises no warning or error.
   REQUIRE(fx.open_ready(container_fixture("h264_frag.mp4"), 10s) != nullptr);
-  CHECK(diagnostics.warningCount() == 0);
-  CHECK(diagnostics.errorCount() == 0);
+  CHECK(core_findings(diagnostics) == 0);
   fx.project.closeAll();
   CHECK(diagnostics.rowCount() == 0);
 
@@ -562,7 +573,7 @@ TEST_CASE("StreamSession: WI-1.453b AT3 a broken MP4 opened through the app shel
   StreamSession* session = fx.sessions->session(fx.project.activeFile());
   REQUIRE(session != nullptr);
   REQUIRE(ovt::app::testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 10s));
-  CHECK(diagnostics.warningCount() + diagnostics.errorCount() > 0);
+  CHECK(core_findings(diagnostics) > 0);
   // Every code the core reports for the container is a row (the CLI's codes: ovt_container_tree), whether or not the
   // file went on to open.
   std::vector<std::string> shown;
@@ -581,7 +592,7 @@ TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core
           "[fast][gui][open][diagnostics]") {
   Fixture fx;
   ovt::app::DiagnosticsModel diagnostics;
-  fx.sessions->bindDiagnostics(&diagnostics);
+  fx.sessions->setDiagnostics(&diagnostics);
   fx.core->container_diags = {container_entry("CNT-0105", "moov")};
   fx.core->stream_open_status = OVT_E_UNSUPPORTED;
   // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
@@ -600,8 +611,8 @@ TEST_CASE("StreamSession: WI-1.453b a clean reopen clears the old container rows
           "[fast][gui][open][diagnostics]") {
   Fixture fx;
   ovt::app::DiagnosticsModel diagnostics;
-  fx.sessions->bindDiagnostics(&diagnostics);
-  fx.sessions->bindDiagnostics(&diagnostics);  // a second call (QML reload, a second shell) connects nothing new
+  fx.sessions->setDiagnostics(&diagnostics);
+  fx.sessions->setDiagnostics(&diagnostics);  // a second call (QML reload, a second shell) connects nothing new
   fx.core->container_diags = {container_entry("CNT-0201", "moov/trak[1]/stsz")};
   const QString path = fx.file("a.265");
   REQUIRE(fx.open_ready(path) != nullptr);
@@ -619,7 +630,7 @@ TEST_CASE("StreamSession: WI-1.453b AT6 a project file that is missing raises GU
           "[fast][gui][open][diagnostics]") {
   Fixture fx;
   ovt::app::DiagnosticsModel diagnostics;
-  fx.sessions->bindDiagnostics(&diagnostics);
+  fx.sessions->setDiagnostics(&diagnostics);
   fx.project.openFile(fx.dir.filePath(QStringLiteral("gone.mp4")));
   REQUIRE(diagnostics.rowCount() == 1);
   CHECK(diagnostics.entry(0).code == QStringLiteral("GUI-PROJ-0003"));
@@ -645,6 +656,98 @@ TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active f
   CHECK(fx.sessions->activeIndex() == session->indexModel());
   fx.project.closeAll();
   CHECK(fx.core->live() == 0);
+}
+
+// SPEC-ASSUMPTION(#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
+// shows no pending state, and adds one Warning DEC-PLUGIN-0001 row to Diagnostics, however often the user steps or
+// switches modes; the file closing removes it.
+TEST_CASE("StreamSession #1623: no analysis plugin is one Warning row and n/a (plugin) modes, not pending",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  fx.core->analysis_available = false;
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable() == "DEC-PLUGIN-0001: decoder plugin not installed (h265)");
+  CHECK(fx.sessions->analysisUnavailableReason() == "No analysis plugin for H.265 is installed");
+  CHECK(modes.analysisUnavailableReason() == "No analysis plugin for H.265 is installed");
+
+  for (int step = 0; step < 4; ++step) {  // frame steps and mode switches add nothing
+    fx.selection.selectFrame(step, step, QStringLiteral("test"));
+    modes.setMode(1 + (step % 2) * 4);  // 1 (Coding flow), then 5 (QP map)
+  }
+  REQUIRE(diagnostics.rowCount() == 1);
+  CHECK(diagnostics.warningCount() == 1);
+  CHECK(diagnostics.errorCount() == 0);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "DEC-PLUGIN-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "decoder plugin not installed (h265)");
+
+  for (int key = 1; key <= 10; ++key) {
+    INFO("mode " << key);
+    CHECK_FALSE(modes.modeAvailable(key));
+    CHECK(modes.modeText(key).endsWith(QStringLiteral("n/a (plugin)")));
+    CHECK(modes.modeReason(key) == "No analysis plugin for H.265 is installed");
+  }
+  CHECK(modes.modeAvailable(11));
+  CHECK(modes.modeAvailable(12));
+  CHECK(modes.modeReason(11).isEmpty());
+  modes.setMode(5);
+  CHECK(modes.legendState() == "unavailable");  // no "pending": the band and "press A" never show
+  CHECK(fx.host.store() == nullptr);            // nothing to analyse with, so A starts nothing
+
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
+  CHECK(modes.analysisUnavailableReason().isEmpty());
+}
+
+TEST_CASE("StreamSession #1623: a plugin that cannot be used is its own code and reason, not DEC-PLUGIN-0001",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  fx.core->analysis_available = false;
+  fx.core->analysis_open_failure = OVT_E_PLUGIN;
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable() == "ANA-PLG-0001: analysis plugin could not be used (h265)");
+  CHECK(session->analysisUnavailableReason() == "The analysis plugin for H.265 could not be used");
+  REQUIRE(diagnostics.rowCount() == 1);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "ANA-PLG-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis plugin could not be used (h265)");
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
+}
+
+TEST_CASE("StreamSession #1623: with the plugin, pending then analysed is unchanged and adds no row",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable().isEmpty());
+  CHECK(modes.analysisUnavailableReason().isEmpty());
+  CHECK(diagnostics.rowCount() == 0);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  CHECK(modes.modeAvailable(5));
+  CHECK(modes.legendState() == "pending");
+  fx.host.analyseFrame(fx.selection.frame_decode_index());
+  CHECK(spin_until([&] { return modes.legendState() == "ready"; }, 5s));
+  fx.project.closeAll();
 }
 
 }  // namespace

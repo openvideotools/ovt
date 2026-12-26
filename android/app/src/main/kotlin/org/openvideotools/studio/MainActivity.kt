@@ -71,6 +71,13 @@ class MainActivity : AppCompatActivity() {
 
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
+
+    /** Changes of the window's display, watched while started (WI-0.054, §13.4.7 external displays). */
+    private val displayWatcher by lazy {
+        DisplayWatcher(this, { currentDisplay().displayId }) {
+            reevaluateDisplay("display changed", onlyIfChanged = true)
+        }
+    }
     private var lastFontScale = 0f
     private lateinit var surfaceParams: FrameLayout.LayoutParams
 
@@ -147,6 +154,9 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
+    /** True once [hideQtWindowWhenGoingAway] has hidden the Qt window (issue #1650). */
+    private var qtWindowHidden = false
+
     /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
@@ -196,7 +206,13 @@ class MainActivity : AppCompatActivity() {
             OvtQtResume.traceStates("OVT_QT")
         }
         // Issue #1464: the two lines of a recreation differ in the field that caused it.
-        Log.i(TAG, "OVT: lifecycle onCreate recreated=${savedInstanceState != null} config=${resources.configuration}")
+        // WI-0.054 AT1/AT3: the count stays 1 while a free-form window is resized (configChanges, no recreation).
+        createCount += 1
+        Log.i(
+            TAG,
+            "OVT: lifecycle onCreate count=$createCount recreated=${savedInstanceState != null} " +
+                "config=${resources.configuration}",
+        )
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
         pendingRestore = savedInstanceState?.getString(KEY_UI_STATE)
@@ -366,6 +382,15 @@ class MainActivity : AppCompatActivity() {
      * early attach therefore lost the root window, and the QML root never loaded, whenever Qt started slowly (#581).
      */
     private fun addQtView(host: FrameLayout) {
+        // Debuggable builds: Qt also logs the right-clicks and wheel events a window gets (ovt.pointer, WI-0.054 AT2),
+        // next to the rules set in onCreate. Before the first QtQuickView: Qt reads the rules when it starts.
+        if (logKeys) {
+            val rules = Os.getenv("QT_LOGGING_RULES").orEmpty()
+            if (!rules.contains(POINTER_LOG_RULE)) {
+                val joined = if (rules.isEmpty()) POINTER_LOG_RULE else "$rules;$POINTER_LOG_RULE"
+                Os.setenv("QT_LOGGING_RULES", joined, true)
+            }
+        }
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
         // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
@@ -679,28 +704,24 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
+        hideQtWindowWhenGoingAway("pausing")
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
 
     override fun onStart() {
         super.onStart()
-        // §10.4.3: the live headroom (API 34+) for DisplayTarget.headroom.
-        val current = currentDisplay()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && current.isHdrSdrRatioAvailable) {
-            current.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
-            headroomDisplay = current
-            OvtNative.setHeadroom(hdrSurface.session, current.hdrSdrRatio)
-        }
+        watchHeadroom(currentDisplay())
+        // §13.4.7 external displays (WI-0.054): a change of the display the window is on (its HDR mode, or a move).
+        displayWatcher.start()
     }
 
     override fun onStop() {
         dropQtStartupWhenGoingAway("stopping")
+        hideQtWindowWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
-        }
-        headroomDisplay = null
+        displayWatcher.stop()
+        unwatchHeadroom()
         super.onStop()
         // Issue #1464: Qt's delegate of THIS Activity sets the process-wide Qt state to Suspended in its
         // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
@@ -712,6 +733,22 @@ class MainActivity : AppCompatActivity() {
             Log.i(TAG, "OVT: stopped while another MainActivity is resumed, Qt back to Active")
             OvtQtResume.activityAlreadyResumed()
         }
+    }
+
+    /** §10.4.3: the live headroom (API 34+) of [display] for DisplayTarget.headroom. */
+    private fun watchHeadroom(display: Display) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && display.isHdrSdrRatioAvailable) {
+            display.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
+            headroomDisplay = display
+            OvtNative.setHeadroom(hdrSurface.session, display.hdrSdrRatio)
+        }
+    }
+
+    private fun unwatchHeadroom() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
+        }
+        headroomDisplay = null
     }
 
     /** The display the Activity is on (Context.getDisplay needs API 30; minSdk is 28). */
@@ -731,6 +768,13 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        // WI-0.054: a free-form resize, a split-screen change or a move to another display arrives here, never as a
+        // recreation; the Qt view and the HDR surface are MATCH_PARENT children of ovt_host and follow the new size.
+        Log.i(
+            TAG,
+            "OVT: window resized to ${newConfig.screenWidthDp}x${newConfig.screenHeightDp} dp " +
+                "without recreation (onCreate count=$createCount, multiWindow=$isInMultiWindowMode)",
+        )
         // #1416: locale, layout direction, font scale, mcc/mnc and colour mode no longer recreate the Activity. The
         // line names what arrived, so a crash report shows which change fired.
         Log.i(
@@ -744,15 +788,49 @@ class MainActivity : AppCompatActivity() {
             overlay?.applyFontScale() // a TextView keeps the pixel size it resolved at creation
         }
         // The shell's strings come from QML and the dialogs use system strings, so a locale change needs nothing more.
+        reevaluateDisplay("configuration")
+    }
+
+    /**
+     * §13.4.7 (WI-0.054): split-screen or free-form windowing switched on or off. Android sends the new
+     * Configuration here as well as to [onConfigurationChanged]; the window width goes to the shell from either.
+     */
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        val size = "${newConfig.screenWidthDp}x${newConfig.screenHeightDp}"
+        Log.i(TAG, "OVT: multi-window mode $isInMultiWindowMode, $size dp")
+        pushWindowWidth(newConfig)
+    }
+
+    /**
+     * Re-reads what the window's display can show (§10.4.3, §13.4.7 external displays) after a configuration change
+     * or a change of the display itself ([displayWatcher]): a move to an external monitor, or an HDR mode switched on
+     * or off. The headroom listener follows the window to its new display. [onlyIfChanged]: a display reports many
+     * changes (a variable refresh rate switches modes all the time); nothing is pushed unless what it can show changed.
+     */
+    private fun reevaluateDisplay(
+        reason: String,
+        onlyIfChanged: Boolean = false,
+    ) {
         val before = displayCaps
         if (before != null && ::hdrSurface.isInitialized) {
-            val now = DisplayCaps.query(currentDisplay())
+            val display = currentDisplay()
+            if (headroomDisplay != null && headroomDisplay?.displayId != display.displayId) {
+                Log.i(TAG, "OVT: window moved to display ${display.displayId} ($reason)")
+                unwatchHeadroom()
+                watchHeadroom(display)
+            }
+            val now = DisplayCaps.query(display)
+            if (onlyIfChanged && now.toString() == before.toString()) return
             displayCaps = now
             if (now.hdrCapable != before.hdrCapable) {
                 // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). Nor setFormat on
                 // the live view: from API 31 it can arrive as surfaceChanged, which keeps the old dataspace. Re-attach
                 // instead: the launch path (configure before attach) with its detach/attach ordering.
-                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now; $reason)")
                 window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
                 val host = findViewById<FrameLayout>(R.id.ovt_host)
                 host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
@@ -877,6 +955,29 @@ class MainActivity : AppCompatActivity() {
         super.finish()
     }
 
+    /**
+     * Issue #1650: hides this Activity's Qt window, on the Qt thread, when the Activity is being finished or recreated
+     * (from onPause, or onStop for an Activity paused earlier and finished later) and at every destroy (also one that
+     * the system makes while the Activity was only stopped, which onPause and onStop cannot tell from going to the
+     * background). Qt only deleteLater's the window after onDestroy; a window still visible then can be exposed again
+     * and wait for ever for a surface. The hide is posted once, without waiting: the Qt thread may be waiting for the UI
+     * thread itself (a window's first surface still to be delivered), and a wait here would only hold that up. When the
+     * wait for a first surface can never end, OvtQtSurface gives Qt a stand-in surface instead.
+     */
+    private fun hideQtWindowWhenGoingAway(phase: String) {
+        val destroying = phase == DESTROYING
+        if (qtWindowHidden || !::qtView.isInitialized || !(destroying || isFinishing || isChangingConfigurations)) return
+        val window = OvtQtResume.windowReferenceOf(qtView)
+        if (window == 0L) return
+        qtWindowHidden = true
+        ShellBridgeNative.hideWindow(window)
+        Log.i(
+            TAG,
+            "OVT: $phase and going away, Qt window ${java.lang.Long.toHexString(window)} hide posted " +
+                "finishing=$isFinishing",
+        )
+    }
+
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
@@ -903,6 +1004,7 @@ class MainActivity : AppCompatActivity() {
         recentFiles.removeListener(recentListener)
         OvtSession.unbind(sessionListener)
         if (isFinishing) OvtSession.close()
+        hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe()}")
@@ -912,6 +1014,20 @@ class MainActivity : AppCompatActivity() {
             keepQtAlive = false
         }
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
+        if (::qtView.isInitialized) releaseQt(qtView)
+    }
+
+    /**
+     * Issue #1646: OvtQtResume.releaseDestroyed drops Qt's registrations of this Activity's delegate. Runs after
+     * super.onDestroy(), where Qt's own lifecycle callback has seen the destroy. Qt's native Activity reference and its
+     * backends move only at the next Activity, and the native view (with the root signal listeners, which capture this
+     * Activity) is deleted once Qt runs again (its event loop is stopped while no Activity is started), so the last
+     * destroyed Activity stays reachable until the next one starts. The listeners are not disconnected here:
+     * QtQuickView.disconnectSignalListener edits Qt's listener table on the calling thread while the Qt thread may be
+     * emitting through it (qandroidviewsignalmanager.cpp), and deleting the view releases them anyway.
+     */
+    private fun releaseQt(view: QtQuickView) {
+        OvtQtResume.releaseDestroyed(this, view)
     }
 
     /**
@@ -930,6 +1046,13 @@ class MainActivity : AppCompatActivity() {
         /** Debuggable builds: Qt's state changes are logged once per process (#1464). */
         private var statesTraced = false
 
+        /** onCreate calls of MainActivity in this process (WI-0.054: a resize must not add one); UI thread only. */
+        internal var createCount = 0
+            private set
+
+        /** Qt logging rule of the pointer lines (app/src/platform/pointer_log.cpp). */
+        const val POINTER_LOG_RULE = "ovt.pointer.info=true"
+
         /** The MainActivity that is resumed now, if any (UI thread only; #1464). */
         private var resumedInstance: java.lang.ref.WeakReference<MainActivity>? = null
 
@@ -939,6 +1062,9 @@ class MainActivity : AppCompatActivity() {
          */
         @Volatile
         var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
+
+        /** The phase of [hideQtWindowWhenGoingAway] that onDestroy passes: hides at every destroy. */
+        const val DESTROYING = "destroying"
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L

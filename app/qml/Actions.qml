@@ -109,6 +109,13 @@ QtObject {
         // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
+        // WI-1.454d: New Window, Save Project and Save Project As… are desktop only, like the chooser; Close File is not.
+        if (id === "file.newWindow")
+            return Qt.platform.os !== "android"
+        if (id === "file.save" || id === "file.saveAs")
+            return Qt.platform.os !== "android" && Project.fileCount > 0
+        if (id === "file.close")
+            return Project.fileCount > 0
         if (id.indexOf(recentOpenPrefix) === 0)
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
@@ -196,9 +203,34 @@ QtObject {
         return items
     }
 
+    // SPEC-ASSUMPTION(#1623): why a disabled action cannot run, where the user should be told ("" otherwise): the
+    // Analyse items and the analysis modes of a stream that can never be analysed. Shown under the menu item, and in
+    // the status bar when its key is pressed.
+    function disabledReason(id) {
+        if (id === "analysis.frame" || id === "analysis.gop" || id === "analysis.range")
+            return isEnabled(id) ? "" : OverlayModes.analysisUnavailableReason  // StreamSessions' active stream
+        if (id.indexOf("overlays.mode.f") === 0)
+            return OverlayModes.modeReason(parseInt(id.substring("overlays.mode.f".length)))
+        return ""
+    }
+
+    // A one-line note for the status bar (StatusBar.qml), cleared after a few seconds.
+    property string statusNote: ""
+
+    readonly property Timer statusNoteTimer: Timer {
+        interval: 4000
+        onTriggered: actions.statusNote = ""
+    }
+
     function trigger(id) {
-        if (!isEnabled(id))
+        if (!isEnabled(id)) {
+            const reason = disabledReason(id)
+            if (reason !== "") {
+                statusNote = reason
+                statusNoteTimer.restart()
+            }
             return
+        }
         activated(id)
         if (id === "file.open" && openHandler)
             openHandler()
@@ -208,6 +240,8 @@ QtObject {
             openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
+        else if (id === "file.newWindow")
+            Project.launchNewWindow("")
         else if (id === "file.quit")
             Qt.quit()
         else if (id === "analysis.cancelAll")

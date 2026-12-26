@@ -239,7 +239,7 @@ QString Project::diagnosticMessage() const {
 void Project::raise(const QString& code, const QString& severity, const QString& message) {
   diagnostics_.push_back({code, severity, message});
   to_stderr(code + QStringLiteral(": ") + message);
-  Q_EMIT diagnosticRaised(code, severity, message);  // the Diagnostics panel (StreamSessions::bindDiagnostics)
+  Q_EMIT diagnosticRaised(code, severity, message);  // the Diagnostics panel (StreamSessions::setDiagnostics)
   Q_EMIT diagnosticsChanged();
 }
 
@@ -439,12 +439,29 @@ void Project::addRaw(const QString& path, int width, int height, const QString& 
   Q_EMIT fileOpened(addFile(path, files_.isEmpty() ? FileRole::Single : FileRole::Distorted, 0, format));
 }
 
+namespace {
+Project::WindowLauncher& window_launcher() {
+  static Project::WindowLauncher launcher;
+  return launcher;
+}
+}  // namespace
+
+void Project::setWindowLauncher(WindowLauncher launcher) {
+  window_launcher() = std::move(launcher);
+}
+
 bool Project::launchNewWindow(const QString& path_or_url) {
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
   Q_UNUSED(path_or_url)
   return false;
 #else
-  return QProcess::startDetached(QCoreApplication::applicationFilePath(), {normalise(path_or_url)});
+  // No path: a new, empty window (normalise("") would be the working directory).
+  const QStringList arguments = path_or_url.isEmpty() ? QStringList() : QStringList{normalise(path_or_url)};
+  const QString program = QCoreApplication::applicationFilePath();
+  if (const WindowLauncher& launcher = window_launcher()) {
+    return launcher(program, arguments);
+  }
+  return QProcess::startDetached(program, arguments);
 #endif
 }
 
@@ -611,7 +628,7 @@ bool Project::save() {
 }
 
 bool Project::saveAs(const QString& path) {
-  const QString target = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+  const QString target = QDir::cleanPath(QFileInfo(normalise(path)).absoluteFilePath());  // a path or a file: URL
   if (!write(target, QFileInfo(target).absolutePath())) {
     return false;
   }
@@ -728,6 +745,10 @@ bool Project::autosaveNow() {
 
 bool Project::hasRecovery() const {
   return QFileInfo::exists(autosavePath());
+}
+
+void Project::discardRecovery() const {
+  QFile::remove(autosavePath());
 }
 
 bool Project::recover() {

@@ -45,7 +45,7 @@ to SDR (without RND-0050). Spec question #436 records where this differs from th
 ## The test pattern
 
 Drawn with plain GLES scissored clears (no shaders) from the rectangle list of
-`android/app/src/main/cpp/hdr_pattern.cpp`; libplacebo replaces it in WI-A.401. On a black background:
+`android/app/src/main/cpp/hdr_pattern.cpp`; libplacebo replaces it in WI-A.401b. On a black background:
 
 - top: a grey ramp of 32 equal steps of the 10-bit code value, 0 to 1023;
 - middle: grey patches at 100, 203, 1000, 4000 and 10000 cd/m², each labelled below with its value;

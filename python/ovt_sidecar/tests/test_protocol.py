@@ -277,6 +277,20 @@ def test_configure_refused_with_code(shm_prefix):
     assert status == 0
 
 
+def test_configure_reply_engine_is_cut_to_1_kib(shm_prefix):
+    # #1520: the host refuses an engine over 1024 bytes, so run() cuts it, never inside a UTF-8 character.
+    host = FakeHost(shm_prefix, toy("longengine"), width=40, height=20, planes=3, itemsize=2, chroma=1)
+    try:
+        host.handshake()
+        host.send({"cmd": "configure", "options": {}, "display_model": {}, "geometry": CODE_VALUE_GEOMETRY})
+        reply = host.receive()
+        assert reply["ok"] is True
+        assert reply["engine"] == "\u00e9" * 512 and len(reply["engine"].encode()) == 1024
+    finally:
+        status, _ = host.close()
+    assert status == 0
+
+
 def test_end_of_input_exits_cleanly(shm_prefix):
     host = FakeHost(shm_prefix, toy(), width=16, height=16, planes=1, itemsize=2, map_objects=False)
     host.handshake()
@@ -338,7 +352,9 @@ def _cvvdp_score(shm_prefix, ref_lin, test_lin, frames):
                 "geometry": geometry(w, h, 3, "float32", 32, 3, "linear_light", 24.0, primaries=9, transfer=16),
             }
         )
-        assert host.receive() == {"ok": True}
+        reply = host.receive()
+        assert reply["ok"] is True
+        assert reply["engine"].startswith("cvvdp 0.5.8 display=pq_1000 (peak 1000 cd/m², black 0.005 cd/m²")  # #1520
         per_frame, maps = [], []
         for f in range(frames):
             ref_obj, dist_obj, map_obj = host.slots[f % 2]
@@ -421,7 +437,7 @@ def test_cvvdp_stops_after_a_failed_frame_step(shm_prefix):
                 "geometry": geometry(32, 16, 3, "float32", 32, 3, "linear_light", 24.0, primaries=1, transfer=8),
             }
         )
-        assert host.receive() == {"ok": True}
+        assert host.receive() == {"ok": True, "engine": "cvvdp stub"}  # #1520: version, no display (stubbed)
         replies = []
         for frame, display_index in ((0, 0), (1, -1), (2, 1)):  # frame 1 is out of display order
             ref_obj, dist_obj, map_obj = host.slots[frame % 2]

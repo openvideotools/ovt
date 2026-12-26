@@ -279,6 +279,19 @@ QString codecName(std::uint8_t codec) {
   }
 }
 
+QString codecSlug(std::uint8_t codec) {
+  switch (static_cast<fb::Codec>(codec)) {
+    case fb::Codec::H264:
+      return QStringLiteral("h264");
+    case fb::Codec::H265:
+      return QStringLiteral("h265");
+    case fb::Codec::AV1:
+      return QStringLiteral("av1");
+    default:
+      return QStringLiteral("unknown");
+  }
+}
+
 bool TrackEntry::eligible() const {
   const auto value = static_cast<fb::Codec>(codec);
   return elementary || (video && (value == fb::Codec::H264 || value == fb::Codec::H265 || value == fb::Codec::AV1));
@@ -377,6 +390,7 @@ struct StreamSession::Result {
   QString hdr_unavailable;
   std::vector<std::uint8_t> track_info;  // TrackInfo of the chosen track; empty for an elementary stream
   ContainerBrief brief;
+  QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (SPEC-ASSUMPTION(#1623))
   QString error;
 };
 
@@ -416,6 +430,22 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
   result.hdr_unavailable = detail.isEmpty() ? StreamSession::tr("The core could not read it.")
                                             : StreamSession::tr("The core could not read it (%1).").arg(detail);
   return OVT_OK;
+}
+
+// SPEC-ASSUMPTION(#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that cannot be used (OVT_E_PLUGIN): the
+// session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states (empty result).
+QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status status) {
+  if (status != OVT_E_UNSUPPORTED && status != OVT_E_PLUGIN) {
+    return {};
+  }
+  QString reason = api.last_error();
+  if (!reason.isEmpty()) {
+    return reason;
+  }
+  const QString codec = codecSlug(api.stream_codec(stream));
+  return status == OVT_E_UNSUPPORTED
+             ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)").arg(codec)
+             : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)").arg(codec);
 }
 
 // Steps 1, 2 and the open half of step 4, on the job's worker thread.
@@ -482,10 +512,11 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
-  if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
+  if (const ovt_status status = api.analysis_open(handles.stream, &handles.analysis); status == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
   } else {
     handles.analysis = nullptr;
+    result.analysis_unavailable = analysis_unavailable(api, handles.stream, status);
   }
   return OVT_OK;
 }
@@ -635,6 +666,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   track_info_ = QByteArray(reinterpret_cast<const char*>(result_->track_info.data()),  // NOLINT(*-reinterpret-cast)
                            static_cast<qsizetype>(result_->track_info.size()));
   brief_ = result_->brief;
+  analysis_unavailable_ = result_->analysis_unavailable;
   stream_color_ = result_->stream_color;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
@@ -678,6 +710,20 @@ FrameDecoder* StreamSession::decoder() const {
 
 FrameDecoder* StreamSession::second_decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder_b.get() : nullptr;
+}
+
+QString StreamSession::analysisUnavailableReason() const {
+  if (analysis_unavailable_.isEmpty()) {
+    return {};
+  }
+  if (analysis_unavailable_.startsWith(QStringLiteral("DEC-PLUGIN-0001"))) {
+    return tr("No analysis plugin for %1 is installed").arg(codecName(codec()));
+  }
+  if (analysis_unavailable_.startsWith(QStringLiteral("ANA-PLG-"))) {
+    return tr("The analysis plugin for %1 could not be used").arg(codecName(codec()));
+  }
+  const qsizetype colon = analysis_unavailable_.indexOf(QStringLiteral(": "));
+  return colon > 0 ? analysis_unavailable_.mid(colon + 2) : analysis_unavailable_;
 }
 
 bool StreamSession::hasAnalysis() const {
@@ -808,10 +854,15 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   connect(project_, &Project::fileOpened, this, &StreamSessions::on_file_opened);
   connect(project_, &Project::fileClosing, this, &StreamSessions::on_file_closing);
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
+  connect_project_diagnostics();  // setDiagnostics() may have come first
 }
 
-void StreamSessions::bindDiagnostics(QObject* diagnostics) {
+void StreamSessions::setDiagnostics(QObject* diagnostics) {
   diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+  connect_project_diagnostics();
+}
+
+void StreamSessions::connect_project_diagnostics() {
   disconnect(diagnostics_connection_);  // a second call must not double the GUI-PROJ rows
   if (diagnostics_ != nullptr && project_ != nullptr) {
     diagnostics_connection_ =
@@ -845,6 +896,9 @@ void StreamSessions::on_file_opened(const QString& id) {
 }
 
 void StreamSessions::on_file_closing(const QString& id) {
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));
+  }
   StreamSession* session = sessions_.take(id);
   if (session == nullptr) {
     return;
@@ -886,6 +940,18 @@ void StreamSessions::on_index_ready(const QString& id) {
   publish_container(session);
   if (diagnostics_ != nullptr) {
     diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
+  }
+  // SPEC-ASSUMPTION(#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
+  // ("decoder plugin not installed (h264)"), downgraded from Error because the picture still plays.
+  if (const QString& unavailable = session->analysisUnavailable(); diagnostics_ != nullptr && !unavailable.isEmpty()) {
+    const qsizetype colon = unavailable.indexOf(QStringLiteral(": "));
+    DiagnosticEntry entry;
+    entry.severity = DiagSeverity::Warning;
+    entry.code = colon > 0 ? unavailable.left(colon) : QStringLiteral("DEC-PLUGIN-0001");
+    entry.message = colon > 0 ? unavailable.mid(colon + 2) : unavailable;
+    diagnostics_->setSource(id + QStringLiteral("/analysis"), {entry});
+  } else if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));  // a re-ready with analysis leaves no stale row
   }
   Q_EMIT indexReady(id);
   update_active();

@@ -10,14 +10,18 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include "project.h"
 #include "qt_test_app.h"
@@ -332,6 +336,49 @@ TEST_CASE("Project: openDocument shows a content:// file by its display name", "
   CHECK(uriDisplayName(QStringLiteral("content://x.documents/document/primary%3AMovies%2Fclip.mp4")) ==
         QStringLiteral("clip.mp4"));
   CHECK(uriDisplayName(QStringLiteral("/media/clip.mp4")) == QStringLiteral("clip.mp4"));
+}
+
+TEST_CASE("Project: New Window launches this program, with no file or on one (WI-1.454d)", "[fast][gui][project]") {
+  QStringList programs;
+  QList<QStringList> calls;
+  Project::setWindowLauncher([&](const QString& program, const QStringList& arguments) {
+    programs.push_back(program);
+    calls.push_back(arguments);
+    return true;
+  });
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString clip = dir.filePath(QStringLiteral("a.mp4"));
+  const bool empty = Project::launchNewWindow(QString());                               // File ▸ New Window
+  const bool on_file = Project::launchNewWindow(QUrl::fromLocalFile(clip).toString());  // Open as ▸ New window
+  Project::setWindowLauncher({});
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+  CHECK_FALSE(empty);
+  CHECK_FALSE(on_file);
+  CHECK(calls.isEmpty());
+#else
+  CHECK(empty);
+  CHECK(on_file);
+  REQUIRE(calls.size() == 2);
+  CHECK(programs.constFirst() == QCoreApplication::applicationFilePath());
+  CHECK(calls.at(0).isEmpty());
+  CHECK(calls.at(1) == QStringList{QDir::cleanPath(clip)});
+#endif
+}
+
+TEST_CASE("Project: Save As takes a file URL; discardRecovery deletes the autosave (WI-1.454d)",
+          "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  REQUIRE(project.autosaveNow());
+  CHECK(project.hasRecovery());
+  project.discardRecovery();
+  CHECK_FALSE(project.hasRecovery());
+  const QString target = dir.filePath(QStringLiteral("a.ovtproj"));
+  REQUIRE(project.saveAs(QUrl::fromLocalFile(target).toString()));
+  CHECK(project.path() == QDir::cleanPath(target));
+  CHECK(QFile::exists(target));
 }
 
 TEST_CASE("RawFormat: frame sizes per chroma format and bit depth", "[fast][gui][project]") {
