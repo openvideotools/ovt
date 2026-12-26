@@ -425,7 +425,7 @@ const fb::FieldT* field_named(const BoxNodeT* n, std::string_view name) {
   return it == n->fields.end() ? nullptr : it->get();
 }
 
-// CNT-0040 (§8.1.3, FR-CNT-008; Spec rc126 (#1471)): once per `trak` whose first sample entry carries a `sinf`
+// CNT-0040 (§8.1.3, FR-CNT-008; SPEC-ASSUMPTION(#1471)): once per `trak` whose first sample entry carries a `sinf`
 // (TrackInfo.is_encrypted), on the `trak` node, at every level. The walk reaches each `trak` once (a later `moof`
 // expansion does not revisit `moov`), so the notice is never repeated.
 void check_encrypted_track(BoxNodeT& trak) {

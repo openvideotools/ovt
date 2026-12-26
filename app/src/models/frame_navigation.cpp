@@ -103,7 +103,7 @@ class Walker {
     const std::size_t n = table.size();
     const bool display = table.order() == FrameOrder::Display;
     for (std::size_t p = 0; p < n; ++p) {
-      // Spec rc122 (#1368): display order skips frames the index marks as not shown; decode order has them all.
+      // SPEC-ASSUMPTION(#1368): display order skips frames the index marks as not shown; decode order has them all.
       if (!display || table.shown(table.decode_index_at(p))) {
         seq_.push_back(static_cast<Pos>(p));
       }
@@ -223,7 +223,7 @@ std::optional<int> find_target(const FrameTable& table, const Walker& walk, Pos 
   return spec.backward ? walk.find_backward(p, pred) : walk.find_forward(p, pred);
 }
 
-// Spec rc122 (#1368): one GOP back is the start of the previous GOP: the second RAP at or before the current
+// SPEC-ASSUMPTION(#1368): one GOP back is the start of the previous GOP: the second RAP at or before the current
 // frame, else the first frame.
 std::optional<int> gop_back_target(const FrameTable& table, const Walker& walk, Pos p, int current, bool have) {
   const auto rap = [&](int d) { return table.is_rap(d); };
@@ -234,7 +234,7 @@ std::optional<int> gop_back_target(const FrameTable& table, const Walker& walk, 
   return target ? target : std::optional<int>(walk.decode(0));
 }
 
-// Spec rc122 (#1368): ±1 s is by pts: the first frame in the current order, past the current one, whose pts is at
+// SPEC-ASSUMPTION(#1368): ±1 s is by pts: the first frame in the current order, past the current one, whose pts is at
 // least (forward) or at most (back) one second away; the end of the stream when none is.
 std::optional<int> second_target(const FrameTable& table, const Walker& walk, Pos p, int current, bool have,
                                  bool back) {

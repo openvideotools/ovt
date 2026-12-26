@@ -191,7 +191,7 @@ Result<void> score_one(const ScoreInput& in, Dispatch& x, const ovt_MetricPlanes
 }
 
 // §9.2.2 rule 3: a finish() score with `frame` is a late per-frame score, one without is the sequence score. A
-// `frame` with both indices negative counts as absent (Spec rc120 (#1394) point 2).
+// `frame` with both indices negative counts as absent (SPEC-ASSUMPTION(#1394) point 2).
 Result<void> finish_one(const ScoreInput& in, Dispatch& x) {
   ovt_Buffer out{nullptr, 0};
   if (const ovt_status st = x.metric->plugin->api->finish(x.instance.get(), &out); st != OVT_OK) {
@@ -365,7 +365,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
 #if defined(OVT_METRICS_SIDECARS)
     sidecar_context.display = &pipe.value()->display_model();
 #endif
-    // Spec rc120 (#1394) point 4: pairs are scored in reference display order; score() gets the distorted id.
+    // SPEC-ASSUMPTION(#1394) point 4: pairs are scored in reference display order; score() gets the distorted id.
     const ovt_FrameId id = pics.value().second.id;
     const CurrentMapPair current(in.map_keys ? map_pair_index(in, at) : -1);
     if (const Result<void> sc =

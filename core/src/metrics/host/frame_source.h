@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // FrameSource: the one interface through which the metrics host reads the pictures of a reference or distorted
-// input (WI-3.322, chapter 09 §9.12; Spec rc123 (#1389)). Probing, Aligning and Scoring (WI-3.321) take a
+// input (WI-3.322, chapter 09 §9.12; SPEC-ASSUMPTION(#1389)). Probing, Aligning and Scoring (WI-3.321) take a
 // FrameSource and do not care whether the pictures come from a decoder (coded input, prefer_hw = 0) or from the
 // raw / Y4M reader (container/raw_frames.h). WI-3.322 adds this header and the raw implementation; WI-3.321 adds
 // the coded implementation and the factory that picks one. Internal header of the metrics module (not installed).

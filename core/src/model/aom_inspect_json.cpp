@@ -232,7 +232,7 @@ bool contains(const fb::Rect& rect, int x, int y) {
 }
 
 // cdef_level / cdef_strength (§6.8.3); both stay 0 when CDEF is off.
-// Spec rc126 (#1423): libaom's read_cdef() stores the index only in the leaf that covers the origin of its 64x64
+// SPEC-ASSUMPTION(#1423): libaom's read_cdef() stores the index only in the leaf that covers the origin of its 64x64
 // unit, and inspect shows cdef_strengths[0] for every other leaf and for an all-skip unit (cdef_idx = -1). So a leaf
 // gets its index only when its top-left corner is 64-aligned in both directions; any other leaf stays at index 0.
 // Values libaom carries over from earlier frames are not reproduced.
@@ -323,7 +323,7 @@ BlockValues block_values(const fb::FrameAnalysis& fa, const fb::Block& node, con
     cdef_values(*b, *node.rect(), filter, v);
   }
   if (intra && b->UVMode() == kUvCflPred) {
-    // Spec rc126 (#1423): libaom's read_cfl_alphas() codes |alpha| - 1 and codes nothing for a zero alpha.
+    // SPEC-ASSUMPTION(#1423): libaom's read_cfl_alphas() codes |alpha| - 1 and codes nothing for a zero alpha.
     v.cfl_alpha_idx = (std::max(std::abs(b->CflAlphaU()) - 1, 0) << 4) + std::max(std::abs(b->CflAlphaV()) - 1, 0);
     v.cfl_alpha_sign = b->cfl_alpha_signs();
   }
@@ -400,7 +400,7 @@ struct BlockCellCache {
   }
 };
 
-// Spec rc126 (#1406): the layers cover libaom's 8-aligned MI grid (mi_cols = 2 * ceil(cells_w / 2), rows alike).
+// SPEC-ASSUMPTION(#1406): the layers cover libaom's 8-aligned MI grid (mi_cols = 2 * ceil(cells_w / 2), rows alike).
 // A padding cell (x4 >= cells_w or y4 >= cells_h) takes its values from the leaf block whose rect contains
 // (4 * x4, 4 * y4), its transform values from the luma TXB that contains it. Only when no leaf does (a producer that
 // drops leaves lying wholly outside the coded picture) it repeats the cell at (min(x4, cells_w - 1), min(y4,

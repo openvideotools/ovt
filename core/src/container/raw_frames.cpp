@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Raw YUV and Y4M frames as planar pictures (WI-3.322, Spec rc123 (#1389)); see raw_frames.h.
+// Raw YUV and Y4M frames as planar pictures (WI-3.322, SPEC-ASSUMPTION(#1389)); see raw_frames.h.
 
 #include "container/raw_frames.h"
 

@@ -33,14 +33,14 @@
 
 namespace ovt::cli {
 
-// FR-CLI-012 / FR-CLI-106 (#1369, ruled by Reviewer C, rc123): stdin is always copied to a spool file, whether or not
-// it is seekable (one path keeps pipes and `< file` the same), under
+// SPEC-ASSUMPTION(#1369, ruled by Reviewer C): stdin is always copied to a spool file, whether or not it is seekable
+// (FR-CLI-012 says "when the input is not seekable"; one path keeps pipes and `< file` the same), under
 // `<cache-dir>/spool` for every format (FR-CLI-106 names that directory for ISOBMFF; the format is not known before the
 // copy). When that directory cannot be created or is not ours (lstat: a real directory, our uid, not group/other
 // writable), the system temporary directory is used. There is no size option: the copy stops with CLI-0004 (exit 3)
 // before free space drops below min(1 GiB, 5 % of capacity), checked every 64 MiB; a failed write or close is CLI-0004
 // too. A file left by a crash is swept by the next run (flock + age, sweep_stale_spool).
-// Spec rc123 (#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin is not
+// SPEC-ASSUMPTION(#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin is not
 // covered by this item (WI-1.516b).
 
 namespace {

@@ -240,7 +240,7 @@ ovt::Result<std::unique_ptr<Demuxer>> Demuxer::open(std::shared_ptr<ovt::io::Ran
   if (hint_format == "raw") {
     // rawvideo needs -video_size/-pixel_format/-framerate from a RawVideoFormat (§8.7.2 rule 5), which open()
     // does not take. WI-1.229 and WI-1.228 only deliver the container side; the metrics host reads raw and Y4M
-    // pictures through container/raw_frames.h (WI-3.322, Spec rc123 (#1389)), which bypasses this demuxer.
+    // pictures through container/raw_frames.h (WI-3.322, SPEC-ASSUMPTION(#1389)), which bypasses this demuxer.
     return R::error(OVT_E_UNSUPPORTED, "demux: raw input needs a RawVideoFormat");
   }
   const std::optional<std::string_view> lavf_name = libavformat_name(hint_format);
@@ -457,8 +457,8 @@ int64_t find_by_dts(const SampleMap& m, AVRational time_base, int64_t dts) {
 
 }  // namespace
 
-// The sample of the block at `pos` that follows `cursor` (§8.7.3 step 3 (#1559, rc126)): the next sample when it
-// belongs to that block, else the block's first sample unless `cursor` is already in it (more packets than frames: -1).
+// The sample of the block at `pos` that follows `cursor` (SPEC-ASSUMPTION(#1559)): the next sample when it belongs to
+// that block, else the block's first sample unless `cursor` is already in it (more packets than frames: -1).
 int64_t sample_by_block_pos(const SampleMap& m, int64_t cursor, int64_t pos) {
   if (m.block_pos.size() != m.offset.size() || pos < 0) {
     return -1;

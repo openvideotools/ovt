@@ -236,7 +236,7 @@ TEST_CASE("overlay_modes_legend: states and the n/a (plugin) rule", "[fast][gui]
   CHECK(m.mode() == 1);
 }
 
-// WI-A.408a AT3 (Spec rc126 (#1530)): the one mode table of the renderer's pass groups.
+// WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): the one mode table of the renderer's pass groups.
 TEST_CASE("overlay_modes_legend: the n/a (renderer) rule", "[fast][gui][overlay]") {
   using ovt::render::OverlayPass;
   OverlayModes m;

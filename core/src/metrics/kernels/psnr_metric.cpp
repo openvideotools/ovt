@@ -462,7 +462,7 @@ std::optional<std::vector<double>> psnr_sequence(const std::string& options_json
   if (frame_values.empty() || planes == 0 || !parse_options(options_json.c_str(), opt)) {
     return std::nullopt;
   }
-  // Spec rc120 (#1394) rulings (a) and (b): the kernel exposes the per-frame MSE as a double, so the sums are
+  // SPEC-ASSUMPTION(#1394) rulings (a) and (b): the kernel exposes the per-frame MSE as a double, so the sums are
   // plain left-to-right double additions in pair order, exactly psnr_score()'s accumulation; the three plane means
   // are combined first and psnr_max and the JVET weighting applied once.
   std::array<double, 3> mse_sum = {0.0, 0.0, 0.0};

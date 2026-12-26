@@ -71,7 +71,7 @@ enum pl_log_level placebo_log_level() {
   return (debug != nullptr && std::strcmp(debug, "1") == 0) ? PL_LOG_DEBUG : PL_LOG_WARN;
 }
 
-// The {pass} of RND-0080 (Spec rc126 (#1530)).
+// The {pass} of RND-0080 (SPEC-ASSUMPTION(#1530)).
 const char* overlay_pass_name(OverlayPass pass) {
   switch (pass) {
     case OverlayPass::Fill:
@@ -161,7 +161,7 @@ class VideoSurfaceImpl final : public VideoSurface {
 
     // §10.7: measurement passes. A GPU without what they need still renders; measure() then never becomes valid.
     if (!measurer_.init(log_, gpu_, &offscreen_)) {
-      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // Spec rc126 (#1530)
+      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // SPEC-ASSUMPTION(#1530)
     }
 
     target_ = target;
@@ -574,7 +574,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   [[nodiscard]] DisplayTarget::OutputEncoding active_encoding() const override { return active_; }
   [[nodiscard]] const char* last_error() const override { return error_.c_str(); }
 
-  // Spec rc126 (#1530): the pass groups and the measurements this GPU cannot run. Neither is an error.
+  // SPEC-ASSUMPTION(#1530): the pass groups and the measurements this GPU cannot run. Neither is an error.
   [[nodiscard]] RendererCaps caps() const override {
     RendererCaps caps;
     caps.unavailable_overlay_passes = overlay_gpu_ != nullptr ? overlay_gpu_->unavailable() : 0;
@@ -801,7 +801,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       planes.tex[1] = planes.tex[2] = nullptr;  // a 4:2:0 picture uploaded earlier may have left its textures
     }
     if (with_overlays && overlay_gpu_ != nullptr) {
-      // Spec rc126 (#1530): a pass that fails is reported once and skipped; the picture and the others still draw.
+      // SPEC-ASSUMPTION(#1530): a pass that fails is reported once and skipped; the picture and the others still draw.
       std::string grid_err;
       if ((overlay_gpu_->unavailable() & static_cast<uint32_t>(OverlayPass::Misc)) == 0) {
         if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),

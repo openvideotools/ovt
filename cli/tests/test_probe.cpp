@@ -491,8 +491,7 @@ TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per prot
 // WI-4.212b (#1309): the CLI-only `key_rotation` of --enc, derived from samples[] by ovt/cxx/model/key_rotation.hpp.
 TEST_CASE("WI-4.212b AT1: probe --enc -f json lists two key_rotation runs when seig switches the KID at sample 48",
           "[cli][probe][fast]") {
-  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the file is built in memory by the test (not derived from
-  // syn_mp4_cenc_cbcs).
+  // SPEC-ASSUMPTION(#1453): the file is built in memory by the test (not derived from syn_mp4_cenc_cbcs).
   const TempFile f(fragmented_mp4(16, true, {}, 48));
   const json r = run_json(f.path, {"--enc"}).at("result");
   const json& runs = r.at("key_rotation");
@@ -528,7 +527,7 @@ TEST_CASE("probe --enc -f text: key_rotation lines per run, or the none line", "
     CHECK(run_json(f.path, {"--enc"}).at("result").at("key_rotation").size() == 1);
   }
   SECTION("a clear track has no per-sample map") {
-    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): `none (no samples)` instead of claiming a single KID.
+    // SPEC-ASSUMPTION(#1453): `none (no samples)` instead of claiming a single KID.
     const TempFile f(fragmented_mp4(2));
     const Result r = invoke({f.path.string(), "--enc", "-f", "text"});
     REQUIRE(r.code == 0);
@@ -554,8 +553,7 @@ TEST_CASE("WI-4.212b AT2: probe --enc --format json of syn_mp4_cenc_cbcs with a 
   REQUIRE(r.code == 0);
   const json e = json::parse(r.out).at("result").at("encryption").at(0);
   REQUIRE_FALSE(e.at("pssh").empty());
-  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the recipe's Common pssh comes first, so the appended PlayReady box
-  // is the last entry.
+  // SPEC-ASSUMPTION(#1453): the recipe's Common pssh comes first, so the appended PlayReady box is the last entry.
   const json& pssh = e.at("pssh").back();
   CHECK(pssh.at("system_name") == "PlayReady");
   CHECK(pssh.at("summary").get<std::string>().find("KID=" + hex(kid, true)) != std::string::npos);

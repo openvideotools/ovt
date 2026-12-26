@@ -654,7 +654,7 @@ ovt_status check_frame(Instance& inst, const ovt_MetricPlanes& ref, const ovt_Me
     return OVT_E_INVALID_ARG;
   }
   // Rule 2 (metric_v1.h): pairs arrive in display order, so the distorted display index never decreases; it repeats
-  // when the host duplicates a frame under resample_to_reference (§9.3.4). Spec rc120 (#1394).
+  // when the host duplicates a frame under resample_to_reference (§9.3.4). SPEC-ASSUMPTION(#1394).
   return id.display_index >= inst.ids.back().display_index ? OVT_OK : OVT_E_INVALID_ARG;
 }
 

@@ -936,7 +936,7 @@ int max_rgb_difference(const QImage& a, const QImage& b) {
 }  // namespace
 
 // FR-HDR-005's own acceptance test, on the fast-lane form of corpus recipe 42 (no colour description in the VUI,
-// black Y 16 | white Y 235, limited). Spec rc123 (#1369): the FR text has the black levels the wrong way round
+// black Y 16 | white Y 235, limited). SPEC-ASSUMPTION(#1369): the FR text has the black levels the wrong way round
 // (it says 16/255 -> 0); a limited-range picture shows code 16 as black, and Full shows it as a dark grey.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_CASE("WI-1.472a AT0: range Full on a stream without colour description lifts black like ovt dump --range full",

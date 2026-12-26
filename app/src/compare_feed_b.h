@@ -16,7 +16,8 @@
 // - A B that is A's own file is decoded by the session's second decoder (WI-2.486d), never by A's.
 // "Set as B from memory" is not touched: while bSource is not "file" the feed does nothing.
 //
-// The rules above are §11.3.2 and the WI-2.486c / WI-2.486d blocks (#1493, comment 8049512435, rc126).
+// SPEC-ASSUMPTION(#1493): the rules above are the ruling on #1493 (comment 8049512435), not yet in docs/spec/ (§11.3.2
+// is amended with the WI-2.486c and WI-2.486d blocks).
 
 #ifndef OVT_APP_COMPARE_FEED_B_H
 #define OVT_APP_COMPARE_FEED_B_H

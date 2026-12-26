@@ -12,7 +12,7 @@
 // on it while it owns objects; sweep_stale_shm() takes the objects of entries whose lock is free. A lock, unlike
 // kill(pid, 0), also tells a live host in another pid namespace (Flatpak --device=shm, a container with --ipc=host)
 // from a dead one, and is immune to pid reuse.
-// §9.7.3 ledger paragraph (#1350, rc121), with Reviewer C's two conditions.
+// SPEC-ASSUMPTION(#1350): the ledger, as ruled with Reviewer C's two conditions, until the spec pass that folds it.
 
 #include <fcntl.h>
 #include <sys/file.h>

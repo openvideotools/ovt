@@ -253,7 +253,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (!rt || !dt) {
     return fail(!rt ? rt.status() : dt.status(), !rt ? rt.message() : dt.message());
   }
-  // Spec rc120 (#1394) point 5d: the frame-rate policy never runs on an assumed rate. When either input's rate
+  // SPEC-ASSUMPTION(#1394) point 5d: the frame-rate policy never runs on an assumed rate. When either input's rate
   // is assumed, both are timed by index at one rate, so the pairing is by display index plus the offset.
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
@@ -280,7 +280,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   pairs_ = std::move(plan.value().pairs);
   // A drift or per-GOP segments (§9.3.1 steps 4 and 7) change the offset along the stream, which plan_frame_pairs
   // does not model: the pairs then come from the alignment by display index (§9.3.3 "plus per-segment offsets").
-  // Spec rc123 (#1389): this index pairing replaces the frame-rate policy, as drift forces match_timestamps
+  // SPEC-ASSUMPTION(#1389): this index pairing replaces the frame-rate policy, as drift forces match_timestamps
   // semantics and both inputs have one rate per segment.
   if (alignment_.drift_per_1000 != 0.0 || alignment_.segments.size() > 1) {
     pairs_ = pair_by_segments(static_cast<uint32_t>(rt.value().pts_seconds.size()),
@@ -358,7 +358,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
                               nlohmann::json& resolved) {
   // MetricsResult.normalization (§9.2.4): the resolved configuration with the alignment written back, what the
   // pipeline actually did (`applied`), the resolved display model and the AlignmentReport.
-  // Spec rc120 (#1394) point 5a: `applied` and `alignment` are keys of the canonical string, as the export-level
+  // SPEC-ASSUMPTION(#1394) point 5a: `applied` and `alignment` are keys of the canonical string, as the export-level
   // object of §9.9.2 has them.
   if (pipeline.has_value()) {
     if (plan_) {
@@ -380,7 +380,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.alignment_confidence = alignment_.confidence;
     r.engine = m.engine.empty() ? engine_of(*m.plugin) : m.engine;  // a sidecar's own (#1520)
     r.schema_version = 1;
-    // Spec rc120 (#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
+    // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
     // frames_scored < frames_total only when frames were lost.
     r.frames_total = static_cast<uint32_t>(pairs_.size());
     r.frames_scored = static_cast<uint32_t>(r.frames.size());
@@ -482,7 +482,7 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
 
 ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::vector<ScoredMetric>& scored,
                             std::optional<NormalizationPipeline>& pipeline) {
-  // §9.2.3 Parallelism: ceil(pairs / 240) chunks whatever `threads` is. Spec rc120 (#1394) ruling (e): a metric
+  // §9.2.3 Parallelism: ceil(pairs / 240) chunks whatever `threads` is. SPEC-ASSUMPTION(#1394) ruling (e): a metric
   // whose overlap the host does not know (a loaded plugin) cannot be chunked, so the job then runs as one chunk and
   // the Scoring event says why; threads = 1 and threads = 8 still give the same result.
   ChunkOverlap overlap;

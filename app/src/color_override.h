@@ -9,7 +9,7 @@
 // export_png()'s tags) follows it. The file's own values (HdrMetadata, the Metadata tab, core and CLI output, slot B)
 // never change: rung 3 is a display-time override and never part of the ovt_ColorDescription core reports.
 //
-// Spec rc123 (#1369): the values offered, the Dolby Vision rule and the lifetime (cleared on a change of file and
+// SPEC-ASSUMPTION(#1369): the values offered, the Dolby Vision rule and the lifetime (cleared on a change of file and
 // on an A/B swap, never saved) are the answer proposed on #1369 for WI-1.472 (comment 7994076855) with Reviewer D's
 // ruling (comment 7994130549).
 

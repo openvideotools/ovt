@@ -3,7 +3,7 @@
 //
 // The data of Help ▸ About and of `ovt-studio --version` (FR-GEN-010, chapter 13 §13.3.7): the product version, the
 // plugins ovt_plugins_list() reports (id, version, licence) and the third-party versions of ovt_build_info_json(),
-// the same sources `ovt --version` reads. Spec rc123 (#1369): the GUI appends the Qt version it runs on to the
+// the same sources `ovt --version` reads. SPEC-ASSUMPTION(#1369): the GUI appends the Qt version it runs on to the
 // third-party list, because core does not link Qt.
 
 #ifndef OVT_APP_ABOUT_INFO_H

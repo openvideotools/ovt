@@ -416,7 +416,7 @@ void run_at2() {
       worst, exact, qEnvironmentVariableIsSet("OVT_RENDER_GL_FINISH") ? "1" : "0", pass ? "PASS" : "FAIL");
 }
 
-// AT4 of WI-A.408 (Spec rc126 (#1530)): a FrameAnalysis of 64x64 CTUs split into 32x32 CUs, intra and inter in a
+// AT4 of WI-A.408 (SPEC-ASSUMPTION(#1530)): a FrameAnalysis of 64x64 CTUs split into 32x32 CUs, intra and inter in a
 // checkerboard, with a QP each and deblocking edges on the CU boundaries, so that the fill (prediction tint, QP
 // heatmap), lines (CTU and CU grids) and misc (deblocking edges, probe, selection) passes all have something to draw.
 std::shared_ptr<const std::vector<std::uint8_t>> at4_analysis(int w, int h) {

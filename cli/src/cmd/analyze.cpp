@@ -24,7 +24,7 @@
 //    frame's record is fetched (a grid-cache hit), its VerifyFrame.diagnostics (VER-0001..0004) are appended to the
 //    emitted record's diagnostics[], and the run exits 8 when any frame mismatched. The VerifyReport itself is
 //    `ovt verify`'s output (WI-4.543), not this command's.
-// Spec rc126 (#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
+// SPEC-ASSUMPTION(#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
 // go for yuview/aom-inspect/text and the Info lines CLI-0013/CLI-0014 (ruling 7999777031).
 
 #include "cmd/analyze.h"
@@ -440,8 +440,7 @@ ovt_status open_input(const AnalyzeArgs& a, Opened& in) {
 // --plugin <id> / --verify-with <id> must name a loaded analysis plugin for the stream's codec (CLI-0008, exit 6);
 // the message lists the loaded analysis plugins that take that codec, so that a plugin of another codec is "not
 // found" for this stream and the list says what would work.
-// §12.1.3 CLI-0008 row (#1573, reviewer C's ruling 8062879203, rc126): a loaded plugin of another codec takes
-// CLI-0008 as well.
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): a loaded plugin of another codec takes CLI-0008 as well.
 std::optional<Diagnostic> check_plugin(const std::string& id, fb::Codec codec) {
   BufferFree list;
   std::string installed;
@@ -1253,8 +1252,8 @@ std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plu
 
 // The run's exit code once the records are written: a verify mismatch (8) or a --validate Error (5) on an
 // otherwise successful run (§12.2.8: the records are still written in both cases).
-// §12.1.3 (#1573, reviewer C's ruling 8062879203, rc126): 8 wins over 5 when a run has both; the "first error"
-// rule covers only the aborting codes 3–7.
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): 8 wins over 5 when a run has both; §12.1.3's "first
+// error" rule covers only the aborting codes 3–7.
 ExitCode final_code(const LoopResult& res, const Violations& viol) {
   if (res.code != ExitCode::Ok) {
     return res.code;

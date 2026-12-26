@@ -25,7 +25,7 @@ struct RenderErrorView {
 // `error` is VideoSurface::last_error() (or the host's own reason); `init_failed` says that no surface exists.
 [[nodiscard]] RenderErrorView render_error_view(const QString& error, bool init_failed);
 
-// Spec rc126 (#1530): the RND-0080 Warning for overlay pass group `index` (the bit index of
+// SPEC-ASSUMPTION(#1530): the RND-0080 Warning for overlay pass group `index` (the bit index of
 // ovt::render::OverlayPass), "RND-0080 overlay pass fill unavailable: <reason>", as libovt-render logs it.
 [[nodiscard]] QString overlay_pass_message(int index, const QString& reason);
 

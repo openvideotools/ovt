@@ -168,7 +168,7 @@ Result<void> run_crop_detection(AlignStream& ref, AlignStream& dist, nlohmann::j
   if (!crop.value("auto_apply", false)) {
     return Result<void>::ok();
   }
-  // Spec rc123 (#1389): auto_apply fills crop.ref / crop.dist only where the user gave no rectangle, and only
+  // SPEC-ASSUMPTION(#1389): auto_apply fills crop.ref / crop.dist only where the user gave no rectangle, and only
   // when a border was found; a user rectangle always wins over the detected one.
   const auto apply = [&crop](const char* key, const Rect& found, const FrameSourceInfo& info, AlignStream& s) {
     if (rect_of(crop.value(key, nlohmann::json())) || is_full_frame(found, info)) {
@@ -180,7 +180,7 @@ Result<void> run_crop_detection(AlignStream& ref, AlignStream& dist, nlohmann::j
   };
   const bool applied_ref = apply("ref", r.value(), ref.source().info(), ref);
   const bool applied_dist = apply("dist", d.value(), dist.source().info(), dist);
-  // Spec rc126 (#1444): when an auto-applied crop leaves the two windows at different sizes, the §9.2.4 scale step
+  // SPEC-ASSUMPTION(#1444): when an auto-applied crop leaves the two windows at different sizes, the §9.2.4 scale step
   // rescales the distorted picture to the reference, which changes every score: say so once (VQ-ALIGN-0005).
   const auto [rw, rh] = window_size(crop, "ref", ref.source().info());
   const auto [dw, dh] = window_size(crop, "dist", dist.source().info());

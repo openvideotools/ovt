@@ -278,7 +278,7 @@ X(CNT_1004, "CNT-1004", Info, "reserved flag bits set", "")
 X(CNT_1031, "CNT-1031", Warning, "`hdlr.handler_type` unknown (not in `kHandlers`)", "14496-12 §8.4.3")
 X(CNT_1033, "CNT-1033", Warning, "`tkhd.duration` (rescaled) differs from `mdhd.duration` by more than one sample duration and no `elst` explains it", "14496-12 §8.3.2")
 X(CNT_1034, "CNT-1034", Info, "`tkhd.width/height` ≠ `VisualSampleEntry.width/height` after `pasp`/`clap` (anamorphic or scaled presentation)", "14496-12 §12.1.3")
-// Spec rc126 (#1475): Info, not the §8.5 row's Warning: MPEG conformance files write tkhd flags 0x1 and players
+// SPEC-ASSUMPTION(#1475): Info, not the §8.5 row's Warning: MPEG conformance files write tkhd flags 0x1 and players
 // present such tracks anyway.
 X(CNT_1035, "CNT-1035", Info, "`tkhd` not `track_in_movie` for a video/audio track", "14496-12 §8.3.2")
 X(CNT_2016, "CNT-2016", Error, "sample byte ranges overlap (within or across tracks)", "")

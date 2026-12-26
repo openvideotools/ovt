@@ -63,7 +63,7 @@ OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, c
  * @p copy = 1: the bytes are copied, and @p data may be freed as soon as this returns. @p copy = 0: the file
  * reads @p data in place, so the caller keeps it alive and unchanged until ovt_file_close(). @p size 0 is a
  * valid empty file (@p data may then be NULL). ovt_file_display_name() returns `memory:<size>` with the size
- * in decimal bytes. Spec rc122 (#1362): the `memory:<size>` name and the empty file.
+ * in decimal bytes. SPEC-ASSUMPTION(#1362): the `memory:<size>` name and the empty file.
  *
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL @p out, a NULL @p data with @p size > 0, or @p copy outside
  *         0..1; OVT_E_NOMEM when the copy cannot be allocated. *@p out is set to NULL on failure.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Raw YUV and Y4M frames as planar pictures (WI-3.322, chapter 09 §9.12; Spec rc123 (#1389)). Builds on the
+// Raw YUV and Y4M frames as planar pictures (WI-3.322, chapter 09 §9.12; SPEC-ASSUMPTION(#1389)). Builds on the
 // two container readers (WI-1.228 Y4M, WI-1.229 raw): the format comes from the Y4M stream header, or from the
 // §8.6.6 priority list (sidecar, explicit string, heuristics), and each frame is read at its sample offset and
 // split into planes. Raw frames bypass ovt_Stream / ovt_Decoder: the metrics host is the consumer (see

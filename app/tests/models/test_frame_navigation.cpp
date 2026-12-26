@@ -4,7 +4,7 @@
 // WI-1.469 (chapter 11 §11.2.3 Navigate, §11.4.3; FR-DEC-009, FR-GUI-005): which frame each Navigate move leads to,
 // over a synthetic IBBP stream in decode and in display order (navigation_target()), and the same moves through
 // FrameNavigator over a real file opened by StreamSessions, with the Selection singleton model they change.
-// Spec rc122 (#1368): the cases for GOP, ±1 s, hidden frames and "nothing selected" follow the assumptions
+// SPEC-ASSUMPTION(#1368): the cases for GOP, ±1 s, hidden frames and "nothing selected" follow the assumptions
 // marked in models/frame_navigation.cpp.
 
 #include <catch2/catch_test_macros.hpp>

@@ -68,7 +68,7 @@ struct PictureHostStats {
   int frames_rendered = 0;          // render() calls that drew the surface's texture
   int surface_width = 0;            // the OffscreenTexture target size in device pixels
   int surface_height = 0;
-  // VideoSurface::caps() (Spec rc126 (#1530)): the overlay pass groups the renderer cannot run (OverlayPass bits,
+  // VideoSurface::caps() (SPEC-ASSUMPTION(#1530)): the overlay pass groups the renderer cannot run (OverlayPass bits,
   // never cleared), their reasons by bit index, and the measurement passes. No error: no badge, one Warning each.
   quint32 unavailable_passes = 0;
   std::array<QString, 6> pass_errors;
@@ -172,7 +172,7 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
   Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
   Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
-  // Spec rc126 (#1530): what this renderer cannot draw (PictureHostStats); overlayPassMessage(bit) and
+  // SPEC-ASSUMPTION(#1530): what this renderer cannot draw (PictureHostStats); overlayPassMessage(bit) and
   // measurementsMessage are the RND-0080 Warning text for Diagnostics.
   Q_PROPERTY(quint32 rendererUnavailablePasses READ renderer_unavailable_passes NOTIFY statsChanged)
   Q_PROPERTY(bool measurementsAvailable READ measurements_available NOTIFY statsChanged)

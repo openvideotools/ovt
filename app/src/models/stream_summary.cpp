@@ -494,7 +494,7 @@ SummaryGroup analysis_group(const StreamSummary& s, const AnalysisBrief& analysi
 
 }  // namespace
 
-// §11.3.8 and WI-1.461b (#1544, rc126): rows left out until their source exists, with no placeholder row: chroma siting
+// SPEC-ASSUMPTION(#1544): §11.3.8 rows left out until their source exists, with no placeholder row: chroma siting
 // (HdrColor drops HdrMetadata.color.chroma_siting; follow-up WI), the Analysis group's default plugin id/version
 // (AnalysisHost reading ovt/plugins.h, WI-2.520a) and cache status (app wiring of ovt/cache.h).
 std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::TrackInfo* track,

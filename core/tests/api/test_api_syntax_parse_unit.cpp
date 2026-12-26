@@ -5,7 +5,7 @@
 // tests 1 (an SPS without context), 2 (equivalence with ovt_stream_unit_syntax over every unit of the fixtures, a
 // slice with the parameter sets only, a slice whose PPS the context lacks), 3 (the 64 MiB / 4 096-unit limits) and
 // 4 (a memory file indexes like the file it was read from).
-// Spec rc126 (#1615): the context is raw framed units; the equivalence uses the units reparse_unit_syntax()
+// SPEC-ASSUMPTION(#1615): the context is raw framed units; the equivalence uses the units reparse_unit_syntax()
 // replays (ovt::index::replay_units).
 
 #include <catch2/catch_test_macros.hpp>

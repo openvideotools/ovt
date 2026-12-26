@@ -5,7 +5,7 @@
 // panel's pan modifier. While Play/Pause is bound to a bare Space, ShortcutLayer registers no Shortcut for it and this
 // filter, installed on the window, reports a TAP instead (see SpaceTap): Space held while the pointer is pressed (the
 // pan) toggles nothing, and a focused text input, button, combo box or spin box keeps its Space. It never consumes an
-// event. Spec rc126 (#1419): the ruling on that issue.
+// event. SPEC-ASSUMPTION(#1419): the ruling on that issue.
 
 #ifndef OVT_APP_SPACE_TAP_FILTER_H
 #define OVT_APP_SPACE_TAP_FILTER_H

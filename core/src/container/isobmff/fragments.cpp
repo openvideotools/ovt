@@ -411,7 +411,7 @@ class Builder {
 
  private:
   // CNT-2032 (§8.4.1 fragment part): a fragment sample of a video track that lasts 0 ticks while another sample
-  // follows, so two consecutive DTS are equal. Spec rc126 (#1473): a zero `stts` delta stays CNT-2001 and a `tfdt`
+  // follows, so two consecutive DTS are equal. SPEC-ASSUMPTION(#1473): a zero `stts` delta stays CNT-2001 and a `tfdt`
   // step back stays CNT-4020; this is the case neither covers. One finding per track, with the count.
   void check_zero_durations() {
     const FragmentSamples& s = out_.samples;

@@ -587,7 +587,7 @@ TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", 
   CHECK(g_spy.pushes.empty());
 }
 
-// #1538 (Spec rc126 (#1538)): the ffmpeg H.264 analysis plugin decodes through libavcodec, which has no FMO. When
+// #1538 (SPEC-ASSUMPTION(#1538)): the ffmpeg H.264 analysis plugin decodes through libavcodec, which has no FMO. When
 // a slice refers to a PPS with slice groups, every frame is refused before the plugin sees a byte, with one
 // DEC-PLAY-0004 per session; an FMO PPS that no slice refers to changes nothing, and other plugins are not refused.
 TEST_CASE("#1538: block analysis refuses a stream that uses FMO with DEC-PLAY-0004", "[analysis][session][fast]") {

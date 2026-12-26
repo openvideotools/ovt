@@ -16,7 +16,7 @@ namespace ovt::app {
 
 namespace {
 
-// Spec rc123 (#1369): FR-HDR-005 lists the matrices; the primaries and transfers are the ones a mislabelled
+// SPEC-ASSUMPTION(#1369): FR-HDR-005 lists the matrices; the primaries and transfers are the ones a mislabelled
 // SDR, P3 or HDR file needs most often.
 constexpr std::array<ColorChoice, 3> kMatrices{{{6, "BT.601"}, {1, "BT.709"}, {9, "BT.2020-NCL"}}};
 constexpr std::array<ColorChoice, 2> kRanges{{{0, "limited"}, {1, "full"}}};

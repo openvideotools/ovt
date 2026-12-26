@@ -432,7 +432,7 @@ void TimelineChart::mouseDoubleClickEvent(QMouseEvent* event) {
     Q_EMIT doubleClickIgnored();
     return;
   }
-  // Spec rc126 (#1572): a double-click fits, as §11.3.1 says (§11.4.4's table says "Navigate" for the Timeline).
+  // SPEC-ASSUMPTION(#1572): a double-click fits, as §11.3.1 says (§11.4.4's table says "Navigate" for the Timeline).
   fit();
   Q_EMIT fitted(QStringLiteral("double-click"));
 }

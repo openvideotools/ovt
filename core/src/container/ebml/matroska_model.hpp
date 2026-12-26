@@ -70,7 +70,7 @@ struct MatroskaModel {
 // ovt::Cancelled when `cancel` is requested (checked per Cluster and every 64 Ki frames).
 // `block_pos`, when given, receives for each sample the file offset of the payload of the SimpleBlock / Block that
 // holds it (the position libavformat reports as `pkt->pos`; all frames of a laced block share it;
-// §8.7.3 step 3 (#1559, rc126)).
+// SPEC-ASSUMPTION(#1559)).
 [[nodiscard]] std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file,
                                                                    const WalkResult& walk, uint64_t track_number,
                                                                    const jobs::Cancel& cancel,
@@ -82,8 +82,8 @@ struct MatroskaModel {
 // model. Under its element a node is the record itself: it starts at the record's first byte (`header_length` 0) and
 // the spans of its fields are relative to that start. A tree that went through this is no longer the plain WI-4.201
 // walk (its goldens compare the walk alone).
-// WI-4.202d (#1347, rc121): the attach point (the model merge, not the walker), the rebasing into the element and
-// "truncated records are not decoded" are the accepted answers of the issue.
+// SPEC-ASSUMPTION(#1347): WI-4.202d is not in the spec yet; the attach point (the model merge, not the walker), the
+// rebasing into the element and "truncated records are not decoded" are the answers proposed on the issue.
 // `visited`, when given, receives the number of nodes of the Segment looked at (one pass: it does not grow with the
 // number of records).
 void attach_codec_private(WalkResult& walk, MatroskaModel& model, size_t* visited = nullptr);

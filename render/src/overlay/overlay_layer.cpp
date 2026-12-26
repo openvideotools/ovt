@@ -204,7 +204,7 @@ bool OverlayLayerGpu::upload_heatmap(const OverlaySet& set, std::string& err) {
   const auto w = static_cast<int>(set.cells_w);
   const auto h = static_cast<int>(set.cells_h);
   const size_t cells = static_cast<size_t>(set.cells_w) * set.cells_h;
-  // R16UI on GL (pass_fill.cpp, Spec rc126 (#1530)).
+  // R16UI on GL (pass_fill.cpp, SPEC-ASSUMPTION(#1530)).
   heat_ =
       make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set.heatmap.data(), size_t{set.cells_w} * 2, err);
   std::vector<uint8_t> valid(cells);
@@ -348,7 +348,7 @@ LabelGeometry label_geometry(const ViewState& view, int w, int h, const CellPass
 
 // The id buffer of §10.5.6: the id-only run of pass 3 (block_id + 1, even when no fill layer is on), then pass 9's
 // arrows (0x80000000 | mv_index) under the same layer bits and R-MV-1 rule as the visible arrows.
-// Spec rc126 (#1530): without the block-id texture or the arrows the id buffer is unavailable as a whole, since
+// SPEC-ASSUMPTION(#1530): without the block-id texture or the arrows the id buffer is unavailable as a whole, since
 // pick() could not tell a missing id from an empty cell.
 void OverlayLayerGpu::draw_ids(const CellPassConstants& pc, int w, int h) {
   if (set_ == nullptr || (block_ids_ == nullptr && !arrows_.has_work(cfg_.layers))) {

@@ -12,7 +12,7 @@
 // The constants block comes from the pass's ConstantField list, so the bodies only use `pc.<member>`, VID and
 // OVT_VARYING(n) (the location of a varying) and read the same in both.
 //
-// Spec rc126 (#1530): the GL dialect and the GLES 3.00 minimum are D's ruling on #1530 (comment 8057151214).
+// SPEC-ASSUMPTION(#1530): the GL dialect and the GLES 3.00 minimum are D's ruling on #1530 (comment 8057151214).
 
 #ifndef OVT_RENDER_SRC_OVERLAY_PASS_DIALECT_H
 #define OVT_RENDER_SRC_OVERLAY_PASS_DIALECT_H

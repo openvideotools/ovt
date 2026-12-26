@@ -4,7 +4,7 @@
 // The IndexSummary of a built StreamIndex and the standalone FrameInfo buffer behind ovt_stream_index_summary()
 // and ovt_stream_frame_info() (chapter 12 §12.3.8, WI-1.125c). Module-internal, not installed.
 //
-// Spec rc119 (#1361): the IndexSummary table (frames, units, raps, hidden_frames, gop_len_max, stats in
+// SPEC-ASSUMPTION(#1361): the IndexSummary table (frames, units, raps, hidden_frames, gop_len_max, stats in
 // FrameType order) and the "byte-identical to index.frames[i] serialised alone with the canonical builder" rule for
 // frame_info come from the #1361 ruling; the chapter 6 and §12.3.8 text follows in the spec pass.
 

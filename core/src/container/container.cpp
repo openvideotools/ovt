@@ -78,7 +78,7 @@ std::vector<Finding> obu_findings(const io::RandomAccessFile& file) {
 // ovt_container_track_count() and tree.tracks agree as they do for every other reader (fuzz_isobmff_tree checks it;
 // the stub that listed the track but not the tree aborted the fuzz-smoke lane). Nothing is decoded and no index is
 // built.
-// §8.6.3 / §8.6.4 (#1554, rc126): the single record of an elementary stream.
+// SPEC-ASSUMPTION(#1554): the record runs ahead of the §8.6.3 / §8.6.4 text until the ruling is folded in.
 class ElementaryReader final : public Reader {
  public:
   ElementaryReader(Format format, fb::Codec codec, std::vector<Finding> findings)
@@ -140,7 +140,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
     // WI-4.215b).
     case Format::Ebml:
       return true;

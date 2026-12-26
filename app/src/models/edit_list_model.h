@@ -25,7 +25,8 @@ namespace ovt::app {
 // the samples whose composition time lies between the end of the previous normal or dwell segment (the start of the
 // media for the first) and the segment's first sample, `after` (last normal segment only) the samples composed after
 // its last sample. Both are 0 for the other kinds. A dwell after the last normal segment is not subtracted from
-// `after`. §11.3.7 defines "skips N samples" this way (#1590, rc126).
+// `after`. SPEC-ASSUMPTION(#1590): §11.3.7 names "skips N samples" without defining it; this is the reading proposed
+// there.
 struct SegmentSkips {
   std::uint64_t before = 0;
   std::uint64_t after = 0;

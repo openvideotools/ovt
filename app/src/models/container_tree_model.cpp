@@ -1335,7 +1335,7 @@ bool ContainerTreeModel::validate() {
         if (source->validate(list) == OVT_OK) {
           add_list_findings(list, *entries);
         }
-        // #1433 (rc126): ovt_container_validate returns OVT_E_UNSUPPORTED until WI-1.224g (#1485) lands, so the
+        // SPEC-ASSUMPTION(#1433): ovt_container_validate returns OVT_E_UNSUPPORTED until its rules land, so the
         // findings the decoders put on the fully expanded tree are the checks, as `ovt probe --validate` reports them.
         static_cast<void>(source->expand_all());
         if (const auto snapshot = verified_tree(source->tree())) {

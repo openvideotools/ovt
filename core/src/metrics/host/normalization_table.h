@@ -3,7 +3,7 @@
 //
 // MetricsResult.normalization_config (chapter 06 §6.5, chapter 9 §9.2.3 "Fields the job fills"; WI-3.321d): the
 // structured form of the `normalization` JSON. Both MUST describe the same configuration, so the table is read from the
-// resolved JSON with `applied`, the one MetricsResult.normalization carries. Spec rc125 (#1435): the field mapping.
+// resolved JSON with `applied`, the one MetricsResult.normalization carries. SPEC-ASSUMPTION(#1435): the field mapping.
 
 #ifndef OVT_SRC_METRICS_HOST_NORMALIZATION_TABLE_H
 #define OVT_SRC_METRICS_HOST_NORMALIZATION_TABLE_H

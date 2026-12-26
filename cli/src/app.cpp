@@ -410,7 +410,7 @@ std::vector<PluginVersion> plugin_versions() {
   return out;
 }
 
-// Spec rc123 (#1369): chapter 12 §12.2 defines the text as one line and the JSON with five keys. Here the text
+// SPEC-ASSUMPTION(#1369): chapter 12 §12.2 defines the text as one line and the JSON with five keys. Here the text
 // continues with a "third-party:" and a "plugins:" section after that line, and the JSON gains "plugins" and
 // "third_party" (FR-GEN-010). third_party[] is the array of ovt_build_info_json(); Qt is not linked by the CLI, so it
 // is not in this list (the GUI appends its own Qt entry).
