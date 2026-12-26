@@ -17,6 +17,7 @@ add_executable(
   models/test_selection_model.cpp
   models/test_log_sink.cpp
   models/test_diagnostics_model.cpp
+  models/test_file_diagnostics.cpp
   models/test_project.cpp
   models/test_series_aggregator.cpp
   models/test_stream_index_model.cpp
@@ -111,6 +112,7 @@ add_executable(
   ../src/models/selection_model.cpp
   ../src/models/log_sink.cpp
   ../src/models/diagnostics_model.cpp
+  ../src/models/file_diagnostics.cpp
   ../src/models/series_aggregator.cpp
   ../src/models/frame_table.cpp
   ../src/models/stream_index_adapter.cpp
@@ -222,7 +224,8 @@ ovt_studio_add_qml_module(ovt_tests_app_qml)
 # core/tests: the in-memory MP4 builder of the Container panel test (header only).
 target_include_directories(ovt_tests_app_qml PRIVATE . ../../core/tests)
 target_link_libraries(ovt_tests_app_qml PRIVATE Qt6::QuickTest)
-target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\"")
+target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\""
+                                                     "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_qml "GPL-3.0-or-later")
 qt_finalize_executable(ovt_tests_app_qml)
 ovt_studio_silence_generated(ovt_tests_app_qml)
