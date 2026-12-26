@@ -318,6 +318,11 @@ TEST_CASE("SyntaxTreeModel: columns, hex values, paths and Selection.setField", 
   CHECK(model.selectByPath(QStringLiteral("units[4]/seq_parameter_set_rbsp/num_ref_frames")));
   CHECK(selection.bit_range() == ovt::app::BitSpan{47, 5});
   CHECK_FALSE(model.selectByPath(QStringLiteral("seq_parameter_set_rbsp/nothing")));
+  // The root may be left out (§14.10.3 script 1: units[1]/seq_parameter_set_rbsp/… under a nal_unit root).
+  model.select(arr_idx, QStringLiteral("syntax"));
+  CHECK(model.selectByPath(QStringLiteral("units[4]/num_ref_frames")));
+  CHECK(selection.bit_range() == ovt::app::BitSpan{47, 5});
+  CHECK_FALSE(model.selectByPath(QStringLiteral("units[4]/nothing")));
   CHECK_FALSE(model.selectByPath(QStringLiteral("units[")));
   CHECK_FALSE(model.selectByPath(QStringLiteral("units[4/seq_parameter_set_rbsp")));
 

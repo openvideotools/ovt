@@ -366,7 +366,10 @@ if(Python3_Interpreter_FOUND)
         "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ignore
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ovt-studio-screenshots
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
@@ -406,6 +409,29 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on a small in-tree file (the "in-tree" case, in the PR
+    # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
+    # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
+    # docs/acceptance/wi/WI-1.576.md records the corpus cases.
+    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel)
+      add_test(
+        NAME gui_${_ovt_script}_pytest
+        COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k in-tree
+                "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${_ovt_script}.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+      set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+      add_test(
+        NAME gui_${_ovt_script}_corpus_pytest
+        COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k corpus
+                "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${_ovt_script}.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+      set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
+                                                                       SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+        set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+      endif()
+    endforeach()
+    unset(_ovt_script)
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")

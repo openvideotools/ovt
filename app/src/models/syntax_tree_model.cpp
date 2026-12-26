@@ -129,7 +129,13 @@ int SyntaxTree::child(int row, int k) const {
 }
 
 int SyntaxTree::find(const QString& path) const {
-  return by_path_.value(path, -1);
+  // SPEC-ASSUMPTION(#1535): a path may leave out the root (`nal_unit`, `obu`); §14.10.3 script 1 names
+  // `units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples`.
+  const int at = by_path_.value(path, -1);
+  if (at >= 0 || rows_.empty() || path.isEmpty()) {
+    return at;
+  }
+  return by_path_.value(rows_.front().path + QLatin1Char('/') + path, -1);
 }
 
 std::vector<HexField> SyntaxTree::fields() const {

@@ -30,6 +30,14 @@ std::shared_ptr<const SelectionIndex> StreamIndexModel::selectionIndex() const {
   return std::make_shared<StreamIndexAdapter>(handle_);
 }
 
+int StreamIndexModel::hidden_frame_count() const {
+  int hidden = 0;
+  for (int decode = 0; decode < frame_count(); ++decode) {
+    hidden += table_.shown(decode) ? 0 : 1;
+  }
+  return hidden;
+}
+
 void StreamIndexModel::set_display_order(bool display) {
   const FrameOrder wanted = display ? FrameOrder::Display : FrameOrder::Decode;
   if (wanted == table_.order()) {

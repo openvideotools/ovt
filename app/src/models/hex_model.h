@@ -140,6 +140,10 @@ class HexModel : public QAbstractTableModel {
   // 8 bytes around the field start: [{offset, value, bits, mask, epb}] and the field's name.
   Q_PROPERTY(QVariantList ribbon READ ribbon NOTIFY highlightChanged)
   Q_PROPERTY(QString ribbonField READ ribbon_field NOTIFY highlightChanged)
+  // The field the view highlights (§14.10.3 script 1): {unit, bitOffset, bitLength} as the Syntax tree and the
+  // trace_headers goldens count them (from the start of the unit's RBSP payload), and {firstByte, lastByte}, the file
+  // bytes it covers; {} without a field highlight.
+  Q_PROPERTY(QVariantMap highlightedBitSpan READ highlighted_bit_span NOTIFY highlightChanged)
   Q_PROPERTY(int matchCount READ match_count NOTIFY searchChanged)
   Q_PROPERTY(int currentMatch READ current_match NOTIFY searchChanged)
   Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
@@ -274,6 +278,7 @@ class HexModel : public QAbstractTableModel {
 
   [[nodiscard]] QVariantList ribbon() const;
   [[nodiscard]] QString ribbon_field() const { return highlight_.name; }
+  [[nodiscard]] QVariantMap highlighted_bit_span() const;
 
  Q_SIGNALS:
   void streamIndexChanged();
@@ -302,6 +307,8 @@ class HexModel : public QAbstractTableModel {
     std::uint8_t last_mask = 0xFF;
     bool is_field = false;
     QString name;
+    int unit = -1;  // the unit of a bitstream field; -1 for a container field or a byte range
+    BitSpan bits;   // the field's bits (unit RBSP bits, or file bits of a container field)
   };
   struct Page {
     QByteArray bytes;

@@ -21,6 +21,8 @@ Item {
     implicitWidth: 640
     implicitHeight: 220
     objectName: "timelinePanel"
+    // Frames decoded but not shown (AV1 hidden frames); the test IPC reads it (§14.10.3 script 2).
+    readonly property int hiddenFrameCount: panel.index ? panel.index.hiddenFrameCount : 0
     Accessible.role: Accessible.Pane
     Accessible.name: "Timeline"
 

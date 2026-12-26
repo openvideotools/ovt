@@ -41,3 +41,5 @@ ff -f lavfi -i "color=c=0xC04040:s=64x48:r=25,drawbox=x=16:y=0:w=16:h=48:color=0
 drawbox=x=32:y=0:w=16:h=48:color=0x4040C0:t=fill,drawbox=x=48:y=0:w=16:h=48:color=0xC0C040:t=fill,format=yuv420p" \
   -frames:v 3 -c:v libx265 -preset fast -x265-params "$bars" -color_primaries bt709 -color_trc bt709 \
   -colorspace bt709 -f hevc sdr_bars.265
+# hdr_pq.mp4 with the same mastering display and light level values in `mdcv` and `clli` boxes too (WI-1.576 script 5).
+python3 -I add_hdr_boxes.py hdr_pq.mp4 hdr10_boxes.mp4

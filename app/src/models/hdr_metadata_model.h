@@ -120,6 +120,10 @@ class HdrMetadataModel : public QAbstractListModel {
   // Declared CTA-861.3 values for the Measurements tab (0 = not declared).
   Q_PROPERTY(int declaredMaxCll READ declared_max_cll NOTIFY metadataChanged)
   Q_PROPERTY(int declaredMaxFall READ declared_max_fall NOTIFY metadataChanged)
+  // The mastering display volume as the ISOBMFF `mdcv` box and the bitstream (SEI 137, AV1 metadata
+  // type 2) declare it, in the core's summary text (§14.10.3 script 5); empty when that source is absent.
+  Q_PROPERTY(QString mdcvFromBox READ mdcv_from_box NOTIFY metadataChanged)
+  Q_PROPERTY(QString mdcvFromSei READ mdcv_from_sei NOTIFY metadataChanged)
   Q_PROPERTY(int warningCount READ warning_count NOTIFY metadataChanged)
   // What the Metadata tab says while there is no table: "No HDR metadata (open a file)." without a file, else why the
   // core has none for it.
@@ -161,6 +165,8 @@ class HdrMetadataModel : public QAbstractListModel {
   [[nodiscard]] bool is_sdr() const noexcept { return has_ && input_.kind == 1; }
   [[nodiscard]] QString dolby_label() const;
   [[nodiscard]] int declared_max_cll() const noexcept { return input_.color.max_cll; }
+  [[nodiscard]] QString mdcv_from_box() const;
+  [[nodiscard]] QString mdcv_from_sei() const;
   [[nodiscard]] int declared_max_fall() const noexcept { return input_.color.max_fall; }
   [[nodiscard]] int warning_count() const;
   [[nodiscard]] const std::vector<HdrRow>& rows() const noexcept { return rows_; }
