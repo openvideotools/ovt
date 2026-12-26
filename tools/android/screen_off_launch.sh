@@ -107,13 +107,14 @@ run_one() {
   ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
   if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
+  # (the view count shows that a view exists, not that its surface is valid)
   # uiautomator finds the node through Qt's accessibility tree even when nothing is drawn (#1651), so the surface view
   # is the evidence that Qt draws: a run without one is the bug, whatever else it printed.
   if [ "$textures" = 0 ]; then bad="$bad no-qt-surface-view(QtTextureView/QtSurface missing under Qt's window)"; fi
 
   # Qt's automatic pipeline cache is off (#1386): it must create no lock or cache file. Debuggable builds only (run-as).
   local cache_files
-  cache_files="$(adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null'" 2> /dev/null | tr -d '\r' | tr '\n' ' ')"
+  cache_files="$(adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null'" 2> /dev/null | tr -d '\r' | tr '\n' ' ' || true)"
   if [ "$label" = fix ] && [ -n "$cache_files" ]; then bad="$bad pipeline-cache-files($cache_files)"; fi
 
   local stops reexposed would
@@ -141,6 +142,10 @@ run_one() {
     echo "ok ($label) after $d ms (UI found, one QML root)"
   fi
 }
+
+# Start from empty app data: cache files left by an older build on a reused emulator must not fail the cache check.
+adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
+adb shell pm clear "$PKG" > /dev/null
 
 for d in $delays; do run_one "$d" fix; done
 for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
