@@ -87,10 +87,11 @@ class HdrSurfaceGeometryTest {
             val recorder = FrameRecorder(activity, frames)
             onMain { Choreographer.getInstance().postFrameCallback(recorder) }
             try {
-                if (!dragSplitter(activity, start)) {
-                    // #862: injected drags do not move the SplitView on the emulator (they do on the desktop), so the
-                    // Qt view narrows one step per frame, as free-form resizing does (§11.5.3), for the per-frame check.
-                    Log.w(TAG, "the splitter did not move; resizing the Qt view per frame instead")
+                if (!dragSplitter(activity, start, frames)) {
+                    // #862: injected drags do not move the SplitView on the emulator (they do on the desktop), or, on a
+                    // phone, move it once to its limit; the Qt view then narrows one step per frame, as free-form
+                    // resizing does (§11.5.3), for the per-frame check.
+                    Log.w(TAG, "the splitter gave fewer than $MIN_AREAS areas; resizing the Qt view per frame instead")
                     resizeQtViewPerFrame(activity)
                 }
                 SystemClock.sleep(SETTLE_MS)
@@ -246,8 +247,8 @@ class HdrSurfaceGeometryTest {
         abs(a.bottom - b.bottom) <= TOLERANCE_PX
 
     /**
-     * Drags the splitter handle next to the picture area [area] until the area changes: the vertical handle on its right
-     * (two- and three-pane layouts) or left, else the horizontal one below it (stacked layouts). The handle is
+     * Drags the splitter handle next to the picture area until [frames] hold [MIN_AREAS] areas: the vertical handle on its
+     * right (two- and three-pane layouts) or left, else the horizontal one below it (stacked layouts). The handle is
      * DockWorkspace.handleSize (12) QML units wide beside the group's 1-unit border, and a QML unit is one device pixel
      * or 1/density of one depending on the Qt build, so both handle centres are tried, first with a mouse (as on
      * ChromeOS), then with a finger. One move per frame. The frames of every attempt are recorded and checked.
@@ -255,14 +256,15 @@ class HdrSurfaceGeometryTest {
     private fun dragSplitter(
         activity: MainActivity,
         area: PictureGeometry,
+        frames: List<Frame>,
     ): Boolean {
         val density = activity.resources.displayMetrics.density
         val offsets = listOf(1 + HANDLE_UNITS / 2, (1 + HANDLE_UNITS / 2) * density.toInt()).distinct()
         for (source in listOf(InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_TOUCHSCREEN)) {
             for (offset in offsets) {
-                drag(activity, area, offset, source)
+                drag(activity, activity.reportedPictureGeometry ?: area, offset, source)
                 SystemClock.sleep(SETTLE_MS)
-                if (activity.reportedPictureGeometry != area) return true
+                if (onMain { frames.mapNotNull { it.report }.distinct().size } >= MIN_AREAS) return true
             }
         }
         return false
