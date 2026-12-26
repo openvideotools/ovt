@@ -147,8 +147,8 @@ void disable_hdr(const char* reason);
 
 // One Android NATIVE window (SPEC-ASSUMPTION(#1630)): owns its EGL objects through the backend and mirrors
 // NativeOutput's configure() / set_content_metadata(); libplacebo's OpenGL backend uses make_current(),
-// release_current() and swap_buffers().
-class GlNativeOutput {
+// release_current() and swap_buffers(). Exported for the render tests.
+class OVT_RENDER_API GlNativeOutput {
  public:
   explicit GlNativeOutput(std::unique_ptr<EglBackend> backend);
   GlNativeOutput(const GlNativeOutput&) = delete;
