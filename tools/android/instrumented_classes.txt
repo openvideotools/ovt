@@ -10,3 +10,4 @@ org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.StartupRecreationTest
 org.openvideotools.studio.RecreationTest
 org.openvideotools.studio.AnalysisPluginTest
+org.openvideotools.studio.WindowResizeTest
