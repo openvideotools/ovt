@@ -360,6 +360,10 @@ void HexModel::apply_index(std::shared_ptr<const SelectionIndex> index,
   unit_bands_ = handle_ ? hex_bands_from_index(handle_->index()) : std::vector<HexBand>();
   rebuild_bands();
   rebuild_view();
+  // The bytes are usually on screen before the index arrives: the cells already shown get their bands and EPB marks.
+  if (rowCount() > 0) {
+    Q_EMIT dataChanged(this->index(0, 0), this->index(rowCount() - 1, ColumnCount - 1), {BandRole, EpbRole});
+  }
   recompute_highlight();
 }
 

@@ -822,6 +822,59 @@ TEST_CASE("ovt_decoder_open_ex: OVT_FILM_GRAIN_SKIP on AV1 film grain (WI-1.507d
   }
 }
 
+// #1550: a hardware table whose path libavcodec rejects at the first packet decodes in software from then on (the real
+// VideoToolbox fails like that on a stream it cannot set up) and says so through is_hardware(). The host's id must
+// follow: "ffmpeg:h264_videotoolbox" before, "ffmpeg:h264" after, and a pointer ovt_decoder_id returned stays valid.
+namespace fallback_table {
+const ovt_PlaybackDecoderApi* real = nullptr;
+int pictures = 0;  // the fake hardware path "works" until it has produced a picture, then drops to software
+
+const char* info(const ovt_PlaybackDecoder* /*dec*/) {
+  return "h264 / videotoolbox";
+}
+int is_hardware(const ovt_PlaybackDecoder* /*dec*/) {
+  return pictures == 0 ? 1 : 0;
+}
+ovt_status next(ovt_PlaybackDecoder* dec, ovt_PlaybackFrame* out) {
+  const ovt_status st = real->next(dec, out);
+  if (st == OVT_OK && out->ref != nullptr) {
+    ++pictures;
+  }
+  return st;
+}
+}  // namespace fallback_table
+
+TEST_CASE("ovt_decoder_id follows a hardware path that fell back to software (#1550)", "[decode][fast][third_party]") {
+  const ovt_PlaybackDecoderApi* builtin = ovt_playback_decoder_v1_builtin();
+  REQUIRE(builtin != nullptr);
+  fallback_table::real = builtin;
+  fallback_table::pictures = 0;
+  ovt_PlaybackDecoderApi fake = *builtin;
+  fake.info = &fallback_table::info;
+  fake.is_hardware = &fallback_table::is_hardware;
+  fake.next = &fallback_table::next;
+
+  Stream stream(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream/h264.mp4");
+  ovt::decode::HostOptions options;
+  options.prefer_hw = OVT_PLAYBACK_PREFER_HW;
+  options.table = &fake;
+  std::unique_ptr<ovt::decode::PlaybackHost> host;
+  ovt::decode::HostError err;
+  REQUIRE(ovt::decode::PlaybackHost::open(*stream.stream, options, &host, &err) == OVT_OK);
+  CHECK(host->id() == "ffmpeg:h264_videotoolbox");
+  const char* before = host->id().c_str();
+  const std::string before_text = before;
+
+  ovt_Picture* picture = nullptr;
+  REQUIRE(host->seek(0, &err) == OVT_OK);
+  REQUIRE(host->next(&picture, &err) == OVT_OK);
+  REQUIRE(picture != nullptr);
+  ovt_picture_release(picture);
+  CHECK(host->id() == "ffmpeg:h264");
+  CHECK(before_text == "ffmpeg:h264_videotoolbox");  // the earlier pointer's text was not overwritten (it is a member)
+  CHECK(std::string(before) == "ffmpeg:h264_videotoolbox");
+}
+
 TEST_CASE("deinterleave_semi_planar: NV12 and P010 rows become Cb and Cr planes", "[decode][fast]") {
   // 3 pairs per row, 2 rows, a 4-byte padding at the end of each interleaved row.
   const Bytes nv12 = {1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0, 0, 0};

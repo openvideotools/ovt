@@ -67,6 +67,7 @@ add_library(
   "${PROJECT_SOURCE_DIR}/core/src/index/source_hash.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/io/y4m_header.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/model/key_rotation.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"

@@ -44,6 +44,8 @@ struct ScoredMetric {
   // The planes the metric was given (its working bit depth and plane count), from the first pair; 0 before.
   uint8_t bit_depth = 0;
   uint8_t planes = 0;
+  // MetricsResult.engine reported by the instance itself (a sidecar's configure reply, #1520); "" = engine_of().
+  std::string engine;
 };
 
 struct ScoreInput {
