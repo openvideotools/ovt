@@ -30,7 +30,11 @@ for arch in archs or [None]:
     print(path + (f" (architecture {arch}):" if arch else ":"))
     # "slice_deps" / "slice_rpaths" {arch: [...]}: a slice that differs (a lipo-merged file); the fake
     # install_name_tool does not edit them, like a name the fix never saw.
-    if flag == "-L":
+    if flag == "-D":
+        # the install name of a library; an executable and an MH_BUNDLE (a Qt plugin) have none: nothing under the header
+        if not e.get("bundle") and "/MacOS/" not in path:
+            print(e["deps"][0])
+    elif flag == "-L":
         for d in e.get("slice_deps", {}).get(arch, e["deps"]):
             print("\\t" + d + " (compatibility version 1.0.0, current version 1.0.0)")
     else:
@@ -362,6 +366,33 @@ def test_fix_rewrites_a_qt_plugin_loader_path_reference_to_rpath(tmp_path):
     assert json.loads(dbp.read_text())[plugin]["deps"][1] == "@rpath/QtGui.framework/Versions/A/QtGui"
 
 
+def test_a_bundle_without_an_install_name_keeps_its_first_dependency(tmp_path):
+    """Qt's plugins are MH_BUNDLE files without LC_ID_DYLIB: the first `otool -L` line is a dependency (Mini run 3)."""
+    e = clean_entries()
+    e["Frameworks/QtGui.framework/Versions/A/QtGui"] = {
+        "deps": ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../.."],
+    }
+    ref = "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui"
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "bundle": True,
+        "deps": [ref, "/usr/lib/libSystem.B.dylib"],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    # a bundle's first dependency is checked like any other
+    e["PlugIns/imageformats/libqx.dylib"] = {"bundle": True, "deps": ["/Users/x/lib/libx.dylib"], "rpaths": []}
+    app, dbp = make_bundle(tmp_path, e)
+    r = run(tmp_path, dbp, app)
+    assert r.returncode == 1
+    assert f"libqgif.dylib: forbidden reference {ref}" in r.stderr
+    assert "libqx.dylib: forbidden reference /Users/x/lib/libx.dylib" in r.stderr
+    r = run(tmp_path, dbp, app, "--fix")
+    db = json.loads(dbp.read_text())
+    gif = db[str(app / "Contents/PlugIns/imageformats/libqgif.dylib")]
+    assert gif["deps"] == ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"]  # no -id added
+    assert "libqx.dylib: cannot rewrite /Users/x/lib/libx.dylib" in r.stderr
+
+
 def test_fix_names_a_reference_it_cannot_rewrite(tmp_path):
     e = clean_entries()
     ref = "@loader_path/../../Frameworks/QtNope.framework/Versions/A/QtNope"
@@ -423,6 +454,7 @@ def test_qt_lib_copies_the_frameworks_the_bundle_lacks_and_their_dependencies(tm
     # QtNowhere is not in Qt's lib directory either: the verification still names it.
     assert r.returncode == 1
     assert "QtNowhere" in r.stderr and "1 problem(s)" in r.stdout
+    assert f"QtNowhere.framework is needed by the bundle and is not in {qt_lib}" in r.stderr
 
 
 def test_fix_rewrites_an_absolute_reference_to_a_symlinked_library(tmp_path):

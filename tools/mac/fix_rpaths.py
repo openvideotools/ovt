@@ -132,6 +132,16 @@ def rpaths_by_arch(otool: str, path: Path) -> list[tuple[str | None, list[str]]]
     return [(arch, parse_rpaths(lines)) for arch, lines in slices(run([otool, "-l", str(path)]), path)]
 
 
+def has_install_name(otool: str, path: Path) -> bool:
+    """Whether the file has an LC_ID_DYLIB (`otool -D` prints its install name under the header).
+
+    Frameworks and dylibs do. Qt's plugins are MH_BUNDLE files without one, so the first line of their `otool -L` is
+    already a dependency, not an install name."""
+    for _, lines in slices(run([otool, "-D", str(path)]), path)[:1]:
+        return any(line.strip() for line in lines)
+    return False
+
+
 def list_deps(otool: str, path: Path) -> list[str]:
     """The first slice's references; --fix acts on these (install_name_tool edits every slice alike). The
     verification checks every slice, so a slice that differs still fails."""
@@ -164,8 +174,10 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     """Problems of every architecture slice. A problem that only some slices of a universal file have (a lipo-merged
     tree where one build left an absolute path) names those architectures; one that all slices share is listed once."""
     rpath_slices = dict(rpaths_by_arch(otool, file))
+    has_id = has_install_name(otool, file)
     per_slice = [
-        (arch, check_slice(app, file, deps, rpath_slices.get(arch, []))) for arch, deps in deps_by_arch(otool, file)
+        (arch, check_slice(app, file, deps, rpath_slices.get(arch, []), has_id))
+        for arch, deps in deps_by_arch(otool, file)
     ]
     problems: list[str] = []
     for _, found in per_slice:
@@ -177,14 +189,13 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     return problems
 
 
-def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str]) -> list[str]:
+def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str], has_id: bool) -> list[str]:
     problems = []
     rel = file.relative_to(app)
-    is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     for n, dep in enumerate(deps):
         if not dep.startswith(ALLOWED_PREFIXES):
             problems.append(f"{rel}: forbidden reference {dep}")
-        elif is_lib and n == 0:
+        elif has_id and n == 0:
             continue  # the library's own install name: nothing has to resolve to it by name
         elif dep.startswith("@rpath/") and not resolve_rpath_dep(dep, file, app, rpaths):
             problems.append(f"{rel}: {dep} does not resolve through its LC_RPATH {rpaths}")
@@ -285,9 +296,8 @@ def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, 
     """Repair one file; return the references it could not rewrite (nothing in Frameworks has that name)."""
     fw = app / "Contents" / "Frameworks"
     deps = list_deps(otool, file)
-    is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     cmd: list[str] = [int_tool]
-    if is_lib and deps:  # `otool -L` prints the install name of a library first
+    if deps and has_install_name(otool, file):  # `otool -L` prints the install name of a library first
         if fw in file.parents:
             want_id = "@rpath/" + file.relative_to(fw).as_posix()
         else:
@@ -367,6 +377,12 @@ def main(argv: list[str] | None = None) -> int:
                 for name in complete_frameworks(app, args.qt_lib, args.otool):
                     print(f"fix_rpaths.py: copied {name} from {args.qt_lib}")
                 machos = find_machos(app)
+                for name in missing_frameworks(app, machos, args.otool):
+                    print(
+                        f"fix_rpaths.py: {name} is needed by the bundle and is not in {args.qt_lib}: "
+                        "install the Qt module that provides it (tools/install_qt.py installs qtquick3d for QtGraphs)",
+                        file=sys.stderr,
+                    )
             index = frameworks_index(app)
             for f in machos:
                 for dep in fix_file(app, f, args.otool, args.install_name_tool, index):

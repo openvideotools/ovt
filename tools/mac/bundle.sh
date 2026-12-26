@@ -208,7 +208,9 @@ fi
 # Vulkan from the finished bundle: `ovt doctor` probes MoltenVK and libplacebo in a child process (chapter 12 §12.2.16).
 # A machine without a usable GPU (a hosted VM) must not fail the bundle, so a failed probe is only reported, unless
 # OVT_BUNDLE_REQUIRE_GPU=1 (the Mini sets it) makes it fatal.
-if [ -e "$contents/Frameworks/libMoltenVK.dylib" ]; then
+# The probe runs the bundle's own binary, which install_name_tool and strip left unsigned (an unsigned arm64 binary is
+# killed, rc 137), so it needs the ad-hoc signature of step 9.
+if [ -e "$contents/Frameworks/libMoltenVK.dylib" ] && [ "${OVT_BUNDLE_ADHOC_SIGN:-1}" = 1 ]; then
   doctor_args=(doctor)
   [ "${OVT_BUNDLE_REQUIRE_GPU:-0}" = 1 ] && doctor_args+=(--strict)
   if ! "$contents/MacOS/ovt" "${doctor_args[@]}"; then

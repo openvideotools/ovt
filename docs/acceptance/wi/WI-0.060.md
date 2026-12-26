@@ -68,7 +68,19 @@ spec section 13.5.2 and AT1 forbid `@loader_path` references), and `bundle.sh` r
 bundle (a Vulkan/MoltenVK probe; fatal with `OVT_BUNDLE_REQUIRE_GPU=1`). Why the eleven plugin references were not
 rewritten in run 2 is not known; run 3 prints `cannot rewrite` lines if the cause is a missing library, and the kept
 bundle shows it otherwise. **No Mac bundle may be handed out until the Qt-embedded notices of #1644 are in**: the
-bundle gains QtQuick3D and QtShaderTools, and the notices file lacks what Qt embeds. Run 3 is pending.
+bundle gains QtQuick3D and QtShaderTools, and the notices file lacks what Qt embeds.
+
+Mini run 3 on #1648 (2a358d1, `/mnt/project-files/wi-0.060-bundle-result-3.md`): the same 17 problems, no `copied`
+and no `cannot rewrite` line, two causes. (1) `fix_file` and the check dropped the first `otool -L` line of every
+`.dylib` as its install name, but Qt's plugins are MH_BUNDLE files without `LC_ID_DYLIB`, so that line is their first
+real dependency (the `@loader_path/../../Frameworks/...` one in all 11 plugins): never rewritten, never reported. The
+script now drops it only for a file whose `otool -D` prints an install name
+(`test_a_bundle_without_an_install_name_keeps_its_first_dependency`). (2) The Mini's own Qt install has QtGraphs but no
+QtQuick3D: it predates `qtquick3d` in `tools/install_qt.py` (WI-2.485b, 2026-12-03; CI installs into its own
+`$RUNNER_TEMP/Qt` with the script, so it has it), so `--qt-lib` had nothing to copy. The script now names a framework
+that is needed and absent from Qt's lib directory. `tools/install_qt.py --target desktop` installs it (the kit marker
+lists the modules, so the old kit is installed again); that changes the Mini and waits for the owner. The `ovt doctor`
+probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is killed). Run 4 is pending.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
