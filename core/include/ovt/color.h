@@ -5,8 +5,8 @@
  * @brief Colour description shared by decode, metrics and render (backbone §0.5.6, chapter 12 §12.3.12).
  *
  * ovt_ColorDescription (WI-0.087; ovt/decode.h embeds it in ovt_Picture) and ovt_HdrMeasurement (WI-1.511) are
- * declared; ovt_hdr_measure (WI-3.532), the JSON image pair ovt_color_to_json() / ovt_color_from_json() and the
- * three H.273 short-name lookups (WI-1.514, #1362) are declared and exported.
+ * declared; ovt_hdr_measure (WI-3.532), ovt_color_hdr_kind (WI-1.240d), the JSON image pair ovt_color_to_json() /
+ * ovt_color_from_json() and the three H.273 short-name lookups (WI-1.514, #1362) are declared and exported.
  */
 /* SPEC-ASSUMPTION(#156): no work item produces ovt/color.h; WI-0.087 creates it with the §0.5.6
    struct only, because ovt_Picture (chapter 12 §12.3.9) contains an ovt_ColorDescription. */
@@ -70,6 +70,21 @@ typedef struct ovt_HdrMeasurement {
 } ovt_HdrMeasurement;
 
 /* NOLINTEND(modernize-avoid-c-arrays) */
+
+/**
+ * HDR class of a colour description (chapter 08 §8.4.6 step 3, WI-1.240d). The values are those of ovt.fb.HdrKind
+ * (chapter 06, ovt_container.fbs), so HdrMetadata.kind and this enum convert by value.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef enum ovt_HdrKind {
+  OVT_HDR_KIND_UNKNOWN = 0,      /**< Neither HDR nor SDR signalling that §8.4.6 recognises. */
+  OVT_HDR_KIND_SDR = 1,          /**< SDR transfer (1, 6, 13, 14, 15) or BT.709 / BT.601 primaries (1, 5, 6). */
+  OVT_HDR_KIND_HDR10 = 2,        /**< PQ with ST 2086 mastering display metadata. */
+  OVT_HDR_KIND_HDR10_PLUS = 3,   /**< PQ with ST 2094-40 dynamic metadata. */
+  OVT_HDR_KIND_HLG = 4,          /**< HLG transfer (18). */
+  OVT_HDR_KIND_DOLBY_VISION = 5, /**< A Dolby Vision configuration was found (wins over the transfer). */
+  OVT_HDR_KIND_PQ_NO_STATIC = 6  /**< PQ without mastering display metadata. */
+} ovt_HdrKind;
 
 struct ovt_Picture; /* ovt/decode.h (§12.3.9) */
 
@@ -146,6 +161,17 @@ OVT_API const char* ovt_color_primaries_name(uint8_t code) OVT_NOEXCEPT;
 OVT_API const char* ovt_color_transfer_name(uint8_t code) OVT_NOEXCEPT;
 /** @copydoc ovt_color_primaries_name */
 OVT_API const char* ovt_color_matrix_name(uint8_t code) OVT_NOEXCEPT;
+
+/**
+ * Classifies @p desc by chapter 08 §8.4.6 step 3, the rule the ISOBMFF and Matroska HdrMetadata summaries use
+ * (WI-1.240d): has_dolby_vision gives OVT_HDR_KIND_DOLBY_VISION; transfer 16 (PQ) gives OVT_HDR_KIND_HDR10_PLUS
+ * when has_hdr10plus is set, else OVT_HDR_KIND_HDR10 when any ST 2086 field (mdcv_*) is non-zero, else
+ * OVT_HDR_KIND_PQ_NO_STATIC; transfer 18 gives OVT_HDR_KIND_HLG; transfer 1, 6, 13, 14 or 15, or primaries 1, 5 or
+ * 6, give OVT_HDR_KIND_SDR; anything else, and NULL, gives OVT_HDR_KIND_UNKNOWN. MaxCLL and MaxFALL alone do not
+ * make HDR10. Pure: no allocation; ovt_last_error() is cleared. Use it on the description of ovt_stream_color() or of a
+ * decoded picture; a container's HdrMetadata.kind may also see a DV RPU or HDR10+ SEI the description does not carry.
+ */
+OVT_API ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription* desc) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 } /* extern "C" */

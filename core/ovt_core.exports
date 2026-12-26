@@ -37,6 +37,7 @@ _ovt_cache_set_enabled
 _ovt_cache_set_max_bytes
 _ovt_check_version
 _ovt_color_from_json
+_ovt_color_hdr_kind
 _ovt_color_matrix_name
 _ovt_color_primaries_name
 _ovt_color_to_json

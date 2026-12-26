@@ -242,6 +242,7 @@ bool HdrMetadataModel::setFromJson(const QVariantMap& json) {
 void HdrMetadataModel::setStreamColor(const ovt_ColorDescription& color) {
   HdrInput in;
   in.bitstream_only = true;
+  in.kind = ovt_color_hdr_kind(&color);  // the core's §8.4.6 rule (WI-1.240d); the panel only shows it (FR-GUI-101)
   in.color = color_from(color);
   in.dv_profile = color.dv_profile;
   in.dv_level = color.dv_level;
@@ -467,9 +468,6 @@ void HdrMetadataModel::rebuild_static_rows() {
 QString HdrMetadataModel::kind_text() const {
   if (!has_) {
     return {};
-  }
-  if (input_.bitstream_only) {
-    return tr("Not classified (bitstream description only)");
   }
   if (input_.kind == 1) {
     const std::string_view name =

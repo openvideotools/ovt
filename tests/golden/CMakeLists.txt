@@ -484,7 +484,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
     endif()
     if(_iso_oracle STREQUAL "mp4box-dnal")
       # WI-1.571b AT2 (`ctest -L golden -R isobmff_mp4box-dnal`): the NAL units of every H.264/HEVC track, per sample.
-      # SPEC-ASSUMPTION(#1456): the nal-list family is not in chapter 14 §14.4.0 yet.
+      # The nal-list family of chapter 14 §14.4.0 (#1456, rc126).
       set(_iso_family nal-list)
       set(_iso_cmd nals --golden "${_iso_dir}/${_iso_name}" -- $<TARGET_FILE:ovt_cli> @CORPUS@)
     elseif(_iso_oracle STREQUAL "mp4box-dts")

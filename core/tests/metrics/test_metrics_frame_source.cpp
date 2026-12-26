@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// WI-3.322: the raw YUV / Y4M FrameSource of the metrics host (SPEC-ASSUMPTION(#1389)).
+// WI-3.322: the raw YUV / Y4M FrameSource of the metrics host (Spec rc123 (#1389)).
 
 #include <catch2/catch_test_macros.hpp>
 

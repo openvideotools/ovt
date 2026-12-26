@@ -12,7 +12,7 @@
 // in raster order over the pixel count; p95 is the 95th percentile with linear interpolation between order
 // statistics (NumPy's default, h = (n − 1)·0.95), as §9.8 uses for pooled percentiles; max the largest value.
 // The map is the block mean of ΔE (§9.4.7), component 3 (combined), value_kind 1 (lower is better).
-// SPEC-ASSUMPTION(#1542): the p95 rule is §9.8's; the map's <component> field is "itp".
+// Spec rc126 (#1542): the p95 rule is §9.8's; the map's <component> field is "itp".
 
 #include "metrics/kernels/de_itp.h"
 

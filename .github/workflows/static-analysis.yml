@@ -204,7 +204,7 @@ jobs:
             exit 1
           fi
 
-      # SPEC-ASSUMPTION(#1327): the whole tree is 828 files at about 51 s each, about 240 minutes at -j3, which does not
+      # Spec rc126 (#1327): the whole tree is 828 files at about 51 s each, about 240 minutes at -j3, which does not
       # fit the 120-minute limit (every nightly from 2026-11-20 to 12-24 was cancelled). Until the owner decides on more
       # runner time, the nightly checks one of 4 fixed quarters, in rotation: a file's quarter is sha1(repo-relative path)
       # mod 4, so every file is in exactly one quarter and a new file joins one by itself; the night's quarter is the UTC

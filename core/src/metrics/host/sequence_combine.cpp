@@ -78,7 +78,7 @@ std::unique_ptr<ovt::fb::FrameScoreT> si_ti_combined(const ScoredMetric& m) {
 }  // namespace
 
 std::optional<ChunkOverlap> chunk_overlap(const MetricPlugin& plugin) {
-  // SPEC-ASSUMPTION(#1394) rulings (d) and (e): a host table for the in-tree ids. si_ti's TI reads the previous frame
+  // Spec rc120 (#1394) rulings (d) and (e): a host table for the in-tree ids. si_ti's TI reads the previous frame
   // (lookbehind 1); the libvmaf model ids need one frame on each side (vmaf_host.h); every other in-tree kernel
   // scores a frame on its own. A loaded plugin cannot declare its overlap (MetricDescriptor has no field for it),
   // so it is never chunked.
