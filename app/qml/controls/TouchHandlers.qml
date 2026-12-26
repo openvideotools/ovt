@@ -72,7 +72,14 @@ Item {
         onActiveChanged: {
             if (active) {
                 lastScale = 1
-                lastCentroid = centroid.position
+                // The handler activates only once the fingers moved past the drag threshold, and on a slow device
+                // that first move can be one large coalesced event. Pan from where the fingers went down, so the
+                // content follows the whole travel (#1688): counting from the activation point dropped it.
+                const p = centroid.position
+                const p0 = centroid.pressPosition
+                lastCentroid = p
+                if (p.x !== p0.x || p.y !== p0.y)
+                    root.pinchPan(p.x - p0.x, p.y - p0.y)
             }
         }
         onActiveScaleChanged: {
