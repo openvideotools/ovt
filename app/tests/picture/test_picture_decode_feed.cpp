@@ -487,3 +487,81 @@ TEST_CASE("WI-2.488b: picture_view_of is the frame's planes without a copy, and 
   REQUIRE(g.open(QIODevice::ReadOnly));
   CHECK(g.readAll().startsWith("YUV4MPEG2 W6 H2 F25:1 Ip A0:0 C420p10 XCOLORRANGE=FULL XCSITING=TOPLEFT\nFRAME\n"));
 }
+
+namespace {
+
+// The PictureHost end the feed calls by name when its stream changes, recording the order against the pictures the
+// sink receives.
+class SourceLog : public QObject {
+  Q_OBJECT
+
+ public:
+  std::vector<std::string> events;
+  Q_INVOKABLE void beginPictureSource() { events.emplace_back("begin"); }
+};
+
+}  // namespace
+
+// D on #1661: Switch File with two files open. The feed tells its host that another file's pictures follow before the
+// new file's first picture (or none) is handed over, so the host refuses a Frame as PNG on the old picture still shown
+// (test_picture_host.cpp: nothing is written once beginPictureSource() has been called).
+TEST_CASE("PictureDecodeFeed: Switch File begins the host's new picture source before its first picture",
+          "[fast][gui][picture]") {
+  const QString a = fixture("hevc.mp4");
+  const QString b = fixture("h264.mp4");
+  if (oracle_md5(a, 0).isEmpty() || oracle_md5(b, 0).isEmpty()) {
+    SKIP("this build has no playback decoder for H.264 or H.265");
+  }
+  const QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  ovt::app::AnalysisHost analysis{nullptr};
+  ovt::app::SelectionModel selection;
+  ovt::app::StreamSessions sessions(ovt::app::coreStreamApi());
+  sessions.bind(&project, &jobs, &analysis, &selection);
+  ovt::app::PictureController controller;
+  controller.set_selection(&selection);
+
+  SourceLog host;
+  PictureDecodeFeed feed;
+  feed.setSink([&](const std::shared_ptr<const PictureFrame>& frame) {
+    host.events.emplace_back(frame == nullptr ? "none" : "picture");
+  });
+  feed.set_host(&host);
+  feed.set_controller(&controller);
+  feed.set_jobs(&jobs);
+  feed.set_sessions(&sessions);
+
+  project.openFile(a);
+  REQUIRE(spin_until([&] { return !host.events.empty() && host.events.back() == "picture" && !feed.loading(); }, 20s));
+  CHECK(host.events.front() == "begin");
+  project.openAs(b, ovt::app::Project::Reference);
+  const QString first = project.files().at(0).id;
+  const QString second = project.files().at(1).id;
+  REQUIRE(spin_until([&] { return sessions.session(second) != nullptr && !feed.loading(); }, 20s));
+
+  for (const QString& id : {second, first}) {
+    REQUIRE(spin_until([&] { return !feed.loading(); }, 20s));
+    host.events.clear();
+    project.setActiveFile(id);
+    REQUIRE(spin_until([&] { return sessions.activeSession() == sessions.session(id); }, 20s));
+    // The switch itself: the feed's stream changes at once, the new first picture comes from a decode job.
+    REQUIRE(
+        spin_until([&] { return !host.events.empty() && host.events.back() == "picture" && !feed.loading(); }, 20s));
+    std::string seen;
+    for (const std::string& e : host.events) {
+      seen += e + " ";
+    }
+    INFO("events after the switch: " << seen);
+    REQUIRE(host.events.size() >= 2);
+    // "begin none begin picture" today: the active session is briefly none during the switch. What matters is that
+    // the host hears of the new source before any of its pictures: no picture comes before the last "begin".
+    CHECK(host.events.front() == "begin");
+    const auto last_begin = std::ranges::find(host.events.rbegin(), host.events.rend(), std::string("begin"));
+    REQUIRE(last_begin != host.events.rend());
+    CHECK(std::count(host.events.begin(), last_begin.base(), std::string("picture")) == 0);
+  }
+  project.closeAll();
+}
+
+#include "test_picture_decode_feed.moc"

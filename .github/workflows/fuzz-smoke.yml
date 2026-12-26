@@ -192,9 +192,9 @@ jobs:
           # still name functions. Line numbers come from re-running the uploaded reproducer on a local build.
           find fuzz-stage -type f \( -perm -u+x -o -name '*.so*' \) -print0 \
             | xargs -0 -n1 -P"$(nproc)" strip --strip-debug 2>/dev/null || true
-          # --long=31: the 62 fuzzers each link all of ovt_core_objects, and a 2 GB match window finds the repeats
-          # across them: 1.37 GB instead of 1.86 GB on PR #1242 (2026-12-22), for about 2 minutes more here. The pack is
-          # the largest entry in the 10 GB Actions cache while the shards run. The unpack must pass the same --long.
+          # The fuzzers share the instrumented core through build/<preset>/fuzz/libovt_fuzz_core.so (ldd above packs it);
+          # until #1445 each linked all of ovt_core_objects and the pack was 1.63 GB. --long=31 (a 2 GB match window)
+          # stays for what repeats across the executables. The unpack must pass the same --long.
           tar -C fuzz-stage -cf - . | zstd -T0 -12 --long=31 -q -o fuzz-binaries.tar.zst
           ls -l fuzz-binaries.tar.zst
 

@@ -15,9 +15,22 @@
 #
 # SPEC-ASSUMPTION(#90): the replay directory is regressions/<name>/ (name without the fuzz_ prefix), as in §14.7.1.
 #
-# The targets link the module objects (ovt_core_objects), not ovt::core: ovt_core exports only the C API (#62).
+# The targets link the module objects (ovt_core_objects; the libFuzzer ones through ovt_fuzz_core), not ovt::core:
+# ovt_core exports only the C API (#62).
 # fuzz_container_sniff is WI-1.200; the other splitter and parser targets (fuzz_container_*, fuzz_syntax_*) are
 # added by the work items that own those parsers (WI-1.238 and the syntax WIs).
+
+# The libFuzzer executables link the module objects through one shared library instead of each statically: 68 copies of
+# the instrumented core made the fuzz-smoke pack 1.63 GB of the 10 GB Actions cache (#1445). Same objects, same
+# instrumentation (-fsanitize=fuzzer-no-link,address,undefined); libFuzzer collects coverage from every loaded module.
+# The _regress executables keep linking the objects directly.
+if(OVT_ENABLE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_library(ovt_fuzz_core SHARED) # the objects come in through the direct link below
+  target_link_libraries(ovt_fuzz_core PUBLIC ovt_core_objects ovt_schemas ${flatbuffers_TARGET} ${pugixml_TARGET}
+                        PRIVATE ovt::flags)
+  set_target_properties(ovt_fuzz_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzz")
+  ovt_set_license(ovt_fuzz_core "${OVT_CORE_LICENSE}")
+endif()
 
 function(ovt_add_fuzz_target name source)
   set(regress_dir "${CMAKE_CURRENT_SOURCE_DIR}/regressions/${name}")
@@ -33,8 +46,7 @@ function(ovt_add_fuzz_target name source)
 
   if(OVT_ENABLE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_executable(ovt_fuzz_${name} "${source}")
-    target_link_libraries(ovt_fuzz_${name} PRIVATE ovt_core_objects ovt_schemas ${flatbuffers_TARGET} ${pugixml_TARGET}
-                                                   ovt::flags ${OVT_FUZZ_ENGINE})
+    target_link_libraries(ovt_fuzz_${name} PRIVATE ovt_fuzz_core ovt::flags ${OVT_FUZZ_ENGINE})
     target_include_directories(ovt_fuzz_${name} PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
     set_target_properties(ovt_fuzz_${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzz")
     ovt_set_license(ovt_fuzz_${name} "LGPL-2.1-or-later")
