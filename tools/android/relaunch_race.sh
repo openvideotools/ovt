@@ -8,8 +8,8 @@
 # waits <delay> ms, starts it again with --activity-clear-task, and then checks (within a 40 s wait for the UI node and
 # the app's "QML root ready" line; a slow emulator is not a failure) that
 #   1. logcat has no FATAL EXCEPTION and no native Fatal signal of the app;
-#   2. exactly one `OVT: QML root ready` line was logged by the last Activity created (an earlier Activity that was
-#      already ready before the relaunch logs its own line, which is not a second root);
+#   2. every Activity made at most one QML root, the last one exactly one (see ready_lines: one root in each of two
+#      Activities is correct, a second root in any Activity fails);
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it).
 # When the wait runs out it prints what was missing and the last OVT lines.
@@ -59,10 +59,28 @@ adb_ready() {
   return 1
 }
 
-# The "QML root ready" lines logged since the last Activity was created (stdin: a logcat dump). A relaunch after the
-# first Activity was already ready (the late delays) logs one line for each Activity; only the last one's lines count.
+# How many roots this log shows, from a logcat dump on stdin. Every Activity logs `QML root status READY receiver=<id>
+# current=true destroyed=false` once for its root and, after an async read, one `QML root ready` line. A relaunch after
+# the first Activity was already ready (the late delays) makes one root in each of two Activities, which is correct.
+# Prints 0 when the last Activity (the id of the last `diag Qt view created`) has no root yet or no title line was
+# logged, 1 when it has exactly one, and more than 1 when ANY Activity made a second root or there are more title lines
+# than roots. Grouped by the receiver id, not by position, so a late line of the first Activity cannot count against
+# the second.
 ready_lines() {
-  awk '/OVT: lifecycle onCreate/ { n = 0 } /OVT: QML root ready/ { n++ } END { print n + 0 }'
+  awk '
+    /diag Qt view created id=/ { match($0, /id=[0-9a-f]+/); last = substr($0, RSTART + 3, RLENGTH - 3) }
+    /QML root status READY receiver=/ && /current=true destroyed=false/ {
+      match($0, /receiver=[0-9a-f]+/); roots[substr($0, RSTART + 9, RLENGTH - 9)]++
+    }
+    /OVT: QML root ready/ { titles++ }
+    END {
+      max = 0; ids = 0
+      for (i in roots) { ids++; if (roots[i] > max) max = roots[i] }
+      if (max > 1) print max
+      else if (titles > ids) print titles
+      else if (titles == 0) print 0
+      else print roots[last] + 0
+    }'
 }
 
 failures=0
