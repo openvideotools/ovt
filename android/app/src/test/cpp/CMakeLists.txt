@@ -6,7 +6,7 @@
 # tests/CMakeLists.txt on non-Android builds; the EGL/GLES half (hdr_surface.cpp) needs a device.
 
 ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
-add_executable(ovt_tests_android_hdr test_hdr_pattern.cpp
+add_executable(ovt_tests_android_hdr test_hdr_pattern.cpp test_surface_lifecycle.cpp
                                      "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp/hdr_pattern.cpp")
 target_include_directories(ovt_tests_android_hdr PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp")
 target_link_libraries(ovt_tests_android_hdr PRIVATE ovt::flags ${Catch2_TARGET})
