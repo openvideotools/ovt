@@ -30,6 +30,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "TLibCommon/CommonDef.h"  // HM's typedefs, which its MD5.h needs
 #include "libmd5/MD5.h"            // HM's public-domain MD5 (Colin Plumb), compiled into tp::hm_common
@@ -1257,6 +1260,44 @@ TEST_CASE("hm plugin: malformed hvcC, units and arguments are rejected", "[fast]
   api.release(in.dec, fb);
   CHECK(api.push(in.dec, one.data(), one.size(), 0, 0) == OVT_E_INVALID_ARG);  // after flush()
 }
+
+#ifndef _WIN32
+// Everything written to this process's stdout while `f` runs. HM's TDecGop::filterPicture() prints a per-picture
+// trace with unconditional printf() calls; `ovt analyze -f json` writes its document to the same stdout (#1597), so
+// OVT's build of HM compiles those calls out (third_party/hm/quiet_stdio.h).
+template <class F>
+std::string captured_stdout(F&& f) {
+  REQUIRE(std::fflush(stdout) == 0);
+  const int saved = ::dup(STDOUT_FILENO);
+  REQUIRE(saved >= 0);
+  std::FILE* sink = std::tmpfile();
+  REQUIRE(sink != nullptr);
+  REQUIRE(::dup2(::fileno(sink), STDOUT_FILENO) >= 0);
+  f();
+  REQUIRE(std::fflush(stdout) == 0);
+  REQUIRE(::dup2(saved, STDOUT_FILENO) >= 0);
+  REQUIRE(::close(saved) == 0);
+  std::string out;
+  std::rewind(sink);
+  std::array<char, 4096> buf{};
+  for (size_t n = 0; (n = std::fread(buf.data(), 1, buf.size(), sink)) > 0;) {
+    out.append(buf.data(), n);
+  }
+  REQUIRE(std::fclose(sink) == 0);
+  return out;
+}
+
+TEST_CASE("hm plugin: decoding writes nothing to stdout (#1597)", "[fast][third_party]") {
+  // A 12-picture 64x48 HEVC_v1 stream from the core test data: no corpus needed.
+  const std::vector<uint8_t> bytes = read_file(std::filesystem::path(OVT_HM_TEST_DATA_DIR) / "hevc.265");
+  REQUIRE(!bytes.empty());
+  int pictures = 0;
+  const std::string out = captured_stdout([&] { pictures = run_stream(bytes).pictures; });
+  CHECK(pictures == 12);
+  CHECK(out.empty());
+  CHECK(out.find("POC") == std::string::npos);
+}
+#endif
 
 TEST_CASE("hm plugin: hm_md5_vs_sei on the HEVC_v1 conformance streams", "[fast][third_party][needs-corpus]") {
   // AT1 is all streams or nothing: without any of them (no corpora fetched) the test skips; once one is present,

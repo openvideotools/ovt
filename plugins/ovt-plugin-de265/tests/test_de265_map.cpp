@@ -804,6 +804,19 @@ struct Mismatch {
   }
 };
 
+// log2 of the side of the coding unit that owns block `id` (the block itself or its nearest CU ancestor).
+int cu_log2_of(const fb::FrameAnalysis& fa, uint32_t id) {
+  const fb::Block* b = fa.blocks()->Get(id);
+  while (b->kind() != fb::BlockKind::CU && b->parent() >= 0) {
+    b = fa.blocks()->Get(static_cast<flatbuffers::uoffset_t>(b->parent()));
+  }
+  int log2 = 0;
+  while ((1 << log2) < b->rect()->w()) {
+    ++log2;
+  }
+  return log2;
+}
+
 // Compares one FrameAnalysis with one golden frame; returns per-field mismatch counts.
 std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const json& frame, uint32_t index) {
   std::map<std::string, Mismatch> m;
@@ -842,8 +855,8 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
     cmp("mv1_y", g.mv1_y()->Get(u), clamp_mv(f.at("mv1_y")[i].get<int>()));
     cmp("ref0", ref_idx_of(fa, g.ref0()->Get(u)), f.at("ref0")[i].get<int>());
     cmp("ref1", ref_idx_of(fa, g.ref1()->Get(u)), f.at("ref1")[i].get<int>());
-    // Transform fields exist only where a transform tree was read: not for skipped or PCM CUs, nor for a 64x64 CU
-    // with rqt_root_cbf = 0, where HM reports the CU size.
+    // Transform fields exist only where a transform tree was read: not for skipped or PCM CUs, nor for an inter CU
+    // with rqt_root_cbf = 0 (#1599), where HM reports the CU size (TrIdx 0) and cbf 0.
     const int tx = g.tx_log2_w()->Get(u);
     const int hm_tx = f.at("tx_log2_w")[i].get<int>();
     if (tx != 255) {
@@ -853,7 +866,8 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
       // golden.
       cmp("cbf_luma", g.cbf()->Get(u) & 1, f.at("cbf")[i].get<int>() & 1);
     } else if (pred != 3 && pred != 5) {
-      cmp("tx_log2 (no transform tree)", 6, hm_tx);
+      cmp("tx_log2 (no transform tree)", cu_log2_of(fa, g.block_id()->Get(u)), hm_tx);
+      cmp("cbf (no transform tree)", 0, f.at("cbf")[i].get<int>());
     }
   }
   return m;

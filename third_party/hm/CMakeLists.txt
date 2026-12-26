@@ -21,6 +21,9 @@
 #     would be a macro redefinition in every consumer.
 #   * -w: HM's code is not OVT's; its warnings are switched off for these libraries only (WI-4.104 pitfall). The
 #     sanitizer flags arrive in CMAKE_CXX_FLAGS from OVT_TP_CMAKE_TOOLCHAIN_ARGS and are kept.
+#   * quiet_stdio.h is forced into every HM translation unit (-include / /FI): HM's unconditional printf() trace
+#     (TDecGop::filterPicture()) would otherwise land in the stdout `ovt analyze -f json` writes to (#1597). A
+#     compile flag, not a patch: HM's sources stay unmodified.
 #   * C++11, as HM itself builds; HM's x86 intrinsics are guarded by __SSE2__, so arm64 builds the C fallback.
 #   * Position-independent code, so the plugin (a MODULE library, WI-4.105) can link the static libraries (the
 #     -fPIC note of the superseded WI-0.016).
@@ -61,9 +64,9 @@ target_link_libraries(Utilities PUBLIC TLibCommon)
 foreach(_target TLibCommon TLibDecoder Utilities)
   target_compile_definitions(${_target} PUBLIC RExt__HIGH_BIT_DEPTH_SUPPORT=1)
   if(MSVC)
-    target_compile_options(${_target} PRIVATE /w)
+    target_compile_options(${_target} PRIVATE /w "/FI${CMAKE_CURRENT_SOURCE_DIR}/quiet_stdio.h")
   else()
-    target_compile_options(${_target} PRIVATE -w)
+    target_compile_options(${_target} PRIVATE -w "-include${CMAKE_CURRENT_SOURCE_DIR}/quiet_stdio.h")
   endif()
 endforeach()
 

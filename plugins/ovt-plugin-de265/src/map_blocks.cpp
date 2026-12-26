@@ -330,10 +330,15 @@ class Mapper {
     for (std::size_t k = 0; k < pus.size(); ++k) {
       emit_pu(cu, id, pus[k], static_cast<uint8_t>(k));
     }
-    // No transform tree for skipped and PCM CUs. libde265 records the split flags only while it reads a
-    // transform_tree(), so an unsplit CU larger than the largest transform (64x64) had rqt_root_cbf = 0.
+    // No transform tree for skipped and PCM CUs, nor for an inter CU whose rqt_root_cbf was 0 (H.265 7.3.8.5: no
+    // transform_tree() is read, so there is no TU and tx_log2 stays 255; #1599). With patch 0002 the signalled
+    // flag decides (255 = not signalled, inferred 1). Without it only the luma coefficient flag is kept, which does
+    // not tell a chroma-only residual from rqt_root_cbf = 0, so the tree is emitted (SPEC-ASSUMPTION(#461)),
+    // except for an unsplit CU larger than the largest transform (64x64): libde265 records the split flags only
+    // while it reads a transform_tree(), so that CU had rqt_root_cbf = 0.
     const bool unsplit_64 = cu.log2 > kMaxTbLog2 && (d_.tu[cell(cu.x, cu.y)] & 1U) == 0;
-    if (residual && !unsplit_64) {
+    const bool tree_read = syn_ != nullptr ? (intra || cs.rqt_root_cbf != 0) : !unsplit_64;
+    if (residual && tree_read) {
       tu_tree(cu, cu.x, cu.y, cu.log2, 0, 0, id);
     }
   }
