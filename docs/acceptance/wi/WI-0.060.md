@@ -118,8 +118,13 @@ it fails if a plugin cannot load or a file outside the bundle is used. Run 7 pas
 AssetUtils or Timeline, signed, doctor OK) and failed only in `check_bundle_qml.sh`: Qt's `qml` is a universal binary, so
 its rpath was listed once per architecture and the second `-delete_rpath` failed. The script now thins the copy to the
 host architecture, lists each rpath once, keeps spaces in paths (the app is named "OVT Studio.app"), re-signs after the
-edits, and creates its charts under a window-less QtObject root. Run 8 checks the script alone on run 7's bundle, then
-one full run.
+edits, and creates its charts under a window-less QtObject root. Run 8 part 1 then stopped in `qml`: the bundle ships
+only the cocoa platform plugin, which is not usable on a runner without a screen. The script now copies the Qt kit's
+`libqoffscreen.dylib` next to its copy of `qml` (thinned, retargeted to the bundle's Frameworks and signed the same way;
+never into the bundle), and it proves what loaded: `DYLD_PRINT_LIBRARIES` (set inside perl, as dyld strips it for system
+programs) must list only images from the bundle, the scratch folder and the system, with QtCore, QtGui, QtQml, QtGraphs
+and QtQuick3D from the bundle, and the pass line is printed only after that. Run 9 checks the script alone on run 7's
+bundle, then one full run.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).

@@ -26,8 +26,12 @@ QtObject {
         ScatterSeries { color: "red" }
     }
 
-    Component.onCompleted: {
-        console.log("bundle_qml_check: ok")
-        Qt.quit()
+    // Qt.quit() is queued from a timer: called while the component completes, it can come before the event loop runs.
+    property Timer quitter: Timer {
+        interval: 100
+        running: true
+        onTriggered: Qt.quit()
     }
+
+    Component.onCompleted: console.log("bundle_qml_check: ok")
 }
