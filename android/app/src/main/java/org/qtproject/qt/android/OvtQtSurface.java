@@ -23,7 +23,9 @@ import android.view.ViewGroup;
 
 import androidx.annotation.VisibleForTesting;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -71,13 +73,14 @@ public final class OvtQtSurface {
     private static final Map<QtWindow, OvtSurfaceWatch> s_watches = Collections.synchronizedMap(new WeakHashMap<>());
 
     /**
-     * The stand-in surface of each QtWindow that got one (#1650). Nothing closes a reader explicitly: the map keeps it
+     * The stand-in surfaces of each QtWindow that got one (#1650), one ImageReader per hand-over. Nothing closes a
+     * reader explicitly: the map keeps them
      * as long as Qt keeps the QtWindow (native code holds the window until it destroys its platform window, so the
      * reader cannot be finalised while Qt can still render into its surface), and ImageReader's finaliser closes it
-     * after that. One 16x16 reader of two buffers per affected window. A value must never reference the window or its
-     * Activity (the drain listener captures only the reader). UI thread only.
+     * after that. One 16x16 reader of two buffers per hand-over, rare and bounded. A value must never reference the
+     * window or its Activity (the drain listener captures only the reader). UI thread only.
      */
-    private static final Map<QtWindow, ImageReader> s_standIns = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<QtWindow, List<ImageReader>> s_standIns = Collections.synchronizedMap(new WeakHashMap<>());
     private static Handler s_standInHandler;
     private static volatile int s_standInCount;
 
@@ -292,8 +295,9 @@ public final class OvtQtSurface {
      * hierarchy and attach-state listeners, watchTexture): the thread on which QtTextureView itself calls
      * onSurfaceChanged, so Qt sees the stand-in as it would a real surface, and a real one arriving later replaces it.
      * A window that already has a stand-in and makes a new QtTextureView (Qt destroys and recreates its surface, for
-     * example on a re-expose before the posted hide runs) gets the same reader's surface again: nothing shows it, and
-     * the reader drains every frame, so a second producer connection is as safe as the first.
+     * example on a re-expose before the posted hide runs) gets a new reader of its own, never the old surface again:
+     * Qt clears its EGL surface on the render thread later than this hand-over, and a Surface whose producer is still
+     * connected can fail eglCreateWindowSurface (EGL_BAD_ALLOC), on which Qt aborts.
      */
     private static void standInIfGoingAway(QtTextureView view, QtWindow window, String why) {
         // The QtView's context is its Activity. No fallback to the QtWindow's own context: that is whichever Activity
@@ -308,21 +312,22 @@ public final class OvtQtSurface {
         Activity activity = activityOf(qtView.getContext());
         if (activity == null || !(activity.isDestroyed() || activity.isFinishing() || activity.isChangingConfigurations()))
             return;
-        ImageReader reader = s_standIns.get(window);
-        final boolean again = reader != null;
-        if (!again) {
-            reader = ImageReader.newInstance(STAND_IN_SIZE, STAND_IN_SIZE, PixelFormat.RGBA_8888, 2);
-            // Every frame is dropped at once, so the render thread never waits for a free buffer.
-            reader.setOnImageAvailableListener(r -> {
-                Image image = r.acquireLatestImage();
-                if (image != null)
-                    image.close();
-            }, standInHandler());
-            s_standIns.put(window, reader);
+        List<ImageReader> readers = s_standIns.get(window);
+        if (readers == null) {
+            readers = new ArrayList<>();
+            s_standIns.put(window, readers);
         }
+        ImageReader reader = ImageReader.newInstance(STAND_IN_SIZE, STAND_IN_SIZE, PixelFormat.RGBA_8888, 2);
+        // Every frame is dropped at once, so the render thread never waits for a free buffer.
+        reader.setOnImageAvailableListener(r -> {
+            Image image = r.acquireLatestImage();
+            if (image != null)
+                image.close();
+        }, standInHandler());
+        readers.add(reader);
         ++s_standInCount;
-        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt "
-            + (again ? "its stand-in surface again" : "a stand-in surface") + " (#1650)");
+        Log.i(TAG, "OVT: Qt window " + id(window) + " of a closing Activity " + why + "; giving Qt stand-in surface "
+            + readers.size() + " (#1650)");
         window.onSurfaceChanged(reader.getSurface());
     }
 
