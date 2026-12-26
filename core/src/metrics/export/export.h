@@ -42,8 +42,10 @@ struct CsvTables {
   std::string summary;  // `<base>_summary.csv`
 };
 
-// The two §9.9.1 tables of a verified report, header rows included, CRLF line ends.
-[[nodiscard]] CsvTables csv_tables(const ovt::fb::MetricsReport& report);
+// The two §9.9.1 tables of a verified report, header rows included, CRLF line ends. OVT_E_CORRUPT when a string the
+// tables copy (descriptor.id, descriptor.outputs[], map_blob_id, groups[].key) is not UTF-8 (FR-VQ-014, §12.1.4;
+// the FlatBuffers verifier does not check encodings).
+[[nodiscard]] Result<CsvTables> csv_tables(const ovt::fb::MetricsReport& report);
 
 // The §9.9.3 bytes: the size-prefixed form, zstd-compressed as one frame when `zstd_level` != 0.
 [[nodiscard]] std::vector<uint8_t> fb_document(const VerifiedReport& report, int zstd_level);

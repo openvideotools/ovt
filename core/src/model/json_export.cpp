@@ -634,6 +634,21 @@ class Printer {
 
 }  // namespace
 
+bool is_utf8(std::string_view text) noexcept {
+  for (std::size_t i = 0; i < text.size();) {
+    if (static_cast<unsigned char>(text[i]) < 0x80) {
+      ++i;
+      continue;
+    }
+    const std::size_t length = utf8_sequence(text.substr(i));
+    if (length == 0) {
+      return false;
+    }
+    i += length;
+  }
+  return true;
+}
+
 std::string to_json(std::span<const std::uint8_t> buf, SchemaId schema, std::string_view root_table,
                     JsonOptions options) {
   const auto resolved = detail::resolve_root(schema, root_table, "to_json");

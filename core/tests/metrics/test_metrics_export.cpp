@@ -340,7 +340,7 @@ TEST_CASE("WI-3.312: CSV fields with commas, quotes or line breaks are quoted pe
   rep.results[1]->descriptor->id = "odd,\"id\"\nx";
   rep.results[1]->descriptor->outputs = {"a,b"};
   const auto plain = pack_plain(rep, true);
-  const exporter::CsvTables t = exporter::csv_tables(exporter::verify_report(plain).value().root());
+  const exporter::CsvTables t = exporter::csv_tables(exporter::verify_report(plain).value().root()).value();
   CHECK(t.frames.find("\"odd,\"\"id\"\"\nx\",\"a,b\",") != std::string::npos);
   const auto rows = parse_csv(t.frames);
   CHECK(rows.at(31).at(6) == "odd,\"id\"\nx");
@@ -488,24 +488,61 @@ TEST_CASE("WI-3.312: JSON compact form, NaN and infinities as null, scene option
   CHECK_NOTHROW(wrapper.validate(bare));
 }
 
-TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from the JSON export only",
+TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from the text exporters, not from .ovtm",
           "[metrics][export][fast]") {
-  // The FlatBuffers verifier does not check UTF-8; to_json refuses such a string (§6.8.1) and the exporter maps the
-  // refusal to OVT_E_CORRUPT instead of throwing (fuzz finding on PR #1727). CSV and .ovtm copy the bytes.
-  ovt::fb::MetricsReportT rep = report();
-  rep.reference_name = "ref-\xff\xfe.y4m";
-  const std::vector<uint8_t> buf = pack_prefixed(rep);
+  // The FlatBuffers verifier does not check UTF-8. to_json refuses such a string (§6.8.1) and the JSON exporter maps
+  // the refusal to OVT_E_CORRUPT instead of throwing (fuzz finding on PR #1727); the CSV tables copy descriptor.id,
+  // descriptor.outputs[], map_blob_id and groups[].key into UTF-8 text (FR-VQ-014, §12.1.4), so they refuse those
+  // four; the .ovtm form passes the bytes through (§9.9.3).
+  const TempDir dir;
+  const std::string base = (dir.path() / "bad").string();
   ovt_Buffer out{};
-  CHECK(ovt_metrics_export_json(buf.data(), buf.size(), 0, &out) == OVT_E_CORRUPT);
-  CHECK(out.data == nullptr);
-  const auto verified = exporter::verify_report(buf);
-  REQUIRE(verified.has_value());
-  const auto doc = exporter::json_document(verified.value(), false);
-  CHECK_FALSE(doc.has_value());
-  CHECK(doc.status() == OVT_E_CORRUPT);
-  CHECK(doc.message().find("UTF-8") != std::string::npos);
-  CHECK(ovt_metrics_export_fb(buf.data(), buf.size(), 0, &out) == OVT_OK);
-  free_buffer(out);
+
+  SECTION("a non-UTF-8 reference_name: JSON refuses, CSV (which never copies it) and .ovtm pass") {
+    ovt::fb::MetricsReportT rep = report();
+    rep.reference_name = "ref-\xff\xfe.y4m";
+    const std::vector<uint8_t> buf = pack_prefixed(rep);
+    CHECK(ovt_metrics_export_json(buf.data(), buf.size(), 0, &out) == OVT_E_CORRUPT);
+    CHECK(out.data == nullptr);
+    const auto verified = exporter::verify_report(buf);
+    REQUIRE(verified.has_value());
+    const auto doc = exporter::json_document(verified.value(), false);
+    CHECK_FALSE(doc.has_value());
+    CHECK(doc.status() == OVT_E_CORRUPT);
+    CHECK(doc.message().find("UTF-8") != std::string::npos);
+    CHECK(exporter::csv_tables(verified.value().root()).has_value());
+    CHECK(ovt_metrics_export_csv(buf.data(), buf.size(), base.c_str()) == OVT_OK);
+    CHECK(ovt_metrics_export_fb(buf.data(), buf.size(), 0, &out) == OVT_OK);
+    free_buffer(out);
+  }
+  SECTION("a non-UTF-8 string the CSV copies: both text exporters refuse, .ovtm passes") {
+    const auto check = [&](ovt::fb::MetricsReportT rep, std::string_view field) {
+      INFO(field);
+      const std::vector<uint8_t> buf = pack_prefixed(rep);
+      CHECK(ovt_metrics_export_csv(buf.data(), buf.size(), base.c_str()) == OVT_E_CORRUPT);
+      CHECK_FALSE(fs::exists(base + "_frames.csv"));
+      CHECK(ovt_metrics_export_json(buf.data(), buf.size(), 0, &out) == OVT_E_CORRUPT);
+      const auto tables = exporter::csv_tables(exporter::verify_report(buf).value().root());
+      CHECK_FALSE(tables.has_value());
+      CHECK(tables.status() == OVT_E_CORRUPT);
+      CHECK(tables.message().find("UTF-8") != std::string::npos);
+      CHECK(tables.message().find(field) != std::string::npos);
+      CHECK(ovt_metrics_export_fb(buf.data(), buf.size(), 0, &out) == OVT_OK);
+      free_buffer(out);
+    };
+    ovt::fb::MetricsReportT rep = report();
+    rep.results[0]->descriptor->id = "ps\xc0nr";  // an overlong form
+    check(std::move(rep), "descriptor.id");
+    rep = report();
+    rep.results[1]->descriptor->outputs[0] = "\xed\xa0\x80";  // a surrogate
+    check(std::move(rep), "descriptor.outputs[]");
+    rep = report();
+    rep.results[0]->frames[2]->map_blob_id = "psnr/y/\xff";
+    check(std::move(rep), "frames[].map_blob_id");
+    rep = report();
+    rep.groups[1]->key = "scene:\xfe";
+    check(std::move(rep), "groups[].key");
+  }
 }
 
 TEST_CASE("WI-3.312: buffers shorter than a root offset plus identifier are OVT_E_CORRUPT, not read past",

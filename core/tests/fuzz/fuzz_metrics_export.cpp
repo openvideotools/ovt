@@ -4,14 +4,15 @@
 // Fuzz target of the §9.9 exporters (chapter 14 §14.1.2 item 3; WI-3.312). The input is a MetricsReport buffer as
 // the C API accepts it (size-prefixed or plain). A buffer the verifier rejects is OVT_E_CORRUPT and nothing else
 // runs; one it accepts must go through the CSV tables, the §9.9.2 JSON document and the `.ovtm` re-emission without
-// a crash or a throw other than std::bad_alloc; a verified buffer whose string is not UTF-8 is OVT_E_CORRUPT from
-// the JSON document only.
+// a crash or a throw other than std::bad_alloc. The two text exporters (CSV, JSON) refuse a verified buffer whose
+// string is not UTF-8 with OVT_E_CORRUPT (FR-VQ-014, §6.8.1); the `.ovtm` form passes the bytes through (§9.9.3).
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "metrics/export/export.h"
@@ -26,14 +27,24 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     return 0;
   }
   try {
+    // Both text exporters may refuse a verified buffer with OVT_E_CORRUPT for exactly two reasons: a string that is
+    // not UTF-8, or to_json's work budget. Any other refusal is a finding.
+    const auto refused_for_a_known_reason = [](ovt_status status, const std::string& message) {
+      return status == OVT_E_CORRUPT &&
+             (message.find("UTF-8") != std::string::npos || message.find("budget") != std::string::npos);
+    };
     const auto tables = ovt::metrics::exporter::csv_tables(report.value().root());
-    if (tables.frames.empty() || tables.summary.empty()) {
+    if (!tables) {
+      if (!refused_for_a_known_reason(tables.status(), tables.message())) {
+        std::abort();
+      }
+    } else if (tables.value().frames.empty() || tables.value().summary.empty()) {
       std::abort();  // both carry at least their header row
     }
     const auto json = ovt::metrics::exporter::json_document(report.value(), false);
     if (!json) {
-      if (json.status() != OVT_E_CORRUPT) {
-        std::abort();  // only a string that is not UTF-8 refuses a verified buffer
+      if (!refused_for_a_known_reason(json.status(), json.message())) {
+        std::abort();
       }
     } else if (json.value().empty() || json.value().front() != '{' || json.value().back() != '}') {
       std::abort();  // one JSON object on one line
