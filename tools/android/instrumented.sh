@@ -15,8 +15,8 @@
 #
 # --stall-dumps (issue #1673): a test that logs "OVT: stall: holding" (the tests' -e ovt.stallHoldMs, passed here as
 # 30 s) gets the native and Java stacks of every thread of the still-running app process, in stall-threads-<n>.txt.
-# debuggerd needs root: adb root is asked once before the tests (a userdebug emulator grants it). The stacks are
-# evidence only; the stalled test still fails.
+# debuggerd needs root: adb root is asked once before the tests (a userdebug emulator grants it), and adb unroot
+# once after them. The stacks are evidence only; the stalled test still fails.
 set -euo pipefail
 
 # `timeout S CMD...`, also on macOS, which has no timeout(1) (the Mac Mini runs this script too).
@@ -87,11 +87,11 @@ runner="$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrument
 [ -n "$runner" ] || { echo "::error::no instrumentation runner installed"; exit 1; }
 
 extra_args=()
-watcher=""
+watcher="" rooted=0
 if [ "$stall_dumps" = 1 ]; then
   # Root first: adb root restarts adbd, which would cut a running `am instrument -w` off.
   if limited 60 adb root > /dev/null 2>&1 && limited 30 adb wait-for-device; then
-    extra_args=(-e ovt.stallHoldMs 30000)
+    extra_args=(-e ovt.stallHoldMs 30000) rooted=1
   else
     echo "::warning::--stall-dumps: adb root failed, so no thread stacks (the tests run as usual)"
   fi
@@ -108,7 +108,7 @@ if [ "${#extra_args[@]}" -gt 0 ]; then
       [ "$n" -gt "$seen" ] || continue
       seen="$n"
       pkg="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
-      pkg_pid="$(adb shell pidof "$pkg" 2> /dev/null | tr -d '\r' | awk '{print $1}')"
+      pkg_pid="$(adb shell pidof "$pkg" 2> /dev/null | tr -d '\r' | awk '{print $1}' || true)"
       [ -n "$pkg_pid" ] || continue
       {
         echo "== stall $n, pid $pkg_pid, $(date -u +%H:%M:%S)"
@@ -126,6 +126,11 @@ adb shell am instrument -w ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"$
 set -e
 if [ -n "$watcher" ]; then kill "$watcher" 2> /dev/null || true; fi
 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1 || true
+if [ "$rooted" = 1 ]; then
+  # Back to a shell adbd, so that the scripts after this one (screen_off_launch.sh, relaunch_race.sh) run as on main.
+  { limited 60 adb unroot > /dev/null 2>&1 && limited 30 adb wait-for-device; } ||
+    echo "::warning::--stall-dumps: adb unroot failed; later adb commands run as root"
+fi
 
 # The order of events, pass or fail (StartupRecreationTest logs OVT_STARTUP_TEST lines; MainActivity the OVT: ones).
 echo "---- event order (instrumentation logcat) ----"
