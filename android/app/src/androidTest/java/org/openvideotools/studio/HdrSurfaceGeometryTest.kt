@@ -383,6 +383,10 @@ class HdrSurfaceGeometryTest {
 
     private fun waitForVisibleSibling(activity: MainActivity): PictureGeometry {
         waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity.isShellReady }
+        // The insets written at READY reach the root late on a slow emulator and then move the picture area (#1713).
+        waitUntil("the QML root has the window's insets", SHELL_TIMEOUT_MS) {
+            onMain { activity.shellGeometryForTest().let { it.shellInsets == it.windowInsets } }
+        }
         // Inside the Qt view: a relaunch first lays the root out in pixels until Qt fits it (#1272); a drag aimed at that
         // layout lands on other controls. A fit that never comes still fails here.
         waitUntil("the QML root reports a visible picture area inside its window", SHELL_TIMEOUT_MS) {
