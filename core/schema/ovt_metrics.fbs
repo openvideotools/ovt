@@ -132,6 +132,7 @@ table MetricsReport {
   reference_name:string; distorted_name:string;   // basenames only
   ovt_version:string;                          // "ovt 0.3.0+gabcdef" — allowed here because a report is an export, not an analysis record
   diagnostics:[Diagnostic];
+  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (SPEC-ASSUMPTION(#1621) 3b); absent for a report not produced by a job
 }
 
 root_type MetricsReport;

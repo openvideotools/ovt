@@ -5,21 +5,26 @@ package org.openvideotools.studio
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.StrictMode
 import android.util.Log
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.OvtQtSurface
+import java.io.File
 
 /**
  * Issue #1650: every recreation of MainActivity reaches a ready QML root. Qt 6.8.3 suspends its event loop at onStop
@@ -45,7 +50,11 @@ class RecreationTest {
         InstrumentationRegistry.getArguments().getString("ovt.recreations")?.toInt() ?: RECREATIONS
 
     @After
-    fun finishTheLast() = onMain { resumedActivity()?.finish() ?: Unit }
+    fun finishTheLast() =
+        onMain {
+            MainActivity.holdNextQtExposesForTest = false
+            resumedActivity()?.finish() ?: Unit
+        }
 
     @Test
     fun everyRecreationReachesAReadyQmlRoot() {
@@ -90,6 +99,167 @@ class RecreationTest {
         }
         val standIns = onMain { OvtQtSurface.standInCount() } - standInsBefore
         assertTrue("the closed Activity's Qt window got no stand-in surface", standIns >= 1)
+    }
+
+    /**
+     * Issue #1652: Home during the launch, before the Qt window's first frame. The test seam holds the window's
+     * exposes back until onStop, queues one there while Qt still runs (flagged exposed) and has the Qt thread process
+     * it only after super.onStop, so its render thread asks for its first surface with Qt stopped, which Qt 6.8.3
+     * refuses: the window can never create its scene graph, and on main Qt aborts ("Failed to initialize graphics
+     * backend for OpenGL"). The Activity must rebuild itself instead, once, reach a ready, drawn root, and keep the
+     * file it was opened with, opened exactly once.
+     */
+    @Test
+    fun homeBeforeTheFirstFrameRebuildsTheWindow() {
+        val vmPolicy = StrictMode.getVmPolicy()
+        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build()) // the test's file:// URI
+        try {
+            onMain { OvtSession.close() }
+            val file = File(context.cacheDir, "home_during_launch.y4m").apply { writeBytes(Y4M_ONE_FRAME) }
+            val opensBefore = onMain { OvtSession.openCount }
+            val rebuildsBefore = MainActivity.sceneGraphRebuilds
+            val forcedBefore = MainActivity.forcedSceneGraphLosses
+            onMain { MainActivity.holdNextQtExposesForTest = true } // this launch's Qt view only, not its rebuild
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setClass(context, MainActivity::class.java)
+                    .setDataAndType(Uri.fromFile(file), "application/octet-stream")
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    ),
+            )
+            // The QML root is ready and its held window is shown (exposable); the window has drawn nothing (its
+            // exposes are held). A state, not a time: a slow machine loads the QML for seconds.
+            val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+            while (!onMain { resumedActivity()?.let { it.qtStarted && it.isShellReady } ?: false } ||
+                !ShellBridgeNative.heldWindowReadyForTest()
+            ) {
+                check(System.nanoTime() < deadline) { "timed out waiting until the launched MainActivity was ready" }
+                Thread.sleep(20L)
+            }
+            val first = onMain { resumedActivity()!! }
+            val firstId = System.identityHashCode(first)
+            context.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            // Home pauses at once but stops only once the launcher is drawn, which can take seconds on an emulator: the
+            // seam releases the expose from onStop, so the Activity must really be stopped before it is brought back.
+            waitUntilStopped(first)
+            Thread.sleep(BACKGROUND_MS)
+            // The seam must have done what it is for: the expose queued flagged exposed while Qt ran, processed only
+            // after super.onStop. 2 = the 5 s cap released the Qt thread (Qt may still have run), 3 = queued not
+            // flagged exposed, 4 = no held window or not armed, 5 = Qt not Suspended after super.onStop, 6 = not
+            // processed within 2 s, 7 = the window was not shown within 3 s of onStop: each means the test tested
+            // nothing.
+            assertEquals(
+                "the test seam's held expose (see shell_bridge_android.cpp HeldExposeOutcome)",
+                ShellBridgeNative.HELD_EXPOSE_AFTER_STOP,
+                ShellBridgeNative.heldExposeOutcomeForTest(),
+            )
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitForReady("the MainActivity rebuilt after Home during its launch") {
+                System.identityHashCode(it) != firstId
+            }
+            assertEquals("rebuilds for a lost scene graph", rebuildsBefore + 1, MainActivity.sceneGraphRebuilds)
+            assertEquals(
+                "rebuilds asked by the Activity whose expose the seam replayed",
+                forcedBefore + 1,
+                MainActivity.forcedSceneGraphLosses,
+            )
+            Thread.sleep(SETTLE_MS) // a second open, if any, would land by now
+            onMain {
+                assertEquals("the launch file was not opened exactly once", opensBefore + 1, OvtSession.openCount)
+                assertEquals("home_during_launch.y4m", OvtSession.current?.displayName)
+            }
+        } finally {
+            onMain { OvtSession.close() }
+            StrictMode.setVmPolicy(vmPolicy)
+        }
+    }
+
+    /**
+     * Issue #1652 on the Fold (#1561's relaunch run): a second MainActivity started with CLEAR_TASK attaches its Qt
+     * window while the first one finishes. The first one's onStop suspends Qt, process-wide, until the #1464 restore
+     * puts it back to Active; the second one's render thread, asking for its first surface in that moment, gets none,
+     * and on main Qt aborts. The window that lost its scene graph belongs to an Activity that never stopped. The seam
+     * holds the second window's exposes and replays one in the first Activity's onStop, before the restore; the second
+     * Activity puts its first draw off until its window is shown, and Android stops the first one only after that draw
+     * (MainActivity.gateFirstDrawForTest), so a slow QML load cannot make the stop come too early. The second
+     * Activity must rebuild itself, once, reach a ready, drawn root, and keep the file the second launch opened,
+     * opened exactly once.
+     */
+    @Test
+    fun aRelaunchWhoseOldActivityStopsRebuildsTheNewWindow() {
+        val vmPolicy = StrictMode.getVmPolicy()
+        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build()) // the test's file:// URI
+        try {
+            onMain { OvtSession.close() }
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+            waitForReady("the first MainActivity") { true }
+            val first = onMain { resumedActivity()!! }
+            val firstId = System.identityHashCode(first)
+            val file = File(context.cacheDir, "relaunch_during_stop.y4m").apply { writeBytes(Y4M_ONE_FRAME) }
+            val opensBefore = onMain { OvtSession.openCount }
+            val rebuildsBefore = MainActivity.sceneGraphRebuilds
+            val forcedBefore = MainActivity.forcedSceneGraphLosses
+            // The second launch opens a file: the rebuilt Activity must keep it (opened once, by the second launch).
+            onMain { MainActivity.holdNextQtExposesForTest = true } // the second Activity's Qt view only
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setClass(context, MainActivity::class.java)
+                    .setDataAndType(Uri.fromFile(file), "application/octet-stream")
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    ),
+            )
+            val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+            while (onMain { first.lifecycle.currentState != Lifecycle.State.DESTROYED }) {
+                check(System.nanoTime() < deadline) { "timed out waiting until the first MainActivity was destroyed" }
+                Thread.sleep(20L)
+            }
+            // The first Activity's onStop replayed the second one's expose with Qt stopped (see the Home test).
+            assertEquals(
+                "the test seam's held expose (see shell_bridge_android.cpp HeldExposeOutcome)",
+                ShellBridgeNative.HELD_EXPOSE_AFTER_STOP,
+                ShellBridgeNative.heldExposeOutcomeForTest(),
+            )
+            waitForReady("the second MainActivity, rebuilt") {
+                System.identityHashCode(it) != firstId && MainActivity.sceneGraphRebuilds > rebuildsBefore
+            }
+            assertEquals("rebuilds for a lost scene graph", rebuildsBefore + 1, MainActivity.sceneGraphRebuilds)
+            assertEquals(
+                "rebuilds asked by the Activity whose expose the seam replayed",
+                forcedBefore + 1,
+                MainActivity.forcedSceneGraphLosses,
+            )
+            Thread.sleep(SETTLE_MS) // a second open, if any, would land by now
+            onMain {
+                assertEquals(
+                    "the second launch's file was not opened exactly once",
+                    opensBefore + 1,
+                    OvtSession.openCount,
+                )
+                assertEquals("relaunch_during_stop.y4m", OvtSession.current?.displayName)
+            }
+        } finally {
+            onMain { OvtSession.close() }
+            StrictMode.setVmPolicy(vmPolicy)
+        }
+    }
+
+    private fun waitUntilStopped(activity: MainActivity) {
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (onMain { activity.lifecycle.currentState != Lifecycle.State.CREATED }) {
+            check(System.nanoTime() < deadline) {
+                "timed out waiting until Home stopped MainActivity (${onMain { activity.lifecycle.currentState }})"
+            }
+            Thread.sleep(20L)
+        }
     }
 
     private fun waitForReady(
@@ -147,5 +317,12 @@ class RecreationTest {
         const val RECREATIONS = 10
         const val WITHHELD_MS = 3_000L // past the window's first createSurface()
         const val READY_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
+        const val BACKGROUND_MS = 1_000L // in the background, as a user who pressed Home
+        const val SETTLE_MS = 2_000L
+
+        /** A one-frame 16×16 4:2:0 Y4M stream (as SessionTest's), enough for the container sniffer to open. */
+        val Y4M_ONE_FRAME: ByteArray =
+            "YUV4MPEG2 W16 H16 F25:1 Ip A1:1 C420jpeg\nFRAME\n".toByteArray(Charsets.US_ASCII) +
+                ByteArray(16 * 16 * 3 / 2)
     }
 }

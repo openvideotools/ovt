@@ -529,7 +529,8 @@ TEST_CASE("raw: reader sample table, tree, RawVideoFormat and trailing bytes", "
   const auto* part = table_of(page);
   CHECK(part->count() == 3);
   CHECK(part->offset()->Get(0) == 4 * 768ULL);
-  CHECK(reader->sample_table(0, 11, 0).empty());
+  CHECK(table_of(reader->sample_table(0, 11, 0))->count() ==
+        0);  // past the end: clamped here, rejected by the C API (#1671)
   CHECK(reader->sample_table(1, 0, 0).empty());
   const Bytes none = reader->sample_table(0, 10, 0);
   CHECK(table_of(none)->count() == 0);

@@ -111,6 +111,26 @@ class SessionTest {
         }
     }
 
+    // #1652: the launch intent is handled once per process. After File > Close, a recreation (saved state, no open file)
+    // does not open the launch file again; main reopened it then, because it checked only for an open file.
+    @Test
+    fun aRecreationAfterCloseDoesNotReopenTheLaunchFile() {
+        val file = writeY4m("closed_then_recreated.y4m")
+        ActivityScenario.launch<MainActivity>(viewIntent(file)).use { scenario ->
+            waitUntil("the launch intent's file is open") { OvtSession.current != null }
+            onMain { OvtSession.close() } // File > Close
+            val opens = onMain { OvtSession.openCount }
+
+            scenario.recreate()
+
+            Thread.sleep(REOPEN_SETTLE_MS) // a reopen runs off the main thread; it would land by now
+            onMain {
+                assertNull("the launch file was opened again after Close", OvtSession.current)
+                assertEquals("the launch file was opened again after Close", opens, OvtSession.openCount)
+            }
+        }
+    }
+
     // §11.5.7: the handles are released when the Activity finishes, not before.
     @Test
     fun finishingClosesTheSession() {
@@ -121,6 +141,24 @@ class SessionTest {
         onMain {
             assertNull(OvtSession.current)
             assertNull(OvtSession.boundListener)
+        }
+    }
+
+    // #1652: the launch intent is handled once per process across recreations, but a new MainActivity (no saved state)
+    // in the same process still opens its own VIEW intent: the user left with Back, then used "Open with" on another
+    // file while Android kept the process.
+    @Test
+    fun aNewActivityInTheSameProcessOpensItsOwnViewIntent() {
+        val first = writeY4m("first_launch.y4m")
+        ActivityScenario.launch<MainActivity>(viewIntent(first)).use {
+            waitUntil("the first launch's file is open") { OvtSession.current?.displayName == "first_launch.y4m" }
+        } // finishes the Activity, which closes the session; the process stays
+        onMain { assertNull(OvtSession.current) }
+        val opens = onMain { OvtSession.openCount }
+        val second = writeY4m("second_launch.y4m")
+        ActivityScenario.launch<MainActivity>(viewIntent(second)).use {
+            waitUntil("the second launch's file is open") { OvtSession.current?.displayName == "second_launch.y4m" }
+            onMain { assertEquals("the second file was not opened exactly once", opens + 1, OvtSession.openCount) }
         }
     }
 
@@ -155,6 +193,7 @@ class SessionTest {
 
     private companion object {
         const val TIMEOUT_NS = 10_000_000_000L
+        const val REOPEN_SETTLE_MS = 1_500L
         const val POLL_MS = 50L
     }
 }

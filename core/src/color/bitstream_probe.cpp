@@ -181,11 +181,13 @@ void unit_av1(UnitPos at, std::span<const uint8_t> obu, Sink& sink) {
   if (m.hdr_cll) {
     sink.cll("obu_metadata_1", at, Cll{m.hdr_cll->max_cll, m.hdr_cll->max_fall});
   } else if (m.hdr_mdcv) {
+    // The derived values, not the coded ones: AV1 codes chromaticity in 0.16 and luminance in 24.8 / 18.14 fixed
+    // point (§6.7.4), the H.265 SEI and the mdcv box in 0.00002 and 0.0001 cd/m² units (#1678).
     const auto& h = *m.hdr_mdcv;
+    const auto& p = h.mdcv_primaries;
     sink.mdcv("obu_metadata_2", at,
-              make_mdcv({h.primary_chromaticity_x[0], h.primary_chromaticity_x[1], h.primary_chromaticity_x[2]},
-                        {h.primary_chromaticity_y[0], h.primary_chromaticity_y[1], h.primary_chromaticity_y[2]},
-                        h.white_point_chromaticity_x, h.white_point_chromaticity_y, h.luminance_max, h.luminance_min));
+              make_mdcv({p[0][0], p[1][0], p[2][0]}, {p[0][1], p[1][1], p[2][1]}, h.mdcv_white_point[0],
+                        h.mdcv_white_point[1], h.mdcv_max_luminance, h.mdcv_min_luminance));
   } else if (m.itut_t35) {
     t35("obu_metadata_4", at, m.itut_t35->t35_message, sink);
   } else if (m.timecode) {
