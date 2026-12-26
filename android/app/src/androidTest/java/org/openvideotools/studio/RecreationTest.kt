@@ -102,6 +102,52 @@ class RecreationTest {
     }
 
     /**
+     * Issue #1725: Qt 6.8.3 drops a surface handed over before its window's m_surfaceCreated flag is set
+     * (QAndroidPlatformWindow::setSurface), and its render thread then waits for good; in CI a stand-in handed over
+     * from inside Qt's own createSurface runnable was dropped so, and the Qt thread went silent. The seam drops the
+     * closing Activity's first stand-in surface the same way; the window must get a new one after
+     * OvtQtSurface.STAND_IN_RETRY_MS (a retry), and the next MainActivity must still reach a ready, drawn root. On a
+     * build without the retry the next Activity never gets ready and this fails at READY_TIMEOUT_MS.
+     */
+    @Test
+    fun aDroppedStandInSurfaceIsHandedOverAgain() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra(QtSurfaceSwitches.EXTRA_DROP_FIRST_SURFACE, true)
+                .putExtra(QtSurfaceSwitches.EXTRA_NO_SURFACE_RECOVERY, true),
+        )
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { it.qtStarted && it.hasQtView } ?: false }) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the first MainActivity started Qt" }
+            Thread.sleep(20L)
+        }
+        Thread.sleep(WITHHELD_MS)
+        val standInsBefore = onMain { OvtQtSurface.standInCount() }
+        val retriesBefore = onMain { OvtQtSurface.standInRetries() }
+        val first =
+            onMain {
+                OvtQtSurface.dropNextStandInForTest = true
+                resumedActivity()!!.also { it.finish() }
+            }
+        val firstId = System.identityHashCode(first)
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the MainActivity after one whose stand-in surface Qt dropped") {
+            System.identityHashCode(it) != firstId
+        }
+        onMain {
+            assertTrue("the seam did not drop a stand-in surface", !OvtQtSurface.dropNextStandInForTest)
+            assertTrue("no stand-in surface after the dropped one", OvtQtSurface.standInCount() - standInsBefore >= 2)
+            // One retry is enough for a dropped stand-in; a slow first frame may take a second one.
+            val retries = OvtQtSurface.standInRetries() - retriesBefore
+            assertTrue("stand-in retries $retries (#1725)", retries in 1..2)
+        }
+    }
+
+    /**
      * Issue #1652: Home during the launch, before the Qt window's first frame. The test seam holds the window's
      * exposes back until onStop, queues one there while Qt still runs (flagged exposed) and has the Qt thread process
      * it only after super.onStop, so its render thread asks for its first surface with Qt stopped, which Qt 6.8.3
