@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="U?>
+<!-- SPDX-FileCopyrightTexnifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpeg:dash:profile:isoff-live:badnwidth2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" star½t="PT0S" duratkon="PT40S">
+    <AdaptationSet id="1" contentTRepresÿÿÿÿconteytTpne="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplatk timescale="1000" startNumber="0" duration="4000"
+                         initéalization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

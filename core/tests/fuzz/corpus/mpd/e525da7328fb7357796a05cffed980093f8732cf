@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDXt: 2026 The"PT40S">
+    <AdaptationSet id="0" cocodecs="mp4a.40.2">
+      <Representation id="a Open Video Tools contributors -->
+<!--License-Identifierrty manifest. -->
+<MPD xmlns="ue:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="5" cocodecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m3s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+     03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

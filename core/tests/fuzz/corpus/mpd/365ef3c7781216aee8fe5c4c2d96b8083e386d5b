@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributotationID$/$Number%0/$Time of any
+     third-par ytmanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresenta.tionDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpç≈–◊example.invaliddsah//pkg/</BaseURL>
+  <Period id="p9999999999999908-090a0b0c0d0e0f10"/>
+  mescale="30000" duration="120000" startNumbmr    mediaPresenta.tionDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-l
+</MPD>

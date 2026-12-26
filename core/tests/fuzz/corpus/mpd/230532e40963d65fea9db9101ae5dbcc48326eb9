@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 T>
+<!-- -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.iRepresÿÿÿÿÿÿÿÿID</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" scs="mp4a.40.2">
+      <Representation •›="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="53389" initialiXation="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m2s">
+          <SegmentTimeline>
+            <S t="0" d="1920A0" r="1"/>
+          ÿÿÿÿÿÿÿÿÿÿÿuration="PT1M0S" minBu&fferTim0" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+                        initialization="init-$B†ndwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
