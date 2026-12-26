@@ -330,7 +330,30 @@ def classify(old: bytes, new: bytes) -> tuple[int, str]:
         for k in idx:
             if k in code or not plain_comment_line(lines[k]):
                 return 1, f"changed line {k + 1} is not a plain // comment line: {lines[k].strip()[:80]}"
+            if directive_near(lines, k):
+                return 1, f"changed line {k + 1} is in a comment block with a directive (NOLINTNEXTLINE binds by line)"
     return 0, "comments only"
+
+
+def directive_near(lines: list[str], k: int) -> bool:
+    """True if line k sits in a run of comment or blank lines that holds a directive, or that follows a line with a
+    directive (a trailing NOLINTNEXTLINE). Adding or removing such a line moves what a line-bound suppression
+    applies to."""
+
+    def comment_or_blank(line: str) -> bool:
+        stripped = line.strip()
+        return not stripped or stripped.startswith("//")
+
+    lo = k
+    while lo > 0 and comment_or_blank(lines[lo - 1]):
+        lo -= 1
+    hi = k
+    while hi + 1 < len(lines) and comment_or_blank(lines[hi + 1]):
+        hi += 1
+    if any(is_directive(line) for line in lines[lo : hi + 1]):
+        return True
+    # The code line above the run may end in a NOLINTNEXTLINE comment.
+    return lo > 0 and "nolintnextline" in lines[lo - 1].lower()
 
 
 def main(argv: list[str]) -> int:

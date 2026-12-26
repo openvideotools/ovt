@@ -78,6 +78,19 @@ def test_comment_only(old: str, new: str) -> None:
         # A // inside an include path is not a comment.
         ("#include <a/b.h>\n", "#include <a//b.h>\n"),
         ("#include <a//b.h>\n", "#include <a//c.h>\n"),
+        # Review of #1682 (Reviewer C): NOLINTNEXTLINE binds by line, so a plain comment line added or removed
+        # between it and its code moves the suppression.
+        (
+            "// NOLINTNEXTLINE(misc-x)\nint a;\nint b;\n",
+            "// NOLINTNEXTLINE(misc-x)\n// why\nint a;\nint b;\n",
+        ),
+        (
+            "// NOLINTNEXTLINE(misc-x)\n// why\nint a;\nint b;\n",
+            "// NOLINTNEXTLINE(misc-x)\nint a;\nint b;\n",
+        ),
+        ("// NOLINTNEXTLINE(misc-x)\nint a;\n", "// NOLINTNEXTLINE(misc-x)\n\nint a;\n"),
+        ("// note\n// NOLINTNEXTLINE(misc-x)\nint a;\n", "// better note\n// NOLINTNEXTLINE(misc-x)\nint a;\n"),
+        ("int a;  // NOLINTNEXTLINE(misc-x)\nint b;\n", "int a;  // NOLINTNEXTLINE(misc-x)\n// why\nint b;\n"),
     ],
 )
 def test_code_change(old: str, new: str) -> None:
