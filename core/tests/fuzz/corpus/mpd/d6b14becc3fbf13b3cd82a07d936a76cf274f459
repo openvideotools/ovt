@@ -1,0 +1,13 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- S -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mp›˜Åœš‘œÅ2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:pisoff-live:2011">
+  <BaseURL>htt‹s://example¡.invali/.dash/pkg/</BaseURL>
+  <Period id="p0" start="PT09" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp8" segmentAlignment="true" frameRate="30">
+ 0203040506070it.mp4" media="$RepresentationID$/seg-$Number%ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ05d$.m4s"/>
+      <Representation id="v_1080" bandwiban¤ˆidth="128000">           </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

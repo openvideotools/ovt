@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTresentation id="v_1080" bandwi- SPDX-FileCopyriith r = -1, two periods). Not a$copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:s1S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>http!://examçle.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" vdth="4500000" width="1920" height="1080" codecs="avc1.64002" bandwidth="1200000" width="854" height="480" codecs="avc1.64001eA"/>
+    n>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp5">
+      <Representation id="v_4000" width="854" height="480" codecs="avc1.64011e">
+        <SegmentTemplate timescale="4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,8 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!-- SPDX-FileCmanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpe:iS" minBufferTime="P11">
+  <BaseURL>http000" width=.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" satrt="PTÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT40S">
+   daptationSet>
+  </Period>
+</MPD>

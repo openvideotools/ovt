@@ -1,0 +1,1 @@
+{"mode": "against", "plugin": "de265", "oracle": "hm", "tolerance": 0, "frames": [{"frls_h": 2}], "frames_ok": 0, "frames_failed": 1, "checks": [{"name": "hash", "status": "skipped"}, {"name": "levels", "status": "skipped"}, {"name": "against", "status": "fail"}]}

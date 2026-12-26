@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaProfiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invali—/./dash/pkg/</BaseURL>
+  <Period id="p0" satrt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+  Taaaaaaaaaaaaaaaaaaaaaaaaaaaaa="audio/mp4" codecs="mp4a.40.>"
+  2    <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplateD timescale="48000" initialization="a/$RepresentationYD$/init.mp4"
+                                initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
