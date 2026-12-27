@@ -117,6 +117,12 @@ class QtViewWindowRaceTest {
         val survivedBefore = ShellBridgeNative.forcedSceneGraphErrorsSurvived
         val heldActivity = destroyBeforeItsEmbeddedWindow(firstId) { ShellBridgeNative.failNextSceneGraphForTest = true }
         assertTrue("the seam did not make a window's scene graph fail", !ShellBridgeNative.failNextSceneGraphForTest)
+        // The forced error is handled on the Qt thread once it is back in its event loop: wait for it, bounded.
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (ShellBridgeNative.forcedSceneGraphErrorsSurvived == survivedBefore) {
+            check(System.nanoTime() < deadline) { "the forced scene graph error was not handled" }
+            Thread.sleep(POLL_MS)
+        }
         assertEquals("forced scene graph errors survived", survivedBefore + 1, ShellBridgeNative.forcedSceneGraphErrorsSurvived)
         val before = onMain { resumedActivity()?.let { System.identityHashCode(it) } ?: 0 }
         startCleared()
