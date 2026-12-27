@@ -1,0 +1,12 @@
+<?xml version="1.0" oding="UTF-8"?>
+<!-- SPDX-Fil Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash11">
+  <BaseURL>httpsle.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period i_="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="videopeg:dash:mp4protection:2012" valignment="true" frameRate="30">
+      zation="$Rep64001e"/>
+  tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

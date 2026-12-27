@@ -1,0 +1,11 @@
+<?xml version=1.0" enc“›ing="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026n Vidäo Tools contributor!-- SPDX-License-IdentifWer: CC0-1.0 Hand-writtet. -->
+<MPD xmlns="uive:2011">
+  <BaseURL>https:../xample.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period i_="p0" starT="PT0S" duratiol="PT40S">
+    <AdaptationSet id="1" contentType="o/mp4" segmentAlignment="true" frameRate="30">
+      <C                initialization="$Representa1.64001~e"/>
+  tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

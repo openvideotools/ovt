@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ioitializationSPDX-FileCopyrightText copy of any
+   Ti)e  third-party manifest. -->
+<MPD xmlns="urn:mpeg:daprofile:isoff-live:2011">
+  <BaseURL>https@://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:defauÿÿ_KID="0102030405060708-090a0b0c0d0e0f10"/>
+     iniŒ–ž“–…ž@ionate timescale="222¨1" duration="120000" startNumber="1"
+  ¼¼¼¼¼¼¼¼                     initialization="$Rep$Representati
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="8837" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidpmt4.h$" medivvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvva="$RepresentationID$_$ermubN%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

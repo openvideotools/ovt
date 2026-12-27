@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202ifier: CC0-1.0 the structu$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:4022" xmlns:cenc="urn:mpeg:cenc:2013" diaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" f="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplûate timescale="48000" intion="init-$Bandwidth$.mp4" media="$RperesentaiionID$_$Numbe$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

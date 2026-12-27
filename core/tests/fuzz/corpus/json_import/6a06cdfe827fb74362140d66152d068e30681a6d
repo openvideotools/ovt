@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_=version": "0.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+›ﬂﬂﬂﬂﬂ›õisplef_pic_set_idx": 2,
+      "sps_max_latency_increase_plus1": 0
+    }ase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [·······················     "collocated_from_l0_flag": 255,
+      "collocated_ref_idx": 255,
+  789abcdef01_type": 23456789abc

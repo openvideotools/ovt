@@ -1,0 +1,11 @@
+<?xml vepsion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors t. -->
+<MPD xmkns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:4026:2011">
+  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period i_="p0" starT="PT0S" du2atiol="PT40S">
+    <AdaptationSet id="1" contentType="tideo" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <C                initialization="$Representa1.64001e"/>
+  tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

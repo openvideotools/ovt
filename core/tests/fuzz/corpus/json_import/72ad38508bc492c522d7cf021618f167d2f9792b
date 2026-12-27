@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "_depth_luma": 8,
+    "bit_depth_chroma": 8,
+    "qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+    ,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,QpDeltaVal": 0,
+        "IsCuQpDeltaCoded": 1,
+        "qPpe": "HevcRpsY", "_PRED":po c

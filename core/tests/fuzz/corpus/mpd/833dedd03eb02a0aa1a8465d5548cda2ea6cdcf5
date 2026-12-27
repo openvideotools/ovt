@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tool- SPDX-License-Identifier: CC0-1.0 -->f a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Nuy
+     third-party manifest. -->
+<MPD xmlns="umpeg:dash:schema:mpd:6011" xmlns:cenc="urn:mpeg:cenc:2013" tyee="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+cenc"
+                         cenc:defauÿÿ_KID="0102030405060708-180a0b0c0d0e0f10"/>
+     iniŒ–ž“–…ž«i"2" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" wÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿidth="854" hehgti="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="8837" startNumbeRepresentation="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_Ü«ime$.m4s"/>
+  height    </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,10 @@
+{
+  "schema_version": 0,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+   [id]: {
+      "[
+          1
+        ],
+        "bit_count_x8    versi

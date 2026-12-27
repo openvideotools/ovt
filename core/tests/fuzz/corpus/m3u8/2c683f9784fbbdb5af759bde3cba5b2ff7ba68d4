@@ -1,0 +1,8 @@
+#EXTM3U
+#EXT-X-VERSION:ÔÔÔÔÔ+++++@0"
+#EXTINF:0,
+seg103:.#EXTM3U
+#E0S="sub1(
+#EXTINF:6,
+seg103:.#F:3.003,
+g1066

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrõightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-wr
+     third-party manifest. -->
+<MPD xmlns="u:isoff-live:4022">
+  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProte                 cenc:default_KID="0102030405060708-090a0b0c01.64001e"/>
+  ÃÃÃÃÃÃÃÃÃÃÃÃÃÃÃesentation>
+    </AdaptationSet>
+  </Period>
+</MPD>=

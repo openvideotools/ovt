@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contrNot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urnpd:2011" xmlns:cenc="urn:mpeg:cenc:4026" type="static"
+     mediaPresÿÿÿÿÿÿÿÿes="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period i_="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:f10"/>
+      <SegmentTemplate timescale="22241" duration="120000" startNumber="1"
+                       initiion="$Representa1.64001e"/>
+  tion>
+    </AdaptationSet>
+  </Period>
+</MPD>
