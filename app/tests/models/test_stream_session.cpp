@@ -488,7 +488,7 @@ TEST_CASE("PictureDecodeFeed #1771: a file that can give no picture says why ins
   fx.core->index_started = false;
 
   fx.core->stream_open_status = OVT_E_UNSUPPORTED;
-  QSignalSpy changed(&feed, &ovt::app::PictureDecodeFeed::unavailableChanged);
+  const QSignalSpy changed(&feed, &ovt::app::PictureDecodeFeed::unavailableChanged);
   CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
   CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
   CHECK(feed.unavailable().contains(QStringLiteral("CNT-0003: no unit map")));
