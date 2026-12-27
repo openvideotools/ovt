@@ -63,10 +63,10 @@ files are `wi-3.592-bench_metrics-run1.json` and `-run2.json` in the project fil
 
 **Normalise budget.** Against the original budget of 120 fps this was a **miss**, about 8x short (zimg alone, the
 basis of the 120, does about 140 pictures/s single-threaded; our own YCbCr and PQ kernels cost about 48 ms a picture,
-see #1670). Karl ruled on 2026-12-27 (#1670) to lower the target; the spec decision is a target of **12 frame pairs
-per second**, measured on the Mac mini M4 (spec pass 96). Against 12 pairs/s both runs pass (14.37 and 14.63, a margin
-of about 20 %). Until pass 96 is merged the spec text and `tests/perf/budgets.json` still say 120, so
-`perf_compare.py` still reports the old miss. The speed-up of our own code (about 2x) is #1737.
+see #1670). Karl ruled on 2026-12-27 (#1670) to lower the target for now; he did not name a number. The coordinator
+chose **12 frame pairs per second**, measured on the Mac mini M4, for spec pass 96. Against 12 pairs/s both runs pass
+(14.37 and 14.63, a margin of about 20 %). Until pass 96 is merged the spec text and `tests/perf/budgets.json` still
+say 120, so `perf_compare.py` still reports the old miss. The speed-up of our own code (about 2x) is #1737.
 
 ## WI-3.304
 
