@@ -57,6 +57,14 @@
 
 namespace ovt::app {
 
+// ISSUE-1784 DIAGNOSTICS (patch for the Mini only, never merged): set by the picture self-check before it renders.
+namespace diag1784 {
+bool g_triangle_list = false;  // draw the item's quad as a 6-vertex triangle list, not a 4-vertex strip
+QRhiReadbackResult* g_item_readback = nullptr;  // the item's own colour buffer after its pass
+QRhiReadbackResult* g_src_readback = nullptr;   // the surface's output texture (what libplacebo wrote)
+QRhi* g_rhi = nullptr;                          // only the renderer on this QRhi (the self-check's) takes the readbacks
+}  // namespace diag1784
+
 namespace {
 
 using ovt::render::DisplayTarget;
@@ -295,10 +303,23 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       cb->setShaderResources(bindings_.get());
       const QRhiCommandBuffer::VertexInput input(vbuf_.get(), 0);
       cb->setVertexInput(0, 1, &input);
-      cb->draw(4);
+      cb->draw(tri_list_ ? 6 : 4);
       ++stats_.frames_rendered;
     }
     cb->endPass();
+    if (rhi_ == diag1784::g_rhi &&
+        (diag1784::g_item_readback != nullptr || (diag1784::g_src_readback != nullptr && src != nullptr))) {
+      QRhiResourceUpdateBatch* rb = rhi_->nextResourceUpdateBatch();
+      if (diag1784::g_item_readback != nullptr) {
+        rb->readBackTexture(QRhiReadbackDescription(colorTexture()), diag1784::g_item_readback);
+        diag1784::g_item_readback = nullptr;
+      }
+      if (diag1784::g_src_readback != nullptr && src != nullptr) {
+        rb->readBackTexture(QRhiReadbackDescription(src), diag1784::g_src_readback);
+        diag1784::g_src_readback = nullptr;
+      }
+      cb->resourceUpdate(rb);
+    }
   }
 
  private:
@@ -749,9 +770,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       // A triangle strip covering the viewport; uv (0, 0) is the texture's first row, which is the top of the picture.
       // In normalised device coordinates the top is y = +1 where Y points up (OpenGL, Metal) and -1 on Vulkan.
       const float top = rhi_->isYUpInNDC() ? 1.0F : -1.0F;
-      quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top, 1.0F, 0.0F, 1.0F, -top, 1.0F, 1.0F};
+      tri_list_ = diag1784::g_triangle_list;  // latched with the buffer: the draw and pipeline follow it
+      if (tri_list_) {
+        // TL, BL, TR, then TR, BL, BR: the strip's two triangles as a list.
+        quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top,  1.0F, 0.0F,
+                 1.0F,  top, 1.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, -top, 1.0F, 1.0F};
+      } else {
+        quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top, 1.0F, 0.0F, 1.0F, -top, 1.0F, 1.0F};
+        std::fill(quad_.begin() + 16, quad_.end(), 0.0F);
+      }
       vbuf_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
-                                  static_cast<quint32>(sizeof(float) * quad_.size())));
+                                  static_cast<quint32>(sizeof(float) * (tri_list_ ? 24U : 16U))));
       if (!vbuf_->create()) {
         vbuf_.reset();
         return;
@@ -778,7 +807,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       return;
     }
     pipeline_.reset(rhi_->newGraphicsPipeline());
-    pipeline_->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    pipeline_->setTopology(tri_list_ ? QRhiGraphicsPipeline::Triangles : QRhiGraphicsPipeline::TriangleStrip);
     pipeline_->setShaderStages({{QRhiShaderStage::Vertex, vs}, {QRhiShaderStage::Fragment, fs}});
     QRhiVertexInputLayout layout;
     layout.setBindings({{4 * sizeof(float)}});
@@ -863,7 +892,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   QRhiTexture* src_texture_ = nullptr;  // what bindings_ samples
   std::unique_ptr<QRhiSampler> sampler_;
   std::unique_ptr<QRhiBuffer> vbuf_;
-  std::array<float, 16> quad_{};
+  std::array<float, 24> quad_{};  // ISSUE-1784: room for the 6-vertex list
+  bool tri_list_ = false;         // ISSUE-1784: this renderer's vbuf_ holds the 6-vertex list
   bool vertices_uploaded_ = false;
   std::unique_ptr<QRhiShaderResourceBindings> bindings_;
   std::unique_ptr<QRhiGraphicsPipeline> pipeline_;

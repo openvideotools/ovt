@@ -15,6 +15,7 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniObject>
+#include <QLatin1String>
 #include <QObject>
 #include <QPoint>
 #include <QQuickRenderControl>
@@ -37,6 +38,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -49,6 +51,14 @@
 #include "surface/output_download.h"  // ovt::render::detail::download_output (exported)
 
 namespace ovt::app {
+
+// ISSUE-1784 DIAGNOSTICS (defined in picture_host.cpp; patch for the Mini only, never merged).
+namespace diag1784 {
+extern bool g_triangle_list;
+extern QRhiReadbackResult* g_item_readback;
+extern QRhiReadbackResult* g_src_readback;
+extern QRhi* g_rhi;
+}  // namespace diag1784
 
 namespace {
 
@@ -267,6 +277,9 @@ class Harness {
   }
 
   [[nodiscard]] PictureHost& host() const { return *host_; }
+  [[nodiscard]] QRhi* rhi() const { return rhi_; }
+  [[nodiscard]] bool y_up_ndc() const { return rhi_ != nullptr && rhi_->isYUpInNDC(); }
+  [[nodiscard]] bool y_up_fb() const { return rhi_ != nullptr && rhi_->isYUpInFramebuffer(); }
   [[nodiscard]] QString backend() const {
     return rhi_ != nullptr ? QString::fromLatin1(rhi_->backendName()) : QString();
   }
@@ -338,11 +351,72 @@ void fail(int at, const std::string& why) {
   qInfo("OVT: picture-selftest AT%d result=FAIL reason=\"%s\"", at, why.c_str());
 }
 
+// ISSUE-1784: where `shown` differs from `expected` (both top row first, w x h RGBA8): above or below the diagonal
+// from the bottom-left to the top-right corner (the shared edge of the item quad's two triangles), plus the colours at
+// the centre of each triangle and at the four corners.
+void log_1784(const char* what, const std::vector<std::uint8_t>& shown, const std::vector<std::uint8_t>& expected,
+              int w, int h) {
+  if (shown.size() != expected.size() || shown.empty()) {
+    qInfo("OVT: diag1784 %s bytes=%zu expected_bytes=%zu (no comparison)", what, shown.size(), expected.size());
+    return;
+  }
+  std::size_t upper = 0;
+  std::size_t lower = 0;
+  std::size_t upper_total = 0;
+  std::size_t lower_total = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i =
+          ((static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) + static_cast<std::size_t>(x)) * 4U;
+      bool bad = false;
+      for (std::size_t c = 0; c < 3; ++c) {
+        bad = bad || std::abs(static_cast<int>(shown[i + c]) - static_cast<int>(expected[i + c])) > 1;
+      }
+      // Above the BL-TR diagonal: x / w + y / h < 1.
+      const bool is_upper = static_cast<long>(x) * h + static_cast<long>(y) * w < static_cast<long>(w) * h;
+      (is_upper ? upper_total : lower_total) += 1;
+      (is_upper ? upper : lower) += bad ? 1 : 0;
+    }
+  }
+  const auto texel = [&](const std::vector<std::uint8_t>& px, int x, int y) {
+    const std::size_t i =
+        ((static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) + static_cast<std::size_t>(x)) * 4U;
+    return QStringLiteral("%1,%2,%3,%4").arg(px[i]).arg(px[i + 1]).arg(px[i + 2]).arg(px[i + 3]);
+  };
+  QString samples;
+  for (const auto& [name, x, y] :
+       {std::tuple{"upper", w / 4, h / 4}, std::tuple{"lower", (3 * w) / 4, (3 * h) / 4}, std::tuple{"tl", 1, 1},
+        std::tuple{"tr", w - 2, 1}, std::tuple{"bl", 1, h - 2}, std::tuple{"br", w - 2, h - 2}}) {
+    samples += QStringLiteral(" %1=%2/exp%3").arg(QLatin1String(name), texel(shown, x, y), texel(expected, x, y));
+  }
+  qInfo("OVT: diag1784 %s list=%d differ_upper=%zu/%zu differ_lower=%zu/%zu%s", what, diag1784::g_triangle_list ? 1 : 0,
+        upper, upper_total, lower, lower_total, qPrintable(samples));
+}
+
+std::vector<std::uint8_t> readback_rows(const QRhiReadbackResult& r, bool flip) {
+  std::vector<std::uint8_t> px(r.data.cbegin(), r.data.cend());
+  const auto row = static_cast<std::size_t>(r.pixelSize.width()) * 4U;
+  const auto rows = static_cast<std::size_t>(r.pixelSize.height());
+  if (flip && px.size() == row * rows) {
+    for (std::size_t y = 0; y < rows / 2; ++y) {
+      std::swap_ranges(px.begin() + static_cast<std::ptrdiff_t>(y * row),
+                       px.begin() + static_cast<std::ptrdiff_t>((y + 1) * row),
+                       px.begin() + static_cast<std::ptrdiff_t>((rows - 1 - y) * row));
+    }
+  }
+  return px;
+}
+
 // AT1: the Qt Quick window showing frame 0 of sdr709_ramp equals the Interop::None render within 0.1 %.
 void run_at1() {
   const std::shared_ptr<PictureFrame> frame = sdr709_ramp_frame0();
   const int w = static_cast<int>(frame->picture.coded_width);
   const int h = static_cast<int>(frame->picture.coded_height);
+  {
+    std::array<char, PROP_VALUE_MAX> v{};
+    diag1784::g_triangle_list =
+        __system_property_get("debug.ovt.diag1784_list", v.data()) > 0 && std::string(v.data()) == "1";
+  }
   Harness harness;
   std::string why;
   if (!harness.init(QSize(w, h), why)) {
@@ -352,7 +426,15 @@ void run_at1() {
   harness.host().set_picture(frame);
   static_cast<void>(harness.frame());
   harness.host().update();  // the renderer's stats reach the item in the next synchronize()
+  QRhiReadbackResult item_rb;
+  QRhiReadbackResult src_rb;
+  diag1784::g_rhi = harness.rhi();
+  diag1784::g_item_readback = &item_rb;
+  diag1784::g_src_readback = &src_rb;
   const std::vector<std::uint8_t> shown = harness.frame();
+  diag1784::g_item_readback = nullptr;
+  diag1784::g_src_readback = nullptr;
+  diag1784::g_rhi = nullptr;
   const QString interop = harness.host().interop();
   Reference reference;
   if (!reference.init(w, h, why)) {
@@ -362,6 +444,16 @@ void run_at1() {
   const std::vector<std::uint8_t> expected = reference.pixels(*frame, true);
   const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   const std::size_t differ = differing_pixels(shown, expected);
+  // ISSUE-1784: the window (what the self-check compares), the item's own colour buffer, and the surface's texture.
+  qInfo("OVT: diag1784 backend=%s device=\"%s\" ndc_y_up=%d fb_y_up=%d item=%dx%d src=%dx%d",
+        qPrintable(harness.backend()), qPrintable(harness.device()), harness.y_up_ndc() ? 1 : 0,
+        harness.y_up_fb() ? 1 : 0, item_rb.pixelSize.width(), item_rb.pixelSize.height(), src_rb.pixelSize.width(),
+        src_rb.pixelSize.height());
+  log_1784("window", shown, expected, w, h);
+  log_1784("item", readback_rows(item_rb, harness.y_up_fb()), expected, w, h);
+  log_1784("item-noflip", readback_rows(item_rb, false), expected, w, h);
+  log_1784("src", readback_rows(src_rb, false), expected, w, h);
+  log_1784("src-flip", readback_rows(src_rb, true), expected, w, h);
   const bool pass = !shown.empty() && !expected.empty() && interop == QStringLiteral("gl-texture") &&
                     harness.host().last_error().isEmpty() && differ * 1000 <= total;
   qInfo(
