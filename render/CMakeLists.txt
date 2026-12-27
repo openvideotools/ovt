@@ -77,6 +77,8 @@ endif()
 
 # WI-1.407: display_probe() (§10.4.5). The rules are portable; one platform file queries the screen.
 target_sources(ovt_render PRIVATE src/platform/display_caps_rules.cpp)
+# WI-4.458: the Android probe's report store, rules and re-probe hook; portable, so the host tests run them.
+target_sources(ovt_render PRIVATE src/platform/display_caps_android_rules.cpp)
 if(APPLE)
   target_sources(ovt_render PRIVATE src/platform/display_caps_macos.mm)
   set_source_files_properties(src/platform/display_caps_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
