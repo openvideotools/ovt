@@ -13,7 +13,8 @@
 //     only for a frame in flight, at most 250 ms (SPEC-ASSUMPTION(#1762)); the renderer keeps its own ANativeWindow
 //     reference until it has left the window.
 //   - nativeSetDisplay (Kotlin DisplayCaps) says whether the display asks for HDR and which encoding (§10.4.3 rule:
-//     1 Pq10, 2 Hlg10). WI-4.458 later moves this to DisplayCaps without changing the host.
+//     1 Pq10, 2 Hlg10). It is the sibling's own copy of the display state: WI-4.458's probe feeds the app's
+//     DisplayCaps from the same Kotlin report.
 // Every change reaches the host on the GUI thread through its listener (queued to the application object).
 
 #include "platform/android_native_host.h"

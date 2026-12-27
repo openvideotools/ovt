@@ -1054,6 +1054,35 @@ void PictureHost::setRenderErrorForTest(const QString& error) {
   update();
 }
 
+void PictureHost::showTestPictureForTest(int bitDepth, int code) {
+  const int bits = std::clamp(bitDepth, 8, 16);
+  ovt_ColorDescription color = {};
+  color.bit_depth = static_cast<std::uint8_t>(bits);
+  color.chroma_format = 1;
+  color.primaries = 9;  // BT.2020
+  color.transfer = 16;  // PQ
+  color.matrix = 9;     // BT.2020 NCL
+  color.chroma_siting = 1;
+  const std::shared_ptr<PictureFrame> frame = make_picture_frame(64, 36, color);
+  const int top = (1 << bits) - 1;
+  const auto luma = static_cast<std::uint32_t>(std::clamp(code, 0, top));
+  const auto neutral = static_cast<std::uint32_t>(1 << (bits - 1));
+  for (std::uint32_t y = 0; y < 36U; ++y) {
+    for (std::uint32_t x = 0; x < 64U; ++x) {
+      frame->set(0, x, y, luma);
+    }
+  }
+  for (std::size_t plane = 1; plane < 3; ++plane) {
+    const ovt::render::PlaneData& p = frame->picture.planes[plane];
+    for (std::uint32_t y = 0; y < p.height; ++y) {
+      for (std::uint32_t x = 0; x < p.width; ++x) {
+        frame->set(plane, x, y, neutral);
+      }
+    }
+  }
+  set_picture(frame);
+}
+
 void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) {
   if (error.isEmpty() && !noPicture) {
     test_renderer_state_.reset();

@@ -29,6 +29,14 @@ object SiblingWindow {
     var claimed = false
         private set
 
+    /**
+     * How often [claimed] became true (UI thread). SiblingSurfaceTest's M1 counts the claim from this: on the emulator
+     * the claim lasts about 50 ms before the render error ends it, too short to be seen by polling.
+     */
+    @Volatile
+    var claimsForTest = 0
+        private set
+
     /** Called on the UI thread when [claimed] changes (HdrSurfaceView). */
     var claimListener: ((Boolean) -> Unit)? = null
 
@@ -41,6 +49,7 @@ object SiblingWindow {
         main.post {
             if (claimed != claim) {
                 claimed = claim
+                if (claim) claimsForTest++
                 claimListener?.invoke(claim)
             }
         }
