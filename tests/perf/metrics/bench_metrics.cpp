@@ -6,7 +6,8 @@
 //   bench_metrics_psnr_1080p       psnr, one thread                     counter fps_1_thread          (>= 600 on M1)
 //   bench_metrics_psnr_ssim_1080p  psnr + ssim, four threads             counter fps_4_threads         (>= 200 on M1)
 //   bench_metrics_maps             psnr + ssim with 16x16 maps vs none   counter overhead_ms_per_frame (<= 1.5 on M1)
-//   bench_metrics_normalize_1080p_pq  normalisation of a 10-bit PQ pair to LinearLight   counter fps (>= 120 on M1)
+//   bench_metrics_normalize_1080p_pq  normalisation of a 10-bit PQ pair to LinearLight   counter fps
+//                                     (>= 12 pairs/s on the M4 Mini, set from loaded stand-in runs, #1670)
 //   bench_metrics_align            temporal alignment search over +-60 frames   real time (<= 500 ms on M1)
 //
 // WI-3.592 adds the last two. Both use the WI's input when the corpus cache has it and say in the label which input
