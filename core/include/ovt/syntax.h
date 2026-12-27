@@ -9,7 +9,7 @@
  *
  * The JSON and diff functions take a root table name of one of the three schemas (ovt_model.fbs, ovt_container.fbs,
  * ovt_metrics.fbs), with or without the `ovt.fb.` prefix: "FrameAnalysis", "StreamIndex", "SyntaxNode",
- * "ovt.fb.MetricsReport", ... An unknown name is OVT_E_INVALID_ARG. SPEC-ASSUMPTION(#674): the name
+ * "ovt.fb.MetricsReport", ... An unknown name is OVT_E_INVALID_ARG. §12.3.8 (#674, rc72): the name
  * lookup, the status codes and the text form.
  */
 #ifndef OVT_SYNTAX_H
@@ -119,7 +119,7 @@ OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, o
  * describes @p unit only. A later parameter set with the same id replaces an earlier one, as in the index. The
  * normative definition: for unit u of an indexed stream, parsing its bytes with the context the index itself
  * replays for u gives the SyntaxNode bytes ovt_stream_unit_syntax() returns for u (WI-1.513, #1362;
- * SPEC-ASSUMPTION(#1615): the context's form, the limits and the error rules below).
+ * §12.3.8 (#1615, rc126): the context's form, the limits and the error rules below).
  *
  * @param codec       An ovt.fb.Codec value: H264 (1), H265 (2) or AV1 (3).
  * @param unit        Exactly one unit: with its start code (H.26x) or with obu_size (AV1) when @p has_prefix is
