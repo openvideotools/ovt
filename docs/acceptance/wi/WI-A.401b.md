@@ -48,10 +48,11 @@ no lossy matrix step. Reviewer D accepted this for the device ATs (12-27) on one
 real HDR10 video has (10-bit 4:2:0 limited-range BT.2020 NCL PQ) is a host case on the NATIVE GLES path,
 `render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path`. It runs
 twice:
+
 - On GLES 3.0, which is CI's override, without EXT_texture_norm16: it asserts the exact RND-0001 refusal of #1736.
 - On GLES 3.2: it must draw.
 
-#1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
+Issue #1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
 Mali-G710 has it. On a device without it, every 16-bit frame, the pattern frame included, is refused with RND-0001
 until the R16F fallback lands. The `NATIVE GL:` log line records `r16 yes|no`.
 
@@ -83,7 +84,7 @@ APK built with `-Povt.abis=arm64-v8a` (the Mini has no x86_64 AVD). Logs streame
 
 The last run's lines:
 
-```
+```text
 OVT_HDR_AT: AT1 SKIPPED the display reports no HDR10, HDR10+ or HLG (types [])
 OVT_HDR_AT: AT2 PASS producer=sdr-pattern active=SRGB no RND-0050, NATIVE not requested
 OVT_HDR_AT: AT3 SKIPPED the display reports no HDR type; AT3 needs an HDR panel
