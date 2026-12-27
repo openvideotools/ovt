@@ -61,9 +61,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: generate the goldens twice in the oracle image
+      # The syn_* entries of gen_units.py SYN_KINDS are not downloadable: generate.py makes them with the pinned
+      # encoders of the image, into the same cache dir (recipe 18 for syn_av1_annexb_obu_split).
+      - name: generate the SYN_KINDS streams in the oracle image
         run: |
           docker pull "${IMAGE}"
+          docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${RUNNER_TEMP}/corpora:/corpora" -w /repo \
+            -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora \
+            --only syn_av1_annexb_obu_split
+          rm -rf "${RUNNER_TEMP}/corpora/.work"
+
+      - name: generate the goldens twice in the oracle image
+        run: |
           for n in 1 2; do
             mkdir -p "${RUNNER_TEMP}/out${n}"
             docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${RUNNER_TEMP}/corpora:/corpora:ro" \
