@@ -501,16 +501,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   // the pl_gpu (each NATIVE window has its own EGL context), and the surface clears its picture slots. Forgetting what
   // was uploaded makes the next render send A and B again. Other platforms keep the slots (§10.2.7).
   void forget_uploads_if_gpu_changed(void* window) {
+    const bool changed = window != target_window_;
+    target_window_ = window;
 #if defined(__ANDROID__)
-    if (window != target_window_) {
+    if (changed) {
       uploaded_generation_ = 0;
       uploaded_b_generation_ = 0;
       compare_active_ = false;
       ++stats_.reuploads_after_gpu_change;
     }
-    target_window_ = window;
 #else
-    static_cast<void>(window);
+    static_cast<void>(changed);
 #endif
   }
 
@@ -865,9 +866,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
-#if defined(__ANDROID__)
   void* target_window_ = nullptr;  // the window of the last retarget, nullptr = the offscreen texture
-#endif
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
