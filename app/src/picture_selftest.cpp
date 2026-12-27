@@ -357,7 +357,8 @@ void fail(int at, const std::string& why) {
 void log_1784(const char* what, const std::vector<std::uint8_t>& shown, const std::vector<std::uint8_t>& expected,
               int w, int h) {
   if (shown.size() != expected.size() || shown.empty()) {
-    qInfo("OVT: diag1784 %s bytes=%zu expected_bytes=%zu (no comparison)", what, shown.size(), expected.size());
+    qInfo("OVT: picture-selftest diag1784 %s bytes=%zu expected_bytes=%zu (no comparison)", what, shown.size(),
+          expected.size());
     return;
   }
   std::size_t upper = 0;
@@ -389,8 +390,8 @@ void log_1784(const char* what, const std::vector<std::uint8_t>& shown, const st
         std::tuple{"tr", w - 2, 1}, std::tuple{"bl", 1, h - 2}, std::tuple{"br", w - 2, h - 2}}) {
     samples += QStringLiteral(" %1=%2/exp%3").arg(QLatin1String(name), texel(shown, x, y), texel(expected, x, y));
   }
-  qInfo("OVT: diag1784 %s list=%d differ_upper=%zu/%zu differ_lower=%zu/%zu%s", what, diag1784::g_triangle_list ? 1 : 0,
-        upper, upper_total, lower, lower_total, qPrintable(samples));
+  qInfo("OVT: picture-selftest diag1784 %s list=%d differ_upper=%zu/%zu differ_lower=%zu/%zu%s", what,
+        diag1784::g_triangle_list ? 1 : 0, upper, upper_total, lower, lower_total, qPrintable(samples));
 }
 
 std::vector<std::uint8_t> readback_rows(const QRhiReadbackResult& r, bool flip) {
@@ -407,25 +408,22 @@ std::vector<std::uint8_t> readback_rows(const QRhiReadbackResult& r, bool flip) 
   return px;
 }
 
-// AT1: the Qt Quick window showing frame 0 of sdr709_ramp equals the Interop::None render within 0.1 %.
-void run_at1() {
-  const std::shared_ptr<PictureFrame> frame = sdr709_ramp_frame0();
+// ISSUE-1784 (DIAGNOSTICS, do not merge): AT1 once more with three readbacks (the window, the PictureHost item's own
+// colour buffer, the surface's output texture), the item's quad drawn as a 4-vertex strip or a 6-vertex list.
+void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<std::uint8_t>& expected, bool list) {
   const int w = static_cast<int>(frame->picture.coded_width);
   const int h = static_cast<int>(frame->picture.coded_height);
-  {
-    std::array<char, PROP_VALUE_MAX> v{};
-    diag1784::g_triangle_list =
-        __system_property_get("debug.ovt.diag1784_list", v.data()) > 0 && std::string(v.data()) == "1";
-  }
+  diag1784::g_triangle_list = list;  // latched when the renderer creates its vertex buffer
   Harness harness;
   std::string why;
   if (!harness.init(QSize(w, h), why)) {
-    fail(1, why);
+    qInfo("OVT: picture-selftest diag1784 list=%d harness failed: %s", list ? 1 : 0, why.c_str());
+    diag1784::g_triangle_list = false;
     return;
   }
   harness.host().set_picture(frame);
   static_cast<void>(harness.frame());
-  harness.host().update();  // the renderer's stats reach the item in the next synchronize()
+  harness.host().update();
   QRhiReadbackResult item_rb;
   QRhiReadbackResult src_rb;
   diag1784::g_rhi = harness.rhi();
@@ -435,6 +433,33 @@ void run_at1() {
   diag1784::g_item_readback = nullptr;
   diag1784::g_src_readback = nullptr;
   diag1784::g_rhi = nullptr;
+  diag1784::g_triangle_list = false;
+  qInfo("OVT: picture-selftest diag1784 list=%d backend=%s device=\"%s\" ndc_y_up=%d fb_y_up=%d item=%dx%d src=%dx%d",
+        list ? 1 : 0, qPrintable(harness.backend()), qPrintable(harness.device()), harness.y_up_ndc() ? 1 : 0,
+        harness.y_up_fb() ? 1 : 0, item_rb.pixelSize.width(), item_rb.pixelSize.height(), src_rb.pixelSize.width(),
+        src_rb.pixelSize.height());
+  log_1784("window", shown, expected, w, h);
+  log_1784("item", readback_rows(item_rb, harness.y_up_fb()), expected, w, h);
+  log_1784("item-noflip", readback_rows(item_rb, false), expected, w, h);
+  log_1784("src", readback_rows(src_rb, false), expected, w, h);
+  log_1784("src-flip", readback_rows(src_rb, true), expected, w, h);
+}
+
+// AT1: the Qt Quick window showing frame 0 of sdr709_ramp equals the Interop::None render within 0.1 %.
+void run_at1() {
+  const std::shared_ptr<PictureFrame> frame = sdr709_ramp_frame0();
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  Harness harness;
+  std::string why;
+  if (!harness.init(QSize(w, h), why)) {
+    fail(1, why);
+    return;
+  }
+  harness.host().set_picture(frame);
+  static_cast<void>(harness.frame());
+  harness.host().update();  // the renderer's stats reach the item in the next synchronize()
+  const std::vector<std::uint8_t> shown = harness.frame();
   const QString interop = harness.host().interop();
   Reference reference;
   if (!reference.init(w, h, why)) {
@@ -444,16 +469,6 @@ void run_at1() {
   const std::vector<std::uint8_t> expected = reference.pixels(*frame, true);
   const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   const std::size_t differ = differing_pixels(shown, expected);
-  // ISSUE-1784: the window (what the self-check compares), the item's own colour buffer, and the surface's texture.
-  qInfo("OVT: diag1784 backend=%s device=\"%s\" ndc_y_up=%d fb_y_up=%d item=%dx%d src=%dx%d",
-        qPrintable(harness.backend()), qPrintable(harness.device()), harness.y_up_ndc() ? 1 : 0,
-        harness.y_up_fb() ? 1 : 0, item_rb.pixelSize.width(), item_rb.pixelSize.height(), src_rb.pixelSize.width(),
-        src_rb.pixelSize.height());
-  log_1784("window", shown, expected, w, h);
-  log_1784("item", readback_rows(item_rb, harness.y_up_fb()), expected, w, h);
-  log_1784("item-noflip", readback_rows(item_rb, false), expected, w, h);
-  log_1784("src", readback_rows(src_rb, false), expected, w, h);
-  log_1784("src-flip", readback_rows(src_rb, true), expected, w, h);
   const bool pass = !shown.empty() && !expected.empty() && interop == QStringLiteral("gl-texture") &&
                     harness.host().last_error().isEmpty() && differ * 1000 <= total;
   qInfo(
@@ -461,6 +476,11 @@ void run_at1() {
       "result=%s",
       qPrintable(harness.backend()), qPrintable(harness.device()), qPrintable(interop), w, h, differ, total,
       qPrintable(harness.host().last_error()), pass ? "PASS" : "FAIL");
+  if (!pass && !shown.empty() && !expected.empty()) {
+    // ISSUE-1784: where the failing pixels are, with the item's quad as the usual strip and as a triangle list.
+    run_at1_diag(frame, expected, false);
+    run_at1_diag(frame, expected, true);
+  }
 }
 
 // AT2: 300 pictures through the fence path; every presented frame equals its Interop::None render (dither off in
