@@ -242,6 +242,9 @@ Item {
             orientation: Qt.Vertical
             visible: !workspace.single || workspace.singleIndex <= 1
             SplitView.fillWidth: !workspace.stacked
+            // Three-pane: a splitter drag stops before the Picture column is narrower than 30 % of the window, the
+            // share the model keeps on restore (#1694).
+            SplitView.minimumWidth: workspace.compact ? 0 : workspace.width * 0.3
             SplitView.fillHeight: workspace.single
             onHeightChanged: workspace.applySizes()
             handle: Handle {}
@@ -259,6 +262,8 @@ Item {
                 currentIndex: info.currentIndex
                 visible: !workspace.single || workspace.singleIndex === 0
                 SplitView.fillHeight: true
+                // Three-pane: the bottom splitter stops at 30 % of the column for the Picture too (#1694).
+                SplitView.minimumHeight: workspace.compact ? 0 : column.height * 0.3
             }
 
             DockArea {

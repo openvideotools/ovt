@@ -28,4 +28,4 @@ target_compile_definitions(
   ovt_tests_render_gles PRIVATE "OVT_RENDER_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/render\""
                                 "OVT_RENDER_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../fixtures\"")
 ovt_set_license(ovt_tests_render_gles "LGPL-2.1-or-later")
-ovt_catch_discover_tests(ovt_tests_render_gles EXTRA_LABELS gles)
+ovt_catch_discover_tests(ovt_tests_render_gles EXTRA_LABELS gles ENVIRONMENT_MODIFICATION ${lsan_dtls_preload})

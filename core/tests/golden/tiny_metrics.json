@@ -23,7 +23,10 @@
             0.1,
             1e-7
           ],
-          "map_block_size": 0
+          "map_block_size": 0,
+          "frame_type": "I",
+          "temporal_id": 0,
+          "pts_seconds": 0
         },
         {
           "frame": {
@@ -35,7 +38,10 @@
             0.1,
             1e-7
           ],
-          "map_block_size": 0
+          "map_block_size": 0,
+          "frame_type": "P",
+          "temporal_id": 1,
+          "pts_seconds": 0.04
         }
       ],
       "pooled_mean": [

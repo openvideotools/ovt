@@ -145,10 +145,9 @@ void append_pooled(std::string& out, const Row& row, flatbuffers::uoffset_t k) {
   }
 }
 
-// One `_frames.csv` record: component k of FrameScore `f` of result `r`. decode_index and display_index are the
-// distorted picture's (§9.9.1). SPEC-ASSUMPTION(#1621): addendum 5 appends frame_type, temporal_id and
-// pts_seconds to FrameScore, filled by the job; until WI-3.312c lands them, the report carries none of the three,
-// so the "not available" values of §9.9.1 are written: Unknown, 0 and an empty pts.
+// One `_frames.csv` record: component k of FrameScore `f` of result `r`. decode_index, display_index, frame_type,
+// temporal_id and pts_seconds are the distorted picture's (§9.9.1; #1621 addendum 5): a source without an index
+// leaves the "not available" values Unknown, 0 and an empty pts.
 void frame_row(std::string& out, const ovt::fb::MetricsResult& r, std::string_view metric, const ovt::fb::FrameScore& f,
                flatbuffers::uoffset_t k) {
   if (f.frame() != nullptr) {
@@ -158,7 +157,13 @@ void frame_row(std::string& out, const ovt::fb::MetricsResult& r, std::string_vi
   } else {
     out.push_back(',');
   }
-  out.append(",Unknown,0,,");
+  out.push_back(',');
+  out.append(ovt::fb::EnumNameFrameType(f.frame_type()));
+  out.push_back(',');
+  append_uint(out, f.temporal_id());
+  out.push_back(',');
+  append_number(out, f.pts_seconds());
+  out.push_back(',');
   append_uint(out, scene_of(r, f));
   out.push_back(',');
   append_field(out, metric);

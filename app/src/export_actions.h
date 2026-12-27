@@ -6,7 +6,8 @@
 //   Frame as PNG (SDR/HDR)  VideoSurface::export_png SdrPng8 / HdrPng16 (§10.8) via PictureHost::requestPngExport.
 //   Plane as PGM/Y4M        ovt_picture_export_plane (§10.8, WI-2.488b) via PictureHost::exportPlane: one plane as
 //                           binary PGM, or every plane as a one-frame Y4M with `ovt dump --container y4m`'s header.
-//   Statistics CSV          the Statistics panel's own Export CSV (the WI-0.089 YUView CSV of the panel's scope).
+//   Statistics CSV          the Statistics panel's own Export CSV (the §12.2.20 statistics CSV of the panel's
+//                           scope, WI-2.524a; SPEC-ASSUMPTION(#1288)).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Metrics                 disabled: metrics export is WI-3.450.

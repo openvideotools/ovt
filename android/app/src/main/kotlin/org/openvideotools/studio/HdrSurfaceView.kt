@@ -5,20 +5,23 @@ package org.openvideotools.studio
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.util.AttributeSet
 import android.util.Log
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The SurfaceView sibling below QtQuickView that carries HDR video (ADR-014, chapter 13 §13.4.4 item 2; never a
- * TextureView). WI-0.052: passes its Surface to `ovt_jni_surface_attach`, where native code sets the dataspace and
- * draws the PQ test pattern, and detaches it when the surface goes away. WI-A.400 adds the Picture-panel geometry
- * callbacks and the visibility rule; WI-A.401 replaces the pattern with libplacebo's output.
- *
- * Call [configure] before the view is attached to a window: the buffer format and the z-order are read when the
- * surface is created.
+ * TextureView). WI-0.052 hands its Surface to native code, which sets the dataspace and draws the PQ test pattern.
+ * WI-A.400 (§10.11, §11.5.5): it follows the Picture panel's picture area ([onPictureRectChanged], clipped to the
+ * parent) and the popup rule ([setPictureVisible], R-ARCH-3: GONE under a popup, told to native code). Both take any
+ * thread; the latest values apply in the next frame's animation phase. The SurfaceHolder callbacks map onto the
+ * `nativeSurface*` JNI entries. GONE until the first report; call [configure] before attaching (format read at create).
  */
 class HdrSurfaceView
     @JvmOverloads
@@ -27,14 +30,31 @@ class HdrSurfaceView
         attrs: AttributeSet? = null,
     ) : SurfaceView(context, attrs),
         SurfaceHolder.Callback2 {
-        /** Native session the surface belongs to; 0 until WI-0.051 brings sessions. */
+        /** Native session the surface belongs to; 0 until sessions reach the surface (one picture surface per process). */
         var session: Long = 0L
 
+        /** The sibling (the QtQuickView) whose corner is the QML pixels' origin; null: the parent's. */
+        var qtOrigin: View? = null
+
+        // Written on any thread, read on the UI thread by apply().
+        @Volatile
+        private var requested = Rect()
+
+        @Volatile
+        private var wantVisible = false
+        private val applyPosted = AtomicBoolean(false)
+
+        /** The picture area last applied, in parent coordinates and clipped to the parent (UI thread). */
+        val appliedRect = Rect()
+
+        /** True once the view is shown over a non-empty picture area (UI thread). */
+        var pictureVisible = false
+            private set
+
         init {
-            // SPEC-ASSUMPTION(#436): below the Qt UI (§13.4.4 item 1, chapter 4 FR-AND-002): the SurfaceView default, the
-            // setZOrderMediaOverlay(false) of §13.4.4 (deprecated in API 36). Never setZOrderOnTop, which would cover
-            // the UI.
+            // Below the Qt UI at the default z-order (§13.4.4, FR-AND-002; #436, #849): no setZOrderOnTop.
             holder.addCallback(this)
+            visibility = GONE
         }
 
         /**
@@ -53,8 +73,74 @@ class HdrSurfaceView
             }
         }
 
+        /** WI-A.400: the picture area in window pixels (`mapToItem(null)` × DPR); any thread, next frame. */
+        fun onPictureRectChanged(
+            x: Int,
+            y: Int,
+            width: Int,
+            height: Int,
+        ) {
+            requested = Rect(x, y, x + maxOf(width, 0), y + maxOf(height, 0))
+            scheduleApply()
+        }
+
+        /** WI-A.400 visibility rule: false while a popup covers the picture or the panel is not on screen. Any thread. */
+        fun setPictureVisible(visible: Boolean) {
+            wantVisible = visible
+            scheduleApply()
+        }
+
+        /** Re-applies the last geometry, e.g. after the parent's size changed (any thread). */
+        fun relayout() = scheduleApply()
+
+        /** Applies a [PictureGeometry] from the QML root: geometry and visibility (any thread). */
+        fun onPictureGeometry(geometry: PictureGeometry) {
+            onPictureRectChanged(geometry.x, geometry.y, geometry.width, geometry.height)
+            setPictureVisible(geometry.visible)
+        }
+
+        private fun scheduleApply() {
+            if (applyPosted.compareAndSet(false, true)) {
+                postOnAnimation {
+                    applyPosted.set(false)
+                    apply()
+                }
+            }
+        }
+
+        /** Applies the latest geometry and visibility (UI thread). */
+        private fun apply() {
+            val parentView = parent as? View ?: return
+            val origin = qtOrigin
+            val clipped =
+                clipToParent(
+                    requested,
+                    origin?.left ?: 0,
+                    origin?.top ?: 0,
+                    parentView.width,
+                    parentView.height,
+                )
+            if (clipped != appliedRect) {
+                appliedRect.set(clipped)
+                val params =
+                    (layoutParams as? FrameLayout.LayoutParams)
+                        ?: FrameLayout.LayoutParams(clipped.width(), clipped.height())
+                params.width = clipped.width()
+                params.height = clipped.height()
+                params.leftMargin = clipped.left
+                params.topMargin = clipped.top
+                layoutParams = params
+            }
+            val show = wantVisible && !clipped.isEmpty
+            if (show != pictureVisible) {
+                pictureVisible = show
+                ownership.visibilityChanged(this, show, pushVisible) // before GONE: nothing drawn into a dying surface
+                visibility = if (show) VISIBLE else GONE
+            }
+        }
+
         override fun surfaceCreated(holder: SurfaceHolder) {
-            ownership.created(this)
+            ownership.created(this, pictureVisible, pushVisible) // a replaced view may have hidden native output
             attach(holder)
         }
 
@@ -64,43 +150,79 @@ class HdrSurfaceView
             width: Int,
             height: Int,
         ) {
-            redraw(holder, "surfaceChanged") // same window: native code only redraws at the new size
+            if (ownership.mayRedraw(this)) {
+                // Same window: native code keeps its EGL surface and redraws at the new size (§11.5.5 item 4).
+                OvtNative.nativeSurfaceChanged(session, width, height)
+            } else {
+                Log.i(TAG, "OVT: surfaceChanged of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
-            redraw(holder, "surfaceRedrawNeeded")
+            if (ownership.mayRedraw(this)) {
+                attach(holder) // the attached surface again: native code only redraws
+            } else {
+                Log.i(TAG, "OVT: surfaceRedrawNeeded of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             if (ownership.destroyed(this)) {
-                OvtNative.surfaceDetach(session) // releases the window even when the attach failed
+                OvtNative.nativeSurfaceDestroyed(session) // releases the window even when the init failed
             } else {
                 Log.i(TAG, "OVT: surfaceDestroyed of a replaced HdrSurfaceView ignored (#1464)")
             }
         }
 
-        private fun redraw(
-            holder: SurfaceHolder,
-            callback: String,
-        ) {
-            if (ownership.mayRedraw(this)) {
-                attach(holder)
-            } else {
-                Log.i(TAG, "OVT: $callback of a replaced HdrSurfaceView ignored (#1464)")
-            }
-        }
+        private val pushVisible: (Boolean) -> Unit = { OvtNative.nativeSetVisible(session, it) }
 
         private fun attach(holder: SurfaceHolder) {
             val surface = holder.surface
             if (surface != null && surface.isValid) {
-                OvtNative.surfaceAttach(session, surface) // false: logged natively, nothing drawn
+                OvtNative.nativeSurfaceCreated(session, surface) // false: logged natively, nothing drawn
             }
         }
 
-        private companion object {
-            const val TAG = "OVT"
+        companion object {
+            private const val TAG = "OVT"
 
             /** Process-wide, like the native surface it guards (#1464). */
-            val ownership = SurfaceOwnership<HdrSurfaceView>()
+            private val ownership = SurfaceOwnership<HdrSurfaceView>()
+
+            /** [rect] (QML pixels) moved by the Qt view's offset, clipped to the parent (§13.4.4); may be empty. */
+            fun clipToParent(
+                rect: Rect,
+                originX: Int,
+                originY: Int,
+                parentWidth: Int,
+                parentHeight: Int,
+            ): Rect {
+                val left = (rect.left + originX).coerceIn(0, maxOf(parentWidth, 0))
+                val top = (rect.top + originY).coerceIn(0, maxOf(parentHeight, 0))
+                val right = (rect.right + originX).coerceIn(left, maxOf(parentWidth, left))
+                val bottom = (rect.bottom + originY).coerceIn(top, maxOf(parentHeight, top))
+                return Rect(left, top, right, bottom)
+            }
         }
     }
+
+/** `pictureSurfaceChanged("x,y,width,height,visible")` (WI-A.400): one string, as Qt 6.8 listeners take one (#849). */
+data class PictureGeometry(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val visible: Boolean,
+) {
+    companion object {
+        /** Parses the signal's text; null when it is not five integers. */
+        fun parse(text: String?): PictureGeometry? {
+            val parts = text?.split(',')?.map { it.trim().toIntOrNull() } ?: return null
+            if (parts.size != FIELDS || parts.any { it == null }) return null
+            val v = parts.map { it!! }
+            return PictureGeometry(v[0], v[1], v[2], v[3], v[4] != 0)
+        }
+
+        private const val FIELDS = 5
+    }
+}

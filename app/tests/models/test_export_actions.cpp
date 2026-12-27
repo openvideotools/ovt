@@ -574,7 +574,7 @@ TEST_CASE("ExportActions: a failed Frame as PNG request is withdrawn from the Pi
 
 namespace {
 
-// Delivers a FrameAnalysis of an 8 x 8 cell grid with the FrameInfo the YUView CSV exporter needs.
+// Delivers a FrameAnalysis of an 8 x 8 cell grid with a FrameInfo.
 class GridAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   ovt_status analyse(int decode_index, ovt_Job* /*job*/, Bytes& out) override {
@@ -627,7 +627,9 @@ TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's ow
   CHECK(message.isEmpty());
   const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
   CHECK(menu == read_file(panel));
-  CHECK(menu.startsWith("%;"));  // the YUView CSV of WI-0.089
+  // SPEC-ASSUMPTION(#1288): the panel writes the §12.2.20 statistics CSV now (WI-2.524a); the YUView bytes check
+  // moved to test_stats_aggregator.cpp, against the core writer.
+  CHECK(menu.startsWith("histogram,bin,count,area_pct\n"));
 
   // A directory that cannot be written: a write error, not "nothing to export", and no stray part file.
   const QString missing = f.dir.filePath(QStringLiteral("no/such/dir/menu.csv"));
