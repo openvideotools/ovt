@@ -121,3 +121,45 @@ def test_macos_without_a_number_falls_back_to_df(tmp_path: Path) -> None:
     assert rc == 0
     assert out["persistent"] == "true"
     assert "using df" in err
+
+
+def make_kit(root: Path, marker: bool = True, mkspecs: bool = True, core: str | None = "lib/QtCore.framework") -> Path:
+    kit = root / "6.8.3" / "macos"
+    (kit / "bin").mkdir(parents=True)
+    if marker:
+        (kit / ".ovt-install-complete").write_text("qt 6.8.3\n")
+    if mkspecs:
+        (kit / "mkspecs").mkdir()
+    if core:
+        (kit / core).parent.mkdir(parents=True, exist_ok=True)
+        if core.endswith(".framework"):
+            (kit / core).mkdir()
+        else:
+            (kit / core).write_text("")
+    return kit
+
+
+@pytest.mark.parametrize(
+    ("marker", "mkspecs", "core", "kept"),
+    [
+        (True, True, "lib/QtCore.framework", True),
+        (True, True, "lib/libQt6Core.so.6", True),  # the Linux layout
+        (False, True, "lib/QtCore.framework", False),  # a stopped install: no marker
+        (True, False, "lib/QtCore.framework", False),
+        (True, True, None, False),
+    ],
+)
+def test_a_kit_left_by_a_stopped_install_is_removed(
+    tmp_path: Path, marker: bool, mkspecs: bool, core: str | None, kept: bool
+) -> None:
+    base = tmp_path / ".ovt-qt"
+    kit = make_kit(base / KEY, marker, mkspecs, core)
+    outside = make_kit(tmp_path / "elsewhere", marker=False)  # same shape outside the key: never touched
+    rc, out, err = run(base, tmp_path / "temp" / "Qt", 40)
+    assert rc == 0
+    assert out["persistent"] == "true"
+    assert kit.is_dir() is kept
+    assert (base / KEY / "6.8.3").is_dir()  # only the kit folder goes
+    assert outside.is_dir()
+    if not kept:
+        assert "a stopped install" in err

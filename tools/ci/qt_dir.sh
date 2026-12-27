@@ -76,6 +76,27 @@ for d in "$base"/*; do
   rm -rf "$d"
 done
 
+# A kit (<base>/<key>/<version>/<kit>) without the completion marker that tools/install_qt.py writes last, or with
+# the marker but without mkspecs/ or QtCore, is a leftover of a stopped install: remove it, so that install_qt.py
+# installs it into an empty folder. Only kit folders directly under this key's version folders are looked at.
+if [ -d "$base/$key" ]; then
+  for kit in "$base/$key"/*/*; do
+    [ -d "$kit" ] || continue
+    reason=""
+    if [ ! -f "$kit/.ovt-install-complete" ]; then
+      reason="no completion marker"
+    elif [ ! -d "$kit/mkspecs" ]; then
+      reason="no mkspecs"
+    elif [ ! -d "$kit/lib/QtCore.framework" ] && ! ls "$kit"/lib/libQt6Core.* > /dev/null 2>&1; then
+      reason="no QtCore"
+    fi
+    if [ -n "$reason" ]; then
+      echo "qt_dir: removing $kit ($reason: a stopped install)" >&2
+      rm -rf "$kit"
+    fi
+  done
+fi
+
 if [ -d "$base/$key" ] || [ "$free_gb" -ge "$need_gb" ]; then
   mkdir -p "$base/$key"
   echo "qt_dir: $base/$key (${free_gb} GB free, ${how})" >&2
