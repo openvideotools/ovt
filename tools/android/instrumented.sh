@@ -151,10 +151,12 @@ if [ "${#extra_args[@]}" -gt 0 ]; then
     while sleep 2; do
       n="$(grep 'OVT: stall: holding' "$stream" | sort -u | wc -l | tr -d ' ' || true)"
       [ "$n" -gt "$seen" ] || continue
-      seen="$n"
       pkg="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
       pkg_pid="$(adb shell pidof "$pkg" 2> /dev/null | tr -d '\r' | awk '{print $1}' || true)"
+      # Counted as seen only once the device answered, so a stall read from the stream while the link is down is
+      # dumped on the next poll that reaches the device.
       [ -n "$pkg_pid" ] || continue
+      seen="$n"
       {
         echo "== stall $n, pid $pkg_pid, $(date -u +%H:%M:%S)"
         limited 60 adb shell debuggerd -b "$pkg_pid" 2>&1 || true
