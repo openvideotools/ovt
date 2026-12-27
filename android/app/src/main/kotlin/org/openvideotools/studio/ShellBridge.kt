@@ -148,4 +148,34 @@ object ShellBridgeNative {
      */
     @JvmStatic
     fun sceneGraphLost(windowRef: Long): Boolean = MainActivity.sceneGraphLost(windowRef)
+
+    /**
+     * Issue #1742, called by platform.cpp on the Qt thread before it decides on a scene graph error: whether a live
+     * (not yet destroyed) MainActivity owns the Qt window [windowRef]. A window that none owns belongs to an Activity
+     * destroyed before Qt made the window, and is never shown.
+     */
+    @JvmStatic
+    fun windowHasLiveOwner(windowRef: Long): Boolean = MainActivity.windowHasLiveOwner(windowRef)
+
+    /** Issue #1742 test seam (debuggable builds; set by QtViewWindowRaceTest): the next shell window's scene graph fails. */
+    @Volatile
+    internal var failNextSceneGraphForTest = false
+
+    /** Called by the native side once per shell window: whether to make its scene graph fail (and forget the ask). */
+    @JvmStatic
+    fun takeFailSceneGraphForTest(): Boolean =
+        failNextSceneGraphForTest.also {
+            failNextSceneGraphForTest = false
+        }
+
+    /** Issue #1742 test seam: how many forced scene graph errors the handler took without aborting. */
+    @Volatile
+    var forcedSceneGraphErrorsSurvived = 0
+        private set
+
+    /** Called by the native side (Qt thread) after a forced scene graph error that did not abort. */
+    @JvmStatic
+    fun forcedSceneGraphErrorSurvivedForTest() {
+        forcedSceneGraphErrorsSurvived += 1
+    }
 }
