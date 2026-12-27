@@ -299,6 +299,28 @@ bool Platform::closeTopmostPopup(QQuickItem* overlay) {
   return top != nullptr && QMetaObject::invokeMethod(top, "close");
 }
 
+bool Platform::popupHidesPicture(QQuickItem* overlay, const QRectF& picture) {
+  if (overlay == nullptr) {
+    return false;
+  }
+  for (QQuickItem* item : overlay->childItems()) {
+    if (!item->isVisible() || item->width() <= 0 || item->height() <= 0) {
+      continue;
+    }
+    // A popup's item has the popup as its QObject parent (QQuickPopupItem); dimmers and other items count as popups.
+    const QObject* owner = item->parent();
+    const bool tool_tip = owner != nullptr && owner->inherits("QQuickToolTip");
+    if (!tool_tip) {
+      return true;
+    }
+    const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    if (rect.intersects(picture)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int Platform::closeOnReleaseOutside(QQuickItem* overlay) {
   int changed = 0;
   for (const auto& [popup, item] : shownPopups(overlay)) {
