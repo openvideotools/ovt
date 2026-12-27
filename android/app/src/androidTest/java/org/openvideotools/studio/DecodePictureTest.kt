@@ -38,6 +38,8 @@ import java.io.File
  * the "Decoding first frame…" placeholder nor an error state can produce. It does not depend on where the picture sits
  * in the area, on its scale or on the renderer's exact colour conversion. Only a scan of the laid-out picture area
  * counts, and the same scan before the file opens must not pass (the HDR sibling draws a test pattern of its own).
+ * Only pixels that changed since that scan count, so a part of the picture that is never drawn is not checked (#1784:
+ * on CI's 320x640 emulator only the area's upper-left triangle is drawn).
  */
 @RunWith(AndroidJUnit4::class)
 class DecodePictureTest {
