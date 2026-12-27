@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// SPEC-ASSUMPTION(#1623): a stream that can never be analysed (no analysis plugin for its codec). The Analyse items and
+// Spec rc126 (#1623): a stream that can never be analysed (no analysis plugin for its codec). The Analyse items and
 // the analysis modes carry the reason; pressing A shows it once in the status bar and starts nothing. The model side
 // (n/a (plugin), one Diagnostics row, no pending state) is test_stream_session.cpp.
 

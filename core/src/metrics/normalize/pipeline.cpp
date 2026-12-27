@@ -51,7 +51,7 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
 // and the chroma metric values are approximate, up to half a chroma sample off. The common area is also trimmed at its
 // right and bottom edge to a multiple of the chroma subsampling (at most one sample), because zimg refuses a
 // subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
-// SPEC-ASSUMPTION(#1375): the trim to the chroma grid and the chroma window size are not in §9.3.2 yet.
+// §9.3.2 step 3 (#1375, rc123): the trim to the chroma grid and the chroma window size.
 void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
   if (cfg.shift_x == 0 && cfg.shift_y == 0) {
     return;
@@ -805,7 +805,7 @@ Json NormalizationPipeline::applied() const {
     j["spatial"] =
         Json{{"chroma_siting_mismatch", chroma_siting_mismatch_}, {"shift_x", cfg_.shift_x}, {"shift_y", cfg_.shift_y}};
   }
-  // SPEC-ASSUMPTION(#1389): AT1's record lives under `applied`, not in the resolved chroma_upsample object.
+  // Spec rc123 (#1389): AT1's record lives under `applied`, not in the resolved chroma_upsample object.
   if ((cfg_.domains & kRgbDomains) != 0) {  // step 3 for the RGB-like domains (§9.2.4, WI-3.303b AT1)
     const uint8_t to = ref_rgb_plan_.out.chroma_format;
     j["chroma_upsample"] = Json{{"applied", ref_first_.chroma_format != to || dist_first_.chroma_format != to},

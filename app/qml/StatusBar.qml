@@ -80,7 +80,7 @@ ToolBar {
             text: StreamSessions.trackText
             color: OvtStyle.textMuted
         }
-        // SPEC-ASSUMPTION(#1623): a one-line note, such as why A does nothing for this stream.
+        // Spec rc126 (#1623): a one-line note, such as why A does nothing for this stream.
         Label {
             objectName: "statusNote"
             visible: text !== ""

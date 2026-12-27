@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // WI-3.312: the §9.9 exporters (ovt_metrics_export_csv / json / fb), the JobSpec diagnostics and `group_by`, and
-// the MetricsReport.groups / spec_json the job writes (SPEC-ASSUMPTION(#1621)).
+// the MetricsReport.groups / spec_json the job writes (Spec rc130 (#1621)).
 //  AT1  out_frames.csv has the exact §9.9.1 header and ten fields per row (the Python `csv` check is the CTest
 //       driver check_export_csv.py, which runs the "AT1" test case with OVT_TEST_FIXED_DIR set).
 //  AT2  (the JSON exporter and its schema check) is part b of the work item.
@@ -247,7 +247,7 @@ nlohmann::json load_json(const fs::path& p) {
 }
 
 // `doc` with every null replaced by the string "nan": the §12.1.4 spelling of the generated schemas
-// (SPEC-ASSUMPTION(#1726)).
+// (§9.9.2 acceptance wording, #1726, rc132).
 nlohmann::json nulls_as_nan(const nlohmann::json& doc) {
   if (doc.is_null()) {
     return "nan";
@@ -410,7 +410,7 @@ TEST_CASE("WI-3.312 AT2: the JSON export validates against metrics_report.schema
   nlohmann::json_schema::json_validator wrapper(
       load_json(fs::path(OVT_TEST_SOURCE_DIR) / "core/schema/metrics_report.schema.json"));
   CHECK_NOTHROW(wrapper.validate(doc));
-  // SPEC-ASSUMPTION(#1726): the generated schema spells NaN as the string "nan" (§12.1.4) while this document
+  // §9.9.2 (#1726, rc132): the generated schema spells NaN as the string "nan" (§12.1.4) while this document
   // writes null (§9.9.2); every results[] entry validates once each null is read as "nan".
   nlohmann::json_schema::json_validator result_schema(
       load_json(fs::path(OVT_TEST_SOURCE_DIR) / "docs/spec/schemas/MetricsResult.schema.json"));

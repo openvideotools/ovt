@@ -32,7 +32,7 @@ inline constexpr flatbuffers::uoffset_t kVerifierMaxDepth = 64;
 /// The table limit of a small buffer (WI-0.094: a 4K HEVC block tree exceeds the FlatBuffers default).
 inline constexpr flatbuffers::uoffset_t kVerifierMinTables = 10'000'000;
 
-// SPEC-ASSUMPTION(#1605): chapter 06 WI-0.094 gives a fixed max_tables of 10 000 000; the limit grows with the size
+// Spec rc126 (#1605): chapter 06 WI-0.094 gives a fixed max_tables of 10 000 000; the limit grows with the size
 // above that, because a 1-hour 1080p HEVC StreamIndex holds about 10 million tables.
 /// The limits for a buffer of @p size bytes: depth kVerifierMaxDepth, tables max(kVerifierMinTables, size / 4).
 [[nodiscard]] inline flatbuffers::Verifier::Options verifier_options(std::size_t size) noexcept {

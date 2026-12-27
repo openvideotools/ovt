@@ -173,7 +173,7 @@ flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, c
   return copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&plugin), ov);
 }
 
-// A1 (#1539, SPEC-ASSUMPTION(#1539)): a cached record keeps the FrameInfo fields A6 took from the index it was analysed
+// A1 (#1539, rc126): a cached record keeps the FrameInfo fields A6 took from the index it was analysed
 // against. When the index has changed since (a raw stream re-indexed by a newer builder, §6.7.3 I4b), the record no
 // longer describes the frame: it is a miss, and the frame is analysed again and its record replaced. Compared: the
 // fields A6 sets from the index (id, is_rap) or fills from it (pts, which plugins echo from the push, dts, time base,
@@ -492,7 +492,7 @@ bool Session::enhancement_layer(uint32_t d) const {
 }
 
 bool Session::refuses_tool() {
-  // SPEC-ASSUMPTION(#1538): the ffmpeg H.264 analysis plugin decodes through libavcodec (h264_analysis.cpp), so a tool
+  // Spec rc126 (#1538): the ffmpeg H.264 analysis plugin decodes through libavcodec (h264_analysis.cpp), so a tool
   // libavcodec does not decode refuses every frame with the playback host's DEC-PLAY-0004, reported once per session;
   // the index and syntax views stay. Other plugins (a JM-based oracle, the mocks) decide for themselves.
   if (!unsupported_tool_) {
@@ -623,7 +623,7 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
     // A damaged avcC / hvcC record must not stop the analysis of a file whose parameter sets are in the stream: the
     // index's sets (A3) feed the decoder anyway. Only a rejected record retries; any other create() error stands.
     // The rejection is remembered, so later decoder starts (seeks) skip the failing call, and reported once.
-    // SPEC-ASSUMPTION(#1363): ANA-0013 (Warning) is not in the §7.9 ledger yet.
+    // ANA-0013 (Warning) of the §7.9 ledger (#1363, rc122).
     record_rejected_ = true;
     diag(Severity::Warning, "ANA-0013",
          fmt::format("plugin {} rejected the {} record ({} bytes); decoding without it", plugin_.id,

@@ -49,7 +49,7 @@ Item {
             objectName: "legendState"
             Layout.fillWidth: true
             visible: OverlayModes.legendState !== "ready"
-            // SPEC-ASSUMPTION(#1623): "unavailable" = the stream can never be analysed; the reason says why.
+            // Spec rc126 (#1623): "unavailable" = the stream can never be analysed; the reason says why.
             text: OverlayModes.legendState === "pending" ? qsTr("Analysis pending")
                 : OverlayModes.legendState === "unavailable"
                   ? qsTr("n/a (plugin): %1").arg(OverlayModes.analysisUnavailableReason)

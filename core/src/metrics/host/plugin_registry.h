@@ -114,7 +114,7 @@ class PluginRegistry {
   [[nodiscard]] std::vector<const MetricPlugin*> plugins();
   // The metric with this id, or nullptr. Scans first if no scan has run. A sidecar (WI-4.304c) is handshaken the
   // first time it is found, outside the lock, and the result has its handshake descriptor; a failed handshake is a
-  // VQ-PLUG-0001 rejection and returns nullptr. SPEC-ASSUMPTION(#1585).
+  // VQ-PLUG-0001 rejection and returns nullptr (§9.11.4 VQ-PLUG-0001, #1585, rc126).
   [[nodiscard]] const MetricPlugin* find(std::string_view id);
   // The ovt_metrics_list_descriptors() document: a JSON array of the descriptors sorted by id, each object with
   // the ovt.fb.MetricDescriptor fields in schema order and enum values as names. Scans first if needed. Never

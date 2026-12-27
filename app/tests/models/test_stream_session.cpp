@@ -598,7 +598,7 @@ TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core
   fx.sessions->setDiagnostics(&diagnostics);
   fx.core->container_diags = {container_entry("CNT-0105", "moov")};
   fx.core->stream_open_status = OVT_E_UNSUPPORTED;
-  // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
+  // Spec rc129 (#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
   CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
   CHECK(rows_with_code(diagnostics, QStringLiteral("CNT-0105")) == 1);
   REQUIRE(rows_with_code(diagnostics, QStringLiteral("GUI-PROJ-0003")) == 1);
@@ -661,7 +661,7 @@ TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active f
   CHECK(fx.core->live() == 0);
 }
 
-// SPEC-ASSUMPTION(#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
+// Spec rc126 (#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
 // shows no pending state, and adds one Warning DEC-PLUGIN-0001 row to Diagnostics, however often the user steps or
 // switches modes; the file closing removes it.
 TEST_CASE("StreamSession #1623: no analysis plugin is one Warning row and n/a (plugin) modes, not pending",

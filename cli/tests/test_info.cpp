@@ -344,7 +344,7 @@ Bytes fixture(const char* name, const char* dir = "container_stream") {
 }
 
 TEST_CASE("info: --full renders the IndexSummary of the video track (WI-1.125c)", "[cli][info][fast]") {
-  // SPEC-ASSUMPTION(#1361): `index_summary` = frames, units, raps, hidden_frames, gop_len_max, frame_types,
+  // Spec rc119 (#1361): `index_summary` = frames, units, raps, hidden_frames, gop_len_max, frame_types,
   // avg_frame_bytes (§12.2.1 image of the IndexSummary table), and no CLI-0012 once the index is built.
   const TempFile f(fixture("h264.mp4"), "h264.mp4");
   const json env = run_json({"--full"}, f);

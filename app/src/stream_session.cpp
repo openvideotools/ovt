@@ -390,7 +390,7 @@ struct StreamSession::Result {
   QString hdr_unavailable;
   std::vector<std::uint8_t> track_info;  // TrackInfo of the chosen track; empty for an elementary stream
   ContainerBrief brief;
-  QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (SPEC-ASSUMPTION(#1623))
+  QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (Spec rc126 (#1623))
   QString error;
 };
 
@@ -432,7 +432,7 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
   return OVT_OK;
 }
 
-// SPEC-ASSUMPTION(#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that cannot be used (OVT_E_PLUGIN): the
+// Spec rc126 (#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that cannot be used (OVT_E_PLUGIN): the
 // session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states (empty result).
 QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status status) {
   if (status != OVT_E_UNSUPPORTED && status != OVT_E_PLUGIN) {
@@ -956,7 +956,7 @@ void StreamSessions::on_index_ready(const QString& id) {
   if (diagnostics_ != nullptr) {
     diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
   }
-  // SPEC-ASSUMPTION(#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
+  // Spec rc126 (#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
   // ("decoder plugin not installed (h264)"), downgraded from Error because the picture still plays.
   if (const QString& unavailable = session->analysisUnavailable(); diagnostics_ != nullptr && !unavailable.isEmpty()) {
     const qsizetype colon = unavailable.indexOf(QStringLiteral(": "));
@@ -977,7 +977,7 @@ void StreamSessions::on_failed(const QString& id, int code) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   if (file != nullptr && session != nullptr && code != OVT_E_CANCELLED) {
     // §11.7: the file chip shows the error with the core diagnostic; the project stays open.
-    // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's "CODE: message"; no second row of its own.
+    // Spec rc129 (#1660): one GUI-PROJ-0003 row carries the core's "CODE: message"; no second row of its own.
     project_->setFileError(id, QStringLiteral("GUI-PROJ-0003"),
                            QStringLiteral("cannot open %1: %2").arg(file->path, session->errorMessage()));
   }

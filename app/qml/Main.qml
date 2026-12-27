@@ -55,7 +55,7 @@ ApplicationWindow {
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
-        StreamSessions.setDiagnostics(DiagnosticsModel)  // SPEC-ASSUMPTION(#1623): the "no analysis plugin" rows
+        StreamSessions.setDiagnostics(DiagnosticsModel)  // Spec rc126 (#1623): the "no analysis plugin" rows
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)

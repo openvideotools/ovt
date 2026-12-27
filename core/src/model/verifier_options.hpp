@@ -13,7 +13,7 @@
 
 namespace ovt::model::detail {
 
-// SPEC-ASSUMPTION(#1605): the WI-0.094 limits, with max_tables growing with @p size above 10 000 000
+// Spec rc126 (#1605): the WI-0.094 limits, with max_tables growing with @p size above 10 000 000
 // (ovt/cxx/model/verifier_options.hpp).
 inline flatbuffers::Verifier::Options verifier_options(std::size_t size) noexcept {
   return ovt::model::verifier_options(size);

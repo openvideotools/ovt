@@ -212,7 +212,7 @@ QtObject {
         return items
     }
 
-    // SPEC-ASSUMPTION(#1623): why a disabled action cannot run, where the user should be told ("" otherwise): the
+    // Spec rc126 (#1623): why a disabled action cannot run, where the user should be told ("" otherwise): the
     // Analyse items and the analysis modes of a stream that can never be analysed. Shown under the menu item, and in
     // the status bar when its key is pressed.
     function disabledReason(id) {

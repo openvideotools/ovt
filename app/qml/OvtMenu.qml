@@ -40,7 +40,7 @@ Menu {
             required property var entry
 
             implicitHeight: OvtStyle.hitHeight(menuItem)
-            // SPEC-ASSUMPTION(#1623): screen readers get the reason of a disabled item too (TalkBack, VoiceOver).
+            // Spec rc126 (#1623): screen readers get the reason of a disabled item too (TalkBack, VoiceOver).
             Accessible.description: menuItem.enabled ? "" : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
@@ -65,7 +65,7 @@ Menu {
                         text: menuItem.text
                         color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
                     }
-                    // SPEC-ASSUMPTION(#1623): why a disabled item cannot run, as a second line (no hover on touch).
+                    // Spec rc126 (#1623): why a disabled item cannot run, as a second line (no hover on touch).
                     Label {
                         readonly property string reason: menuItem.enabled ? ""
                             : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")

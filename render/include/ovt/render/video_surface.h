@@ -102,7 +102,7 @@ struct ViewState {
   bool show_sample_values = true;         // text values when zoom >= 24
   bool dither = true;                     // disabled automatically for float targets
   uint32_t background_rgba = 0x202020FF;  // sRGB relative to SDR white; converted for HDR outputs (WI-1.472b)
-  // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): a checkerboard of 16 x device_pixel_ratio px tiles, sRGB #666666
+  // Spec rc126 (#1505): FR-GUI-025 (WI-1.472b): a checkerboard of 16 x device_pixel_ratio px tiles, sRGB #666666
   // and #999999, instead of background_rgba around and behind the picture.
   bool background_checkerboard = false;
   uint16_t rotation = 0;  // 0, 90, 180, 270 degrees clockwise; default from TrackInfo.rotation (§10.6.1)
@@ -173,7 +173,7 @@ struct Measurements {
   double gpu_time_ms = 0;  // last render()+measure pass GPU time (0 if timers unavailable)
 };
 
-// ---- What the renderer can draw on this GPU (SPEC-ASSUMPTION(#1530), D's addendum to its ruling) ----------------
+// ---- What the renderer can draw on this GPU (Spec rc126 (#1530), D's addendum to its ruling) ----------------
 // A group of overlay passes (§10.5.6) that the GPU cannot run. Bits of RendererCaps::unavailable_overlay_passes.
 enum class OverlayPass : uint32_t {
   Fill = 1U << 0,     // passes 2-4: QP/bit heatmap, block-type fills, skip hatch
@@ -209,7 +209,7 @@ class OVT_RENDER_API VideoSurface {
   virtual void render(const ViewState&) = 0;  // one frame; presents (native) or completes the texture (offscreen)
   [[nodiscard]] virtual ExternalTexture output_texture() const = 0;  // OffscreenTexture targets only
   // Device pixels; uses last render()'s ViewState. On libplacebo's GL backend (GLES, Android) it reads the id buffer
-  // with a synchronous pl_tex_download (SPEC-ASSUMPTION(#1530)): call it on the render thread with the context current.
+  // with a synchronous pl_tex_download (Spec rc126 (#1530)): call it on the render thread with the context current.
   [[nodiscard]] virtual Pick pick(int px, int py) const = 0;
   virtual Measurements measure() = 0;  // non-blocking; see §10.7.9
   virtual bool export_png(const char* path, ExportKind, const ViewState* view_or_null) = 0;  // §10.8

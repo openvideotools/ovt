@@ -42,7 +42,7 @@ constexpr std::array kPanels{
     PanelInfo{"metrics", QT_TRANSLATE_NOOP("Dock", "Metrics"), DockArea::Right},
     PanelInfo{"hdr", QT_TRANSLATE_NOOP("Dock", "HDR"), DockArea::Right},
     PanelInfo{"display_caps", QT_TRANSLATE_NOOP("Dock", "Display Capabilities"), DockArea::Right},
-    // SPEC-ASSUMPTION(#1369): the Histogram panel of FR-GUI-001 / FR-PLN-006 (WI-1.471) is a dock panel of its own,
+    // Spec rc123 (#1369): the Histogram panel of FR-GUI-001 / FR-PLN-006 (WI-1.471) is a dock panel of its own,
     // id `histogram`, home area Right, in no preset (View ▸ Panels opens it).
     PanelInfo{"histogram", QT_TRANSLATE_NOOP("Dock", "Histogram"), DockArea::Right},
     PanelInfo{"diagnostics", QT_TRANSLATE_NOOP("Dock", "Diagnostics"), DockArea::Bottom},
@@ -282,7 +282,7 @@ void giveWay(qreal& side, qreal& other) {
 }  // namespace
 
 void fitSides(Layout& layout, const Layout* previous) {
-  // SPEC-ASSUMPTION(#1695): §11.2.2 clamps each share to 0.05–0.9 on its own; the side areas that are shown are also
+  // Spec rc129 (#1695): §11.2.2 clamps each share to 0.05–0.9 on its own; the side areas that are shown are also
   // held to kMaxOuterShare together (normalise() holds the bottom area), so the Picture keeps 30 % both ways. A hidden
   // side keeps its saved size and neither caps nor moves the other.
   const bool left = sideShown(layout, DockArea::Left);
