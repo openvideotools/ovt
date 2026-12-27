@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc132 — 2026-12-27
+
+PATCH-level: spec-amendment pass 96 folds accepted spec-question answers into the specification: #1726 (JSON export acceptance-test wording, Fable reviewer) and the WI-1.224h review note that validation rules run on a copy of the tree (PR #1734), and #1736 (GLES `R16F` upload fallback, Reviewer D; new WI-A.411), and #1670 (`bench_metrics_normalize_1080p_pq` lowered to ≥ 12 pairs/s, Karl 2026-12-27). Test wording only; no public interface or schema change.
+
+- `09-metrics.md` WI-3.312 acceptance test 2 and the WI-3.312b acceptance line (accepted `spec-question` #1726, Fable reviewer comment 8101724513): the JSON validates against `core/schema/metrics_report.schema.json`, and every `results[]` entry, with each `null` read as the string `"nan"`, also validates against the generated `docs/spec/schemas/MetricsResult.schema.json` (the §9.9.2 `null` rule for NaN and the infinities stays; the generated `_Float` schema keeps the §12.1.4 string dialect); the stale §9.9.2 clause "the full wrapper rules land with WI-3.312b" is dropped; the WI-3.312b Goal notes that the hand-written schema types every float that can be non-finite as `["number", "null"]`.
+- `12-cli-and-api.md` §12.3.7 `ovt_container_validate_ex` contract: rule findings are returned in the list and not added to the handle's `ContainerTree` (the rules run on a copy, so a list depends only on its level; Fable reviewer on PR #1734, WI-1.224h).
+- `10-rendering-and-hdr.md` §10.3.1 and `RND-0001` (accepted `spec-question` #1736, Reviewer D): on a `pl_gpu` without a sampleable unorm `r16` (GLES 3.0 without `GL_EXT_texture_norm16`) 9- to 11-bit planes are converted on the CPU to half float at `code / 65535` (the value `R16` UNORM samples, `sample_depth` 16, `color_depth = bit_depth`) and uploaded as `R16F` (lossless up to 11 bits; codes 1 to 3 are half subnormals, a known limit checked on the device); 12- to 16-bit pictures are refused with the `RND-0001` reason `{bd}-bit planes need a sampleable r16 format`; `ovt doctor` reports `gpu.r16_unorm`. **New WI-A.411** (S, phase A, MA.1, depends on WI-A.403; render code, Opus implementer) with five acceptance tests; WI-A.454 depends on it; WI-A.401b and WI-A.403 Notes name the gap. `16-roadmap-and-work-items.md` row, MA.1 list, counts A → 48, total 537.
+- `14-testing.md` §14.9.3, `16-roadmap-and-work-items.md` §16.1 phase-3 gate row 8 and WI-3.317 acceptance row 5, `tests/perf/budgets.json` (#1670, Karl 2026-12-27): `bench_metrics_normalize_1080p_pq` target lowered from ≥ 120 fps to ≥ 12 pairs/s and the row now says what is measured (own kernels, frame pairs, single thread, Mac mini M4 standing in for `m1-air-8gb`); the 120 was a zimg-only figure. Speed-up tracked in #1737.
+
+
 ## 1.0.0-rc131 — 2026-12-26
 
 PATCH-level: spec-amendment pass 95 folds accepted spec-question answers into the specification: #1719 (`ovt_container_validate_ex` with a validation level and a cancellable job, Fable reviewer; new WI-1.224h) and the WI-1.224g Produces correction from PR #1722. Public C header text changes in prose only (`ovt/container.h`: one new enum and function, landing with WI-1.224h's PR); no schema changes.
