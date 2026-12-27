@@ -269,7 +269,12 @@ class HdrSurfaceTest {
     private fun waitForSettledWindow(activity: MainActivity): SurfaceStats {
         var seen = Pair(activity.reportedPictureGeometry, stats().let { listOf(it.acquired, it.width, it.height) })
         var since = SystemClock.uptimeMillis()
-        waitUntil("the picture area and the window are stable", SHELL_TIMEOUT_MS, detail = { "$seen" }) {
+        val start = since
+        val detail = {
+            val now = SystemClock.uptimeMillis()
+            "last change $seen, stable for ${now - since} ms of SETTLE_MS=$SETTLE_MS, waited ${now - start} ms"
+        }
+        waitUntil("the picture area and the window are stable", SHELL_TIMEOUT_MS, detail = detail) {
             val now = Pair(activity.reportedPictureGeometry, stats().let { listOf(it.acquired, it.width, it.height) })
             if (now != seen) {
                 seen = now
