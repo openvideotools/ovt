@@ -102,6 +102,7 @@ class DecodePictureTest {
 
             var last = BarScan.EMPTY
             var lastShot: Bitmap? = null
+            var plain = false
             val deadline = SystemClock.uptimeMillis() + PICTURE_TIMEOUT_MS
             while (SystemClock.uptimeMillis() < deadline) {
                 val area = pictureArea(activity!!)
@@ -114,10 +115,12 @@ class DecodePictureTest {
                 lastShot = shot
                 // The bars count only in Plain picture: an overlay's grid and slice frame are new pixels too, and at
                 // 320x640 they moved AV1's bar positions (Mac Mini runner). Opening the file may restore another mode.
-                if (last.passes() && plainPicture(activity!!)) break
+                plain = plainPicture(activity!!)
+                if (last.passes() && plain) break
                 SystemClock.sleep(POLL_MS)
             }
-            if (!last.passes()) {
+            val ok = last.passes() && plain
+            if (!ok) {
                 val saved = lastShot?.let { save(it, clip) }
                 val log =
                     shell("logcat -d -s OVT:I qml:D")
@@ -134,9 +137,10 @@ class DecodePictureTest {
                             "picture area PNG (base64): ${pngBase64(shot, last.area, AREA_MAX_WIDTH)}\n" +
                             "whole screen PNG (base64, scaled): ${pngBase64(shot, null, SCREEN_MAX_WIDTH)}"
                     } ?: "no screenshot"
+                val missing = if (last.passes()) "the overlay mode never read Plain picture" else "no decoded picture"
                 throw AssertionError(
-                    "$clip: no decoded picture in the picture area within $PICTURE_TIMEOUT_MS ms: $last " +
-                        "overlay mode ${activity!!.shellValue("overlayMode")} " +
+                    "$clip: $missing in the picture area " +
+                        "within $PICTURE_TIMEOUT_MS ms: $last overlay mode ${activity!!.shellValue("overlayMode")} " +
                         "(screenshot $saved)\n$pictures\nlogcat:\n$log",
                 )
             }
