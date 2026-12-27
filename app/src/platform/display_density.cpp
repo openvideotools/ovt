@@ -305,19 +305,22 @@ bool passKeyFocus(const QWindow* leaving) {
   // The newest shell window: MainActivity is singleTask, so besides a going-away one there is only one Activity
   // window at a time, and it is the one Android focuses.
   const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
-  for (QWindow* heir : std::views::reverse(windows)) {
-    if (heir == focus || !isShellWindow(heir) || !heir->isVisible() || isGoingAway(heir) ||
-        (leaving != nullptr && (heir == leaving || leaving->isAncestorOf(heir)))) {
-      continue;
-    }
-    qInfo("OVT: the key focus passes to the newest live shell window (#1782)");
-    // At once: a pass queued from the watcher's focus hook must find the focus window already given, not run a second
-    // time on a stale nobody's focus and pick the window that is being deleted.
-    const OwnFocusChange own;
-    setFocusWindow(heir, true);
-    return true;
+  const auto is_heir = [&](const QWindow* w) {
+    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) &&
+           !(leaving != nullptr && (w == leaving || leaving->isAncestorOf(w)));
+  };
+  const auto heirs = std::views::reverse(windows);
+  const auto it = std::ranges::find_if(heirs, is_heir);
+  if (it == heirs.end()) {
+    return false;
   }
-  return false;
+  QWindow* heir = *it;
+  qInfo("OVT: the key focus passes to the newest live shell window (#1782)");
+  // At once: a pass queued from the watcher's focus hook must find the focus window already given, not run a second
+  // time on a stale nobody's focus and pick the window that is being deleted.
+  const OwnFocusChange own;
+  setFocusWindow(heir, true);
+  return true;
 }
 
 void watchDevicePixelRatio() {
