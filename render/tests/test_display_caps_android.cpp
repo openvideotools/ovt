@@ -179,6 +179,34 @@ TEST_CASE("WI-4.458: HDR type and API level rules", "[render][display_caps][andr
   }
 }
 
+TEST_CASE("WI-4.458: HDR output disabled by the NATIVE path overrides only an HDR display's caps",
+          "[render][display_caps][android][fast]") {
+  const std::string ten_bit = "10-bit EGL window surface unavailable on this GPU; SDR output";
+  SECTION("an HDR display gets the NATIVE path's reason") {
+    const AndroidDisplayReport hdr = report({kHdrTypeHdr10}, 1000.0F, 2.0F, 35);
+    DisplayCaps caps = caps_from_android(&hdr);
+    ovt::render::detail::apply_hdr_disabled_to_android_caps(caps, true, ten_bit);
+    CHECK_FALSE(caps.hdr_capable);
+    CHECK_FALSE(caps.hdr_active);
+    CHECK(text(caps.reason) == ten_bit);
+    CHECK(caps.supports_pq);  // what the display offers is unchanged
+  }
+  SECTION("an SDR display keeps its own reason (emulator: a forced HDR attempt failed, then released)") {
+    const AndroidDisplayReport sdr = report({}, 500.0F, 1.0F, 36);
+    DisplayCaps caps = caps_from_android(&sdr);
+    ovt::render::detail::apply_hdr_disabled_to_android_caps(caps, true, ten_bit);
+    CHECK_FALSE(caps.hdr_capable);
+    CHECK(text(caps.reason) == "display has no HDR mode");
+  }
+  SECTION("not disabled: nothing changes") {
+    const AndroidDisplayReport hdr = report({kHdrTypeHlg}, 600.0F, 1.5F, 35);
+    DisplayCaps caps = caps_from_android(&hdr);
+    ovt::render::detail::apply_hdr_disabled_to_android_caps(caps, false, ten_bit);
+    CHECK(caps.hdr_capable);
+    CHECK(text(caps.reason).empty());
+  }
+}
+
 TEST_CASE("WI-4.458: the report store notifies only on a change of the caps", "[render][display_caps][android][fast]") {
   const FreshStore fresh;
   CHECK(text(stored_caps().reason) == "no display information from the Android shell yet");

@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "ovt/render/display_caps.h"
@@ -46,6 +47,13 @@ struct AndroidDisplayReport {
 // The §10.4.5 rules for Android. `report` is null before Kotlin's first report. The RND-0050 override
 // (apply_android_hdr_disabled) is not part of the rules; display_probe() applies it on top.
 OVT_RENDER_API DisplayCaps caps_from_android(const AndroidDisplayReport* report);
+
+// The process-wide "HDR output disabled" state of the NATIVE path (RND-0050 or no 10-bit window surface, WI-A.401;
+// android_hdr_disabled()) on top of the rules: it overrides only caps the display itself would make capable. A display
+// without HDR keeps its own reason ("display has no HDR mode"), so a reason left over from an earlier HDR display or a
+// forced test display never shows on an SDR one.
+OVT_RENDER_API void apply_hdr_disabled_to_android_caps(DisplayCaps& caps, bool hdr_disabled,
+                                                       const std::string& disabled_reason);
 
 // Stores a report and returns whether the caps derived from it changed (headroom: by more than 5 %,
 // headroom_changed()). On a change every watcher's callback runs, on the calling thread, before this returns.

@@ -217,6 +217,15 @@ DisplayCaps caps_from_android(const AndroidDisplayReport* report) {
   return caps;
 }
 
+void apply_hdr_disabled_to_android_caps(DisplayCaps& caps, bool hdr_disabled, const std::string& disabled_reason) {
+  if (!hdr_disabled || !caps.hdr_capable) {
+    return;
+  }
+  caps.hdr_capable = false;
+  caps.hdr_active = false;
+  copy_text(caps.reason, disabled_reason);
+}
+
 bool set_android_display(std::span<const std::int32_t> hdr_types, float max_nits, float min_nits, float max_fall_nits,
                          float hdr_sdr_ratio, int api_level) {
   Store& s = store();
