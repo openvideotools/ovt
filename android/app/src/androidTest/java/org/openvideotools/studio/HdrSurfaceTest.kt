@@ -178,7 +178,7 @@ class HdrSurfaceTest {
             val downgraded = HdrSurfaceState.read()
             assertEquals("the downgraded NATIVE producer: $downgraded", "native", downgraded.producer)
             assertEquals("SRGB after the refused dataspace: $downgraded", "SRGB", downgraded.encoding)
-            val before = stats()
+            val before = waitForSettledWindow(activity) // a resize still in flight takes a new window reference
             onMain { OvtNativeTest.forceHdrTypes(intArrayOf()) }
             val sdr = HdrSurfaceState.read()
             assertEquals("an SDR display gets the SDR pattern: $sdr", "sdr-pattern", sdr.producer)
@@ -206,8 +206,8 @@ class HdrSurfaceTest {
             val activity = activityOf(scenario)
             waitForVisibleSibling(activity)
             waitUntil("the sibling is ready") { stats().ready }
+            val before = waitForSettledWindow(activity) // a resize still in flight takes a new window reference
             val first = HdrSurfaceState.read().producer
-            val before = stats()
             onMain { OvtNativeTest.forceHdrTypes(other) }
             val flipped = HdrSurfaceState.read()
             assertTrue("the producer changed ($first -> ${flipped.producer})", flipped.producer != first)
@@ -258,6 +258,26 @@ class HdrSurfaceTest {
             SystemClock.sleep(SETTLE_MS) // a few frames presented
             block(activity)
         }
+    }
+
+    /**
+     * Waits until the reported picture area and the window's stats (references taken, size) have not changed for
+     * [SETTLE_MS], and returns those stats. The picture area can still be resizing after the sibling is ready (the
+     * Mini's emulator, 645 -> 583 -> 537 px), and each resize reaches the sibling as a new window reference, so a
+     * reference count taken before that ends would be off by one.
+     */
+    private fun waitForSettledWindow(activity: MainActivity): SurfaceStats {
+        var seen = Pair(activity.reportedPictureGeometry, stats().let { listOf(it.acquired, it.width, it.height) })
+        var since = SystemClock.uptimeMillis()
+        waitUntil("the picture area and the window are stable", SHELL_TIMEOUT_MS, detail = { "$seen" }) {
+            val now = Pair(activity.reportedPictureGeometry, stats().let { listOf(it.acquired, it.width, it.height) })
+            if (now != seen) {
+                seen = now
+                since = SystemClock.uptimeMillis()
+            }
+            SystemClock.uptimeMillis() - since >= SETTLE_MS
+        }
+        return stats()
     }
 
     private fun waitForVisibleSibling(activity: MainActivity) {
