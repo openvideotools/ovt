@@ -127,7 +127,6 @@ class Gl {
     REQUIRE(gl_ != nullptr);
   }
   ~Gl() {
-    d::force_half_planes_for_test(false);
     pl_opengl_destroy(&gl_);
     pl_log_destroy(&log_);
   }
@@ -295,7 +294,7 @@ TEST_CASE("render_plane_format: a 10-bit PQ luma ramp 0..1023 uploads and sample
 TEST_CASE("render_plane_format: the forced R16F fallback is exact where R16 exists too",
           "[fast][render][gles][gles_r16]") {
   const Gl gl;
-  d::force_half_planes_for_test(true);
+  const d::ScopedHalfPlanesForTest forced(true);
   check_ramp(gl.gpu(), "r16hf");
   check_ramp(gl.gpu(), "r16hf", 11);  // 11 bits are the most the fallback keeps exactly
 }
@@ -303,14 +302,14 @@ TEST_CASE("render_plane_format: the forced R16F fallback is exact where R16 exis
 TEST_CASE("render_plane_format: 12-bit planes are refused on the R16F fallback", "[fast][render][gles][gles_r16]") {
   // AT2. On the 3.0 lane without forcing, on the 3.2 lane forced.
   const Gl gl;
-  d::force_half_planes_for_test(true);
+  const d::ScopedHalfPlanesForTest forced(true);
   const OwnedPicture pic = ramp_picture(64, 12);
   d::FrameSlot slot;
   CHECK(upload(gl.gpu(), pic, slot) == "RND-0001 picture rejected: 12-bit planes need a sampleable r16 format");
   CHECK_FALSE(slot.valid);
   d::destroy_slot(gl.gpu(), slot);
   if (require_r16()) {
-    d::force_half_planes_for_test(false);
+    d::ScopedHalfPlanesForTest::set(false);
     d::FrameSlot r16_slot;
     CHECK(upload(gl.gpu(), pic, r16_slot).empty());  // R16 UNORM takes 12 bits
     d::destroy_slot(gl.gpu(), r16_slot);
@@ -360,8 +359,9 @@ TEST_CASE("render_plane_format: R16 and the forced R16F fallback render alike at
   view.pan_x = kPw / 2.0;
   view.pan_y = kPh / 2.0;
   std::array<ovt::render::detail::OutputPixels, 2> out;
+  const d::ScopedHalfPlanesForTest forced(false);
   for (std::size_t i = 0; i < out.size(); ++i) {
-    d::force_half_planes_for_test(i == 1);
+    d::ScopedHalfPlanesForTest::set(i == 1);
     pic.pic.generation = 1 + i;  // a new generation: uploaded again, on the other format
     surface->set_frame(pic.pic);
     surface->render(view);
@@ -369,7 +369,7 @@ TEST_CASE("render_plane_format: R16 and the forced R16F fallback render alike at
     REQUIRE(std::string(surface->last_error()).empty());
     REQUIRE(ovt::render::detail::download_output(*surface, out.at(i)));
   }
-  d::force_half_planes_for_test(false);
+  d::ScopedHalfPlanesForTest::set(false);
   REQUIRE(out[0].bytes.size() == out[1].bytes.size());
   REQUIRE(out[0].texel_bytes == 8);
   double worst = 0.0;

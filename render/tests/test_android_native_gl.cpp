@@ -397,8 +397,9 @@ TEST_CASE("render_android_native_gl: R16 and the forced R16F fallback agree on a
   v.zoom = 1.5;
   v.tone_map = ovt::render::ToneMap::None;
   std::array<std::vector<std::uint32_t>, 2> frames;
+  const d::ScopedHalfPlanesForTest forced(false);  // reset also when a REQUIRE below fails
   for (std::size_t i = 0; i < frames.size(); ++i) {
-    d::force_half_planes_for_test(i == 1);
+    d::ScopedHalfPlanesForTest::set(i == 1);
     pic.pic.generation = 1 + i;  // uploaded again, on the other format
     surface->set_frame(pic.pic);
     surface->render(v);
@@ -407,7 +408,7 @@ TEST_CASE("render_android_native_gl: R16 and the forced R16F fallback agree on a
     REQUIRE(w->frame.size() == static_cast<std::size_t>(kW) * kH);
     frames.at(i) = w->frame;
   }
-  d::force_half_planes_for_test(false);
+  d::ScopedHalfPlanesForTest::set(false);
   int worst = 0;
   std::size_t over_one = 0;
   std::uint32_t brightest = 0;

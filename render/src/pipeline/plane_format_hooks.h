@@ -21,6 +21,19 @@ OVT_RENDER_API std::uint16_t unorm16_to_half(std::uint16_t code);
 // where R16 exists. Off by default.
 OVT_RENDER_API void force_half_planes_for_test(bool force);
 
+// The switch for one test scope: the flag is process-wide, so it is reset when the scope ends, also when a failed
+// REQUIRE unwinds it (Reviewer D, WI-A.411). Every test that sets the flag uses this.
+class ScopedHalfPlanesForTest {
+ public:
+  explicit ScopedHalfPlanesForTest(bool force) { set(force); }
+  ~ScopedHalfPlanesForTest() { force_half_planes_for_test(false); }
+  ScopedHalfPlanesForTest(const ScopedHalfPlanesForTest&) = delete;
+  ScopedHalfPlanesForTest& operator=(const ScopedHalfPlanesForTest&) = delete;
+  ScopedHalfPlanesForTest(ScopedHalfPlanesForTest&&) = delete;
+  ScopedHalfPlanesForTest& operator=(ScopedHalfPlanesForTest&&) = delete;
+  static void set(bool force) { force_half_planes_for_test(force); }
+};
+
 }  // namespace ovt::render::detail
 
 #endif  // OVT_RENDER_SRC_PIPELINE_PLANE_FORMAT_HOOKS_H

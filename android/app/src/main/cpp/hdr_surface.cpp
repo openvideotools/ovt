@@ -900,7 +900,7 @@ std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept {
     if (!current.ok()) {
       return "error=cannot make the embedded context current";
     }
-    ovt::render::detail::force_half_planes_for_test(force_half);
+    const ovt::render::detail::ScopedHalfPlanesForTest forced(force_half);  // reset on every way out
     std::vector<double> ms;
     std::string error;
     for (int i = 0; i < frames && error.empty(); ++i) {
@@ -911,7 +911,7 @@ std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept {
       error = s.video->last_error();
       ms.push_back(std::chrono::duration<double, std::milli>(end - start).count());
     }
-    ovt::render::detail::force_half_planes_for_test(false);
+    ovt::render::detail::ScopedHalfPlanesForTest::set(false);
     s.video->set_frame(pattern_picture(s));  // the pattern again, on the normal path
     std::sort(ms.begin(), ms.end());
     const double median = ms.empty() ? 0.0 : ms[ms.size() / 2];
@@ -922,7 +922,6 @@ std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept {
                   force_half ? 1 : 0, median, worst);
     return std::string(line.data()) + " error=" + error;
   } catch (const std::exception& e) {
-    ovt::render::detail::force_half_planes_for_test(false);
     return std::string("error=") + e.what();
   }
 #else
