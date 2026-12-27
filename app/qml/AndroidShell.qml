@@ -86,6 +86,8 @@ Page {
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
+    // Whether this window is Qt's focus window, which takes hardware keys, for HardwareKeysTest (#1782).
+    readonly property bool windowActive: Window.active
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return
