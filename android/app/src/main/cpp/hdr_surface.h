@@ -69,7 +69,8 @@ void hdr_fail_for_test(int dataspace_rc, bool fail_window_surface) noexcept;
 // Clears the faults, the forced types, the last NATIVE error and the process's HDR-disabled flags.
 void hdr_reset_for_test() noexcept;
 // One line of `key=value` fields (producer, encoding, wanted, native_build, hdr_disabled, egl_surface, video,
-// native_failures), then "native_error=<reason>" and "hdr_reason=<DisplayCaps reason>" lines.
+// native_failures, presented), then "native_error=<reason>", "render_error=<last set_frame/render error>" and
+// "hdr_reason=<DisplayCaps reason>" lines.
 std::string hdr_surface_test_state() noexcept;
 
 }  // namespace ovt::android_shell

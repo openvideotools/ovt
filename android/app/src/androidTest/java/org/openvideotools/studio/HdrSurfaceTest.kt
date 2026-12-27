@@ -24,7 +24,8 @@ import org.junit.runner.RunWith
  *
  * AT1 and AT3 need an HDR display and AT2 an SDR one. A test the device cannot run logs `OVT_HDR_AT: AT<n> SKIPPED
  * <reason>` and is assumed away (reported as ignored), so an SDR emulator run never reads as an HDR pass; each AT that
- * runs logs `AT<n> PASS ...` at its end. The other tests run everywhere: they force HDR types onto the display so that
+ * runs logs `AT<n> PASS ...` at its end, and AT1/AT3 pass only with a presented frame: without a sampleable r16 (#1736)
+ * the frame is refused and the AT is SKIPPED as "output path only". The other tests run everywhere: they force HDR types onto the display so that
  * an SDR emulator exercises the real pl_opengl swapchain, a complete NATIVE failure (C3) and a capability flip.
  */
 @RunWith(AndroidJUnit4::class)
@@ -60,7 +61,7 @@ class HdrSurfaceTest {
             val log = shell("logcat -d -s OVT_HDR:I OVT:W")
             assertTrue("OVT_HDR dataspace=$expected in logcat:\n$log", log.contains("dataspace=$expected"))
             assertFalse("no RND-0050 (the dataspace set returned 0):\n$log", log.contains("RND-0050"))
-            result("AT1", "PASS active=${state.encoding} dataspace=$expected rc=0 ${glLine()}")
+            passIfPresented("AT1", "active=${state.encoding} dataspace=$expected rc=0")
         }
     }
 
@@ -98,7 +99,7 @@ class HdrSurfaceTest {
             val log = shell("logcat -d -s OVT_HDR:I OVT:W")
             assertEquals("RND-0050 logged once:\n$log", 1, Regex("RND-0050").findAll(log).count())
             assertTrue("OVT_HDR dataspace=SRGB:\n$log", log.contains("dataspace=SRGB"))
-            result("AT3", "PASS active=SRGB RND-0050 x1 dataspace=SRGB (injected rc $EINVAL)")
+            passIfPresented("AT3", "active=SRGB RND-0050 x1 dataspace=SRGB (injected rc $EINVAL)")
         }
     }
 
@@ -116,7 +117,12 @@ class HdrSurfaceTest {
                 "Pq10, or SRGB because the driver has no 10-bit window config: $state",
                 state.encoding == "BT2020_PQ" || (state.encoding == "SRGB" && state.hdrReason.contains("10-bit")),
             )
-            Log.i(AT_TAG, "OVT_HDR_AT: forced-HDR active=${state.encoding} reason='${state.hdrReason}' ${glLine()}")
+            val frame = waitForFrameResult()
+            Log.i(
+                AT_TAG,
+                "OVT_HDR_AT: forced-HDR active=${state.encoding} reason='${state.hdrReason}' presented=${frame.presented} " +
+                    "render_error='${frame.renderError}' ${glLine()}",
+            )
         }
     }
 
@@ -181,6 +187,32 @@ class HdrSurfaceTest {
         val end = stats()
         assertEquals("acquired == released after close: $end", end.acquired, end.released)
         HdrSurfaceState.read().let { assertFalse("nothing left: $it", it.eglSurface || it.video) }
+    }
+
+    /**
+     * The coordinator's rule for AT1/AT3: an AT passes only with an error-free render and a presented frame. Where the
+     * GPU has no sampleable r16 (#1736) the 16-bit pattern frame is refused: the output side was checked, but the AT
+     * is reported SKIPPED ("output path only"), never PASS. Any other render error fails it.
+     */
+    private fun passIfPresented(
+        at: String,
+        checked: String,
+    ) {
+        val frame = waitForFrameResult()
+        if (frame.frameRejectedNoR16) {
+            skipUnless(at, false, "output path only, frame rejected: #1736 (no sampleable r16); checked: $checked")
+        }
+        assertEquals("$at: no render error: $frame", "", frame.renderError)
+        assertTrue("$at: a frame was presented: $frame", frame.presented > 0)
+        result(at, "PASS $checked presented=${frame.presented} ${glLine()}")
+    }
+
+    /** Waits until the NATIVE producer presented a frame or recorded a render error, and returns the state. */
+    private fun waitForFrameResult(): HdrSurfaceState {
+        waitUntil("a frame was presented or refused", detail = { "${HdrSurfaceState.read()}" }) {
+            HdrSurfaceState.read().let { it.presented > 0 || it.renderError.isNotEmpty() }
+        }
+        return HdrSurfaceState.read()
     }
 
     private fun withAttachedSibling(block: (MainActivity) -> Unit) {

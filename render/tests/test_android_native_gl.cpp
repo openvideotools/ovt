@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -313,6 +314,45 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   const size_t centre = ((static_cast<size_t>(kH / 2) * static_cast<size_t>(px.width)) + kW / 2) * 4;
   CHECK(px.bytes.at(centre) > 100);
   CHECK(w->foreign_context_restored);
+}
+
+// WI-A.401b part 2, Reviewer D's R1: the device ATs send a 4:4:4 GBR pattern frame; real HDR10 video is 10-bit 4:2:0
+// limited-range BT.2020 NCL PQ YCbCr. This case puts that shape through the NATIVE GLES pl_gpu (chroma-plane upload,
+// 16-bit limited-range samples) after the EMBEDDED -> NATIVE switch.
+TEST_CASE("render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path",
+          "[fast][render][gles][gles_r16]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 10, 1, 2);
+  pic.pic.color.primaries = 9;  // BT.2020
+  pic.pic.color.transfer = 16;  // PQ
+  pic.pic.color.matrix = 9;     // BT.2020 NCL
+  pic.pic.color.full_range = 0;
+  pic.pic.color.chroma_siting = 1;
+  auto surface = surface_or_skip(kW, kH);
+  surface->retarget(window_target(Enc::Pq10));
+  REQUIRE(std::string(surface->last_error()).empty());
+  REQUIRE(surface->active_encoding() == Enc::Pq10);
+  pic.fill_plane(0, 64 + ((940 - 64) * 3 / 4));  // a bright grey in limited range
+  pic.fill_plane(1, 512);
+  pic.fill_plane(2, 512);
+  pic.pic.generation = 1;
+  surface->set_frame(pic.pic);
+  surface->render(view());
+  const std::string error = surface->last_error();
+  CHECK(surface->active_encoding() == Enc::Pq10);
+  // Reviewer D's ruling on #1736: two registrations of this case (gles/CMakeLists.txt). The harness's GLES 3.0 lane has
+  // no EXT_texture_norm16 under Mesa's version override, so 16-bit planes are refused with the exact reason below;
+  // this assertion breaks on purpose once the R16F fallback lands. The GLES 3.2 lane (OVT_REQUIRE_R16) has the
+  // extension and must draw.
+  // SPEC-ASSUMPTION(#1736): no 16-bit plane upload on GLES without EXT_texture_norm16 yet.
+  if (std::getenv("OVT_REQUIRE_R16") == nullptr) {  // NOLINT(concurrency-mt-unsafe): test
+    CHECK(error == "RND-0001 picture rejected: the GPU has no sampleable r16 format");
+    return;
+  }
+  INFO("last_error: " << error);
+  CHECK(error.empty());
+  CHECK(w->swaps == 1);
+  CHECK(w->centre != std::array<std::uint8_t, 4>{});  // something was drawn
 }
 
 TEST_CASE("render_android_native_gl: a refused dataspace is SRGB with RND-0050, and DisplayCaps tells why",

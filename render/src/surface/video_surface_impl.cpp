@@ -1575,7 +1575,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       }
       gl_out_->release_current();
     }
-    log_lines({"NATIVE GL: GL_VERSION " + version + ", compute " + (gl_->gpu->glsl.compute ? "yes" : "no")});
+    // r16: 10- to 16-bit planes upload only where libplacebo offers a sampleable R16 (GLES 3.0: EXT_texture_norm16).
+    pl_fmt r16 = pl_find_named_fmt(gl_->gpu, "r16");
+    const bool r16_ok = r16 != nullptr && (r16->caps & PL_FMT_CAP_SAMPLEABLE) != 0;
+    log_lines({"NATIVE GL: GL_VERSION " + version + ", compute " + (gl_->gpu->glsl.compute ? "yes" : "no") + ", r16 " +
+               (r16_ok ? "yes" : "no")});
   }
 #endif
 

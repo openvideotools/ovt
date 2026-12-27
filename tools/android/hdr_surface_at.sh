@@ -4,9 +4,11 @@
 #
 # WI-A.401b acceptance tests AT1-AT3 on one device (chapter 10 §10.4.3; chapter 14 §14.9.2): runs HdrSurfaceTest from
 # the installed debug test APK, then prints one line per AT (PASS, FAIL or SKIPPED with the reason) and the logcat
-# lines the ATs name, and writes the whole record to --out for docs/acceptance/wi/WI-A.401.md. An AT that the
+# lines the ATs name, and writes the whole record to --out for docs/acceptance/wi/WI-A.401b.md. An AT that the
 # device cannot run (AT1/AT3 on an SDR panel, AT2 on an HDR one) is SKIPPED, never PASS, so an SDR run cannot read
-# as an HDR pass.
+# as an HDR pass. AT1/AT3 pass only with a presented frame: where the GPU has no sampleable r16 (#1736) the frame is
+# refused and they are SKIPPED "output path only", so an HDR display without EXT_texture_norm16 ends in FAIL (no AT
+# passed) until the #1736 fallback lands.
 #
 #   tools/android/hdr_surface_at.sh [--serial <adb serial>] [--apk <app.apk> --test-apk <androidTest.apk>] [--out <dir>]
 #
@@ -75,5 +77,9 @@ if [ "$fails" -eq 0 ] && [ "$passes" -gt 0 ]; then
   echo "PASS ($passes passed, the rest skipped as listed; record in $out/)"
   exit 0
 fi
-echo "FAIL ($fails failed, $passes passed; record in $out/)"
+if [ "$fails" -eq 0 ]; then
+  echo "FAIL (no AT passed: every AT was skipped, see the reasons above; record in $out/)"
+else
+  echo "FAIL ($fails failed, $passes passed; record in $out/)"
+fi
 exit 1

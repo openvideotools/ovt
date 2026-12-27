@@ -12,7 +12,9 @@ With the debug APK and its test APK installed (or passed with `--apk`/`--test-ap
 tools/android/hdr_surface_at.sh --serial <adb serial> --out <record dir>
 ```
 
-It runs `HdrSurfaceTest` and prints one line per AT: `PASS`, `FAIL` or `SKIPPED <reason>`. An AT that the display
+It runs `HdrSurfaceTest` and prints one line per AT: `PASS`, `FAIL` or `SKIPPED <reason>`. AT1 and AT3 pass only with an
+error-free render and a presented frame. Where the GPU has no sampleable r16 (#1736), the frame is refused, and they
+are `SKIPPED output path only, frame rejected: #1736`. An AT that the display
 can't run (AT1/AT3 on SDR, AT2 on HDR) is SKIPPED, never PASS. It also prints the `OVT_HDR` / RND-0050 / `NATIVE GL:`
 logcat lines and keeps device.txt, instrumentation.txt, logcat.txt and result.txt in the record dir.
 
@@ -38,6 +40,21 @@ Test: `HdrSurfaceTest.at3RefusedDataspaceGivesSrgbWithOneRnd0050` (`OvtNativeTes
 
 Device record: _owed_.
 
+## Deviation: the device ATs' frame is 4:4:4 GBR, YCbCr 4:2:0 is covered on the host
+
+The sibling sends the WI-0.052 pattern as a 10-bit full-range 4:4:4 identity-matrix (GBR) BT.2020 PQ/HLG frame
+(hdr_frame.h), not a P010/4:2:0 YCbCr one. The pattern's R'G'B' codes are already output-encoded, so the frame needs
+no lossy matrix step. Reviewer D accepted this for the device ATs (12-27) on one condition, which is met: the shape
+real HDR10 video has (10-bit 4:2:0 limited-range BT.2020 NCL PQ) is a host case on the NATIVE GLES path,
+`render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path`. It runs
+twice:
+- On GLES 3.0, which is CI's override, without EXT_texture_norm16: it asserts the exact RND-0001 refusal of #1736.
+- On GLES 3.2: it must draw.
+
+#1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
+Mali-G710 has it. On a device without it, every 16-bit frame, the pattern frame included, is refused with RND-0001
+until the R16F fallback lands. The `NATIVE GL:` log line records `r16 yes|no`.
+
 ## Reviewer D's part 2 conditions (emulator, CI)
 
 - C1 (one owner thread): `check_owner()` in hdr_surface.cpp asserts it in debug builds, and every entry point restores
@@ -46,7 +63,8 @@ Device record: _owed_.
 - C3 (NATIVE fails completely): `HdrSurfaceTest.aCompleteNativeFailureLeavesTheSiblingUndrawn`.
 - C4 (SDR): AT2.
 - C5 (frame and seams): `ovt_tests_android_hdr` `hdr_frame:` cases (host), and
-  `tools/tests/test_android_test_hooks_guard.py`.
+  `tools/tests/test_android_test_hooks_guard.py` (CI runs it with `python -m pytest -q tools/tests`, ci.yml). The
+  render-side fault flags are `std::atomic`, so `hdr_fail_for_test` needs no lock.
 - Option 1, condition 1 (capability flip): `HdrSurfaceTest.aCapabilityFlipWhileAttachedHandsTheWindowOver`.
 - Forced HDR on the emulator (the real pl_opengl swapchain): `HdrSurfaceTest.forcedHdrTypesDrawThroughTheGlSwapchain`.
 

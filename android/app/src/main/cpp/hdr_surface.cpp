@@ -232,6 +232,8 @@ struct State {
   OutputEncoding attempted_encoding = OutputEncoding::Srgb8;  // wanted_encoding() after that start
   int native_failures = 0;                                    // full NATIVE failures in this process (C3)
   std::string native_error;                                   // the last one's reason, "" when none
+  std::uint64_t presented = 0;  // NATIVE frames rendered without an error since the last start
+  std::string render_error;     // the last NATIVE set_frame/render error since the last start, "" when none
 #if OVT_HDR_SURFACE_NATIVE
   EmbeddedContext embedded;
   std::unique_ptr<ovt::render::VideoSurface> video;        // set while producer == Native
@@ -583,7 +585,15 @@ bool open_native(State& s, OutputEncoding wanted) {
   s.native_error.clear();
   s.frame = build_pattern_frame(wanted);
   // The new pl_gpu starts with empty slots (#1630): the frame goes in the same locked section as the retarget.
+  s.presented = 0;
+  s.render_error.clear();
   s.video->set_frame(pattern_picture(s));
+  if (*s.video->last_error() != '\0') {
+    // A refused frame (e.g. RND-0001 without a sampleable r16, #1736) is not a NATIVE failure: the window is set up,
+    // but nothing is presented. The device ATs read it (HdrSurfaceTest): never a PASS without a presented frame.
+    s.render_error = s.video->last_error();
+    __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: set_frame: %s", s.render_error.c_str());
+  }
   return true;
 }
 
@@ -595,9 +605,13 @@ bool draw_native(State& s) {
   s.video->render(pattern_view(s));
   const char* error = s.video->last_error();
   if (*error != '\0') {
-    __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: render: %s", error);
+    if (s.render_error != error) {
+      __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: render: %s", error);
+    }
+    s.render_error = error;
     return false;
   }
+  ++s.presented;
   return true;
 }
 #endif
@@ -657,11 +671,12 @@ bool draw(State& s) {
 // the one the current producer was started for, the old producer lets go of the window completely, then the new one
 // takes it, under the same lock (D's condition 1). The window reference itself stays with the lifecycle.
 void reconfigure_locked(State& s) {
-  if (s.window == nullptr || !s.attempted || wanted_encoding(s) == s.attempted_encoding) {
+  const OutputEncoding wanted = wanted_encoding(s);
+  if (s.window == nullptr || !s.attempted || wanted == s.attempted_encoding) {
     return;
   }
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "hdr_surface: display now wants %s, switching from %s",
-                      dataspace_log_name(wanted_encoding(s)), producer_name(s.producer));
+                      dataspace_log_name(wanted), producer_name(s.producer));
   stop_producer(s);
   const bool ready = start_producer(s);
   s.lifecycle.init_result(ready);
@@ -738,6 +753,10 @@ bool hdr_surface_resize(int width, int height) noexcept {
     // Same window, new size: the VideoSurface keeps its EGL surface and swapchain (§11.5.5 item 4).
     const ScopedCurrent current(s.embedded.display, s.embedded.surface, s.embedded.context);
     s.video->retarget(window_target(s, s.native_requested));
+    const char* error = s.video->last_error();
+    if (*error != '\0') {
+      __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: resize retarget: %s", error);
+    }
   }
 #endif
   return redraw && draw(s);
@@ -827,8 +846,8 @@ std::string hdr_surface_test_state() noexcept {
 #if OVT_HDR_SURFACE_NATIVE
            " video=" + (s.video != nullptr ? "1" : "0") +
 #endif
-           " native_failures=" + std::to_string(s.native_failures) + "\nnative_error=" + s.native_error +
-           "\nhdr_reason=" + reason;
+           " native_failures=" + std::to_string(s.native_failures) + " presented=" + std::to_string(s.presented) +
+           "\nnative_error=" + s.native_error + "\nrender_error=" + s.render_error + "\nhdr_reason=" + reason;
   } catch (const std::exception&) {
     return {};
   }

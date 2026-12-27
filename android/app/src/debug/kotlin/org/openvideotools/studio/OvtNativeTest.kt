@@ -42,6 +42,7 @@ data class HdrSurfaceState(
     val fields: Map<String, String>,
     val nativeError: String,
     val hdrReason: String,
+    val renderError: String,
 ) {
     val producer get() = fields["producer"] ?: "none"
     val encoding get() = fields["encoding"] ?: "SRGB"
@@ -49,6 +50,10 @@ data class HdrSurfaceState(
     val nativeFailures get() = fields["native_failures"]?.toIntOrNull() ?: 0
     val eglSurface get() = fields["egl_surface"] == "1"
     val video get() = fields["video"] == "1"
+    val presented get() = fields["presented"]?.toLongOrNull() ?: 0L
+
+    /** The frame was refused because the GPU has no sampleable r16 (#1736): the output path ran, nothing presented. */
+    val frameRejectedNoR16 get() = renderError.contains("no sampleable r16")
 
     companion object {
         fun read(): HdrSurfaceState {
@@ -64,7 +69,7 @@ data class HdrSurfaceState(
                     }.toMap()
 
             fun line(key: String) = lines.firstOrNull { it.startsWith("$key=") }?.removePrefix("$key=").orEmpty()
-            return HdrSurfaceState(fields, line("native_error"), line("hdr_reason"))
+            return HdrSurfaceState(fields, line("native_error"), line("hdr_reason"), line("render_error"))
         }
     }
 }
