@@ -240,6 +240,10 @@ jobs:
       # definition under core/src/ is noexcept and either trivial or entered through ovt::api::guarded().
       - name: C API boundary (noexcept and guard)
         run: python -I tools/check_c_api.py --sources
+      # WI-1.513 (#1615): every OVT_API declaration of chapter 12 §12.3 is in a header under core/include/ovt/ or named
+      # by the work item that produces it, so the spec and the headers stay in step.
+      - name: C API declarations of chapter 12 §12.3
+        run: python -I tools/check_c_api.py --spec
       - name: C API Doxygen comments
         if: runner.environment == 'github-hosted'
         run: |
