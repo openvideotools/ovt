@@ -296,6 +296,15 @@ _ovt_studio_describe_qt(ovt_tests_app_pointer_log)
 ovt_catch_discover_tests(ovt_tests_app_pointer_log EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
                          "QT_QPA_PLATFORM=set:offscreen")
 
+# ---- External window handover (WI-A.454, §11.5.5 item 6): the Android sibling's window between the UI thread and the
+# renderer, with fake windows (portable, so it runs on every CI platform; threads, so also under TSan) -------------
+add_executable(ovt_tests_app_window_handover models/test_external_window_handover.cpp
+                                             ../src/platform/external_window_handover.cpp)
+target_include_directories(ovt_tests_app_window_handover PRIVATE ../src)
+target_link_libraries(ovt_tests_app_window_handover PRIVATE ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_app_window_handover "GPL-3.0-or-later")
+ovt_catch_discover_tests(ovt_tests_app_window_handover EXTRA_LABELS gui)
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
