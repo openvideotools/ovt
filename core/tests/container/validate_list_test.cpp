@@ -180,9 +180,15 @@ TEST_CASE("ovt_container_validate AT1: the ISOBMFF list is the expanded tree's f
 
 TEST_CASE("ovt_container_validate AT1: corpus syn_mp4_frag lists what the old probe fallback showed",
           "[container][validate][needs-corpus]") {
-  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_mp4_frag");
-  std::ifstream in(clip, std::ios::binary);
-  const Bytes bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  // syn_mp4_frag is a DASH segment set (its primary file is the MPD): the file validated is the init segment followed
+  // by the media segments in manifest order, as `probe AT1 on syn_mp4_frag` joins them.
+  const std::filesystem::path dir = ovt::test::corpus_or_skip("syn_mp4_frag").parent_path();
+  Bytes bytes;
+  for (const char* name : {"seg_init.mp4", "seg_1.m4s", "seg_2.m4s"}) {
+    std::ifstream in(dir / name, std::ios::binary);
+    REQUIRE(in.good());
+    bytes.insert(bytes.end(), std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
   const Opened before(bytes);
   const auto old = fallback(before.c);
   const Opened opened(bytes);
