@@ -260,4 +260,32 @@ TestCase {
                 ids.push(id)
         return ids
     }
+
+    // #1694: a layout saved after the side areas were dragged wide on a small window (here 45 % + 53 % of the width,
+    // and the timeline at 90 % of the height) restored on a tablet-sized window. Each fraction was clamped to 90 % on
+    // its own, so together they left the Picture column no width at all, and no splitter to drag it back. The model now
+    // keeps the Picture at least 30 % of the width and of the height, and the splitters stop there too.
+    function test_restoredSmallScreenSizesKeepThePicture() {
+        const saved = JSON.parse(DockModel.toJson())
+        try {
+            const layout = JSON.parse(DockModel.toJson())
+            layout.leftSize = 0.45
+            layout.rightSize = 0.53
+            layout.bottomSize = 0.9
+            verify(DockModel.restoreJson(JSON.stringify(layout)))
+            verify(DockModel.leftSize + DockModel.rightSize <= 0.7 + 1e-6,
+                   "left " + DockModel.leftSize + " + right " + DockModel.rightSize)
+            verify(DockModel.bottomSize <= 0.7 + 1e-6, "bottom " + DockModel.bottomSize)
+            const shell = createShell()
+            const ws = shell.dockWorkspace
+            compare(shell.layoutClass, "three")
+            const center = findChild(shell, "dockGroup_center")
+            tryVerify(function () { return center.width >= ws.width * 0.3 - 1 && center.height >= ws.height * 0.3 - 1 },
+                      2000, "picture " + center.width + " x " + center.height + " of " + ws.width + " x " + ws.height)
+            verify(shown(ws.panelItem("picture")))
+            verify(shown(findChild(shell, "dockArea_left")) && shown(findChild(shell, "dockArea_right")))
+        } finally {
+            verify(DockModel.restoreJson(JSON.stringify(saved)))
+        }
+    }
 }

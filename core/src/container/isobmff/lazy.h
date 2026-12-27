@@ -64,6 +64,11 @@ class IsobmffReader final : public Reader {
   // `moof` still waiting for expand() is not validated. Returns the number of diagnostics added; the tree revision
   // moves when that is not zero. Idempotent.
   size_t validate(ValidationLevel level);
+  // ovt_container_validate (WI-1.224g): validate() at Standard.
+  bool run_rules() override {
+    static_cast<void>(validate(ValidationLevel::Standard));
+    return true;
+  }
   // Number of boxes still waiting for expand().
   [[nodiscard]] size_t unexpanded() const noexcept { return deferred_.size(); }
   // The top-level boxes as they are now (expanded `moof`s included), in file order. For in-process consumers that

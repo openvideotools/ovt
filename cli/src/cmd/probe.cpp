@@ -13,11 +13,10 @@
 // CLI-only key `bitrate`, --enc the CLI-only key `key_rotation` (the KID runs of `samples[]`, derived by
 // ovt/cxx/model/key_rotation.hpp, not a table field; WI-4.212b, #1309); --brands, --validate and --demux-check
 // findings go to the root `diagnostics`.
-// §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
-// ovt_container_validate rules until WI-1.224b) is left out with one CLI-0012 Info; --edits reads
-// ovt_container_edit_list (WI-4.216b, #1304: per --track, csv columns of §12.2.2); --validate then
-// reports the findings already on the box tree, and --validate-level quick keeps the §8.5 group 0 and 1 codes
-// (CNT-0xxx, CNT-1xxx) only.
+// §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, ovt_container_validate
+// for a format without chapter 08 rules) is left out with one CLI-0012 Info; --edits reads ovt_container_edit_list
+// (WI-4.216b, #1304: per --track, csv columns of §12.2.2). --validate reports the list of ovt_container_validate
+// (WI-1.224g); --validate-level quick keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
 
 #include "cmd/probe.h"
 
@@ -314,6 +313,7 @@ struct Probe {
   std::vector<BitrateRow> bitrate;
   std::vector<std::pair<std::string, bool>> brands;  // brand, known
   std::vector<Diagnostic> findings;                  // --brands, --validate, --demux-check: the root `diagnostics`
+  std::vector<Diagnostic> validated;                 // --validate: ovt_container_validate's list, filtered by level
   std::vector<std::uint8_t> bytes;
   std::uint64_t bytes_offset = 0;
 };
@@ -546,6 +546,53 @@ void compute_bitrate(Probe& p, std::uint64_t window_ms) {
   }
 }
 
+// The entries of a verified DiagnosticList whose code `keep` accepts, in list order.
+void list_findings(const std::vector<std::uint8_t>& list, const std::function<bool(std::string_view)>& keep,
+                   std::vector<Diagnostic>& out) {
+  const auto* root = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
+  if (root->diagnostics() == nullptr) {
+    return;
+  }
+  for (const fb::Diagnostic* d : *root->diagnostics()) {
+    if (!keep(sv(d->code()))) {
+      continue;
+    }
+    std::optional<std::pair<std::uint64_t, std::uint32_t>> span;
+    if (d->span() != nullptr) {
+      span = std::pair{d->span()->bit_offset(), d->span()->bit_length()};
+    }
+    out.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(sv(d->code())),
+                             std::string(sv(d->message())), span, std::string(sv(d->spec_ref()))});
+  }
+}
+
+// --validate (§12.2.2, WI-1.224g): the list of ovt_container_validate, which runs the Standard rules over the whole
+// tree (it expands every box, so it runs before the expansion driver and the tree is read after it). `quick` keeps the
+// structural groups 0/1; `deep` is one CLI-0012 Info and runs `standard` (the function takes no level, #829). A format
+// without rules (OVT_E_UNSUPPORTED) or a failed call is one CLI-0012 and no findings.
+void validate(const ProbeArgs& a, Probe& p, std::vector<Diagnostic>& diags) {
+  if (a.validate_level == "deep") {
+    diags.push_back(not_available("`deep` rules", "`ovt_container_validate` takes no level (#829)"));
+  }
+  ovt_Buffer b{nullptr, 0};
+  const ovt_status st = ovt_container_validate(p.c, &b);
+  const std::vector<std::uint8_t> list = take(b);
+  if (st != OVT_OK) {
+    diags.push_back(
+        not_available("the ovt_container_validate rules", fmt::format("it returned {}", ovt_status_string(st))));
+    return;
+  }
+  flatbuffers::Verifier verifier(list.data(), list.size());
+  if (!verifier.VerifyBuffer<fb::DiagnosticList>("OVTD")) {
+    diags.push_back(not_available("the ovt_container_validate rules", "it returned a malformed DiagnosticList"));
+    return;
+  }
+  const bool quick = a.validate_level == "quick";
+  list_findings(
+      list, [&](std::string_view c) { return !quick || c.starts_with("CNT-0") || c.starts_with("CNT-1"); },
+      p.validated);
+}
+
 // --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
 // `diagnostics` like the --validate findings. A format without a libavformat demuxer (OVT_E_UNSUPPORTED) is one
 // CLI-0012 naming the format; any other failure is one CLI-0012 naming the status. Neither changes the exit code.
@@ -570,18 +617,7 @@ void demux_check(Probe& p, std::vector<Diagnostic>& diags) {
     diags.push_back(not_available("--demux-check", "ovt_container_demux_check returned a malformed DiagnosticList"));
     return;
   }
-  const auto* root = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
-  if (root->diagnostics() == nullptr) {
-    return;
-  }
-  for (const fb::Diagnostic* d : *root->diagnostics()) {
-    std::optional<std::pair<std::uint64_t, std::uint32_t>> span;
-    if (d->span() != nullptr) {
-      span = std::pair{d->span()->bit_offset(), d->span()->bit_length()};
-    }
-    p.findings.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(sv(d->code())),
-                                    std::string(sv(d->message())), span, std::string(sv(d->spec_ref()))});
-  }
+  list_findings(list, [](std::string_view) { return true; }, p.findings);
 }
 
 // Reads the tracks and the views asked for. An unavailable view adds a CLI-0012 and stays empty.
@@ -1253,7 +1289,8 @@ std::optional<UsageIssue> select_boxes(const ProbeArgs& a, Probe& p) {
   return std::nullopt;
 }
 
-// --brands and --validate: the findings of the root `diagnostics`; exit 5 when --validate finds an Error.
+// --brands and --validate: the findings of the root `diagnostics` (--validate's from validate(), already run); exit 5
+// when --validate finds an Error.
 void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
   if (a.brands) {
     read_brands(p);
@@ -1263,17 +1300,7 @@ void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
   if (!a.validate) {
     return;
   }
-  ovt_Buffer b{nullptr, 0};
-  const ovt_status st = ovt_container_validate(p.c, &b);
-  static_cast<void>(take(b));  // its DiagnosticList table (#691) is not in the schema yet
-  if (st != OVT_OK) {
-    o.diagnostics.push_back(not_available(
-        "the ovt_container_validate rules",
-        fmt::format("it returned {}; the findings already on the box tree are reported", ovt_status_string(st))));
-  }
-  const bool quick = a.validate_level == "quick";
-  tree_findings(
-      p, [&](std::string_view c) { return !quick || c.starts_with("CNT-0") || c.starts_with("CNT-1"); }, p.findings);
+  p.findings.insert(p.findings.end(), p.validated.begin(), p.validated.end());
   if (std::ranges::any_of(p.findings,
                           [](const Diagnostic& d) { return d.severity == "Error" || d.severity == "Fatal"; })) {
     o.code = ExitCode::Corrupt;
@@ -1450,6 +1477,9 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std
   p.expand = a.tree ? Expand{} : parse_expand(a.expand).value_or(Expand{});  // checked by check_probe_args
   p.offset = a.offset;
   p.show_boxes = a.boxes || a.tree || a.offset || !view_flag(a);
+  if (a.validate) {
+    validate(a, p, o.diagnostics);
+  }
   if (const ovt_status st = drive_expansion(p, job.get()); st != OVT_OK) {
     return fail(st);
   }

@@ -72,12 +72,17 @@ void reportFirstFrame(QQuickWindow* window) {
 // - The window has drawn no frame and its Activity has been stopped since it was created (Home during the launch,
 //   #1652): the window can never draw, so the Activity rebuilds itself (MainActivity.sceneGraphLost answers whether
 //   it will: recreate(), once per Activity).
-// - Anything else (a genuine graphics failure, one after the first frame, or one in an Activity never stopped) stays
+// - The window has drawn no frame and nothing stopped (#1720): Qt 6.8.3 also gives a window no first surface when
+//   another thread holds its deadlock protector, as the UI thread does during an IME call it forwards to Qt. The
+//   Activity rebuilds itself too, but this way at most once per 30 s in the process, so that a genuine graphics
+//   failure, which fails again on the rebuilt window, stays fatal.
+// - Anything else (a genuine graphics failure, one after the first frame, or a second unstopped one within 30 s) stays
 //   fatal, with Qt's own message.
 void handleSceneGraphErrors(QQuickWindow* window) {
   QObject::connect(
       window, &QQuickWindow::sceneGraphError, window,
       [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
+        noteSceneGraphError();
         if (windowGoingAway(window)) {
           qWarning(
               "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
@@ -90,8 +95,8 @@ void handleSceneGraphErrors(QQuickWindow* window) {
                                         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
                                         static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window)))) {
           qWarning(
-              "OVT: scene graph error on the window %p, which drew nothing before its Activity stopped; "
-              "the Activity rebuilds it (#1652%s): %s",
+              "OVT: scene graph error on the window %p, which drew nothing; the Activity rebuilds it "
+              "(#1652, #1720%s): %s",
               static_cast<const void*>(window), windowForcedByTestSeam(window) ? ", forced by the test seam" : "",
               qPrintable(message));
           return;
