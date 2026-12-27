@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc133 — 2026-12-27
+
+PATCH-level: spec-amendment pass 97 folds accepted spec-question answers into the specification: #1748 (the WI-A.411 AT5 force switch on Android is the debug-only JNI hook, Reviewer D), #1750 (WI-1.230 parity sweep for files ffprobe rejects outside libavformat, Fable reviewer) and #1751 (WI-1.232 pinned `extradata` mismatches, Fable reviewer), and the normalisation budget raised to ≥ 21 pairs/s after the #1737 speed-up (PR #1756).
+
+- `10-rendering-and-hdr.md` §10.3.1, WI-A.411 step 4 and acceptance test 5 (accepted `spec-question` #1748, Reviewer D comment 8122524333): the test-only switch that forces the `R16F` fallback is `OVT_RENDER_FORCE_NO_R16=1` on hosts and, on Android, the debug-only JNI hook `OvtNativeTest.timeHdrUpload` → `force_half_planes_for_test()`, which forces the same condition in `plane_format()`, because an app process inherits no environment `adb` can set; the hook stays out of release builds (`tools/tests/test_android_test_hooks_guard.py`).
+- `08-container.md` WI-1.230 acceptance test 1 and §8.7.1 oracle parity (accepted `spec-question` #1750, Fable reviewer comment 8121409944): a manifest entry carries `expected.demux_unprobed` when ffprobe fails outside libavformat while the pinned libavformat reads the file to the end; the sweep asserts ffprobe's recorded failure and compares the packets with the entry's sample tables instead; `expected.demux` stays the shape for a file libavformat itself cannot read to the end; never both.
+- `08-container.md` WI-1.232 acceptance test 1 and §8.1.4 step 4(b) (accepted `spec-question` #1751, Fable reviewer comment 8121410178): the `codec_private` byte comparison passes, or the manifest's `expected.cnt_0901` lists the extradata mismatch (track, item, byte counts) which the test requires exactly; libavformat exports other `extradata` than the box payload for some entries (none for `resv`, `264b`, `hvc2`/`hev2` extractor, HEVC tile and L-HEVC entries; a longer record for single-track MV-HEVC/SHVC files), so the Warning is expected there.
+- `14-testing.md` §14.9.3, `16-roadmap-and-work-items.md` §16.1 gate row 8 and WI-3.317 acceptance row 5, `tests/perf/budgets.json` (#1737, PR #1756): `bench_metrics_normalize_1080p_pq` raised from ≥ 12 to ≥ 21 frame pairs/s after the LinearLight speed-up, 80 % of the 26.2 pairs/s measured on the Mac mini M4 (the stand-in for `m1-air-8gb`).
+
+
 ## 1.0.0-rc132 — 2026-12-27
 
 PATCH-level: spec-amendment pass 96 folds accepted spec-question answers into the specification: #1726 (JSON export acceptance-test wording, Fable reviewer) and the WI-1.224h review note that validation rules run on a copy of the tree (PR #1734), and #1736 (GLES `R16F` upload fallback, Reviewer D; new WI-A.411), and #1670 (`bench_metrics_normalize_1080p_pq` lowered to ≥ 12 pairs/s, Karl 2026-12-27). Test wording only; no public interface or schema change.
