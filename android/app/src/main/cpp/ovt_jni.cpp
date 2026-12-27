@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <memory>
 #include <string>
@@ -29,6 +30,13 @@
 #include "ovt/status.h"
 #include "ovt/version.h"
 #include "ovt_model_generated.h"
+
+#if OVT_HDR_SURFACE_NATIVE
+#include <span>
+
+#include "ovt/render/display_caps.h"
+#include "platform/display_caps_android_rules.h"
+#endif
 
 namespace {
 
@@ -364,6 +372,29 @@ static jlongArray ovt_jni_surface_stats(JNIEnv* env, jclass /*clazz*/) noexcept 
   return out;
 }
 
+#if OVT_HDR_SURFACE_NATIVE
+// WI-4.458: what libovt-render's display_probe() answers now, as one line of key=value fields (strings quoted).
+static std::string display_caps_line() {
+  const ovt::render::DisplayCaps caps = ovt::render::display_probe(ovt::render::DisplayTarget{});
+  std::array<char, 512> line{};
+  std::snprintf(line.data(), line.size(),
+                "hdr_capable=%d hdr_active=%d supports_pq=%d supports_hlg=%d max_nits=%.1f min_nits=%.4f "
+                "max_fall_nits=%.1f headroom=%.3f potential_headroom=%.3f source=\"%s\" reason=\"%s\" detail=\"%s\"",
+                caps.hdr_capable ? 1 : 0, caps.hdr_active ? 1 : 0, caps.supports_pq ? 1 : 0, caps.supports_hlg ? 1 : 0,
+                static_cast<double>(caps.max_nits), static_cast<double>(caps.min_nits),
+                static_cast<double>(caps.max_fall_nits), static_cast<double>(caps.headroom),
+                static_cast<double>(caps.potential_headroom), static_cast<const char*>(caps.source),
+                static_cast<const char*>(caps.reason), static_cast<const char*>(caps.platform_detail));
+  return line.data();
+}
+
+// One logcat line per change, on a tag of its own (OVT_CAPS): the reason it carries can name RND-0050, and the
+// WI-A.401b / WI-0.052 tests count RND-0050 and "dataspace=" lines under OVT_HDR and OVT.
+static void log_display_caps() {
+  __android_log_print(ANDROID_LOG_INFO, "OVT_CAPS", "display caps: %s", display_caps_line().c_str());
+}
+#endif
+
 // Debug-only test hooks of WI-A.401b part 2 (OvtNativeTest, HdrSurfaceTest): forced HDR types (null: the real
 // ones), the libovt-render EGL faults, a reset, and the producer state as text.
 static void ovt_jni_force_hdr_types(JNIEnv* env, jclass /*clazz*/, jintArray types) noexcept {
@@ -374,6 +405,13 @@ static void ovt_jni_force_hdr_types(JNIEnv* env, jclass /*clazz*/, jintArray typ
       env->GetIntArrayRegion(types, 0, static_cast<jsize>(values.size()), values.data());
     }
     ovt::android_shell::hdr_force_hdr_types_for_test(values.data(), values.size(), types != nullptr);
+#if OVT_HDR_SURFACE_NATIVE
+    // WI-4.458: the same forced types reach libovt-render's display probe, so the app's DisplayCaps follows.
+    if (ovt::render::detail::force_android_hdr_types_for_test(std::span<const std::int32_t>(values),
+                                                              types != nullptr)) {
+      log_display_caps();
+    }
+#endif
   } catch (const std::exception& error) {
     __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_force_hdr_types: %s", error.what());
   }
@@ -386,7 +424,31 @@ static void ovt_jni_fail_hdr(JNIEnv* /*env*/, jclass /*clazz*/, jint dataspace_r
 
 static void ovt_jni_reset_hdr(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
   ovt::android_shell::hdr_reset_for_test();
+#if OVT_HDR_SURFACE_NATIVE
+  try {
+    if (ovt::render::detail::force_android_hdr_types_for_test({}, false)) {  // the report Kotlin pushed stays
+      log_display_caps();
+    }
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_reset_hdr: %s", error.what());
+  }
+#endif
 }
+
+#if OVT_HDR_SURFACE_NATIVE
+static jstring ovt_jni_display_caps(JNIEnv* env, jclass /*clazz*/) noexcept {
+  try {
+    return env->NewStringUTF(display_caps_line().c_str());
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_display_caps: %s", error.what());
+    return nullptr;
+  }
+}
+#else
+static jstring ovt_jni_display_caps(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+  return nullptr;  // no libovt-render in this build: no display probe
+}
+#endif
 
 static jstring ovt_jni_hdr_surface_state(JNIEnv* env, jclass /*clazz*/) noexcept {
   return env->NewStringUTF(ovt::android_shell::hdr_surface_test_state().c_str());
@@ -398,11 +460,22 @@ static jstring ovt_jni_time_hdr_upload(JNIEnv* env, jclass /*clazz*/, jboolean f
 
 static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jfloat hdr_sdr_ratio) noexcept {
   ovt::android_shell::hdr_set_headroom(hdr_sdr_ratio);
+#if OVT_HDR_SURFACE_NATIVE
+  try {
+    if (ovt::render::detail::set_android_headroom(hdr_sdr_ratio)) {  // only past the 5 % threshold
+      log_display_caps();
+    }
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_set_headroom: %s", error.what());
+  }
+#endif
 }
 
 // SPEC-ASSUMPTION(#436): the JNI block of §13.4.4 has no way to tell native code which HDR types the display has,
-// which the §10.4.3 encoding rule needs. This entry takes the arguments of WI-4.458's nativeSetDisplayCaps, which
-// later moves the body into libovt-render.
+// which the §10.4.3 encoding rule needs. This entry takes the arguments of WI-4.458's nativeSetDisplayCaps.
+// SPEC-ASSUMPTION(#1770): WI-4.458 puts the JNI entry in libovt-render (ovt_render_set_display_caps); it stays here,
+// registered with the other OvtNative methods, and forwards the report to libovt-render's display probe
+// (set_android_display(), display_caps_android_rules.h), so libovt-render has no JNI.
 static void ovt_jni_set_display_caps(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jintArray hdr_types,
                                      jfloat max_nits, jfloat min_nits, jfloat max_fall_nits, jfloat hdr_sdr_ratio,
                                      jint api_level) noexcept {
@@ -413,6 +486,13 @@ static void ovt_jni_set_display_caps(JNIEnv* env, jclass /*clazz*/, jlong /*sess
       env->GetIntArrayRegion(hdr_types, 0, static_cast<jsize>(types.size()), types.data());
     }
     ovt::android_shell::hdr_set_display(types, {max_nits, min_nits, max_fall_nits, hdr_sdr_ratio, api_level});
+#if OVT_HDR_SURFACE_NATIVE
+    // WI-4.458: the app's DisplayCaps (display_probe()) re-probes through the watcher when the caps changed.
+    if (ovt::render::detail::set_android_display(std::span<const std::int32_t>(types), max_nits, min_nits,
+                                                 max_fall_nits, hdr_sdr_ratio, api_level)) {
+      log_display_caps();
+    }
+#endif
   } catch (const std::exception& error) {
     __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_set_display_caps: %s", error.what());
   }
@@ -456,13 +536,14 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 6> test_methods{{
+    const std::array<JNINativeMethod, 7> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
         {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
         {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
         {"resetHdr", "()V", reinterpret_cast<void*>(&ovt_jni_reset_hdr)},
         {"hdrSurfaceState", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_hdr_surface_state)},
         {"timeHdrUpload", "(ZI)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_time_hdr_upload)},
+        {"displayCaps", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_display_caps)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));
