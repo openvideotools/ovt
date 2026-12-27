@@ -62,11 +62,12 @@ struct PictureHostStats {
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
-  std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
-  int native_frames = 0;            // NATIVE renders (presents) since the surface was created
-  int surface_resizes = 0;          // VideoSurface::resize() calls since the surface was created
-  int frames_rendered = 0;          // render() calls that drew the surface's texture
-  int surface_width = 0;            // the OffscreenTexture target size in device pixels
+  std::uint64_t native_failed = 0;     // the host target generation whose retarget() to NATIVE failed; 0 = none
+  int native_frames = 0;               // NATIVE renders (presents) since the surface was created
+  int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
+  int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
+  int frames_rendered = 0;             // render() calls that drew the surface's texture
+  int surface_width = 0;               // the OffscreenTexture target size in device pixels
   int surface_height = 0;
   // VideoSurface::caps() (Spec rc126 (#1530)): the overlay pass groups the renderer cannot run (OverlayPass bits,
   // never cleared), their reasons by bit index, and the measurement passes. No error: no badge, one Warning each.

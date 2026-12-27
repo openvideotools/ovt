@@ -440,6 +440,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
                        : DisplayTarget::OutputEncoding::ScRgbLinear16F;
       t.interop = interop_;
       surface_->retarget(t);
+      forget_uploads_if_gpu_changed(d.handle);
       const std::string_view err = surface_->last_error();
       if (err.substr(0, 8) == "RND-0002") {
         // Back to the offscreen texture (a failed swapchain may have left the surface half-switched); the host hides
@@ -482,6 +483,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     }
 #endif
     surface_->retarget(target);
+    forget_uploads_if_gpu_changed(nullptr);
     native_ = false;
     stats_.native = false;
     stats_.encoding = encoding_name(surface_->active_encoding());
@@ -493,6 +495,23 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       stats_.surface_width = size.width();
       stats_.surface_height = size.height();
     }
+  }
+
+  // #1630 / WI-A.454: on Android a retarget between the offscreen texture and a window, or to another window, changes
+  // the pl_gpu (each NATIVE window has its own EGL context), and the surface clears its picture slots. Forgetting what
+  // was uploaded makes the next render send A and B again. Other platforms keep the slots (§10.2.7).
+  void forget_uploads_if_gpu_changed(void* window) {
+#if defined(__ANDROID__)
+    if (window != target_window_) {
+      uploaded_generation_ = 0;
+      uploaded_b_generation_ = 0;
+      compare_active_ = false;
+      ++stats_.reuploads_after_gpu_change;
+    }
+    target_window_ = window;
+#else
+    static_cast<void>(window);
+#endif
   }
 
   // One NATIVE frame: uploads a new picture, then renders and presents to the host's window. Returns nullptr: the
@@ -846,6 +865,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
+#if defined(__ANDROID__)
+  void* target_window_ = nullptr;  // the window of the last retarget, nullptr = the offscreen texture
+#endif
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
