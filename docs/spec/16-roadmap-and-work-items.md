@@ -142,7 +142,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | 5 | 10-bit PQ pair | normalisation report shows the conversion; PSNR uses peak 1023; VMAF equals the recorded `vmaf` CLI run on the same 10-bit Y4M bit-exactly |
 | 6 | `ovt bdrate --anchor a.json --test b.json --interpolator pchip` (and `cubic`, `akima`) on the committed RD sets | `|Δ| ≤ 1e-6` vs the `bjontegaard` package |
 | 7 | `ovt hdr syn_h265_main10_pq_hdr.mp4 --measure --compare-declared` | MaxCLL/MaxFALL within 1 % of `nits_reference.py`; `VQ-HDR-0002` (chapter 9 §9.11.4; D20) when declared ≠ measured |
-| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 120 fps on the M1 |
+| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 12 pairs/s on the Mac mini M4 (stand-in for `m1-air-8gb`; #1670) |
 | 9 | Android: PSNR/SSIM/VMAF on a 720p pair on the Pixel Tablet | results equal the desktop results bit-exactly |
 
 | Milestone | Title | Duration | Work items |
@@ -200,7 +200,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **MA.0** | Android shell and HDR hardware spike (track A, runs with M0.3–M0.4) | weeks 3–6 | WI-0.050, WI-0.051, WI-0.052, WI-0.054, WI-0.055, WI-0.034, WI-0.035, WI-0.056, WI-A.402 (sup.) |
-| **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
+| **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.411, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
 | **MA.2** | Android analysis performance and plugin store (track A, runs with M2.3: it needs the overlay benchmarks of WI-2.438) | weeks 5–6 | WI-2.168, WI-A.405, WI-A.406, WI-A.452c, WI-0.053, WI-A.410, WI-A.410b, WI-0.074 |
 | **MA.3** | Android metrics build and parity (track A, runs with M3.3) | weeks 5–6 | WI-3.317, WI-3.594 |
 
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 45, 4 → 96, A → 47 (total 536 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 45, 4 → 96, A → 48 (total 537 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -958,6 +958,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.408b | 10 §10.11 | Overlay passes on GLES (Android): arrows, labels and sample values, id buffer; removes only their three smoke-step `RND-0080` entries (part b of WI-A.408, §16.2.6) | M | A | MA.1 | WI-A.408, WI-A.408c | FR-GUI-030, FR-BLK-017, FR-BLK-018 |
 | WI-A.408c | 10 §10.11 | Overlay passes on GLES (Android), app side: "n/a (renderer)", Diagnostics rows, emulator smoke check (part c of WI-A.408, §16.2.6) | S | A | MA.1 | WI-A.408 | FR-GUI-030, FR-BLK-017, FR-BLK-018 |
 | WI-A.409 | 10 §10.11 | Scopes on GLES 3.1+ (libplacebo compute on GLES; patch 0004 with before/after evidence; removes the smoke-step `RND-0080 measurements unavailable` entry) (#1534) | M | A | M4.3 | WI-A.408b | — |
+| WI-A.411 | 10 §10.11 | 10-bit planes on GLES without `GL_EXT_texture_norm16`: `R16F` upload fallback (#1736) | S | A | MA.1 | WI-A.403 | — |
 | WI-A.450 | 11 §11.10 | Gradle project with `QtQuickView` embedding (reduced, §16.3) | M | A | MA.1 | WI-1.450, WI-0.050 | FR-AND-001 |
 | WI-A.451 | 11 §11.10 | `Platform` singleton on Android and breakpoint layouts | M | A | MA.1 | WI-A.450, WI-1.451 | FR-AND-008, FR-AND-012 |
 | WI-A.451b | 11 §11.10 | Vertical-class layout fits the window (follow-up to WI-A.451, §16.2.6, #1251) | S | A | MA.1 | WI-A.451, WI-A.453c | FR-AND-012 |
@@ -968,7 +969,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.453b | 11 §11.10 | Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6) | S | A | MA.1 | WI-A.453 | FR-AND-011 |
 | WI-A.453c | 11 §11.10 | Touch shell chrome: menu bar, toolbar and status bar (follow-up to WI-A.453, §16.2.6, #1183) | S | A | MA.1 | WI-A.451, WI-A.453b | FR-AND-011 |
 | WI-A.453d | 11 §11.10 | Android Back handling (follow-up to WI-A.453c, §16.2.6, #1252) | S | A | MA.1 | WI-A.453c | FR-AND-011 |
-| WI-A.454 | 11 §11.10 | HDR `SurfaceView` sibling integration in the Picture panel | M | A | MA.1 | WI-A.400, WI-A.401b, WI-1.456 | — |
+| WI-A.454 | 11 §11.10 | HDR `SurfaceView` sibling integration in the Picture panel | M | A | MA.1 | WI-A.400, WI-A.401b, WI-A.411, WI-1.456 | — |
 | WI-A.455 | 11 §11.10 | State preservation and lifecycle | S | A | MA.1 | WI-A.450, WI-1.454 | FR-AND-007 |
 | WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606b, WI-0.056 | FR-AND-016, FR-AND-018 |
 | WI-A.457 | 11 §11.10 | Android instrumentation CI (emulator) and perf run (superseded by WI-1.577) | S | A | MA.1 | WI-A.452, WI-A.453, WI-A.454, WI-A.455, WI-1.577 | — |
@@ -1100,7 +1101,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 2 | libvmaf host **bit-exact** vs `vmaf` CLI JSON on every `netflix` pair × model × feature set, incl. subsample and 10-bit | WI-3.591 | automated |
 | 3 | Normalisation and alignment goldens (`syn_align_drop7`: offset +7, confidence ≥ 0.5 as in chapter 9 `metrics_align_leading_drop` (flagging threshold `min_confidence` 0.05, D9); crop detection) | WI-3.592 | automated |
 | 4 | UVQ parity within 0.01 MOS; BD-rate `|Δ| ≤ 1e-6` vs `bjontegaard` (three interpolators) | WI-3.593 | automated |
-| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 120 fps | WI-3.317 | automated (nightly) |
+| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 12 pairs/s (#1670) | WI-3.317 | automated (nightly) |
 | 6 | Metrics GUI tests; Android metric parity on a 720p pair: integer/fixed-point results (PSNR, libvmaf integer path) bit-exact, float metrics (SSIM, UVQ) within 1e-4 relative | WI-3.594 | automated (nightly) |
 | 7 | CLI goldens for `metrics`, `bdrate`, `hdr` | WI-3.530–3.532, WI-1.510 | automated |
 | 8 | `ovt hdr --measure` MaxCLL/MaxFALL within 1 % of `nits_reference.py` | WI-3.532b | automated |

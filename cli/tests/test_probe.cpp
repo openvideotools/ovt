@@ -869,6 +869,35 @@ TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an E
   CHECK(invoke({cut.path.string(), "-f", "json"}).code == 0);  // without --validate the findings do not fail
 }
 
+TEST_CASE("probe: --validate-level deep exits 5 on a Deep-only Error, with no CLI-0012", "[cli][probe][fast]") {
+  // WI-1.224h AT4: CNT-7009 (Error) reads sample bytes, so only `deep` raises it; the level goes to
+  // ovt_container_validate_ex, not a CLI-0012 stub.
+  const fs::path file = fs::path(OVT_CLI_TEST_GOLDEN_DIR) /
+                        "../../../tests/corpora/synthetic/isobmff-broken/syn_mp4_broken_av01_unsized_obu.mp4";
+  REQUIRE(fs::is_regular_file(file));
+  const auto codes = [](const Result& r) {
+    std::vector<std::string> out;
+    const json j = json::parse(r.out);
+    for (const auto& d : j.at("result").value("diagnostics", json::array())) {
+      out.push_back(d.at("code").get<std::string>());
+    }
+    return out;
+  };
+  const Result deep = invoke({file.string(), "--validate", "--validate-level", "deep", "-f", "json"});
+  INFO(deep.out);
+  CHECK(deep.code == 5);
+  const std::vector<std::string> found = codes(deep);
+  CHECK(std::ranges::count(found, "CNT-7009") > 0);
+  CHECK(std::ranges::count(found, "CLI-0012") == 0);
+  for (const char* level : {"standard", "quick"}) {
+    CAPTURE(level);
+    const Result r = invoke({file.string(), "--validate", "--validate-level", level, "-f", "json"});
+    CHECK(r.code == 0);
+    CHECK(std::ranges::count(codes(r), "CNT-7009") == 0);
+    CHECK(std::ranges::count(codes(r), "CLI-0012") == 0);
+  }
+}
+
 namespace {
 
 // fnmatch with `*` and `?` only (the KNOWN_DIFFS.md patterns).

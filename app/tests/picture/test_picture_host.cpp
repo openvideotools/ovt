@@ -725,9 +725,14 @@ TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file wr
   {
     static_cast<void>(harness.frame());
     CHECK(host.export_blocker().isEmpty());
+    PictureHost follower;  // the HDR monitor window follows the Picture panel's host
+    follower.set_follow(&host);
+    const QSignalSpy follower_changed(&follower, &PictureHost::pictureChanged);
     const QSignalSpy changed(&host, &PictureHost::pictureChanged);
     host.beginPictureSource();
     CHECK(changed.size() == 1);
+    CHECK(follower_changed.size() == 1);  // its menu text updates at once
+    CHECK_FALSE(follower.export_blocker().isEmpty());
     CHECK(host.has_picture());  // the old picture is still on screen
     CHECK(host.property("exportBlocker").toString().contains(QStringLiteral("still decoding")));
     CHECK(host.requestPngExport(fresh, 1) == 0);
@@ -737,6 +742,8 @@ TEST_CASE("Frame as PNG: a withdrawn request or one overtaken by another file wr
     }
     host.set_picture(picture());  // the new file's first picture
     CHECK(host.export_blocker().isEmpty());
+    CHECK(follower.export_blocker().isEmpty());
+    follower.set_follow(nullptr);
   }
   CHECK(bytes_of(existing) == kept);
   CHECK_FALSE(QFile::exists(fresh));
@@ -763,6 +770,8 @@ TEST_CASE("Frame as PNG: PictureHost has the invokables ExportActions calls by n
   const QMetaObject& meta = PictureHost::staticMetaObject;
   CHECK(meta.indexOfMethod("requestPngExport(QString,int)") >= 0);
   CHECK(meta.indexOfMethod("cancelPngExport(quint64)") >= 0);
+  CHECK(meta.indexOfMethod("beginPictureSource()") >= 0);  // PictureDecodeFeed calls it by name
+  CHECK(meta.indexOfProperty("exportBlocker") >= 0);       // ExportActions reads it by name
   CHECK(meta.indexOfSignal("pngExported(quint64,bool,QString)") >= 0);
   const int cancel = meta.indexOfMethod("cancelPngExport(quint64)");
   REQUIRE(cancel >= 0);

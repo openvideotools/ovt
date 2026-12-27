@@ -416,9 +416,14 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
     deliver(result->frame);
     Q_EMIT shown(result->display_index);
   } else if (status != OVT_E_CANCELLED) {
-    // §11.3.2 error state: the last decoded picture stays, the message says why.
+    // §11.3.2 error state: the last decoded picture stays, the message says why. Before this file's first picture
+    // the one shown is the previous file's: the panel clears instead (and the host's "still decoding" export
+    // blocker goes with that picture; reviewer D on #1661).
     const QString detail = result != nullptr ? result->error : QString();
     set_error(detail.isEmpty() ? QString::fromUtf8(ovt_status_string(static_cast<ovt_status>(status))) : detail);
+    if (shown_display_ < 0) {
+      deliver(nullptr);
+    }
   }
   if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
     const int next = pending_;

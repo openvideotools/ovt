@@ -375,6 +375,13 @@ void Project::setFileError(const QString& id, const QString& code, const QString
 
 void Project::closingAll() {
   const QVector<ProjectFile> closing = files_;
+  QStringList ids;
+  for (const ProjectFile& f : closing) {
+    ids.append(f.id);
+  }
+  if (ids.size() > 1) {
+    Q_EMIT filesClosing(ids);
+  }
   for (const ProjectFile& f : closing) {
     Q_EMIT fileClosing(f.id);
   }
@@ -632,6 +639,13 @@ bool Project::saveAs(const QString& path) {
   if (!write(target, QFileInfo(target).absolutePath())) {
     return false;
   }
+  // An autosave set aside on the recovery prompt (deferRecovery) and since recovered is superseded by a saved project:
+  // without this it would be offered for recovery again at the next start (reviewer D, R1). One set aside and not
+  // recovered stays offered: the user chose to decide later.
+  if (recovered_deferred_) {
+    QFile::remove(deferredAutosavePath());
+    recovered_deferred_ = false;
+  }
   if (path_ != target) {
     // The autosave of the old (or unsaved) name is obsolete.
     QFile::remove(autosavePath());
@@ -740,23 +754,87 @@ QString Project::autosavePath() const {
 }
 
 bool Project::autosaveNow() {
-  return write(autosavePath(), path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath());
+  if (autosave_suspended_) {
+    return false;
+  }
+  if (!write(autosavePath(), path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath())) {
+    return false;
+  }
+  // Recovered from the autosave set aside: its state is in this autosave now, so the older copy goes. Not on recover()
+  // itself, so a crash right after recovering still leaves a copy on disk.
+  if (recovered_deferred_) {
+    QFile::remove(deferredAutosavePath());
+    recovered_deferred_ = false;
+  }
+  return true;
+}
+
+QString Project::recoveryPath() const {
+  if (QFileInfo::exists(autosavePath())) {
+    return autosavePath();
+  }
+  return QFileInfo::exists(deferredAutosavePath()) ? deferredAutosavePath() : QString();
 }
 
 bool Project::hasRecovery() const {
-  return QFileInfo::exists(autosavePath());
+  return !recoveryPath().isEmpty();
 }
 
 void Project::discardRecovery() const {
   QFile::remove(autosavePath());
+  QFile::remove(deferredAutosavePath());
+}
+
+void Project::discardAutosave() const {
+  QFile::remove(autosavePath());
+}
+
+bool Project::deferRecovery() const {
+  const QString offered = recoveryPath();
+  if (offered.isEmpty() || offered == deferredAutosavePath()) {
+    return !offered.isEmpty();  // nothing to move, or already set aside
+  }
+  // The newer autosave replaces an older one set aside before (QFile::rename does not overwrite).
+  QFile::remove(deferredAutosavePath());
+  return QFile::rename(offered, deferredAutosavePath());
 }
 
 bool Project::recover() {
-  if (!hasRecovery()) {
+  const QString source = recoveryPath();
+  if (source.isEmpty()) {
     return false;
   }
   const QString base = path_.isEmpty() ? config_dir_ : QFileInfo(path_).absolutePath();
-  return readDocument(autosavePath(), base, false);
+  if (!readDocument(source, base, false)) {
+    return false;
+  }
+  recovered_deferred_ = source == deferredAutosavePath();
+  return true;
+}
+
+bool Project::recoverWithLaunchFile(const QString& path_or_url) {
+  if (!recover()) {
+    return false;
+  }
+  if (path_or_url.isEmpty()) {
+    return true;  // normalise("") would name the working directory
+  }
+  const QString path = normalise(path_or_url);
+  const auto same = std::ranges::find(files_, path, &ProjectFile::path);
+  if (same != files_.end()) {
+    setActiveFile(same->id);
+  } else if (files_.isEmpty()) {
+    openFile(path);
+  } else if (files_.size() >= 2) {
+    const QString id = addFile(path, FileRole::Distorted);  // the restored roles stay as they are
+    Q_EMIT fileOpened(id);
+    setActiveFile(id);
+  } else {
+    openAs(path, Distorted);
+    setActiveFile(files_.constLast().id);
+  }
+  setDirty(true);
+  return true;
 }
 
 void Project::setAutosaveIntervalMs(int ms) {

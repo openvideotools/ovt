@@ -1324,7 +1324,12 @@ void PictureHost::set_follow(PictureHost* source) {
         epoch_reason_ = source->epoch_reason_;
       }
       set_picture(source->picture());
-      awaiting_source_picture_ = source->awaiting_source_picture_;  // after set_picture(), which clears it
+      // After set_picture(), which clears it. When only this changes (the followed host began another source and still
+      // shows the old picture) set_picture() emitted nothing, so the follower's exportBlocker is announced here.
+      if (awaiting_source_picture_ != source->awaiting_source_picture_) {
+        awaiting_source_picture_ = source->awaiting_source_picture_;
+        Q_EMIT pictureChanged();
+      }
     });
     // The followed host goes away with the main window's file: show nothing rather than a stale frame.
     follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });

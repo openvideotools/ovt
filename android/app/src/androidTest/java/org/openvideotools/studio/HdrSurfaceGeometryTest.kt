@@ -12,6 +12,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.Insets
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -198,6 +199,25 @@ class HdrSurfaceGeometryTest {
         }
         waitUntil("the window is released after the Activity finished") { stats().held == 0L }
         assertEquals(0L, stats().let { it.acquired - it.released })
+    }
+
+    // #1713: a window that never dispatches insets still shows the picture, after MainActivity.INSETS_FALLBACK_MS.
+    @Test
+    fun aWindowWithoutInsetsStillShowsThePicture() {
+        MainActivity.dropInsetsForTest = true
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val activity = activityOf(scenario)
+                waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity.isShellReady }
+                waitUntil("the picture is shown without insets", SHELL_TIMEOUT_MS) {
+                    activity.reportedPictureGeometry?.visible == true
+                }
+                assertEquals("no insets reached the root", Insets.NONE, onMain { activity.shellGeometryForTest().shellInsets })
+                assertSurfaceMatchesReport(activity)
+            }
+        } finally {
+            MainActivity.dropInsetsForTest = false
+        }
     }
 
     // #1626 re-attaches the sibling with its layout params when the display's HDR capability changes (MainActivity
