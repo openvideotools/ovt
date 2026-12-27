@@ -275,7 +275,9 @@ def test_system_zlib_and_qt_texts(tree: dict, tmp_path: Path) -> None:
     assert code == 0, err
     text = out.read_text()
     assert "Jean-loup Gailly and Mark Adler" in text and "zstd BSD" in text
-    assert text.count("### Qt6::") == 1  # one component, one copy of the text
+    assert text.count("### Qt\n") == 1  # one component, one copy of the text
+    assert "| Qt | 6.8.3 | LGPL-3.0-only |" in text  # a plain Qt row, not the first module's target name
+    assert "Qt modules linked in this artefact: Qt6::Core, Qt6::Gui." in text
 
 
 def test_key_of_curl_and_openssl_use_the_vcpkg_port_names() -> None:

@@ -1,0 +1,1183 @@
+[
+  {
+    "name": "Adobe Glyph List For New Fonts",
+    "version": "1.7",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-Clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright 2002, 2003, 2005, 2006, 2008, 2010, 2015 Adobe Systems"
+    ],
+    "homepage": "https://github.com/adobe-type-tools/agl-aglfn",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/gui/text",
+    "files": [
+      "adobe-glyph-list-for-new-fonts/AGLFN_LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Anti-aliasing rasterizer from FreeType 2",
+    "version": "",
+    "spdx": "FTL OR GPL-2.0-only",
+    "license": "Freetype Project License or GNU General Public License v2.0 only",
+    "copyright": [
+      "Copyright 2000-2016 by David Turner, Robert Wilhelm, and Werner Lemberg."
+    ],
+    "homepage": "http://www.freetype.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/gui/painting",
+    "files": [
+      "anti-aliasing-rasterizer-from-freetype-2/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Apache Tika MimeType Definitions",
+    "version": "5101bc7fb090ed7deffe56837d7633c9485a1e5d",
+    "spdx": "Apache-2.0",
+    "license": "Apache License 2.0",
+    "copyright": [
+      "Copyright 2024 The Apache Software Foundation"
+    ],
+    "homepage": "https://github.com/apache/tika/tree/main/tika-core/src/main/resources/org/apache/tika/mime",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/corelib/mimetypes/3rdparty",
+    "files": []
+  },
+  {
+    "name": "BLAKE2 (reference implementation)",
+    "version": "ed1974ea83433eba7b2d95c5dcd9ac33cb847913",
+    "spdx": "CC0-1.0 OR Apache-2.0",
+    "license": "Creative Commons Zero v1.0 Universal or Apache License 2.0",
+    "copyright": [
+      "Copyright 2012, Samuel Neves <sneves@dei.uc.pt>"
+    ],
+    "homepage": "https://blake2.net/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/blake2",
+    "files": [
+      "blake2-reference-implementation/COPYING"
+    ]
+  },
+  {
+    "name": "Cocoa Platform Plugin",
+    "version": "",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2007-2008, Apple, Inc."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "cocoa platform plugin"
+    ],
+    "platforms": [
+      "macos"
+    ],
+    "source": "qtbase/src/plugins/platforms/cocoa",
+    "files": [
+      "cocoa-platform-plugin/COCOA_LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Data Compression Library (zlib)",
+    "version": "1.3.1",
+    "spdx": "Zlib",
+    "license": "zlib License",
+    "copyright": [
+      "(C) 1995-2024 Jean-loup Gailly and Mark Adler"
+    ],
+    "homepage": "https://zlib.net/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/zlib",
+    "files": [
+      "data-compression-library-zlib/LICENSE"
+    ]
+  },
+  {
+    "name": "Easing Equations by Robert Penner",
+    "version": "",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2001 Robert Penner"
+    ],
+    "homepage": "http://robertpenner.com/easing/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/easing",
+    "files": [
+      "easing-equations-by-robert-penner/LICENSE"
+    ]
+  },
+  {
+    "name": "Efficient Binary-Decimal and Decimal-Binary Conversion Routines for IEEE Doubles",
+    "version": "3.3.0",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright 2006-2012, the V8 project authors"
+    ],
+    "homepage": "https://github.com/google/double-conversion",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/double-conversion",
+    "files": [
+      "efficient-binary-decimal-and-decimal-binary-conversion-routines-for-ieee-doubles/LICENSE"
+    ]
+  },
+  {
+    "name": "forkfd",
+    "version": "",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (C) 2016 Intel Corporation\nCopyright (C) 2015 Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com"
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/forkfd",
+    "files": [
+      "forkfd/LICENSE"
+    ]
+  },
+  {
+    "name": "Freetype 2",
+    "version": "2.13.3",
+    "spdx": "FTL OR GPL-2.0-only",
+    "license": "Freetype Project License or GNU General Public License v2.0 only",
+    "copyright": [
+      "Copyright (c) 2007-2014 Adobe Systems Incorporated",
+      "Copyright (c) 2004-2024 Albert Chin-A-Young",
+      "Copyright (c) 2018-2024 Armin Hasitzka, David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2000 Computing Research Labs, New Mexico State University",
+      "Copyright (c) 1996-2024 David Turner, Robert Wilhelm, Dominik Röttsches, and Werner Lemberg",
+      "Copyright (c) 2004-2024 David Turner, Robert Wilhelm, Werner Lemberg and George Williams",
+      "Copyright (c) 2022-2024 David Turner, Robert Wilhelm, Werner Lemberg, and Moazin Khatti",
+      "Copyright (c) 2008-2024 David Turner, Robert Wilhelm, Werner Lemberg, and suzuki toshiya",
+      "Copyright (c) 2003-2024 David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2005-2024 David Turner",
+      "Copyright (c) 2007-2024 Derek Clegg and Michael Toftdal",
+      "Copyright (c) 2007 Dmitry Timoshkov for Codeweavers",
+      "Copyright (c) 2001-2015 Francesco Zappa Nardelli",
+      "Copyright (c) 2005, 2007, 2008, 2013 George Williams",
+      "Copyright (c) 2013-2024 Google, Inc. Google Author(s) Behdad Esfahbod and Stuart Gill",
+      "Copyright (c) 2013-2022 Google, Inc.",
+      "Copyright (c) 2003 Huw D M Davies for Codeweavers",
+      "Copyright (c) 2010-2024 Joel Klinghed",
+      "Copyright (c) 1996-2024 Just van Rossum, David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2003-2024 Masatake YAMATO and Redhat K.K.",
+      "Copyright (c) 2004-2024 Masatake YAMATO, Redhat K.K, David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2019-2024 Nikhil Ramakrishnan, David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2009-2024 Oran Agra and Mickey Gabel",
+      "Copyright (c) 2007-2024 Rahul Bhalerao <rahul.bhalerao@redhat.com>",
+      "Copyright (c) 2002-2024 Roberto Alameda",
+      "Copyright (c) 2015-2024 Werner Lemberg",
+      "Copyright (c) 2004-2024 suzuki toshiya, Masatake YAMATO, Red Hat K.K., David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2019 nyorain",
+      "Copyright (c) 2022-2024 David Turner, Robert Wilhelm, Werner Lemberg, George Williams, and Dominik Röttsches",
+      "Copyright (C) 2009, 2023  Red Hat, Inc."
+    ],
+    "homepage": "http://www.freetype.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/freetype",
+    "files": [
+      "freetype-2/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Freetype 2 - Bitmap Distribution Format (BDF) support",
+    "version": "",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2000 Computing Research Labs, New Mexico State University",
+      "Copyright (c) 2001-2014 Francesco Zappa Nardelli"
+    ],
+    "homepage": "http://www.freetype.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/freetype",
+    "files": [
+      "freetype-2-bitmap-distribution-format-bdf-support/BDF-LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Freetype 2 - Portable Compiled Format (PCF) support",
+    "version": "",
+    "spdx": "MIT AND MIT-open-group",
+    "license": "MIT License and MIT Open Group variant",
+    "copyright": [
+      "Copyright (c) 2001, 2012 David Turner, Robert Wilhelm, and Werner Lemberg",
+      "Copyright (c) 2000-2014 Francesco Zappa Nardelli",
+      "Copyright (c) 1990, 1994, 1998 The Open Group"
+    ],
+    "homepage": "http://www.freetype.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/freetype",
+    "files": [
+      "freetype-2-portable-compiled-format-pcf-support/PCF-LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Freetype 2 - zlib",
+    "version": "",
+    "spdx": "Zlib",
+    "license": "zlib License",
+    "copyright": [
+      "Copyright (C) 1995-2023 Jean-loup Gailly and Mark Adler"
+    ],
+    "homepage": "http://www.freetype.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/freetype",
+    "files": [
+      "freetype-2-zlib/ZLIB-LICENSE.txt"
+    ]
+  },
+  {
+    "name": "glslang",
+    "version": "14.2.0",
+    "spdx": "BSD-3-Clause AND LicenseRef-MIT-Khronos-old AND Apache-2.0 AND GPL-3.0-or-later WITH Bison-exception-2.2 AND AML-glslang",
+    "license": "BSD 3-Clause \"New\" or \"Revised\" License, and MIT Khronos - old variant, and Apache License 2.0, and GNU General Public License v3.0 or later with Bison exception 2.2, and AML glslang variant License",
+    "copyright": [],
+    "homepage": "https://github.com/KhronosGroup/glslang",
+    "qt_libraries": [
+      "QtShaderTools"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtshadertools/src/3rdparty/glslang",
+    "files": [
+      "glslang/COPYRIGHT.txt",
+      "glslang/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Godot Engine: Fog",
+    "version": "",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2007-2022 Juan Linietsky, Ariel Manzur.",
+      "Copyright (c) 2014-2022 Godot Engine contributors"
+    ],
+    "homepage": "https://godotengine.org/",
+    "qt_libraries": [
+      "QtQuick3DRuntimeRender"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtquick3d/src/runtimerender",
+    "files": [
+      "godot-engine-fog/LICENSE.GODOT.txt"
+    ]
+  },
+  {
+    "name": "HarfBuzz-NG",
+    "version": "10.4.0",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright © 2010-2022  Google, Inc.",
+      "Copyright © 2015-2020  Ebrahim Byagowi",
+      "Copyright © 2019,2020  Facebook, Inc.",
+      "Copyright © 2012,2015  Mozilla Foundation",
+      "Copyright © 2011  Codethink Limited",
+      "Copyright © 2008,2010  Nokia Corporation and/or its subsidiary(-ies)",
+      "Copyright © 2009  Keith Stribley",
+      "Copyright © 2011  Martin Hosken and SIL International",
+      "Copyright © 2007  Chris Wilson",
+      "Copyright © 2005,2006,2020,2021,2022,2023  Behdad Esfahbod",
+      "Copyright © 2004,2007,2008,2009,2010,2013,2021,2022,2023  Red Hat, Inc.",
+      "Copyright © 1998-2005  David Turner and Werner Lemberg",
+      "Copyright © 2016  Igalia S.L.",
+      "Copyright © 2022  Matthias Clasen",
+      "Copyright © 2018,2021  Khaled Hosny",
+      "Copyright © 2018,2019,2020  Adobe, Inc",
+      "Copyright © 2013-2015  Alexei Podtelezhnikov"
+    ],
+    "homepage": "http://harfbuzz.org",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/harfbuzz-ng",
+    "files": [
+      "harfbuzz-ng/COPYING"
+    ]
+  },
+  {
+    "name": "Intel Embree",
+    "version": "3.13.3",
+    "spdx": "Apache-2.0",
+    "license": "Apache License 2.0",
+    "copyright": [
+      "Copyright 2009-2021 Intel Corporation"
+    ],
+    "homepage": "https://www.embree.org/",
+    "qt_libraries": [
+      "QtQuick3DRuntimeRender"
+    ],
+    "platforms": [
+      "macos",
+      "linux"
+    ],
+    "source": "qtquick3d/src/3rdparty/embree",
+    "files": [
+      "intel-embree/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "JavaScriptCore Macro Assembler",
+    "version": "",
+    "spdx": "BSD-2-Clause",
+    "license": "BSD 2-clause \"Simplified\" License",
+    "copyright": [
+      "Copyright (C) 2003-2018 Apple Inc. All rights reserved.",
+      "Copyright (C) 2007 Justin Haygood (jhaygood@reaktix.com)",
+      "Copyright (C) 2007-2009 Torch Mobile, Inc. All rights reserved. (http://www.torchmobile.com/)",
+      "Copyright (C) 2009, 2010 University of Szeged",
+      "Copyright (C) 2009-2011 STMicroelectronics. All rights reserved.",
+      "Copyright (C) 2010 MIPS Technologies, Inc. All rights reserved.",
+      "Copyright (C) 2010 Peter Varga (pvarga@inf.u-szeged.hu), University of Szeged",
+      "Copyright (C) 2010 MIPS Technologies, Inc. All rights reserved.",
+      "Copyright (C) 2010, 2011 Research In Motion Limited. All rights reserved.",
+      "Copyright (C) 2011 Google Inc. All rights reserved.",
+      "Copyright (C) 2013 Samsung Electronics. All rights reserved.",
+      "Copyright (C) 2015 Cisco Systems, Inc. All rights reserved.",
+      "Copyright (c) 2002-2009 Vivek Thampi"
+    ],
+    "homepage": "https://trac.webkit.org/wiki/JavaScriptCore",
+    "qt_libraries": [
+      "QtQml"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtdeclarative/src/3rdparty/masm",
+    "files": [
+      "javascriptcore-macro-assembler/LICENSE"
+    ]
+  },
+  {
+    "name": "LibJPEG-turbo",
+    "version": "3.1.0",
+    "spdx": "IJG AND BSD-3-Clause",
+    "license": "Independent JPEG Group License and BSD 3-Clause \"New\" or \"Revised\" License",
+    "copyright": [],
+    "homepage": "http://libjpeg-turbo.virtualgl.org/",
+    "qt_libraries": [
+      "QtGui (qjpeg plugin)"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/libjpeg",
+    "files": [
+      "libjpeg-turbo/COPYRIGHT.txt",
+      "libjpeg-turbo/LICENSE",
+      "libjpeg-turbo/README.ijg"
+    ]
+  },
+  {
+    "name": "LibPNG",
+    "version": "1.6.47",
+    "spdx": "Libpng AND libpng-2.0",
+    "license": "libpng License and PNG Reference Library version 2",
+    "copyright": [
+      "Copyright (c) 1995-2025 The PNG Reference Library Authors",
+      "Copyright (c) 2000-2025 Cosmin Truta",
+      "Copyright (c) 1998-2018 Glenn Randers-Pehrson",
+      "Copyright (c) 1996-1997 Andreas Dilger",
+      "Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.",
+      "Copyright (c) 2000-2017 Simon-Pierre Cadieux",
+      "Copyright (c) 2000-2017 Eric S. Raymond",
+      "Copyright (c) 2000-2017 Mans Rullgard",
+      "Copyright (c) 2000-2017 Gilles Vollant",
+      "Copyright (c) 2000-2017 James Yu",
+      "Copyright (c) 2000-2017 Mandar Sahastrabuddhe",
+      "Copyright (c) 1998-2000 Tom Lane",
+      "Copyright (c) 1998-2000 Willem van Schaik",
+      "Copyright (c) 1996-1997 John Bowler",
+      "Copyright (c) 1996-1997 Kevin Bracey",
+      "Copyright (c) 1996-1997 Sam Bushell",
+      "Copyright (c) 1996-1997 Magnus Holmgren",
+      "Copyright (c) 1996-1997 Greg Roelofs",
+      "Copyright (c) 1996-1997 Tom Tanner",
+      "Copyright (c) 1995-1996 Dave Martindale",
+      "Copyright (c) 1995-1996 Paul Schmidt",
+      "Copyright (c) 1995-1996 Tim Wegner"
+    ],
+    "homepage": "http://www.libpng.org/pub/png/libpng.html",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/libpng",
+    "files": [
+      "libpng/LICENSE"
+    ]
+  },
+  {
+    "name": "libpsl - C library to handle the Public Suffix List",
+    "version": "664f3dc85259ec65e30248a61fa1c45b7b0e4c3f",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright 2014-2016 The Chromium Authors. All rights reserved."
+    ],
+    "homepage": "https://github.com/rockdaboot/libpsl",
+    "qt_libraries": [
+      "QtNetwork"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/libpsl",
+    "files": [
+      "libpsl-c-library-to-handle-the-public-suffix-list/LICENSE.chromium"
+    ]
+  },
+  {
+    "name": "MD4",
+    "version": "",
+    "spdx": "CC0-1.0",
+    "license": "Public Domain",
+    "copyright": [
+      "Written by Alexander Peslyak - better known as Solar Designer <solar@openwall.com> - in 2001, and placed in the public domain. There's absolutely no warranty."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/md4",
+    "files": []
+  },
+  {
+    "name": "MD4C",
+    "version": "0.5.2",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright © 2016-2024 Martin Mitáš"
+    ],
+    "homepage": "https://github.com/mity/md4c",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/md4c",
+    "files": [
+      "md4c/LICENSE.md"
+    ]
+  },
+  {
+    "name": "MD5",
+    "version": "",
+    "spdx": "CC0-1.0",
+    "license": "Public Domain",
+    "copyright": [
+      "Written by Colin Plumb in 1993, no copyright is claimed. Ian Jackson <ian@chiark.greenend.org.uk>."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/md5",
+    "files": []
+  },
+  {
+    "name": "meshoptimizer",
+    "version": "v0.18",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2016-2022 Arseny Kapoulkine"
+    ],
+    "homepage": "https://github.com/zeux/meshoptimizer",
+    "qt_libraries": [
+      "QtQuick3DUtils"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtquick3d/src/3rdparty/meshoptimizer",
+    "files": [
+      "meshoptimizer/LICENSE.md"
+    ]
+  },
+  {
+    "name": "Native Style for Android",
+    "version": "",
+    "spdx": "Apache-2.0",
+    "license": "Apache License 2.0",
+    "copyright": [
+      "Copyright (C) 2005 The Android Open Source Project"
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "Android native style"
+    ],
+    "platforms": [
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/android",
+    "files": [
+      "native-style-for-android/LICENSE"
+    ]
+  },
+  {
+    "name": "PCRE2",
+    "version": "10.45",
+    "spdx": "LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License with PCRE2 binary-like Packages Exception",
+    "copyright": [
+      "Copyright (c) 1997-2024 University of Cambridge",
+      "Copyright (c) 2010-2024 Zoltan Herczeg"
+    ],
+    "homepage": "http://www.pcre.org/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/pcre2",
+    "files": [
+      "pcre2/LICENCE.md"
+    ]
+  },
+  {
+    "name": "PCRE2 - Stack-less Just-In-Time Compiler",
+    "version": "10.45",
+    "spdx": "BSD-2-Clause",
+    "license": "BSD 2-clause \"Simplified\" License",
+    "copyright": [
+      "Copyright (c) 2009-2024 Zoltan Herczeg"
+    ],
+    "homepage": "http://www.pcre.org/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/pcre2",
+    "files": [
+      "pcre2-stack-less-just-in-time-compiler/LICENCE-SLJIT"
+    ]
+  },
+  {
+    "name": "Pixman",
+    "version": "0.17.12",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright © 2009 Nokia Corporation"
+    ],
+    "homepage": "http://www.pixman.org/",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/pixman",
+    "files": [
+      "pixman/LICENSE"
+    ]
+  },
+  {
+    "name": "QEventDispatcher on macOS",
+    "version": "",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2007-2008, Apple, Inc."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos"
+    ],
+    "source": "qtbase/src/corelib/kernel",
+    "files": [
+      "qeventdispatcher-on-macos/QEVENTDISPATCHER_CF_LICENSE.txt"
+    ]
+  },
+  {
+    "name": "Secure Hash Algorithm SHA-1",
+    "version": "",
+    "spdx": "LicenseRef-SHA1-Public-Domain",
+    "license": "Public Domain",
+    "copyright": [
+      "Copyright (C) Dominik Reichl <dominik.reichl@t-online.de>",
+      "Copyright (C) 2016 The Qt Company Ltd"
+    ],
+    "homepage": "http://www.dominik-reichl.de/projects/csha1/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/sha1",
+    "files": []
+  },
+  {
+    "name": "Secure Hash Algorithm SHA-3 - brg_endian",
+    "version": "4b9e13ead2c5b5e41ca27c65de4dd69ae0bac228",
+    "spdx": "BSD-2-Clause",
+    "license": "BSD 2-clause \"Simplified\" License",
+    "copyright": [
+      "Copyright (c) 1998-2013, Brian Gladman, Worcester, UK. All rights reserved."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/sha3",
+    "files": [
+      "secure-hash-algorithm-sha-3-brg-endian/BRG_ENDIAN_LICENSE"
+    ]
+  },
+  {
+    "name": "Secure Hash Algorithm SHA-3 - Keccak",
+    "version": "3.2",
+    "spdx": "CC0-1.0",
+    "license": "Creative Commons Zero v1.0 Universal",
+    "copyright": [
+      "Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.\nTo the extent possible under law, the implementers have waived all copyright\nand related or neighboring rights to the source code in this file."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/sha3",
+    "files": [
+      "secure-hash-algorithm-sha-3-keccak/CC0_LICENSE"
+    ]
+  },
+  {
+    "name": "Secure Hash Algorithms SHA-384 and SHA-512",
+    "version": "",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2011 IETF Trust and the persons identified as authors of the code."
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/rfc6234",
+    "files": [
+      "secure-hash-algorithms-sha-384-and-sha-512/LICENSE"
+    ]
+  },
+  {
+    "name": "Shadow values from Angular Material",
+    "version": "",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2014-2016 Google, Inc"
+    ],
+    "homepage": "https://angularjs.org/",
+    "qt_libraries": [
+      "QtQuickControls2Material"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtdeclarative/src/quickcontrols/material",
+    "files": [
+      "shadow-values-from-angular-material/LICENSE.ANGULARJS.txt"
+    ]
+  },
+  {
+    "name": "SipHash Algorithm",
+    "version": "",
+    "spdx": "CC0-1.0",
+    "license": "Creative Commons Zero v1.0 Universal",
+    "copyright": [
+      "Copyright (C) 2012-2014 Jean-Philippe Aumasson",
+      "Copyright (C) 2012-2014 Daniel J. Bernstein <djb@cr.yp.to>",
+      "Copyright (C) 2016 Intel Corporation"
+    ],
+    "homepage": "https://131002.net/siphash/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/siphash",
+    "files": []
+  },
+  {
+    "name": "Smooth Scaling Algorithm",
+    "version": "",
+    "spdx": "BSD-2-Clause AND Imlib2",
+    "license": "BSD 2-clause \"Simplified\" License and Imlib2 License",
+    "copyright": [
+      "Copyright (C) 2004, 2005 Daniel M. Duley.",
+      "(C) Carsten Haitzler and various contributors.",
+      "(C) Willem Monsuwe <willem@stack.nl>"
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/gui/painting",
+    "files": [
+      "smooth-scaling-algorithm/QIMAGETRANSFORM_LICENSE.txt"
+    ]
+  },
+  {
+    "name": "SPIRV-Cross",
+    "version": "2d990d355a296ae1e368585810f884ebadcc4773",
+    "spdx": "Apache-2.0 AND LicenseRef-MIT-Khronos-old",
+    "license": "Apache License 2.0 and MIT Khronos - old variant",
+    "copyright": [],
+    "homepage": "https://github.com/KhronosGroup/SPIRV-Cross",
+    "qt_libraries": [
+      "QtShaderTools"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtshadertools/src/3rdparty/SPIRV-Cross",
+    "files": [
+      "spirv-cross/COPYRIGHT.txt",
+      "spirv-cross/LICENSE"
+    ]
+  },
+  {
+    "name": "sRGB color profile icc file",
+    "version": "",
+    "spdx": "LicenseRef-ICC-License",
+    "license": "International Color Consortium License",
+    "copyright": [
+      "Copyright International Color Consortium, 2015"
+    ],
+    "homepage": "http://www.color.org/",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/icc",
+    "files": [
+      "srgb-color-profile-icc-file/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "The Public Suffix List",
+    "version": "47264b57765919188b9f4144de8d95cf77e1b6dc, fetched on 2025-01-22",
+    "spdx": "MPL-2.0",
+    "license": "Mozilla Public License 2.0",
+    "copyright": [
+      "The list was originally provided by Jo Hermans <jo.hermans@gmail.com>.\nIt is now maintained on github (https://github.com/publicsuffix/list)."
+    ],
+    "homepage": "http://publicsuffix.org/",
+    "qt_libraries": [
+      "QtNetwork"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/libpsl",
+    "files": [
+      "the-public-suffix-list/PSL-LICENSE.txt"
+    ]
+  },
+  {
+    "name": "TIFF Software Distribution (libtiff)",
+    "version": "4.7.0",
+    "spdx": "libtiff",
+    "license": "libtiff License",
+    "copyright": [
+      "Copyright (c) 1988-1997 Sam Leffler\nCopyright (c) 1991-1997 Silicon Graphics, Inc."
+    ],
+    "homepage": "http://www.simplesystems.org/libtiff/",
+    "qt_libraries": [
+      "qtiff plugin"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtimageformats/src/3rdparty/libtiff",
+    "files": [
+      "tiff-software-distribution-libtiff/COPYRIGHT"
+    ]
+  },
+  {
+    "name": "Tiny OpenEXR",
+    "version": "v1.0.9",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2014 - 2021, Syoyo Fujita and many contributors."
+    ],
+    "homepage": "https://github.com/syoyo/tinyexr",
+    "qt_libraries": [
+      "QtQuick3DRuntimeRender"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtquick3d/src/3rdparty/tinyexr",
+    "files": [
+      "tiny-openexr/LICENSE"
+    ]
+  },
+  {
+    "name": "TinyCBOR",
+    "version": "0.6.1",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (C) 2015-2021 Intel Corporation"
+    ],
+    "homepage": "https://github.com/intel/tinycbor",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/tinycbor",
+    "files": [
+      "tinycbor/LICENSE"
+    ]
+  },
+  {
+    "name": "Unicode Character Database (UCD)",
+    "version": "34",
+    "spdx": "Unicode-3.0",
+    "license": "Unicode License Agreement - Data Files and Software (2016)",
+    "copyright": [
+      "Copyright (C) 1991-2022 Unicode, Inc."
+    ],
+    "homepage": "https://www.unicode.org/ucd/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/corelib/text",
+    "files": []
+  },
+  {
+    "name": "Unicode Common Locale Data Repository (CLDR)",
+    "version": "v46.1",
+    "spdx": "Unicode-3.0",
+    "license": "Unicode License v3",
+    "copyright": [
+      "Copyright (C) 2004-2023 Unicode, Inc."
+    ],
+    "homepage": "https://cldr.unicode.org/",
+    "qt_libraries": [
+      "QtCore"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/corelib/text",
+    "files": []
+  },
+  {
+    "name": "Vulkan Memory Allocator",
+    "version": "3.0.1",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2017-2024 Advanced Micro Devices, Inc. All rights reserved."
+    ],
+    "homepage": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/3rdparty/VulkanMemoryAllocator",
+    "files": [
+      "vulkan-memory-allocator/LICENSE.txt"
+    ]
+  },
+  {
+    "name": "WebP (libwebp)",
+    "version": "1.5.0",
+    "spdx": "BSD-3-Clause",
+    "license": "BSD 3-clause \"New\" or \"Revised\" License",
+    "copyright": [
+      "Copyright (c) 2010, Google Inc. All rights reserved."
+    ],
+    "homepage": "https://developers.google.com/speed/webp/",
+    "qt_libraries": [
+      "qwebp plugin"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtimageformats/src/3rdparty/libwebp",
+    "files": [
+      "webp-libwebp/COPYING"
+    ]
+  },
+  {
+    "name": "X Server helper",
+    "version": "",
+    "spdx": "X11 AND HPND",
+    "license": "X11 License and Historical Permission Notice and Disclaimer",
+    "copyright": [
+      "Copyright (c) 1987, 1988 X Consortium",
+      "Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts."
+    ],
+    "homepage": "https://www.x.org/",
+    "qt_libraries": [
+      "QtGui"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtbase/src/gui/painting",
+    "files": [
+      "x-server-helper/XCONSORTIUM_LICENSE.txt"
+    ]
+  },
+  {
+    "name": "xatlas",
+    "version": "16ace528acd2cf1f16a7c0dde99c42c486488dbe",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (c) 2018-2020 Jonathan Young"
+    ],
+    "homepage": "https://github.com/jpcy/xatlas",
+    "qt_libraries": [
+      "QtQuick3DUtils"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtquick3d/src/3rdparty/xatlas",
+    "files": [
+      "xatlas/LICENSE"
+    ]
+  },
+  {
+    "name": "XCB-XInput",
+    "version": "",
+    "spdx": "MIT",
+    "license": "MIT License",
+    "copyright": [
+      "Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett.",
+      "Copyright (C) 2006 Peter Hutterer",
+      "Copyright (C) 2013 Daniel Martin"
+    ],
+    "homepage": "https://xcb.freedesktop.org/",
+    "qt_libraries": [
+      "xcb platform plugin"
+    ],
+    "platforms": [
+      "linux"
+    ],
+    "source": "qtbase/src/3rdparty/xcb",
+    "files": [
+      "xcb-xinput/LICENSE"
+    ]
+  },
+  {
+    "name": "XSVG",
+    "version": "",
+    "spdx": "HPND-sell-variant",
+    "license": "Historical Permission Notice and Disclaimer - sell variant",
+    "copyright": [
+      "Copyright 2002 USC/Information Sciences Institute"
+    ],
+    "homepage": "",
+    "qt_libraries": [
+      "QtSvg"
+    ],
+    "platforms": [
+      "macos",
+      "linux",
+      "android"
+    ],
+    "source": "qtsvg/src/svg",
+    "files": [
+      "xsvg/XSVG_LICENSE.txt"
+    ]
+  }
+]
