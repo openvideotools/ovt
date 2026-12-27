@@ -224,6 +224,27 @@ TEST_CASE("WI-2.521d AT6: one flipped sample exits 8 and that record carries VER
   CHECK(analyze(s, {"--frame", "0", "--verify-with", "mockplanes2", "-f", "json"}).code == 0);
 }
 
+// #1792: `--no-cache` must keep the analysis session off the disk cache too. Before the fix, every analyze run above
+// read and wrote frame records under the default cache root, so two processes whose streams hash alike (same bytes,
+// size and mtime, §6.2.8) saw each other's records: AT5's plain run then listed the planes a verify run had stored.
+TEST_CASE("WI-2.521d: --no-cache neither reads nor writes the analysis cache", "[cli][analyze][verify][fast]") {
+  const Stream s;
+  const fs::path cache_dir = s.dir / "cache";
+  fs::create_directories(cache_dir);
+  REQUIRE(::setenv("OVT_CACHE_DIR", cache_dir.string().c_str(), 1) == 0);  // NOLINT(concurrency-mt-unsafe)
+  const json verified =
+      records_of(analyze(s, {"--range", "0-5", "--verify-with", "mockplanes2", "-f", "json"}), 0, "OK");
+  const json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
+  ::unsetenv("OVT_CACHE_DIR");  // NOLINT(concurrency-mt-unsafe)
+  REQUIRE(verified.size() == 6);
+  REQUIRE(plain.size() == 6);
+  for (const json& fa : plain) {
+    CHECK(fa["planes"].empty());
+  }
+  // Nothing under the cache root: no entry directory, no cache.json.
+  CHECK(fs::is_empty(cache_dir));
+}
+
 TEST_CASE("WI-2.521d AT6: an unavailable oracle plugin exits 6 with one Error naming it",
           "[cli][analyze][verify][fast]") {
   const Stream s;

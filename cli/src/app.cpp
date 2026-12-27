@@ -33,6 +33,7 @@
 #include "input_spool.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
+#include "ovt/cache.h"
 #include "ovt/log.h"
 #include "ovt/plugins.h"
 #include "ovt/version.h"
@@ -226,6 +227,7 @@ std::optional<UsageError> resolve_format(const Cli& cli, const Context& ctx, Glo
 void resolve_paths(const Cli& cli, const Context& ctx, Globals& g) {
   const Cli::Raw& r = cli.raw();
   g.cache_dir = cli.given("cache-dir") ? r.cache_dir : env_value(ctx, "OVT_CACHE_DIR").value_or("");
+  g.cache_dir_given = !g.cache_dir.empty();
   if (g.cache_dir.empty()) {
     g.cache_dir = default_cache_dir(ctx);
   }
@@ -1243,6 +1245,22 @@ Cli::Cli()
       ->required();
 }
 
+// §12.2.0 `--no-cache` ("neither read nor write the cache") and `--cache-dir` / $OVT_CACHE_DIR reach the library
+// here: an analysis session opens the process default cache by itself (ovt_analysis_open, chapter 7 §7.5.5), so
+// without this the flags governed only the StreamIndex cache of `ovt index`, and `ovt analyze --no-cache` still read
+// and wrote frame records (#1792). A directory is passed only when the user named one; otherwise the library resolves
+// the same platform default. `ovt cache` sets both again for its own commands (cmd/cache.cpp).
+void apply_cache_globals(const Globals& g) {
+  if (g.no_cache) {
+    static_cast<void>(ovt_cache_set_enabled(0));
+    return;
+  }
+  if (g.cache_dir_given) {
+    static_cast<void>(ovt_cache_set_dir(g.cache_dir.c_str()));
+  }
+  static_cast<void>(ovt_cache_set_enabled(1));
+}
+
 int run(const std::vector<std::string>& args, Context& ctx) {
   // FR-CLI-010; the writers are locale independent anyway. Runs before any thread exists.
   static_cast<void>(std::setlocale(LC_NUMERIC, "C"));  // NOLINT(concurrency-mt-unsafe)
@@ -1260,6 +1278,7 @@ int run(const std::vector<std::string>& args, Context& ctx) {
   if (const auto stop = prepare_stdin_input(cli, g, ctx, spool)) {
     return *stop;
   }
+  apply_cache_globals(g);
 
   LogTarget log{ctx.err, g.format == Format::Json, false, g.log_level};
   std::FILE* log_file = nullptr;
