@@ -24,6 +24,10 @@ Item {
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
+    // A short window in the two-pane or vertical class (a phone in landscape, 914 x 411 dp, #1616): the compact bar
+    // becomes a rail beside the workspace, a Picture alone in its group shows no tab header, and the Picture's header
+    // keeps one row, so the frame itself keeps a usable height. Tablets, the Fold and the desktop are never short.
+    readonly property bool shortWindow: (layoutClass === "two" || layoutClass === "vertical") && height < 480
     property real widthDp: Platform.widthDp
     // The layout class in force: "three", "two", "vertical" or "single".
     readonly property alias layoutClass: compactLayout.layoutClass
@@ -162,9 +166,13 @@ Item {
 
         // The banner root is itself a layout, whose Layout.fillHeight defaults to true: left alone it takes a share of
         // the height from the dock workspace even while no banner shows.
+        // On a short window (a phone in landscape, #1616) the banners take at most a quarter of the height and scroll
+        // inside it, so the panels keep theirs; the first banner shown always fits whole.
+        // SPEC-ASSUMPTION(#1692): §11.8 does not say how much height the banners may take.
         FirstRunBanner {
             Layout.fillWidth: true
             Layout.fillHeight: false
+            maximumHeight: shell.height * 0.25
         }
         CompactLayout {
             id: compactLayout
@@ -172,6 +180,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: shell.compactEnabled
+            rail: shell.shortWindow
             widthDp: shell.widthDp
             actions: actions
             panelComponents: shell.panelComponents
@@ -191,6 +200,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            compactHeader: shell.shortWindow
             onReadoutChanged: shell.pictureReadout = readout
         }
     }

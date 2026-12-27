@@ -15,7 +15,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-ColumnLayout {
+GridLayout {
     id: root
 
     // The shell's Actions and the panel components for the workspace (AppShell.qml).
@@ -27,8 +27,14 @@ ColumnLayout {
     property real widthDp: Platform.widthDp
     readonly property string layoutClass: active ? Platform.layoutClassForWidth(widthDp) : "three"
     readonly property alias workspace: workspace
+    // On a short window (AppShell.shortWindow, #1616) the drawer and Menu buttons stand in a 56 dp rail beside the
+    // workspace instead of a 48 dp bar above it: a phone in landscape has width to spare and no height.
+    property bool rail: false
+    readonly property bool railShown: rail && compactBar.visible
 
-    spacing: 0
+    columns: railShown ? 2 : 1
+    rowSpacing: 0
+    columnSpacing: 0
 
     // No onWidthChanged here: on Android an item's width leaves out the system bars, was in device pixels until
     // Platform turned on high-DPI scaling, and stopped following the window after start-up. The width comes from Platform.widthDp, which MainActivity's configuration changes drive
@@ -58,14 +64,19 @@ ColumnLayout {
 
     // The drawer button of the two-pane and vertical layouts.
     ToolBar {
+        id: compactBar
+
         objectName: "compactBar"
         visible: root.layoutClass === "two" || root.layoutClass === "vertical"
-        Layout.fillWidth: true
+        Layout.fillWidth: !root.railShown
+        Layout.fillHeight: root.railShown
+        Layout.preferredWidth: root.railShown ? 56 : -1
         implicitHeight: 48
 
         ToolButton {
             objectName: "drawerButton"
-            anchors.verticalCenter: parent.verticalCenter
+            x: root.railShown ? (parent.width - width) / 2 : 0
+            y: root.railShown ? OvtStyle.spacing : (parent.height - height) / 2
             display: AbstractButton.IconOnly
             contentItem: Item {
                 MenuIcon {
@@ -83,23 +94,29 @@ ColumnLayout {
         // menu bar in the two-pane and vertical classes, where it does not fit with 48 dp targets.
         ToolButton {
             objectName: "menuButton"
-            anchors.verticalCenter: parent.verticalCenter
-            x: 48 + OvtStyle.spacing
+            x: root.railShown ? (parent.width - width) / 2 : 48 + OvtStyle.spacing
+            y: root.railShown ? 48 + 2 * OvtStyle.spacing : (parent.height - height) / 2
             visible: root.actions !== null
             text: qsTr("Menu")
             Accessible.name: qsTr("Menu")
             // The ☰ glyph is drawn: Android's fonts have no U+2630 and showed a missing-glyph box on the Pixel Fold.
-            contentItem: RowLayout {
-                spacing: OvtStyle.spacing
+            // In the rail the label goes under the icon.
+            contentItem: GridLayout {
+                columns: root.railShown ? 1 : 2
+                rowSpacing: 2
+                columnSpacing: OvtStyle.spacing
 
-                MenuIcon {}
+                MenuIcon {
+                    Layout.alignment: Qt.AlignHCenter
+                }
                 Label {
+                    Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Menu")
                     color: OvtStyle.text
                 }
             }
-            implicitWidth: OvtStyle.hitWidth(this)
-            implicitHeight: 48
+            implicitWidth: root.railShown ? 56 : OvtStyle.hitWidth(this)
+            implicitHeight: root.railShown ? 56 : 48
             onClicked: root.openMenu(this)
         }
     }
@@ -144,6 +161,7 @@ ColumnLayout {
         actions: root.actions
         panelComponents: root.panelComponents
         layoutClass: root.layoutClass
+        shortWindow: root.rail
         // The drawer does not outlive a switch to the three-pane layout, where the left area shows on its own.
         onLayoutClassChanged: if (layoutClass === "three") drawerOpen = false
     }
