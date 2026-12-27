@@ -328,22 +328,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Not part of the cached build/syn (1.3 GB of raw video would crowd the 10 GB cache allowance, #1009): generated
-      # here every night, straight into build/corpora, and not handed to corpora-macos. Cited by WI-3.592 AT3. After
-      # the always-on GHCR login above; a failed pull or generation only warns, so the other corpora tests still run.
-      - name: Generate syn_metrics_scale_range_pair (not cached)
+      # The syn_metrics_* pairs are not part of the cached build/syn (several GB of raw video would crowd the 10 GB cache
+      # allowance, #1009): generated here every night, straight into build/corpora, and not handed to corpora-macos
+      # (#1026: the macOS metrics corpus tests still lack them). Cited by WI-3.592 AT3 (scale_range_pair) and by the
+      # psnr / ssim / ssim_x264 golden suites and the identity bitflip test (the other three). After the always-on GHCR
+      # login above. A low disk or a failed generation fails this step with an error, and the job goes on
+      # (continue-on-error), so the other corpora tests still run and the tests that cite a missing pair fail below.
+      - name: Generate the syn_metrics_* pairs (not cached)
+        continue-on-error: true
         env:
           IMAGE: ghcr.io/openvideotools/ovt-oracles:main
+          IDS: syn_metrics_scale_range_pair,syn_metrics_1080p_pair,syn_metrics_pq_1080p_pair,syn_metrics_1080p_bitflip_f37
+          MIN_FREE_GB: "12"
         run: |
           df -h build | tail -1
-          if ! { docker pull "${IMAGE}" &&
-            docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
-              -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora \
-              --only syn_metrics_scale_range_pair; }; then
-            echo "::warning::generating syn_metrics_scale_range_pair failed; WI-3.592 AT3 will fail"
+          free_gb=$(( $(df -Pk build | awk 'NR == 2 { print $4 }') / 1048576 ))
+          if [ "${free_gb}" -lt "${MIN_FREE_GB}" ]; then
+            echo "::error::only ${free_gb} GB free, the syn_metrics_* pairs need ${MIN_FREE_GB} GB; not generated (${IDS})"
+            exit 1
           fi
+          rc=0
+          docker pull "${IMAGE}" &&
+            docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
+              -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora --only "${IDS}" || rc=$?
           rm -rf build/corpora/.work
           df -h build | tail -1
+          missing=""
+          for id in ${IDS//,/ }; do
+            if [ ! -f "build/corpora/${id}/.ok" ]; then missing="${missing} ${id}"; fi
+          done
+          if [ "${rc}" != 0 ] || [ -n "${missing}" ]; then
+            echo "::error::generate.py exited ${rc}; missing:${missing:- none}. The tests that cite them fail below"
+            exit 1
+          fi
 
       # mkvinfo and mediainfo come the same way (WI-4.202 AT3 and AT2): the runner has no mkvinfo, so the tests that
       # need it skipped in the nightly (tool_exists() was false), and its own mediainfo is not the pinned 24.01.
