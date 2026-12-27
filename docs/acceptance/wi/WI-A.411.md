@@ -52,3 +52,8 @@ android/app/build.gradle.kts), not -O0. Full log: the Mini's result file of 2026
 the Fold (about 10 ms per 4K picture) is the scalar CPU conversion; a SIMD conversion is follow-up #1741. Devices
 with EXT_texture_norm16 (the Fold) never take the fallback outside this test. "compute no" on ES 3.2 is libplacebo's
 own rule (GL_ARB_compute_shader or GL 4.3 only, never GLES), the known gap of #1534.
+
+Budget check (AT5): the worst forced-fallback upload, 22.58 ms (max, emulator), is far inside the `pixel-tablet`
+first-frame budgets of chapter 14 §14.9.3 (`bench_render_first_frame` ≤ 150 ms warm; `bench_first_frame_*` ≤ 1 500 ms
+HW on Android), and no device logged `subnormals no`. So neither result calls for a `spec-question`. On Android the
+switch is the debug JNI hook (adb can't set an app's environment); `OVT_RENDER_FORCE_NO_R16=1` is the host form.
