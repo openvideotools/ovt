@@ -11,14 +11,17 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.StrictMode
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
@@ -70,10 +73,18 @@ class DecodePictureTest {
 
     private fun showsColourBars(clip: String) {
         val file = copyClip(clip)
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var activity: MainActivity? = null
-            scenario.onActivity { activity = it }
-            waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity!!.isShellReady }
+        // Not an ActivityScenario: the VIEW intent reaches the Activity through onNewIntent, which setIntent()s it, and
+        // the scenario then ignores the Activity's lifecycle (the intent no longer matches) and fails its close().
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        var activity: MainActivity? = null
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) {
+            activity = resumedMainActivity()
+            activity?.isShellReady == true
+        }
+        try {
             // Before the file opens, nothing on screen may pass for its picture: not the HDR sibling's own test
             // pattern, nor a picture left from an earlier test (#1776 review). The area, or the whole screen.
             val before = screenshot().let { shot -> BarScan.of(shot, pictureArea(activity!!)).also { shot.recycle() } }
@@ -105,13 +116,27 @@ class DecodePictureTest {
                         .toList()
                         .takeLast(LOG_LINES)
                         .joinToString("\n")
+                // CI keeps no file from the device: the picture area and the whole screen go into the message as
+                // PNGs (base64), so a failure there can be looked at.
+                val pictures =
+                    lastShot?.let { shot ->
+                        "screen ${shot.width}x${shot.height}\n" +
+                            "picture area PNG (base64): ${pngBase64(shot, last.area, AREA_MAX_WIDTH)}\n" +
+                            "whole screen PNG (base64, scaled): ${pngBase64(shot, null, SCREEN_MAX_WIDTH)}"
+                    } ?: "no screenshot"
                 throw AssertionError(
                     "$clip: no decoded picture in the picture area within $PICTURE_TIMEOUT_MS ms: $last " +
-                        "(screenshot $saved)\nlogcat:\n$log",
+                        "(screenshot $saved)\n$pictures\nlogcat:\n$log",
                 )
             }
             lastShot?.recycle()
             Log.i(TAG, "OVT: DecodePictureTest PASS $clip $last")
+        } finally {
+            val shown = activity
+            if (shown != null) {
+                onMain { shown.finish() }
+                waitUntil("the MainActivity is destroyed", SHELL_TIMEOUT_MS) { shown.isDestroyed }
+            }
         }
     }
 
@@ -127,6 +152,39 @@ class DecodePictureTest {
             view.getLocationOnScreen(at)
             Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
         }
+
+    private fun resumedMainActivity(): MainActivity? =
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>()
+            .firstOrNull()
+
+    /** [rect] of [shot] (all of it when null), scaled down to at most [maxWidth] pixels wide, as a base64 PNG. */
+    private fun pngBase64(
+        shot: Bitmap,
+        rect: Rect?,
+        maxWidth: Int,
+    ): String {
+        val r = Rect(rect ?: Rect(0, 0, shot.width, shot.height))
+        if (!r.intersect(0, 0, shot.width, shot.height)) return "(outside the screen)"
+        val crop = Bitmap.createBitmap(shot, r.left, r.top, r.width(), r.height())
+        val scale = minOf(1.0, maxWidth.toDouble() / crop.width)
+        val small =
+            if (scale < 1.0) {
+                Bitmap.createScaledBitmap(crop, maxWidth, maxOf(1, (crop.height * scale).toInt()), true)
+            } else {
+                crop
+            }
+        val bytes =
+            ByteArrayOutputStream().use { out ->
+                small.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)
+                out.toByteArray()
+            }
+        if (small !== crop) small.recycle()
+        if (crop !== shot) crop.recycle()
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
 
     private fun screenshot(): Bitmap {
         val shot = instrumentation.uiAutomation.takeScreenshot() ?: throw AssertionError("takeScreenshot() returned null")
@@ -265,6 +323,8 @@ class DecodePictureTest {
         const val MIN_PIXELS = 40 // a 64x48 picture shown 1:1 still has ~100 pixels per bottom bar
         const val PNG_QUALITY = 100
         const val LOG_LINES = 40
+        const val AREA_MAX_WIDTH = 480
+        const val SCREEN_MAX_WIDTH = 270
         val DIAG = Regex("DEC-|RND-|ANA-|decoder|shell opens|Fatal|FATAL")
     }
 }
