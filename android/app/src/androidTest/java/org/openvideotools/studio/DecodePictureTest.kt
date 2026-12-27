@@ -38,9 +38,8 @@ import java.io.File
  * the "Decoding first frame…" placeholder nor an error state can produce. It does not depend on where the picture sits
  * in the area, on its scale or on the renderer's exact colour conversion. Only a scan of the laid-out picture area
  * counts, and the same scan before the file opens must not pass (the HDR sibling draws a test pattern of its own).
- * Only pixels that changed since that scan count, so a part of the picture that is never drawn is not checked (#1784:
- * on CI's 320x640 emulator only the area's upper-left triangle is drawn). The scan runs in the Overlays menu's Plain
- * picture: a block grid and slice frame are new pixels too, and at 320x640 they moved AV1's bars.
+ * The scan runs in the Overlays menu's Plain picture: a block grid and slice frame over a picture this small moved
+ * AV1's bars at 320x640.
  */
 @RunWith(AndroidJUnit4::class)
 class DecodePictureTest {
@@ -91,8 +90,7 @@ class DecodePictureTest {
             // Before the file opens, nothing on screen may pass for its picture: not the HDR sibling's own test
             // pattern, nor a picture left from an earlier test (#1776 review). The area, or the whole screen.
             waitUntil("the Overlays menu's Plain picture is on", SHELL_TIMEOUT_MS) { plainPicture(activity!!) }
-            val baseline = screenshot()
-            val before = BarScan.of(baseline, pictureArea(activity!!), null)
+            val before = screenshot().let { shot -> BarScan.of(shot, pictureArea(activity!!)).also { shot.recycle() } }
             if (before.barsInOrder()) throw AssertionError("$clip: the colour bars show before the file opens: $before")
             val opensBefore = onMain { OvtSession.openCount }
             context.startActivity(viewIntent(file).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -107,14 +105,11 @@ class DecodePictureTest {
             while (SystemClock.uptimeMillis() < deadline) {
                 val area = pictureArea(activity!!)
                 val shot = screenshot()
-                // Only pixels that changed since before the open count: this tests that a picture is decoded, not
-                // that all of it is drawn. On CI's 320x640 emulator only the area's upper-left triangle is drawn, and
-                // the HDR sibling's test pattern stays under the rest (#1784); this check ignores that missing part.
-                last = BarScan.of(shot, area, baseline)
+                last = BarScan.of(shot, area)
                 lastShot?.recycle()
                 lastShot = shot
-                // The bars count only in Plain picture: an overlay's grid and slice frame are new pixels too, and at
-                // 320x640 they moved AV1's bar positions (Mac Mini runner). Opening the file may restore another mode.
+                // The bars count only in Plain picture: an overlay's grid and slice frame moved AV1's bar positions at
+                // 320x640 (Mac Mini runner). Opening the file may restore another mode.
                 plain = plainPicture(activity!!)
                 if (last.passes() && plain) break
                 SystemClock.sleep(POLL_MS)
@@ -145,7 +140,6 @@ class DecodePictureTest {
                 )
             }
             lastShot?.recycle()
-            baseline.recycle()
             Log.i(TAG, "OVT: DecodePictureTest PASS $clip $last")
         } finally {
             val shown = activity
@@ -297,28 +291,19 @@ class DecodePictureTest {
             val BARS = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
             val EMPTY = BarScan(null, IntArray(BARS.size), DoubleArray(BARS.size))
 
-            /** The bar colours in [area] of [shot]; with a [baseline], only in pixels that differ from it there. */
             fun of(
                 shot: Bitmap,
                 area: Rect?,
-                baseline: Bitmap?,
             ): BarScan {
                 val r = Rect(area ?: Rect(0, 0, shot.width, shot.height))
                 if (!r.intersect(0, 0, shot.width, shot.height)) return EMPTY.copy(area = area)
-                if (baseline != null && !r.intersect(0, 0, baseline.width, baseline.height)) return EMPTY.copy(area = area)
                 val pixels = IntArray(r.width() * r.height())
                 shot.getPixels(pixels, 0, r.width(), r.left, r.top, r.width(), r.height())
-                val old =
-                    baseline?.let {
-                        IntArray(pixels.size).also { o ->
-                            it.getPixels(o, 0, r.width(), r.left, r.top, r.width(), r.height())
-                        }
-                    }
                 val counts = IntArray(BARS.size)
                 val sumX = DoubleArray(BARS.size)
                 for (i in pixels.indices) {
                     val bar = classify(pixels[i])
-                    if (bar >= 0 && (old == null || changed(old[i], pixels[i]))) {
+                    if (bar >= 0) {
                         counts[bar]++
                         sumX[bar] += (i % r.width()).toDouble()
                     }
@@ -336,13 +321,6 @@ class DecodePictureTest {
                 return BAR_OF_BITS[bits]
             }
 
-            private fun changed(
-                was: Int,
-                now: Int,
-            ): Boolean =
-                Math.abs(Color.red(was) - Color.red(now)) + Math.abs(Color.green(was) - Color.green(now)) +
-                    Math.abs(Color.blue(was) - Color.blue(now)) > CHANGED
-
             private fun level(v: Int): Boolean? =
                 when {
                     v >= HIGH -> true
@@ -352,7 +330,6 @@ class DecodePictureTest {
 
             // RGB bits (r=4, g=2, b=1) to the bar index; black (0) and white (7) are no bar.
             private val BAR_OF_BITS = intArrayOf(-1, 3, 1, 5, 0, 4, 2, -1)
-            private const val CHANGED = 60 // sum of the channel differences
             private const val HIGH = 170
             private const val LOW = 90
         }
