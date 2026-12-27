@@ -133,6 +133,8 @@ endif()
 
 # WI-1.407: display_probe() rules with a fake screen provider (§10.4.5); the platform stubs on other systems.
 target_sources(ovt_tests_render PRIVATE test_display_caps.cpp)
+# WI-4.458: the Android probe's rules, report store and re-probe hook (portable; the [threads] case is for TSan).
+target_sources(ovt_tests_render PRIVATE test_display_caps_android.cpp)
 
 # WI-A.401: the Android NATIVE target's EGL rules against a fake EGL (§10.4.3).
 target_sources(ovt_tests_render PRIVATE test_android_dataspace.cpp)

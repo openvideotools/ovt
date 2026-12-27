@@ -17,3 +17,4 @@ org.openvideotools.studio.QtViewWindowRaceTest
 org.openvideotools.studio.SessionTest
 org.openvideotools.studio.FinishingShellStatusTest
 org.openvideotools.studio.HdrSurfaceTest
+org.openvideotools.studio.DisplayCapsProbeTest

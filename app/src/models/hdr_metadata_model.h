@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <vector>
 
 #include "color_override.h"
@@ -375,6 +376,10 @@ class DisplayCapsModel : public QAbstractListModel {
   QString renderer_info_;
   bool probing_ = false;
   bool test_pattern_ = false;
+  // Android (WI-4.458): libovt-render's re-probe hook, fed by Kotlin's display reports on the Android main thread.
+  // Released first in the destructor, which waits for a callback in flight. Type-erased (a render::detail::
+  // DisplayWatcher) so that builds without libovt-render need no render header here.
+  std::shared_ptr<void> watcher_;
 };
 
 }  // namespace ovt::app
