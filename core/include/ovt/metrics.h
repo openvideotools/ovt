@@ -12,9 +12,9 @@
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
  * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
  * (WI-4.309); ovt_metrics_job_planes and ovt_metrics_map (WI-3.316); ovt_metrics_push / ovt_metrics_finish
- * (WI-3.533); ovt_metrics_export_json (WI-3.312b) and ovt_metrics_export_vmaf_json (WI-3.310); ovt_metrics_bd and
- * ovt_bdrate (WI-3.313, WI-3.531). WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb
- * (SPEC-ASSUMPTION(#1621) 1: in this header, not a header of their own).
+ * (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531).
+ * WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621
+ * ruling 1: in this header, not a header of their own).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -137,6 +137,20 @@ OVT_API ovt_status ovt_metrics_export_csv(const void* report_fb, size_t report_s
  */
 OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_size, int zstd_level,
                                          ovt_Buffer* out) OVT_NOEXCEPT;
+
+/**
+ * The JSON document of §9.9.2 (WI-3.312b): the FlatBuffers → JSON reflection of the MetricsReport (chapter 06
+ * §6.8.1, keys in schema order, `spec_json` left out) wrapped with `ovt_metrics` (1), `engine_versions` ("ovt" from
+ * MetricsReport.ovt_version plus one key per distinct MetricsResult.engine), `spec` (MetricsReport.spec_json
+ * re-parsed; absent when the report carries none), `normalization` (results[0].normalization parsed; absent without
+ * results) and `scenes` (`cuts`, `segments` and the spec's scene `threshold`/`source`; absent without scenes). NaN
+ * and the infinities are written as null. The document validates against core/schema/metrics_report.schema.json.
+ * @p pretty != 0 indents by two spaces and ends the text with a newline; 0 writes one line. *@p out is caller-owned,
+ * NUL-terminated after `size` bytes, and released with ovt_buffer_free(). @p report_fb is borrowed for the duration
+ * of the call. OVT_E_INVALID_ARG for a NULL argument, OVT_E_CORRUPT when the bytes are not a MetricsReport.
+ */
+OVT_API ovt_status ovt_metrics_export_json(const void* report_fb, size_t report_size, int pretty,
+                                           ovt_Buffer* out) OVT_NOEXCEPT;
 
 /** Header of a per-frame quality map blob (chapter 9 §9.7); opaque here, read through the chapter 9 layout. */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */

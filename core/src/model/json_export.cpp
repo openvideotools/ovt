@@ -123,8 +123,8 @@ std::size_t utf8_sequence(std::string_view text) {
     return 0;
   }
   std::uint32_t code = lead & (0x3fU >> extra);
-  for (const char c : text.substr(1, extra)) {
-    const auto next = static_cast<unsigned char>(c);
+  for (std::size_t k = 1; k <= extra; ++k) {  // k < text.size(): checked above; operator[] keeps is_utf8 noexcept
+    const auto next = static_cast<unsigned char>(text[k]);
     if ((next & 0xc0U) != 0x80) {
       return 0;
     }
@@ -633,6 +633,22 @@ class Printer {
 };
 
 }  // namespace
+
+bool is_utf8(std::string_view text) noexcept {
+  for (std::size_t i = 0; i < text.size();) {
+    if (static_cast<unsigned char>(text[i]) < 0x80) {
+      ++i;
+      continue;
+    }
+    // text.substr(i) could throw in theory (i is in range here); the pointer form keeps the function noexcept.
+    const std::size_t length = utf8_sequence(std::string_view(text.data() + i, text.size() - i));
+    if (length == 0) {
+      return false;
+    }
+    i += length;
+  }
+  return true;
+}
 
 std::string to_json(std::span<const std::uint8_t> buf, SchemaId schema, std::string_view root_table,
                     JsonOptions options) {
