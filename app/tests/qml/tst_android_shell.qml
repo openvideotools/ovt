@@ -46,6 +46,7 @@ TestCase {
         AndroidShell {
             width: 1280
             height: 800
+            insetsKnown: true // MainActivity's first insets
         }
     }
 
@@ -72,8 +73,8 @@ TestCase {
         return null
     }
 
-    function createShell() {
-        const shell = createTemporaryObject(shellComponent, host.contentItem)
+    function createShell(properties) {
+        const shell = createTemporaryObject(shellComponent, host.contentItem, properties || {})
         verify(shell !== null)
         // AndroidShell is an Item, not a Window: QtQuickView accepts nothing else.
         verify(shell instanceof Item)
@@ -198,6 +199,30 @@ TestCase {
         }, 5000, "the reported rect equals the panel's")
         verify(reported(shell)[0] + reported(shell)[2] <= 1000)
         shell.width = 1280
+    }
+
+    // #1713: until MainActivity's first insets reach the root, its layout is not final, so the sibling stays hidden.
+    function test_siblingStaysHiddenUntilTheInsetsAreKnown() {
+        const shell = createShell({"insetsKnown": false})
+        wait(200)
+        verify(shell.pictureGeometry === "" || reported(shell)[4] === 0, "hidden before the insets")
+        shell.insetTop = 24
+        shell.insetsKnown = true
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "visible once the insets are known")
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
+        shell.insetTop = 0
+    }
+
+    // #1713: with zero insets (Chromebook, freeform, immersive) only the flag flips, and that alone shows the sibling.
+    function test_siblingShowsWhenOnlyTheFlagFlips() {
+        const shell = createShell({"insetsKnown": false})
+        wait(200)
+        verify(shell.pictureGeometry === "" || reported(shell)[4] === 0, "hidden before the insets")
+        shell.insetsKnown = true
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "visible with zero insets once the flag flips")
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
     }
 
     // Dragging the splitter on the picture's right edge resizes the picture area, and the report follows each move.

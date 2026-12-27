@@ -189,6 +189,9 @@ class MainActivity : AppCompatActivity() {
     /** The last system-bar, cutout and keyboard insets (px), applied by [applyInsets]. */
     private var windowInsets = Insets.NONE
 
+    /** #1713: the insets listener has delivered (or the fallback gave up waiting), so the root may show the picture. */
+    private var insetsReceived = false
+
     /**
      * The GUI state to save (WI-A.455): the saved instance state this Activity was created with until the QML root
      * publishes its own, then the latest the root published. Written by the Qt signal listener, read on the UI thread.
@@ -355,9 +358,11 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                         WindowInsetsCompat.Type.ime(),
                 )
-            if (bars != windowInsets) {
+            if (dropInsetsForTest) return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
+            if (bars != windowInsets || !insetsReceived) {
                 Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
                 windowInsets = bars
+                insetsReceived = true // zero insets count too (Chromebook, freeform, immersive)
                 applyInsets()
             }
             WindowInsetsCompat.CONSUMED
@@ -381,7 +386,26 @@ class MainActivity : AppCompatActivity() {
             shell.write(SHELL_INSET_TOP_PROPERTY, bars.top / density)
             shell.write(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
             shell.write(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+            // After the insets, which the Qt thread applies first; only real ones, or READY's zeros would jump (#1713).
+            if (insetsReceived) shell.write(SHELL_INSETS_KNOWN_PROPERTY, true)
         }
+    }
+
+    /**
+     * #1713, at READY: when the insets listener has not delivered yet, asks for a dispatch, and after
+     * [INSETS_FALLBACK_MS] shows the picture anyway, so a window that never dispatches insets is not left without it.
+     */
+    private fun awaitInsets() {
+        if (insetsReceived) return
+        val host = findViewById<FrameLayout>(R.id.ovt_host)
+        ViewCompat.requestApplyInsets(host)
+        host.postDelayed({
+            if (!isDestroyed && !isFinishing && !insetsReceived) {
+                Log.w(TAG, "OVT: no window insets after $INSETS_FALLBACK_MS ms; showing the picture without them (#1713)")
+                insetsReceived = true
+                applyInsets()
+            }
+        }, INSETS_FALLBACK_MS)
     }
 
     /**
@@ -538,6 +562,7 @@ class MainActivity : AppCompatActivity() {
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
                 applyInsets() // insets that arrived while the QML loaded
+                awaitInsets()
                 bindPictureSurface()
                 bindUiState()
                 bindFiles()
@@ -1333,6 +1358,14 @@ class MainActivity : AppCompatActivity() {
         @VisibleForTesting
         var holdNextQtExposesForTest = false
 
+        /** #1713 test seam: the insets listener drops every dispatch, as in a window that never sends insets. */
+        @Volatile
+        @VisibleForTesting
+        var dropInsetsForTest = false
+
+        /** #1713: how long READY waits for the first insets before showing the picture without them. */
+        const val INSETS_FALLBACK_MS = 500L
+
         /** ShellBridgeNative.windowHasLiveOwner (Qt thread, #1742): whether a live MainActivity's Qt view shows [windowRef]. */
         fun windowHasLiveOwner(windowRef: Long): Boolean {
             val owners = synchronized(liveInstances) { liveInstances.toList() }
@@ -1394,6 +1427,7 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_INSET_TOP_PROPERTY = "insetTop"
         const val SHELL_INSET_RIGHT_PROPERTY = "insetRight"
         const val SHELL_INSET_BOTTOM_PROPERTY = "insetBottom"
+        const val SHELL_INSETS_KNOWN_PROPERTY = "insetsKnown"
 
         /** Root signal of AndroidShell.qml carrying the GUI state as JSON after each change (WI-A.455). */
         const val SHELL_STATE_SIGNAL = "uiStateSaved"
