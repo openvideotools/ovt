@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// WI-A.454 (chapter 11 §11.5.5 item 6, SPEC-ASSUMPTION(#1762)): the window handover between the owner thread (Android
+// UI thread, surfaceCreated/Destroyed) and the renderer, with fake windows whose references are counted.
+//   - An idle renderer: withdraw() returns at once (< 5 ms) and the next frame leaves the window.
+//   - A frame in flight on the window: withdraw() waits for its end, and no longer than the bound.
+//   - The renderer's own reference outlives the owner's until the renderer has left the window.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "platform/external_window_handover.h"
+
+namespace {
+
+using ovt::app::ExternalWindowHandover;
+using Clock = std::chrono::steady_clock;
+using std::chrono::milliseconds;
+
+// Reference counts of the fake windows, by address.
+std::mutex refs_mutex;
+std::map<void*, int>& refs() {
+  static std::map<void*, int> counts;
+  return counts;
+}
+void acquire(void* w) {
+  const std::scoped_lock lock(refs_mutex);
+  ++refs()[w];
+}
+void release(void* w) {
+  const std::scoped_lock lock(refs_mutex);
+  --refs()[w];
+}
+int ref_count(void* w) {
+  const std::scoped_lock lock(refs_mutex);
+  return refs()[w];
+}
+
+struct FakeWindow {
+  int id = 0;
+};
+
+}  // namespace
+
+TEST_CASE("handover: the renderer takes its own reference and drops it after leaving the window", "[handover]") {
+  FakeWindow w{1};
+  {
+    ExternalWindowHandover h(&acquire, &release);
+    h.publish(&w, 640, 360);
+    auto f = h.begin_frame();
+    CHECK(f.window == &w);
+    CHECK(f.width == 640);
+    CHECK(f.height == 360);
+    CHECK(ref_count(&w) == 1);
+    CHECK(h.renderer_holds());
+    h.end_frame();
+    CHECK(ref_count(&w) == 1);  // still the renderer's target
+
+    CHECK(h.withdraw());
+    CHECK(ref_count(&w) == 1);  // the renderer has not left it yet
+    f = h.begin_frame();
+    CHECK(f.window == nullptr);  // the frame retargets away
+    CHECK(ref_count(&w) == 1);
+    h.end_frame();
+    CHECK(ref_count(&w) == 0);
+    CHECK_FALSE(h.renderer_holds());
+  }
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: a renderer that left for EMBEDDED drops its reference and takes a new one later", "[handover]") {
+  FakeWindow w{7};
+  ExternalWindowHandover h(&acquire, &release);
+  h.publish(&w, 100, 100);
+  REQUIRE(h.begin_frame().window == &w);
+  h.release_renderer();  // inside a frame: refused
+  CHECK(ref_count(&w) == 1);
+  h.end_frame();
+  h.release_renderer();
+  CHECK(ref_count(&w) == 0);  // the window is still published, but the renderer no longer holds it
+  REQUIRE(h.begin_frame().window == &w);
+  CHECK(ref_count(&w) == 1);
+  h.end_frame();
+  CHECK(h.withdraw());
+  (void)h.begin_frame();
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: an idle renderer does not make withdraw() wait", "[handover]") {
+  FakeWindow w{2};
+  ExternalWindowHandover h(&acquire, &release, milliseconds(250));
+  h.publish(&w, 100, 100);
+  (void)h.begin_frame();
+  h.end_frame();
+  const auto start = Clock::now();
+  CHECK(h.withdraw());
+  CHECK(Clock::now() - start < milliseconds(5));
+  CHECK(h.begin_frame().window == nullptr);  // the next frame retargets
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: withdraw() waits for a frame in flight on the window, then returns", "[handover]") {
+  FakeWindow w{3};
+  ExternalWindowHandover h(&acquire, &release, milliseconds(2000));
+  h.publish(&w, 100, 100);
+  REQUIRE(h.begin_frame().window == &w);
+  std::atomic<bool> returned{false};
+  auto owner = std::async(std::launch::async, [&] {
+    const bool ok = h.withdraw();
+    returned = true;
+    return ok;
+  });
+  std::this_thread::sleep_for(milliseconds(50));
+  CHECK_FALSE(returned.load());  // still waiting for the frame
+  h.end_frame();
+  CHECK(owner.get());
+  CHECK(ref_count(&w) == 1);  // the renderer holds it until its next frame leaves it
+  CHECK(h.begin_frame().window == nullptr);
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: a frame that never ends costs the bound, and the window stays referenced", "[handover]") {
+  FakeWindow w{4};
+  ExternalWindowHandover h(&acquire, &release, milliseconds(60));
+  h.publish(&w, 100, 100);
+  REQUIRE(h.begin_frame().window == &w);
+  const auto start = Clock::now();
+  CHECK_FALSE(h.withdraw());
+  const auto waited = Clock::now() - start;
+  CHECK(waited >= milliseconds(60));
+  CHECK(waited < milliseconds(1000));
+  CHECK(ref_count(&w) == 1);  // memory-safe: the late frame's window is still alive
+  h.end_frame();
+  (void)h.begin_frame();
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: a frame in flight with no window, or another window, does not make withdraw() wait",
+          "[handover]") {
+  FakeWindow a{5};
+  FakeWindow b{6};
+  ExternalWindowHandover h(&acquire, &release, milliseconds(2000));
+  REQUIRE(h.begin_frame().window == nullptr);  // EMBEDDED frame in flight
+  h.publish(&a, 10, 10);
+  auto start = Clock::now();
+  CHECK(h.withdraw());
+  CHECK(Clock::now() - start < milliseconds(5));
+  h.end_frame();
+
+  h.publish(&a, 10, 10);
+  REQUIRE(h.begin_frame().window == &a);
+  h.end_frame();
+  h.publish(&b, 20, 20);                  // a new window replaces a
+  REQUIRE(h.begin_frame().window == &b);  // the frame leaves a for b
+  CHECK(ref_count(&a) == 1);              // a is dropped at the end of the frame that left it
+  CHECK(ref_count(&b) == 1);
+  h.end_frame();
+  CHECK(ref_count(&a) == 0);
+  h.publish(&a, 10, 10);
+  h.publish(&b, 20, 20);  // a was published again and replaced before any frame saw it: never referenced
+  CHECK(ref_count(&a) == 0);
+  CHECK(h.withdraw());
+  (void)h.begin_frame();
+  h.end_frame();
+  CHECK(ref_count(&b) == 0);
+}
+
+TEST_CASE("handover: a window published again at the same address after a withdraw is a new window", "[handover]") {
+  FakeWindow w{11};
+  ExternalWindowHandover h(&acquire, &release);
+  h.publish(&w, 640, 360);
+  auto f = h.begin_frame();
+  h.end_frame();
+  const auto first = f.generation;
+
+  // surfaceDestroyed and surfaceCreated while the renderer is idle, and the same address comes back.
+  CHECK(h.withdraw());
+  h.publish(&w, 640, 360);
+  f = h.begin_frame();
+  CHECK(f.window == nullptr);  // the renderer leaves the old surface first ...
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+  CHECK_FALSE(h.renderer_holds());
+  f = h.begin_frame();
+  CHECK(f.window == &w);  // ... and takes it as a new one in the next frame
+  CHECK(f.generation > first);
+  CHECK(ref_count(&w) == 1);
+  h.end_frame();
+
+  // A resize (publish without a withdraw) stays the same window.
+  h.publish(&w, 320, 180);
+  f = h.begin_frame();
+  CHECK(f.window == &w);
+  CHECK(f.width == 320);
+  h.end_frame();
+  CHECK(ref_count(&w) == 1);
+  h.release_renderer();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: one owner at a time; presented only while the renderer holds the window", "[handover]") {
+  FakeWindow w{12};
+  ExternalWindowHandover h(&acquire, &release);
+  const int first = 1;
+  const int second = 2;
+  CHECK(h.owner() == nullptr);
+  CHECK(h.claim(&first));
+  CHECK(h.claim(&first));  // again: still the owner
+  CHECK_FALSE(h.claim(&second));
+  CHECK_FALSE(h.unclaim(&second));  // not the owner: nothing changes
+  CHECK(h.owner() == &first);
+  CHECK(h.unclaim(&first));
+  CHECK_FALSE(h.unclaim(&first));
+  CHECK(h.claim(&second));
+
+  h.set_presented(true);
+  CHECK_FALSE(h.presented());  // no window
+  h.publish(&w, 64, 36);
+  static_cast<void>(h.begin_frame());
+  h.set_presented(true);
+  CHECK(h.presented());
+  h.end_frame();
+  CHECK(h.withdraw());
+  static_cast<void>(h.begin_frame());  // leaves the window
+  CHECK_FALSE(h.presented());
+  h.end_frame();
+}
