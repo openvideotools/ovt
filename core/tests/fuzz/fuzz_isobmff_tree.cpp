@@ -52,7 +52,7 @@ const ovt::fb::ContainerTree* verified_tree(ovt_Container* c) {
 // What the reader of ContainerTree.format answers for the per-track views of §8.4 (sample table and CENC map, whole
 // and from sample 3; fragments; HDR metadata): OVT_OK with a buffer, OVT_E_UNSUPPORTED (the C API's answer to a view
 // the reader leaves empty), or OVT_E_INVALID_ARG for a slice that starts past the track's sample_count (chapter 12
-// §12.3.7 rule, SPEC-ASSUMPTION(#1671): the entry point checks it once, for every format with a view). Exact per
+// §12.3.7 rule, Spec rc129 (#1671): the entry point checks it once, for every format with a view). Exact per
 // format, so a reader that starts or stops answering a view is noticed:
 // - isobmff: every view (WI-1.218, 1.219c, 1.221, 1.223).
 // - ebml (Matroska, WI-4.202e): the table; HdrMetadata for video tracks only (TrackType 1, handler Video);

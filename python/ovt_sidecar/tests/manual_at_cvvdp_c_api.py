@@ -12,7 +12,7 @@ per-frame JOD, the pooled mean and the sequence JOD (`MetricsResult.sequence`, #
 ``python manual_at_cvvdp_c_api.py <libovt_core.so> <flatc> <workdir>``. Needs ffmpeg and the cvvdp extra in the
 running interpreter. Exits 0 only when both clips pass: the sequence JOD within 1e-3 of the command's score that the
 first script left in ``<workdir>/cli_reference.json`` (AT1), every frame's map blob ``cvvdp/all/<decode:06>/16`` (AT2),
-and an engine that names cvvdp's version and the pq_1000 display (#1514, #1520). SPEC-ASSUMPTION(#1655): the C API
+and an engine that names cvvdp's version and the pq_1000 display (#1514, #1520). Spec rc129 (#1655): the C API
 stands in for ``ovt metrics`` (WI-3.530) and the map read-back through ``ovt_metrics_map`` is WI-3.316's. The FFV1 clips are converted to Y4M, which carries no colour description, so the job assumes
 BT.2020 PQ limited range (``normalize.colour.assume_unknown_as``).
 """

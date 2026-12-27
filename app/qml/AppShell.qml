@@ -168,7 +168,7 @@ Item {
         // the height from the dock workspace even while no banner shows.
         // On a short window (a phone in landscape, #1616) the banners take at most a quarter of the height and scroll
         // inside it, so the panels keep theirs; the first banner shown always fits whole.
-        // SPEC-ASSUMPTION(#1692): §11.8 does not say how much height the banners may take.
+        // §11.8 First run (#1692, rc129): the banners take at most a quarter of the shell height; the rest scrolls.
         FirstRunBanner {
             Layout.fillWidth: true
             Layout.fillHeight: false

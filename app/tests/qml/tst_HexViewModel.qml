@@ -8,7 +8,7 @@
 // 134 M rows, a selection near the end of the file scrolls the table to it, the selected and highlighted bytes reach
 // the delegates, an EPB is drawn as an inserted byte (struck through), and switching files while scrolled deep does
 // not hang the table (Qt 6.8 TableView, see HexPanel.qml).
-// SPEC-ASSUMPTION(#1535): §14.10.1's `HexViewModel` is HexModel and `highlight(ByteSpan, BitSpan)` is the Selection.
+// §14.10.1 (#1535, rc126): its `HexViewModel` is HexModel and `highlight(ByteSpan, BitSpan)` is the Selection.
 
 import QtQuick
 import QtQuick.Window

@@ -6,7 +6,7 @@
 // viewport arithmetic are asserted in app/tests/models/test_stream_index_model.cpp and test_timeline_viewport.cpp;
 // this file checks what only shows through QML: zoomed in at the end of a long stream, the panel creates items for
 // the visible frames only (GOP labels), and a click there reports the frame under the cursor in both orders.
-// SPEC-ASSUMPTION(#1535): §14.10.1's `TimelineModel` is StreamIndexModel + TimelineChart, and `visibleRange` is the
+// §14.10.1 (#1535, rc126): its `TimelineModel` is StreamIndexModel + TimelineChart, and `visibleRange` is the
 // chart's viewFirst / viewCount.
 
 import QtQuick

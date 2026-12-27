@@ -10,13 +10,13 @@
 // "'{field}' omitted: {reason}") names the field; the exit status stays 0. (2) chroma_format and the bit depths are not
 // in TrackInfo, so they are omitted until the index provides them. (3) input.source_hash is empty: the hash is
 // module-internal.
-// SPEC-ASSUMPTION(#1361): with --full the index of the first reported video track is built in process
+// Spec rc119 (#1361): with --full the index of the first reported video track is built in process
 // (ovt_stream_build_index, no job) and `index_summary` is the §12.2.1 rendering of the IndexSummary table that
 // ovt_stream_index_summary (WI-1.125c) returns: `frames`, `units`, `raps`, `hidden_frames`, `gop_len_max`, and the
 // stats vector as the two maps `frame_types` and `avg_frame_bytes` keyed by FrameType name, in FrameType order. The
 // §12.2.1 "(uses cache)" of --full is not honoured: the summary is computed from the stream handle's own index and the
 // public API has no way to seat a cached StreamIndex in a handle.
-// SPEC-ASSUMPTION(#1554): every reader lists its tracks; an elementary stream's single track (timescale 0) shows only
+// Spec rc126 (#1554): every reader lists its tracks; an elementary stream's single track (timescale 0) shows only
 // index, handler and codec. A video track without a container HDR view takes `color` from ovt_stream_color, which
 // needs the index: with --full it is built once per track, without it CLI-0012 names the field and the reason.
 

@@ -59,7 +59,7 @@ Item {
     // phone in landscape the fixed 120 dp strip left the Picture a negative height. The strip shrinks until the
     // frame itself has `frameMinHeight` (the Picture group's tab bar, header and status strip come on top), but never
     // below one 48 dp touch row, because the Timeline stays visible in every class (FR-AND-008).
-    // SPEC-ASSUMPTION(#1692): §11.5.2 gives the strip a fixed 120 / 96 dp; it shrinks on a short window.
+    // §11.5.2 short windows (#1692, rc129): 120 / 96 dp are nominal; the strip gives way until the Picture frame has 96 dp.
     readonly property real frameMinHeight: 96
     readonly property real pictureMinHeight: frameMinHeight + centerGroup.chromeHeight
     // Set by AppShell on a short window (a phone in landscape): a Picture alone in its group shows no tab header there,

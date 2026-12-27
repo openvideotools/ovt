@@ -519,7 +519,7 @@ TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never re
   CHECK(fa->qp_hist()->size() == 256);
 }
 
-// #1539 (SPEC-ASSUMPTION(#1539)): a record analysed against an index whose frame fields have changed since (a raw
+// #1539 (rc126): a record analysed against an index whose frame fields have changed since (a raw
 // stream re-indexed by a newer builder) is a miss: the frame is analysed again with the index's values and the stored
 // record is replaced. An unchanged record still hits.
 TEST_CASE("#1539: a cached record whose frame differs from the index is analysed again and replaced",

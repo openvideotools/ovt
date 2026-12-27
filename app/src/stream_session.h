@@ -212,7 +212,7 @@ class StreamSession : public QObject {
   // The container tree's Diagnostics, read when the container opened (also when a later step failed).
   [[nodiscard]] const std::vector<DiagnosticEntry>& containerDiagnostics() const { return container_diagnostics_; }
   [[nodiscard]] bool hasAnalysis() const;
-  // SPEC-ASSUMPTION(#1623): "CODE: message" when this stream's analysis session cannot exist (no plugin for the codec,
+  // Spec rc126 (#1623): "CODE: message" when this stream's analysis session cannot exist (no plugin for the codec,
   // DEC-PLUGIN-0001, or a plugin that does not load); empty otherwise, also while opening. Fixed at open.
   [[nodiscard]] const QString& analysisUnavailable() const { return analysis_unavailable_; }
   // The same as the user reads it: "No analysis plugin for H.264 is installed", or the load failure's message.
@@ -314,7 +314,7 @@ class StreamSessions : public QObject {
   Q_PROPERTY(ovt::app::StreamIndexModel* activeIndex READ activeIndex NOTIFY activeChanged)
   Q_PROPERTY(QString trackText READ trackText NOTIFY activeChanged)
   Q_PROPERTY(QVariantList tracks READ tracks NOTIFY activeChanged)
-  // SPEC-ASSUMPTION(#1623): why the active stream can never be analysed ("No analysis plugin for H.264 is installed");
+  // Spec rc126 (#1623): why the active stream can never be analysed ("No analysis plugin for H.264 is installed");
   // empty while it can, or while it opens.
   Q_PROPERTY(QString analysisUnavailableReason READ analysisUnavailableReason NOTIFY activeChanged)
 
@@ -332,7 +332,7 @@ class StreamSessions : public QObject {
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
   // Where the diagnostics of the open files go (WI-1.453b, #1623): the container's and the index's of every file
   // ("<owner>/container", "<owner>/index"), the Project's own GUI-PROJ-* rows, and each stream's "no analysis plugin"
-  // Warning ("<file id>/analysis", SPEC-ASSUMPTION(#1623)). Main.qml and AndroidShell.qml call it right after bind();
+  // Warning ("<file id>/analysis", Spec rc126 (#1623)). Main.qml and AndroidShell.qml call it right after bind();
   // calling it again replaces the model and the Project connection. `diagnostics` may be null.
   Q_INVOKABLE void setDiagnostics(QObject* diagnostics);
 

@@ -99,7 +99,7 @@ Two runs gave byte-identical JSON. Both exited 0 and left no `/dev/shm/ovt-*` ob
 `MapBlob`s and covered at the MetricJob level by WI-4.304c's `test_metrics_sidecar_job.cpp`; reading them back
 through `ovt_metrics_map` waits for WI-3.316.
 
-`SPEC-ASSUMPTION(#1655)`: C ruled (comment 8082099182) that this C API run stands in for `ovt metrics -m cvvdp`. The
+`Spec rc129 (#1655)`: C ruled (comment 8082099182) that this C API run stands in for `ovt metrics -m cvvdp`. The
 CLI's own check moves to WI-3.530 as a new acceptance line: the same sequence JOD within 1e-6. The `ovt_metrics_map`
 read-back moves to WI-3.316. Issue #1655 proposes the three WI edits.
 

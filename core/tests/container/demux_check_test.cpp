@@ -256,7 +256,7 @@ TEST_CASE("demux_check: every corpus MP4 gives the diagnostics of match_tracks (
   }
 }
 
-// ---- Matroska: packet -> sample mapping through the block payload position (WI-4.203, SPEC-ASSUMPTION(#1559))
+// ---- Matroska: packet -> sample mapping through the block payload position (WI-4.203, §8.7.3 step 3 (#1559, rc126))
 // --------
 
 namespace {

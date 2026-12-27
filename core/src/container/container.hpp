@@ -59,7 +59,7 @@ class Reader {
   }
   // RawVideoFormat FlatBuffer (Y4M and raw readers); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> raw_format() const { return {}; }
-  // The track's sample count as the §12.3.7 slice rule reads it (SPEC-ASSUMPTION(#1671)): `first` past it is
+  // The track's sample count as the §12.3.7 slice rule reads it (Spec rc129 (#1671)): `first` past it is
   // OVT_E_INVALID_ARG. The default reads TrackInfo.sample_count; a reader that learns the count only by building
   // its table (Matroska) overrides it. nullopt when the track is unknown.
   [[nodiscard]] virtual std::optional<uint64_t> sample_count(int track_index) const;
@@ -73,7 +73,7 @@ class Reader {
   }
   // For each sample of the track's SampleTable, the file offset libavformat reports as `pkt->pos` for the packet that
   // carries it (the payload of the enclosing Matroska block; all frames of a laced block share it). Empty when the
-  // container has no such notion. Used by the demuxer's sample_index mapping (§8.7.3, SPEC-ASSUMPTION(#1559)).
+  // container has no such notion. Used by the demuxer's sample_index mapping (§8.7.3, §8.7.3 step 3 (#1559, rc126)).
   [[nodiscard]] virtual std::vector<uint64_t> sample_positions(int track_index) const {
     (void)track_index;
     return {};

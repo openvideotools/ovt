@@ -90,7 +90,8 @@ fb::PictureStructure structure_of(h264::Parity p) {
 // tick of H.264 §E.2.1 is defined whenever timing_info_present_flag is 1; fixed_frame_rate_flag = 0 (x264's default)
 // only drops the promise of a constant interval, so the rate is then nominal (Info SYN-H264-0108). Values that fail
 // the plausibility check are recorded in `implausible` for Warning SYN-GEN-0106.
-// SPEC-ASSUMPTION(#1539): §6.2.6 still reads "with fixed_frame_rate_flag" until the ruling is folded in.
+// §6.2.6 (#1539, rc126): VUI timing is used whenever timing_info_present_flag = 1, whatever fixed_frame_rate_flag
+// says (SYN-H264-0108 when the flag is clear).
 std::optional<StreamTiming> stream_timing(const Sps& sps, std::optional<ImplausibleTiming>& implausible) {
   const VuiParameters& v = sps.vui;
   if (!sps.vui_parameters_present_flag || !v.timing_info_present_flag) {
