@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc132 (2026-12-27) |
+| **Version** | 1.0-rc133 (2026-12-27) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -186,3 +186,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc130 (2026-12-26) | Implementation PR of WI-3.312c (`spec-question` #1621 addendum 5, Fable ruling): `FrameScore.frame_type`, `temporal_id` and `pts_seconds` appended to `ovt_metrics.fbs` (chapter 06 §6.5 mirror, generated JSON schemas), filled by the job from the distorted `StreamIndex`; §9.9.1 columns 3–5 carry them; WI-3.312 split sentence updated. |
 | 1.0-rc131 (2026-12-26) | Spec-amendment pass 95: Spec-question ruling #1719 (`ovt_container_validate_ex` with `ovt_ValidationLevel` and a job, Fable reviewer; new WI-1.224h M in M1.3; §12.3.7, §12.2.2, §8.5, §12.4, WI-1.460f Notes; counts 1 → 183, total 536) and the WI-1.224g Produces fix (`validate_list.cpp`, PR #1722). WI-A.401b two-part delivery annotation; see CHANGELOG.md |
 | 1.0-rc132 (2026-12-27) | Spec-amendment pass 96: Spec-question ruling #1726 (WI-3.312 acceptance test 2 and WI-3.312b: the generated `MetricsResult.schema.json` is applied with each `null` read as `"nan"`, Fable reviewer; stale §9.9.2 clause dropped). §12.3.7 rule findings stay off the handle's tree (PR #1734). #1736 GLES `R16F` upload fallback, new WI-A.411 (Reviewer D; counts A → 48, total 537). #1670 normalisation budget ≥ 12 pairs/s (Karl 2026-12-27; speed-up #1737); see CHANGELOG.md |
+| 1.0-rc133 (2026-12-27) | Spec-amendment pass 97: Spec-question ruling #1748 (WI-A.411 AT5 force switch on Android = the debug-only JNI hook; `OVT_RENDER_FORCE_NO_R16` stays the host switch). Spec-question rulings #1750 (WI-1.230 AT1 `expected.demux_unprobed`, §8.7.1 manifest shapes) and #1751 (WI-1.232 AT1 `expected.cnt_0901`, §8.1.4 step 4(b)). Normalisation budget raised to ≥ 21 pairs/s after the #1737 speed-up; see CHANGELOG.md |

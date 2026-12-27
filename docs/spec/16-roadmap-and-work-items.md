@@ -142,7 +142,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | 5 | 10-bit PQ pair | normalisation report shows the conversion; PSNR uses peak 1023; VMAF equals the recorded `vmaf` CLI run on the same 10-bit Y4M bit-exactly |
 | 6 | `ovt bdrate --anchor a.json --test b.json --interpolator pchip` (and `cubic`, `akima`) on the committed RD sets | `|Δ| ≤ 1e-6` vs the `bjontegaard` package |
 | 7 | `ovt hdr syn_h265_main10_pq_hdr.mp4 --measure --compare-declared` | MaxCLL/MaxFALL within 1 % of `nits_reference.py`; `VQ-HDR-0002` (chapter 9 §9.11.4; D20) when declared ≠ measured |
-| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 12 pairs/s on the Mac mini M4 (stand-in for `m1-air-8gb`; #1670) |
+| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 21 pairs/s on the Mac mini M4 (stand-in for `m1-air-8gb`; #1670, #1737) |
 | 9 | Android: PSNR/SSIM/VMAF on a 720p pair on the Pixel Tablet | results equal the desktop results bit-exactly |
 
 | Milestone | Title | Duration | Work items |
@@ -1101,7 +1101,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 2 | libvmaf host **bit-exact** vs `vmaf` CLI JSON on every `netflix` pair × model × feature set, incl. subsample and 10-bit | WI-3.591 | automated |
 | 3 | Normalisation and alignment goldens (`syn_align_drop7`: offset +7, confidence ≥ 0.5 as in chapter 9 `metrics_align_leading_drop` (flagging threshold `min_confidence` 0.05, D9); crop detection) | WI-3.592 | automated |
 | 4 | UVQ parity within 0.01 MOS; BD-rate `|Δ| ≤ 1e-6` vs `bjontegaard` (three interpolators) | WI-3.593 | automated |
-| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 12 pairs/s (#1670) | WI-3.317 | automated (nightly) |
+| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 21 pairs/s (#1670, #1737) | WI-3.317 | automated (nightly) |
 | 6 | Metrics GUI tests; Android metric parity on a 720p pair: integer/fixed-point results (PSNR, libvmaf integer path) bit-exact, float metrics (SSIM, UVQ) within 1e-4 relative | WI-3.594 | automated (nightly) |
 | 7 | CLI goldens for `metrics`, `bdrate`, `hdr` | WI-3.530–3.532, WI-1.510 | automated |
 | 8 | `ovt hdr --measure` MaxCLL/MaxFALL within 1 % of `nits_reference.py` | WI-3.532b | automated |
