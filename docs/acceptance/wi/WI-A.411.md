@@ -44,4 +44,11 @@ yes|no, subnormals yes|no'` says which format `force_half=0` used and whether co
 
 | Date | Device | GL (from the line, incl. subnormals) | force_half=0 median / max ms | force_half=1 median / max ms |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| 2026-12-27 | Galaxy Z Fold (Mali-G710), unfolded, on the Mac Mini runner | OpenGL ES 3.2 v1.r54p3, compute no, r16 yes, subnormals yes | 3.19 / 24.28 (R16 UNORM) | 13.05 / 16.89 (R16F) |
+| 2026-12-27 | Android emulator ovt-api36-arm64 on the Mac Mini (M4) | OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no, subnormals yes | 17.26 / 19.89 (R16F: no R16) | 18.99 / 22.58 (R16F) |
+
+Both runs: the debug APK of 0001+0002, whose native code is built RelWithDebInfo (`ovt.nativeBuildType` default,
+android/app/build.gradle.kts), not -O0. Full log: the Mini's result file of 2026-12-27. The fallback's extra cost on
+the Fold (about 10 ms per 4K picture) is the scalar CPU conversion; a SIMD conversion is follow-up #1741. Devices
+with EXT_texture_norm16 (the Fold) never take the fallback outside this test. "compute no" on ES 3.2 is libplacebo's
+own rule (GL_ARB_compute_shader or GL 4.3 only, never GLES), the known gap of #1534.
