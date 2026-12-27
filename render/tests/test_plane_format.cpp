@@ -54,7 +54,7 @@ TEST_CASE("render_plane_format: every 11-bit code survives code / 65535 as a hal
   int worst = 0;
   for (std::uint32_t c = 0; c < 2048; ++c) {
     const std::uint16_t h = d::unorm16_to_half(static_cast<std::uint16_t>(c));
-    const auto back = static_cast<long>(std::lround(half_to_double(h) * 65535.0));
+    const long back = std::lround(half_to_double(h) * 65535.0);
     worst = std::max(worst, static_cast<int>(std::abs(back - static_cast<long>(c))));
   }
   CHECK(worst == 0);
