@@ -20,7 +20,9 @@ flush them to 0 when it samples. `half_subnormals_sampled()` samples them on the
 logcat line says `subnormals yes|no|n/a` on every device run. On the host: `render_plane_format: half subnormal codes
 1-3 survive sampling on the test GPU`. It is fixed only if a real device logs `no`. D's optional check is
 `render_plane_format: R16 and the forced R16F fallback render alike at zoom 1.5` (GLES 3.2 lane, within 1/1023 on a
-BT.709 picture).
+BT.709 picture) and, D's addition, `render_android_native_gl: R16 and the forced R16F fallback agree on a PQ picture at
+zoom 1.5 to Pq10` (PQ to a Pq10 window with the source's peak and primaries, ToneMap::None: within 1/1023, 2/1023 at
+most).
 
 Also: `render_plane_format: every 11-bit code survives code / 65535 as a half float` (each code 0..2047, and 1024 of
 the 2048 12-bit codes above that merge), `the forced R16F fallback is exact where R16 exists too` (10 and 11 bits),

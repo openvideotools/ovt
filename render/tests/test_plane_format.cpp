@@ -330,9 +330,9 @@ TEST_CASE("render_plane_format: R16 and the forced R16F fallback render alike at
           "[fast][render][gles_r16]") {
   // Reviewer D's optional check: the same 10-bit 4:2:0 picture, scaled (bilinear sampling of both formats), drawn to
   // Rgba16F once on R16 UNORM and once on the forced fallback, within 1/1023 per channel. BT.709 SDR, so the output
-  // follows the sampled values closely: with PQ content, libplacebo's PQ-to-SDR tone mapping magnifies the drivers'
-  // filtering differences near its clip point (llvmpipe: 0.0044 on a few pixels, 0 at every texel centre, see the
-  // exact-ramp case above).
+  // follows the sampled values closely: with PQ content to this scRGB target, libplacebo's tone mapping magnifies the
+  // drivers' filtering differences near its clip point (llvmpipe: 0.0044 on a few pixels). The PQ form without any
+  // tone or gamut mapping is test_android_native_gl.cpp's Pq10 window case, which agrees within 1/1023.
   if (!require_r16()) {
     SKIP("needs R16 UNORM: the GLES 3.2 lane (OVT_REQUIRE_R16) runs it");
   }

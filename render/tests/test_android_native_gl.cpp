@@ -28,6 +28,7 @@
 
 #include "ovt/render/display_caps.h"
 #include "ovt/render/video_surface.h"
+#include "pipeline/plane_format_hooks.h"
 #include "platform/android_egl_rules.h"
 #include "render_test_support.h"
 #include "surface/output_download.h"
@@ -60,6 +61,7 @@ struct Window {
   int bits = 0;  // config of the last surface
   int swaps = 0;
   std::array<std::uint8_t, 4> centre{};  // RGBA8 at the centre, read before the last swap
+  std::vector<std::uint32_t> frame;      // on a 10-bit surface: every RGB10_A2 pixel of the last swap, bottom row first
   bool foreign_context_restored = true;  // release_current() always made the caller's context current again
   std::vector<std::string> log;          // "<tag>: <line>" of every EglBackend::log() call
 };
@@ -182,6 +184,11 @@ class PbufferBackend final : public EglBackend {
     // libplacebo calls this with the window's context current.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glReadPixels(kW / 2, kH / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, w_->centre.data());
+    if (bits_ == 10) {
+      // GLES 3.0 always allows RGBA / UNSIGNED_INT_2_10_10_10_REV for an RGB10_A2 colour buffer.
+      w_->frame.assign(static_cast<std::size_t>(kW) * kH, 0);
+      glReadPixels(0, 0, kW, kH, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, w_->frame.data());
+    }
     ++w_->swaps;
     return eglSwapBuffers(display_, surface_) == EGL_TRUE;
   }
@@ -350,6 +357,74 @@ TEST_CASE("render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ fra
   CHECK(error.empty());
   CHECK(w->swaps == 1);
   CHECK(w->centre != std::array<std::uint8_t, 4>{});  // something was drawn
+}
+
+// WI-A.411, Reviewer D's addition to the R16 vs R16F comparison (test_plane_format.cpp): the same comparison on a PQ
+// picture, drawn to a Pq10 window whose peak (10000 cd/m², the PQ source's without metadata) and primaries (BT.2020)
+// equal the source's, with ToneMap::None, so that nothing is tone- or gamut-mapped. R16 UNORM and the forced R16F
+// fallback must then agree within 1/1023 per channel (2/1023 at most).
+TEST_CASE("render_android_native_gl: R16 and the forced R16F fallback agree on a PQ picture at zoom 1.5 to Pq10",
+          "[fast][render][gles_r16]") {
+  if (std::getenv("OVT_REQUIRE_R16") == nullptr) {  // NOLINT(concurrency-mt-unsafe): test
+    SKIP("needs R16 UNORM: the GLES 3.2 lane (OVT_REQUIRE_R16) runs it");
+  }
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 10, 1, 2);
+  pic.pic.color.primaries = 9;  // BT.2020
+  pic.pic.color.transfer = 16;  // PQ
+  pic.pic.color.matrix = 9;     // BT.2020 NCL
+  for (std::uint32_t y = 0; y < kH; ++y) {
+    for (std::uint32_t x = 0; x < kW; ++x) {
+      pic.set(0, x, y, 64U + (((x * 13U) + (y * 7U)) % 877U));
+    }
+  }
+  for (std::uint8_t p = 1; p < 3; ++p) {
+    for (std::uint32_t y = 0; y < kH / 2; ++y) {
+      for (std::uint32_t x = 0; x < kW / 2; ++x) {
+        pic.set(p, x, y, 64U + ((((x + p) * 29U) + (y * 11U)) % 897U));
+      }
+    }
+  }
+  auto surface = surface_or_skip(kW, kH);
+  DisplayTarget target = window_target(Enc::Pq10);
+  target.sdr_white_nits = 203.0F;
+  target.headroom = 10000.0F / 203.0F;  // display peak = the PQ source's 10000 cd/m²
+  surface->retarget(target);
+  REQUIRE(std::string(surface->last_error()).empty());
+  REQUIRE(surface->active_encoding() == Enc::Pq10);
+  REQUIRE(w->bits == 10);
+  ViewState v = view();
+  v.zoom = 1.5;
+  v.tone_map = ovt::render::ToneMap::None;
+  std::array<std::vector<std::uint32_t>, 2> frames;
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    d::force_half_planes_for_test(i == 1);
+    pic.pic.generation = 1 + i;  // uploaded again, on the other format
+    surface->set_frame(pic.pic);
+    surface->render(v);
+    INFO("last_error: " << surface->last_error());
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(w->frame.size() == static_cast<std::size_t>(kW) * kH);
+    frames.at(i) = w->frame;
+  }
+  d::force_half_planes_for_test(false);
+  int worst = 0;
+  std::size_t over_one = 0;
+  std::uint32_t brightest = 0;
+  for (std::size_t i = 0; i < frames[0].size(); ++i) {
+    for (unsigned shift = 0; shift < 30; shift += 10) {
+      const auto a = static_cast<int>((frames[0][i] >> shift) & 0x3FFU);
+      const auto b = static_cast<int>((frames[1][i] >> shift) & 0x3FFU);
+      worst = std::max(worst, std::abs(a - b));
+      over_one += std::abs(a - b) > 1 ? 1U : 0U;
+      brightest = std::max(brightest, static_cast<std::uint32_t>(a));
+    }
+  }
+  INFO("worst " << worst << "/1023, channels over 1/1023: " << over_one << " of " << (3 * frames[0].size())
+                << ", brightest code " << brightest);
+  CHECK(brightest > 0U);  // something was drawn
+  CHECK(worst <= 2);
+  CHECK(over_one == 0U);
 }
 
 TEST_CASE("render_android_native_gl: a refused dataspace is SRGB with RND-0050, and DisplayCaps tells why",

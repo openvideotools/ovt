@@ -43,6 +43,8 @@ bool r16_unorm_available(pl_gpu gpu);
 // them to 0 when it samples. Samples an R16F texture of codes 0..3 on `gpu` and returns 1 when they read back
 // exactly, 0 when they don't (flushed), -1 when it cannot tell (no r16hf or no RGBA8 readback; `err` says why). For the
 // `NATIVE GL:` log line's "subnormals yes|no|n/a"; a real device that flushes them is what would make it a fix.
+// It tests fetching only (texelFetch, no sampler filtering): linear filtering between subnormal and normal texels is
+// not covered, and a GPU could still flush inside its filter unit.
 int half_subnormals_sampled(pl_gpu gpu, std::string& err);
 
 // Converts a `width` x `height` plane of little-endian 16-bit codes (row pitch `stride_bytes`) to tightly packed half
