@@ -33,7 +33,8 @@ import java.io.File
  * green, yellow, blue, magenta, cyan, left to right, along the top and bottom edges). The check is on pixels: a
  * screenshot of the picture area must contain each of the six bar colours in their left-to-right order, which neither
  * the "Decoding first frame…" placeholder nor an error state can produce. It does not depend on where the picture sits
- * in the area, on its scale or on the renderer's exact colour conversion.
+ * in the area, on its scale or on the renderer's exact colour conversion. Only a scan of the laid-out picture area
+ * counts, and the same scan before the file opens must not pass (the HDR sibling draws a test pattern of its own).
  */
 @RunWith(AndroidJUnit4::class)
 class DecodePictureTest {
@@ -73,6 +74,10 @@ class DecodePictureTest {
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity!!.isShellReady }
+            // Before the file opens, nothing on screen may pass for its picture: not the HDR sibling's own test
+            // pattern, nor a picture left from an earlier test (#1776 review). The area, or the whole screen.
+            val before = screenshot().let { shot -> BarScan.of(shot, pictureArea(activity!!)).also { shot.recycle() } }
+            if (before.barsInOrder()) throw AssertionError("$clip: the colour bars show before the file opens: $before")
             val opensBefore = onMain { OvtSession.openCount }
             context.startActivity(viewIntent(file).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitUntil("$clip is open", OPEN_TIMEOUT_MS) {
@@ -187,9 +192,12 @@ class DecodePictureTest {
         val centroidX: DoubleArray,
     ) {
         /** Every bar colour present with at least [MIN_PIXELS] pixels, and in testsrc2's left-to-right order. */
-        fun passes(): Boolean =
+        fun barsInOrder(): Boolean =
             counts.all { it >= MIN_PIXELS } &&
                 (1 until BARS.size).all { centroidX[it - 1] < centroidX[it] }
+
+        /** The bars inside the picture area itself: a whole-screen scan (no area laid out yet) never passes. */
+        fun passes(): Boolean = area != null && barsInOrder()
 
         override fun toString(): String =
             "area=${area?.toShortString() ?: "screen"} " +
