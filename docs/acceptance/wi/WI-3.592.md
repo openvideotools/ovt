@@ -47,12 +47,26 @@ the 1080p pair; the 60-frame `syn_align_drop7` pair of the new recipe 24). They 
 
 ## Bench rows
 
-`bench_metrics_normalize_1080p_pq` (counter `fps`, budget 120 fps on M1) and `bench_metrics_align` (real time,
-500 ms on M1) are in `tests/perf/metrics/bench_metrics.cpp` and run; the budgets are measured on the Mini. Debug
-build here: `bench_metrics_align` 9.4 ms; the normalisation row is not meaningful in a debug build. Each uses the WI's
-input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the corpus cache has it and a synthetic stand-in
-otherwise; the benchmark label says which ran. Here `bench_metrics_align` ran on `syn_align_drop7` (4.3 ms, debug
-build) and the normalisation row on the stand-in.
+`bench_metrics_normalize_1080p_pq` (counter `fps`, which counts frame pairs) and `bench_metrics_align` (real time) are in
+`tests/perf/metrics/bench_metrics.cpp`. Each uses the WI's input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the
+corpus cache has it and a synthetic stand-in otherwise; the benchmark label says which ran.
+
+Run on the Mac mini (Apple M4, `Mac16,10`, standing in for `m1-air-8gb` by the coordinator ruling of 2026-12-20), main
+`bb99759`, `macos-arm64-release`, `perf_run.py --hardware-id m1-air-8gb`, 5 repetitions, two runs, 2026-12-26. Both inputs
+were the stand-ins (the corpus cache on the Mini has neither file). 1-minute load average 7 to 11 on 10 cores. The result
+files are `wi-3.592-bench_metrics-run1.json` and `-run2.json` in the project files.
+
+| Benchmark | Run 1 median | Run 2 median | Budget |
+|---|---|---|---|
+| `bench_metrics_normalize_1080p_pq` (pairs/s) | 14.37 (stddev 0.32) | 14.63 (stddev 0.97) | see below |
+| `bench_metrics_align` (ms) | 1.089 | 1.178 | <= 500 ms: pass |
+
+**Normalise budget.** Against the original budget of 120 fps this was a **miss**, about 8x short (zimg alone, the
+basis of the 120, does about 140 pictures/s single-threaded; our own YCbCr and PQ kernels cost about 48 ms a picture,
+see #1670). Karl ruled on 2026-12-27 (#1670) to lower the target; the spec decision is a target of **12 frame pairs
+per second**, measured on the Mac mini M4 (spec pass 96). Against 12 pairs/s both runs pass (14.37 and 14.63, a margin
+of about 20 %). Until pass 96 is merged the spec text and `tests/perf/budgets.json` still say 120, so
+`perf_compare.py` still reports the old miss. The speed-up of our own code (about 2x) is #1737.
 
 ## WI-3.304
 
