@@ -1,6 +1,6 @@
 # WI-A.401b acceptance record
 
-Spec: 1.0-rc130. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarget()` and the host GLES tests. Part 2:
+Spec: 1.0-rc132. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarget()` and the host GLES tests. Part 2:
 `HdrSurfaceTest.kt`, the HDR sibling drawing through `VideoSurface` (hdr_surface.cpp), and the device runs below.
 **WI-A.401b is not Done until the AT1–AT3 device rows below are filled in** (`[needs-android-hdr]` stays on AT1, AT3).
 
@@ -68,4 +68,28 @@ until the R16F fallback lands. The `NATIVE GL:` log line records `r16 yes|no`.
 - Option 1, condition 1 (capability flip): `HdrSurfaceTest.aCapabilityFlipWhileAttachedHandsTheWindowOver`.
 - Forced HDR on the emulator (the real pl_opengl swapchain): `HdrSurfaceTest.forcedHdrTypesDrawThroughTheGlSwapchain`.
 
-Emulator runs: _owed_ (Mac Mini before the push, then CI).
+## Emulator runs (Mac Mini, before the push)
+
+Emulator ovt-api36-arm64 (`-gpu host`, 2560x1600 @320), `google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.F3/13894323`,
+GLES `Android Emulator OpenGL ES Translator (Apple M4), OpenGL ES 3.0 (4.1 Metal - 89.4)`, no GL_EXT_texture_norm16.
+APK built with `-Povt.abis=arm64-v8a` (the Mini has no x86_64 AVD). Logs streamed with `adb logcat -v threadtime`.
+
+| date (UTC) | patches | instrumentation | `hdr_surface_at.sh` |
+|---|---|---|---|
+| 2026-12-26 | frame + device half (first version) | 13 run, 1 failure (capability flip: window not handed back) | exit 1 |
+| 2026-12-26 | + D's early-look fixes, 10-bit 4:2:0 host case | 11 run, 1 failure (same flip) | exit 1 |
+| 2026-12-27 | + downgraded NATIVE hands the window back, NATIVE GL line in logcat | HdrSurfaceTest `OK (7 tests)` | exit 0: AT1 SKIPPED, AT2 PASS, AT3 SKIPPED |
+| 2026-12-27 | + settled-window wait in the handover tests | HdrSurfaceTest 15 runs in a row, 15/15 OK | not rerun (test-only change) |
+
+The last run's lines:
+
+```
+OVT_HDR_AT: AT1 SKIPPED the display reports no HDR10, HDR10+ or HLG (types [])
+OVT_HDR_AT: AT2 PASS producer=sdr-pattern active=SRGB no RND-0050, NATIVE not requested
+OVT_HDR_AT: AT3 SKIPPED the display reports no HDR type; AT3 needs an HDR panel
+NATIVE GL: GL_VERSION OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no
+```
+
+0 `Fatal signal` and 0 `FATAL EXCEPTION` in every streamed log. On this emulator the forced-HDR case logs
+`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736, fixed by WI-A.411).
+`compute no` is libplacebo on GLES (#1534).
