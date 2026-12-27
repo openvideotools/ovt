@@ -16,16 +16,17 @@ With the debug APK and its test APK built from the pull request head (`./gradlew
 ```sh
 printf 'org.openvideotools.studio.DisplayCapsProbeTest\n' > /tmp/caps-classes.txt
 tools/android/instrumented.sh --apk <app.apk> --test-apk <androidTest.apk> --out <record dir> --classes /tmp/caps-classes.txt
-adb logcat -d -s OVT_CAPS_AT:I OVT_HDR:I | grep -E 'OVT_CAPS_AT|display caps:'
+adb logcat -d -s OVT_CAPS_AT:I OVT_CAPS:I | grep -E 'OVT_CAPS_AT|display caps:'
 ```
 
 `DisplayCapsProbeTest` logs one line per test: `OVT_CAPS_AT: AT<n> PASS|SKIPPED …`. A test that the display can't run
 (AT1 on HDR, AT2 on SDR) is SKIPPED, never PASS.
 
-Every change of the probed caps also logs one line:
+Every change of the probed caps also logs one line. It used the `OVT_HDR` tag up to `de94c70`, which the device
+records below show, and uses `OVT_CAPS` since, so that HdrSurfaceTest's RND-0050 counts never see it:
 
 ```text
-OVT_HDR display caps: hdr_capable=… supports_pq=… max_nits=… source="…" reason="…" detail="…"
+OVT_CAPS display caps: hdr_capable=… supports_pq=… max_nits=… source="…" reason="…" detail="…"
 ```
 
 The app check reads the shell's `hdrCapable` property, which WI-A.454a adds. Until then the PASS lines say `app=n/a`,

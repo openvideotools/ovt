@@ -388,10 +388,10 @@ static std::string display_caps_line() {
   return line.data();
 }
 
-// One logcat line per change. A format of its own ("OVT_HDR display caps: …"), so that the WI-0.052
-// "OVT_HDR dataspace=" greps never match it.
+// One logcat line per change, on a tag of its own (OVT_CAPS): the reason it carries can name RND-0050, and the
+// WI-A.401b / WI-0.052 tests count RND-0050 and "dataspace=" lines under OVT_HDR and OVT.
 static void log_display_caps() {
-  __android_log_print(ANDROID_LOG_INFO, "OVT_HDR", "display caps: %s", display_caps_line().c_str());
+  __android_log_print(ANDROID_LOG_INFO, "OVT_CAPS", "display caps: %s", display_caps_line().c_str());
 }
 #endif
 
