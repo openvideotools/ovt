@@ -631,9 +631,12 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
     ovt_studio_self_test
     PROPERTIES LABELS "fast;gui" TIMEOUT ${_ovt_self_test_timeout} RUN_SERIAL TRUE ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;OVT_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/self_test_config")
-  # WI-1.450 acceptance test 1: --version prints the versions and exits 0, without a display (no QT_QPA_PLATFORM).
+  # WI-1.450 acceptance test 1: --version prints the versions and exits 0, without a display (no QT_QPA_PLATFORM). The
+  # acceptance test sets no time limit; the CTest TIMEOUT only catches a hang. It was 5 s until a loaded Mac Mini runner
+  # timed it out in the parallel pr-macos lane while the release lane passed in 1.3 s (#1476), so it is 30 s, as for the
+  # self-test on Apple platforms.
   add_test(NAME ovt_studio_version COMMAND ovt_studio --version)
-  set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 5 PASS_REGULAR_EXPRESSION
+  set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 30 PASS_REGULAR_EXPRESSION
                                                      "core [0-9][^\n]*\nQt [0-9]")
   add_subdirectory(tests)
 endif()
