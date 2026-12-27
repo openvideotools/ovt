@@ -12,6 +12,11 @@
 //      The platform part (the window's surface type, the native handle) is a NativeWindowBackend: macOS in
 //      platform/mac_native_host.mm, Linux (a VulkanSurface window, WI-4.450b) in platform/linux_child_window.cpp;
 //      other platforms have none, so `available` is false there and the host stays EMBEDDED.
+//      Android (WI-A.454, platform/android_native_host.cpp) has an *external* backend: no child QWindow; the window is
+//      the HDR sibling (a Kotlin SurfaceView below the Qt view, §11.5.5), positioned by the shell. The host claims it
+//      while it wants NATIVE, and the window reaches the renderer through an ExternalWindowHandover, because its
+//      owner is the Android UI thread, not the GUI thread. The Qt picture area becomes a transparent hole while the
+//      renderer presents to it (PictureView.qml).
 //   2. Geometry: the item's rect mapped to the scene (Window.contentItem coordinates, device-independent pixels) is
 //      the child window's geometry; the drawable is that size times the window's devicePixelRatio. It is re-mapped on
 //      every x/y/width/height change of the item and of each ancestor, and on a parent or window change.
@@ -19,7 +24,8 @@
 //      unfocused window keeps NATIVE mode): while any popup, menu or dialog is open (a visible child of
 //      Overlay.overlay) or the item is not visible (tab not current, area hidden), or the panel says so through
 //      setVisible(false), the child window is hidden and the target goes back to EMBEDDED. Popups are not given
-//      Popup.Window: one rule for every Qt version and for every popup of the shell.
+//      Popup.Window: one rule for every Qt version and for every popup of the shell. With an external backend
+//      (Android) any open popup counts, wherever it is; SPEC-ASSUMPTION(#1764): a ToolTip only over the picture.
 //   4. The host is per Picture panel and maps through the panel's own window, so the Picture panel of the HDR monitor
 //      window (§11.2.1, WI-1.463b) gets its own child window on the display it is on, with its own request and display
 //      description (PictureView.qml `monitor`, HdrMonitorWindow).
@@ -43,9 +49,12 @@
 #include <QWindow>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace ovt::app {
+
+class ExternalWindowHandover;
 
 // The window-system part of a NATIVE target (step 1). Implementations: platform/mac_native_host.mm; tests.
 class NativeWindowBackend {
@@ -68,6 +77,25 @@ class NativeWindowBackend {
   [[nodiscard]] virtual void* native_handle2(QWindow& /*window*/) { return nullptr; }
   // Called once on the new child window before its native window is created (Linux: the parent's QVulkanInstance).
   virtual void prepare(QWindow& /*child*/, QWindow& /*parent*/) {}
+
+  // ---- External backends (Android, WI-A.454): the window exists outside Qt; no child QWindow is made. ----
+  [[nodiscard]] virtual bool external() const { return false; }
+  // The host owns the window and wants it (true), or lets it go or never had it (false). GUI thread. The backend tells
+  // the host when the window becomes usable or goes away through the callback of set_listener(), and tells every
+  // host (theirs too) when an owner lets it go, so that another host that wants it can claim it.
+  virtual void set_claimed(bool /*claimed*/) {}
+  // The handover the renderer takes the window from, and the window's current state (GUI thread).
+  [[nodiscard]] virtual ExternalWindowHandover* handover() { return nullptr; }
+  [[nodiscard]] virtual bool window_ready() const { return false; }
+  [[nodiscard]] virtual int window_width() const { return 0; }
+  [[nodiscard]] virtual int window_height() const { return 0; }
+  // The display's HDR state as the backend knows it (Android: the Kotlin DisplayCaps of the sibling's display, and
+  // libovt-render's process-wide HDR-disabled flag): replaces the hdrCapable/encoding inputs. encoding: see
+  // NativeTargetDesc::encoding.
+  [[nodiscard]] virtual bool display_hdr_capable() const { return false; }
+  [[nodiscard]] virtual int display_encoding() const { return 0; }
+  // Called (GUI thread) when window_ready(), the size or the display changed. One listener: the host.
+  virtual void set_listener(std::function<void()> /*changed*/) {}
 };
 
 // This platform's backend (macOS: mac_native_host.mm), or nullptr where phase 1 has none.
@@ -82,10 +110,13 @@ struct NativeTargetDesc {
   int width = 0;            // drawable size in device pixels
   int height = 0;
   double device_pixel_ratio = 1.0;
-  bool hdr_capable = false;      // DisplayCaps.hdr_capable (display_probe(), §10.4.5)
-  double headroom = 1.0;         // DisplayCaps.headroom
-  int encoding = 0;              // HdrView.macEncoding: 0 ScRgbLinear16F (default), 1 Pq10 ("System PQ pass-through");
-                                 // a Kind::VulkanSurface target (Linux) always asks for Pq10 (§10.4.2)
+  bool hdr_capable = false;  // DisplayCaps.hdr_capable (display_probe(), §10.4.5)
+  double headroom = 1.0;     // DisplayCaps.headroom
+  int encoding = 0;          // HdrView.macEncoding: 0 ScRgbLinear16F (default), 1 Pq10 ("System PQ pass-through");
+                             // a Kind::VulkanSurface target (Linux) always asks for Pq10 (§10.4.2); Android
+                             // (Kind::AndroidWindow): 1 Pq10, 2 Hlg10 (§10.4.3 rule), never 0
+  ExternalWindowHandover* handover = nullptr;  // external backends: the renderer takes the window from here per frame
+                                               // (handle is then unused)
   std::uint64_t generation = 0;  // bumped on every change; the renderer retargets when it differs from its own
 };
 
@@ -179,6 +210,7 @@ class NativeSurfaceHost : public QObject {
   void update_popup_state();
   [[nodiscard]] bool want_native() const;
   bool ensure_child(QString& why);
+  void retarget_external();
   void publish(bool native);
 
   std::unique_ptr<NativeWindowBackend> backend_;
@@ -198,7 +230,8 @@ class NativeSurfaceHost : public QObject {
   int encoding_ = 0;
   bool panel_visible_ = true;
   bool popup_open_ = false;
-  bool failed_ = false;  // reportNativeFailure() since the last change of request or display
+  QString last_external_decision_;  // retarget_external(): the last decision logged
+  bool failed_ = false;             // reportNativeFailure() since the last change of request or display
   QRect geometry_;
   QString error_;
   NativeTargetDesc target_;

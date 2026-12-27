@@ -311,6 +311,7 @@ if(OVT_STUDIO_PICTURE_HOST)
     ../src/picture_host.cpp
     ../src/picture_host.h
     ../src/picture_overlays.cpp
+    ../src/platform/external_window_handover.cpp
     ../src/render_stub.cpp
     ../src/color_override.cpp
     ../src/render_error.cpp
