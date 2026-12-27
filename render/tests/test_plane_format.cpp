@@ -299,6 +299,15 @@ TEST_CASE("render_plane_format: the forced R16F fallback is exact where R16 exis
   check_ramp(gl.gpu(), "r16hf", 11);  // 11 bits are the most the fallback keeps exactly
 }
 
+// Hidden tag: only the ctest registration that sets OVT_RENDER_FORCE_NO_R16=1 on the GLES 3.2 lane runs it
+// (gles/CMakeLists.txt), since the switch is read once per process.
+TEST_CASE("render_plane_format: OVT_RENDER_FORCE_NO_R16=1 forces R16F where R16 exists", "[.gles_force_env]") {
+  REQUIRE(std::getenv("OVT_RENDER_FORCE_NO_R16") != nullptr);  // NOLINT(concurrency-mt-unsafe): test
+  const Gl gl;
+  REQUIRE(d::r16_unorm_available(gl.gpu()));  // the probe still reports the GPU's own format
+  check_ramp(gl.gpu(), "r16hf");
+}
+
 TEST_CASE("render_plane_format: 12-bit planes are refused on the R16F fallback", "[fast][render][gles][gles_r16]") {
   // AT2. On the 3.0 lane without forcing, on the 3.2 lane forced.
   const Gl gl;

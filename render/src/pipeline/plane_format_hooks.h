@@ -18,7 +18,7 @@ namespace ovt::render::detail {
 OVT_RENDER_API std::uint16_t unorm16_to_half(std::uint16_t code);
 
 // Test-only switch (WI-A.411 tests, the device upload-time record): while true, 2-byte planes take the R16F path even
-// where R16 exists. Off by default.
+// where R16 exists. Off by default. OVT_RENDER_FORCE_NO_R16=1 in the environment does the same for the whole process.
 OVT_RENDER_API void force_half_planes_for_test(bool force);
 
 // The switch for one test scope: the flag is process-wide, so it is reset when the scope ends, also when a failed

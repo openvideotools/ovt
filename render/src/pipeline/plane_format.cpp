@@ -10,13 +10,26 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstdlib>
 #include <span>
+#include <string_view>
 
 namespace ovt::render::detail {
 
 namespace {
 
 std::atomic<bool> g_force_half{false};
+
+// The spec's test-only switch (WI-A.411 step 4): OVT_RENDER_FORCE_NO_R16=1 in the environment forces the R16F path for
+// the whole process, read once. Android tests set the same thing through force_half_planes_for_test() (OvtNativeTest),
+// because an app process's environment can't be set from adb.
+bool env_forces_half() {
+  static const bool forced = [] {
+    const char* value = std::getenv("OVT_RENDER_FORCE_NO_R16");  // NOLINT(concurrency-mt-unsafe): read once
+    return value != nullptr && std::string_view(value) == "1";
+  }();
+  return forced;
+}
 
 bool sampleable(pl_fmt fmt, std::size_t texel_size) {
   return fmt != nullptr && (fmt->caps & PL_FMT_CAP_SAMPLEABLE) != 0 && fmt->texel_size == texel_size;
@@ -62,7 +75,7 @@ PlaneFormat plane_format(pl_gpu gpu, int sample_bytes) {
     out.fmt = sampleable(r8, 1) ? r8 : nullptr;
     return out;
   }
-  if (!g_force_half.load()) {
+  if (!g_force_half.load() && !env_forces_half()) {
     pl_fmt r16 = pl_find_named_fmt(gpu, "r16");
     if (sampleable(r16, 2)) {
       out.fmt = r16;

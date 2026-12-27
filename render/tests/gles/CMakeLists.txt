@@ -39,3 +39,10 @@ set_tests_properties(
   "render [gles_r16] cases on GLES 3.2 with EXT_texture_norm16"
   PROPERTIES LABELS "fast;render;gles" ENVIRONMENT "MESA_GLES_VERSION_OVERRIDE=3.2;OVT_REQUIRE_R16=1"
              ENVIRONMENT_MODIFICATION "${lsan_dtls_preload}")
+# WI-A.411 step 4: the spec's test-only environment switch, on the 3.2 lane where R16 exists.
+add_test(NAME "render OVT_RENDER_FORCE_NO_R16=1 forces R16F on GLES 3.2" COMMAND ovt_tests_render_gles
+                                                                                 "[gles_force_env]")
+set_tests_properties(
+  "render OVT_RENDER_FORCE_NO_R16=1 forces R16F on GLES 3.2"
+  PROPERTIES LABELS "fast;render;gles" ENVIRONMENT "MESA_GLES_VERSION_OVERRIDE=3.2;OVT_RENDER_FORCE_NO_R16=1"
+             ENVIRONMENT_MODIFICATION "${lsan_dtls_preload}")
