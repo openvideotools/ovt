@@ -29,6 +29,9 @@ CNT-9003
 
 # no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
 
+# validate_list_test.cpp (WI-1.224g): the truncation marker of a capped ovt_container_validate list
+CNT-0112
+
 # ivf_test.cpp (WI-1.225)
 CNT-IVF-0001
 CNT-IVF-0002

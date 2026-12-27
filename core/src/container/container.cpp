@@ -670,11 +670,6 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
   }
 }
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
-  ovt::api::clear_last_error();
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (out == nullptr) {
