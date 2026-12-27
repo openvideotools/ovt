@@ -34,8 +34,7 @@ ovt_catch_discover_tests(ovt_tests_render_gles EXTRA_LABELS gles ENVIRONMENT_MOD
 # #1736 (Reviewer D's ruling): the [gles_r16] cases (the 10-bit 4:2:0 NATIVE case and WI-A.411's plane format cases)
 # once more on Mesa's own GLES 3.2, which has EXT_texture_norm16, so R16 UNORM is proven in CI next to the 3.0 lane's
 # R16F fallback. The harness sets the 3.0 override only where none is set (gles_context.h).
-add_test(NAME "render [gles_r16] cases on GLES 3.2 with EXT_texture_norm16"
-         COMMAND ovt_tests_render_gles "[gles_r16]")
+add_test(NAME "render [gles_r16] cases on GLES 3.2 with EXT_texture_norm16" COMMAND ovt_tests_render_gles "[gles_r16]")
 set_tests_properties(
   "render [gles_r16] cases on GLES 3.2 with EXT_texture_norm16"
   PROPERTIES LABELS "fast;render;gles" ENVIRONMENT "MESA_GLES_VERSION_OVERRIDE=3.2;OVT_REQUIRE_R16=1"

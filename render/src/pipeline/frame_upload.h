@@ -32,7 +32,7 @@ struct FrameSlot {
   uint8_t bit_depth = 8;
   ovt::fb::FrameId id;  // Picture.id of the uploaded picture (Measurements.measured_frame, §10.7.9)
   uint64_t generation = 0;
-  bool valid = false;  // a picture has been uploaded
+  bool valid = false;                  // a picture has been uploaded
   std::vector<uint16_t> half_staging;  // the R16F fallback's converted plane (WI-A.411), reused between uploads
 };
 

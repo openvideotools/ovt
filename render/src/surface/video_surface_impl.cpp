@@ -1582,9 +1582,13 @@ class VideoSurfaceImpl final : public VideoSurface {
     // Reviewer D's condition on WI-A.411: whether R16F's subnormal codes 1-3 survive sampling on this GPU.
     std::string subnormal_err;
     const int subnormals = detail::half_subnormals_sampled(gl_->gpu, subnormal_err);
+    const char* subnormals_word = "n/a";
+    if (subnormals >= 0) {
+      subnormals_word = subnormals > 0 ? "yes" : "no";
+    }
     const std::string line = "NATIVE GL: GL_VERSION " + version + ", compute " +
                              (gl_->gpu->glsl.compute ? "yes" : "no") + ", r16 " + (r16_ok ? "yes" : "no") +
-                             ", subnormals " + (subnormals > 0 ? "yes" : subnormals == 0 ? "no" : "n/a");
+                             ", subnormals " + subnormals_word;
     log_lines({line});
     gl_out_->log_info(line);  // stderr is not in logcat: the device records read this line there
   }
