@@ -196,7 +196,8 @@ abstract class OvtAndroidTestAssets : DefaultTask() {
 }
 
 val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
-    clips.from(ovtRoot.resolve("core/tests/data/container_stream/av1.mp4"))
+    // av1.mp4: AnalysisPluginTest and DecodePictureTest; h264.mp4, hevc.mp4: DecodePictureTest.
+    clips.from(listOf("av1.mp4", "h264.mp4", "hevc.mp4").map { ovtRoot.resolve("core/tests/data/container_stream/$it") })
     outputDir.set(layout.buildDirectory.dir("generated/ovt/androidTestAssets"))
 }
 
