@@ -512,3 +512,5 @@ def test_local_paths_ignores_licence_texts_urls_and_prose() -> None:
     # #1628: a NOTICE file's entry inside a jar or AAR is not a path on the build machine.
     assert gn.local_paths("**classes.jar!/META-INF/NOTICE**\n") == []
     assert gn.local_paths("**libs/x.jar!/META-INF/NOTICE.txt**\n") == []
+    assert gn.local_paths("**y.aar!/META-INF/NOTICE**\n") == []
+    assert gn.local_paths("x!/home/me/build/libfoo.a\n") != []

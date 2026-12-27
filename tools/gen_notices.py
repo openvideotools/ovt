@@ -274,7 +274,7 @@ def display_name(component: str) -> str:
 
 
 LOCAL_PATH = re.compile(
-    r"(?<![\w.:/%~!-])(?:/(?:[\w.+@-]+/)+[\w.+@-]+"  # Unix: two or more parts (not an archive entry `x.jar!/a/b`)
+    r"(?<![\w.:/%~-])(?<!\.jar!)(?<!\.aar!)(?:/(?:[\w.+@-]+/)+[\w.+@-]+"  # Unix: two or more parts, not `x.jar!/a/b`
     r"|~/[\w.+@-]+"  # home-relative
     r"|file:///[\w.+@%-]+)"  # file URL
     r"|(?<![\w/])[A-Za-z]:(?:\\[\w .\\-]+|/[\w.+@-]+)"  # Windows drive, back or forward slashes
