@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 __all__ = ["Container", "open"]
 
+# Chapter 08 §8.5 levels, as ovt_ValidationLevel values (WI-1.224h).
+_VALIDATION_LEVELS = {"quick": 0, "standard": 1, "deep": 2}
+
 
 def _count_arg(count: int | None) -> int:
     """The C API's count argument: 0 means "all", so None maps to 0 and 0 itself is rejected rather than silently
@@ -137,9 +140,13 @@ class Container:
         """``length`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
         return builtins.bytes(self._handle.bytes(offset, length))
 
-    def validate(self) -> list[Any]:
-        """Container validation findings as ``Diagnostic`` records."""
-        lst = _fb.root("DiagnosticList", self._handle.validate())
+    def validate(self, level: str = "standard") -> list[Any]:
+        """Container validation findings as ``Diagnostic`` records, at the chapter 08 §8.5 ``level``: ``"quick"``
+        (structural rules only), ``"standard"`` (every rule that needs no sample reads) or ``"deep"`` (also reads
+        samples). Raises ``ValueError`` for any other level."""
+        if level not in _VALIDATION_LEVELS:
+            raise ValueError(f"level must be one of {', '.join(_VALIDATION_LEVELS)}, not {level!r}")
+        lst = _fb.root("DiagnosticList", self._handle.validate(_VALIDATION_LEVELS[level]))
         return [_fb.record(lst.Diagnostics(i)) for i in range(lst.DiagnosticsLength())]
 
     # -- streams ----------------------------------------------------------------------------------------------

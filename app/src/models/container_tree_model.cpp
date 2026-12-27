@@ -201,10 +201,12 @@ std::size_t ContainerGuard::read(std::uint64_t offset, std::uint8_t* dst, std::s
   return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
 }
 
-ovt_status ContainerGuard::validate(std::vector<std::uint8_t>& out) {
+ovt_status ContainerGuard::validate(std::vector<std::uint8_t>& out, ovt_Job* job) {
   const std::unique_lock lock(mutex_);
   ovt_Buffer buffer{nullptr, 0};
-  const ovt_status st = container_ != nullptr ? ovt_container_validate(container_, &buffer) : OVT_E_INVALID_ARG;
+  const ovt_status st = container_ != nullptr
+                            ? ovt_container_validate_ex(container_, OVT_VALIDATION_STANDARD, job, &buffer)
+                            : OVT_E_INVALID_ARG;
   if (st == OVT_OK) {
     out.assign(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
   }
@@ -430,6 +432,31 @@ void ContainerTreeModel::run(const QString& name, std::function<void()> body, st
         }
         body();
         return OVT_OK;
+      },
+      owner_);
+  pending_jobs_.insert(id, std::move(checked));
+}
+
+void ContainerTreeModel::run_job(const QString& name, std::function<ovt_status(ovt_Job*)> body,
+                                 std::function<void()> done) {
+  const quint64 generation = generation_;
+  auto checked = [this, generation, done = std::move(done)] {
+    if (generation == generation_) {
+      done();
+    }
+  };
+  if (jobs_ == nullptr) {
+    static_cast<void>(body(nullptr));
+    checked();
+    return;
+  }
+  const quint64 id = jobs_->enqueue(
+      name,
+      [body = std::move(body)](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        return body(ctx.handle());
       },
       owner_);
   pending_jobs_.insert(id, std::move(checked));
@@ -1293,15 +1320,18 @@ bool ContainerTreeModel::validate() {
   ++busy_;
   Q_EMIT busyChanged();
   auto entries = std::make_shared<std::vector<DiagnosticEntry>>();
-  run(
+  run_job(
       tr("Validate container"),
-      [source = source_, entries] {
+      [source = source_, entries](ovt_Job* job) {
         std::vector<std::uint8_t> list;
-        // WI-1.224g (#1485): ovt_container_validate expands the whole tree, runs the Standard rules
-        // and lists every finding on it, as `ovt probe --validate` reports them; a format without rules lists none.
-        if (source->validate(list) == OVT_OK) {
+        // WI-1.224g (#1485): ovt_container_validate_ex expands the whole tree, runs the Standard rules and lists every
+        // finding on it, as `ovt probe --validate` reports them; a format without rules lists none. The job cancels it
+        // (WI-1.224h): a cancelled run lists nothing.
+        const ovt_status st = source->validate(list, job);
+        if (st == OVT_OK) {
           add_list_findings(list, *entries);
         }
+        return st == OVT_E_CANCELLED ? st : OVT_OK;
       },
       [this, entries] {
         --busy_;

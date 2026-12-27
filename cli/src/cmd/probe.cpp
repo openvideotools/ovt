@@ -16,7 +16,7 @@
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, ovt_container_validate
 // for a format without chapter 08 rules) is left out with one CLI-0012 Info; --edits reads ovt_container_edit_list
 // (WI-4.216b, #1304: per --track, csv columns of §12.2.2). --validate reports the list of ovt_container_validate
-// (WI-1.224g); --validate-level quick keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
+// (WI-1.224g) at the --validate-level it names (ovt_container_validate_ex, WI-1.224h).
 
 #include "cmd/probe.h"
 
@@ -313,7 +313,7 @@ struct Probe {
   std::vector<BitrateRow> bitrate;
   std::vector<std::pair<std::string, bool>> brands;  // brand, known
   std::vector<Diagnostic> findings;                  // --brands, --validate, --demux-check: the root `diagnostics`
-  std::vector<Diagnostic> validated;                 // --validate: ovt_container_validate's list, filtered by level
+  std::vector<Diagnostic> validated;                 // --validate: ovt_container_validate_ex's list at the level
   std::vector<std::uint8_t> bytes;
   std::uint64_t bytes_offset = 0;
 };
@@ -566,31 +566,32 @@ void list_findings(const std::vector<std::uint8_t>& list, const std::function<bo
   }
 }
 
-// --validate (§12.2.2, WI-1.224g): the list of ovt_container_validate, which runs the Standard rules over the whole
-// tree (it expands every box, so it runs before the expansion driver and the tree is read after it). `quick` keeps the
-// structural groups 0/1; `deep` is one CLI-0012 Info and runs `standard` (the function takes no level, #829). A format
-// without rules (OVT_E_UNSUPPORTED) or a failed call is one CLI-0012 and no findings.
-void validate(const ProbeArgs& a, Probe& p, std::vector<Diagnostic>& diags) {
-  if (a.validate_level == "deep") {
-    diags.push_back(not_available("`deep` rules", "`ovt_container_validate` takes no level (#829)"));
-  }
+// --validate (§12.2.2, WI-1.224g, WI-1.224h): the list of ovt_container_validate_ex at --validate-level, which runs the
+// rules over the whole tree (it expands every box, so it runs before the expansion driver and the tree is read after
+// it). A format without rules (OVT_E_UNSUPPORTED) or a failed call is one CLI-0012 and no findings; a cancel stops the
+// run.
+ovt_status validate(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+  const ovt_ValidationLevel level = a.validate_level == "quick"  ? OVT_VALIDATION_QUICK
+                                    : a.validate_level == "deep" ? OVT_VALIDATION_DEEP
+                                                                 : OVT_VALIDATION_STANDARD;
   ovt_Buffer b{nullptr, 0};
-  const ovt_status st = ovt_container_validate(p.c, &b);
+  const ovt_status st = ovt_container_validate_ex(p.c, level, job, &b);
   const std::vector<std::uint8_t> list = take(b);
+  if (st == OVT_E_CANCELLED) {
+    return st;
+  }
   if (st != OVT_OK) {
     diags.push_back(
         not_available("the ovt_container_validate rules", fmt::format("it returned {}", ovt_status_string(st))));
-    return;
+    return OVT_OK;
   }
   flatbuffers::Verifier verifier(list.data(), list.size());
   if (!verifier.VerifyBuffer<fb::DiagnosticList>("OVTD")) {
     diags.push_back(not_available("the ovt_container_validate rules", "it returned a malformed DiagnosticList"));
-    return;
+    return OVT_OK;
   }
-  const bool quick = a.validate_level == "quick";
-  list_findings(
-      list, [&](std::string_view c) { return !quick || c.starts_with("CNT-0") || c.starts_with("CNT-1"); },
-      p.validated);
+  list_findings(list, [](std::string_view) { return true; }, p.validated);
+  return OVT_OK;
 }
 
 // --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
@@ -1478,7 +1479,9 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std
   p.offset = a.offset;
   p.show_boxes = a.boxes || a.tree || a.offset || !view_flag(a);
   if (a.validate) {
-    validate(a, p, o.diagnostics);
+    if (const ovt_status st = validate(a, p, job.get(), o.diagnostics); st != OVT_OK) {
+      return fail(st);
+    }
   }
   if (const ovt_status st = drive_expansion(p, job.get()); st != OVT_OK) {
     return fail(st);
