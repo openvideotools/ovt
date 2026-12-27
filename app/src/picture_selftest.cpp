@@ -26,6 +26,9 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -58,6 +61,7 @@ extern bool g_triangle_list;
 extern QRhiReadbackResult* g_item_readback;
 extern QRhiReadbackResult* g_src_readback;
 extern QRhi* g_rhi;
+extern bool g_log_contexts;
 }  // namespace diag1784
 
 namespace {
@@ -278,6 +282,7 @@ class Harness {
 
   [[nodiscard]] PictureHost& host() const { return *host_; }
   [[nodiscard]] QRhi* rhi() const { return rhi_; }
+  [[nodiscard]] QQuickWindow* window() const { return window_.get(); }
   [[nodiscard]] bool y_up_ndc() const { return rhi_ != nullptr && rhi_->isYUpInNDC(); }
   [[nodiscard]] bool y_up_fb() const { return rhi_ != nullptr && rhi_->isYUpInFramebuffer(); }
   [[nodiscard]] QString backend() const {
@@ -408,9 +413,75 @@ std::vector<std::uint8_t> readback_rows(const QRhiReadbackResult& r, bool flip) 
   return px;
 }
 
+// ISSUE-1784 (DIAGNOSTICS, do not merge): the GL state of the current (Qt's) context that a draw of a non-indexed
+// 4-vertex strip depends on and that QRhi's GLES backend may assume it set itself.
+void log_gl_state(const char* what) {
+  const auto geti = [](GLenum e) {
+    GLint v = -1;
+    glGetIntegerv(e, &v);
+    return static_cast<int>(v);
+  };
+  std::array<GLint, 4> vp{};
+  glGetIntegerv(GL_VIEWPORT, vp.data());
+  std::array<GLint, 4> sc{};
+  glGetIntegerv(GL_SCISSOR_BOX, sc.data());
+  QString attribs;
+  const int n = std::min(geti(GL_MAX_VERTEX_ATTRIBS), 8);
+  for (int i = 0; i < n; ++i) {
+    GLint enabled = -1;
+    GLint divisor = -1;
+    GLint buffer = -1;
+    GLint size = -1;
+    GLint stride = -1;
+    glGetVertexAttribiv(static_cast<GLuint>(i), GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+    glGetVertexAttribiv(static_cast<GLuint>(i), GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &divisor);
+    glGetVertexAttribiv(static_cast<GLuint>(i), GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer);
+    glGetVertexAttribiv(static_cast<GLuint>(i), GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+    glGetVertexAttribiv(static_cast<GLuint>(i), GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+    attribs +=
+        QStringLiteral(" a%1=e%2/d%3/b%4/s%5/st%6").arg(i).arg(enabled).arg(divisor).arg(buffer).arg(size).arg(stride);
+  }
+  qInfo(
+      "OVT: picture-selftest diag1784 gl %s ctx=%p vao=%d array_buf=%d elem_buf=%d program=%d fbo=%d "
+      "prim_restart=%d scissor=%d box=%d,%d,%d,%d viewport=%d,%d,%d,%d cull=%d cull_mode=0x%x front=0x%x "
+      "discard=%d blend=%d depth=%d stencil=%d tf_active=%d unpack_buf=%d err=0x%x%s",
+      what, static_cast<void*>(eglGetCurrentContext()), geti(GL_VERTEX_ARRAY_BINDING), geti(GL_ARRAY_BUFFER_BINDING),
+      geti(GL_ELEMENT_ARRAY_BUFFER_BINDING), geti(GL_CURRENT_PROGRAM), geti(GL_DRAW_FRAMEBUFFER_BINDING),
+      glIsEnabled(GL_PRIMITIVE_RESTART_FIXED_INDEX) ? 1 : 0, glIsEnabled(GL_SCISSOR_TEST) ? 1 : 0, sc[0], sc[1], sc[2],
+      sc[3], vp[0], vp[1], vp[2], vp[3], glIsEnabled(GL_CULL_FACE) ? 1 : 0,
+      static_cast<unsigned>(geti(GL_CULL_FACE_MODE)), static_cast<unsigned>(geti(GL_FRONT_FACE)),
+      glIsEnabled(GL_RASTERIZER_DISCARD) ? 1 : 0, glIsEnabled(GL_BLEND) ? 1 : 0, glIsEnabled(GL_DEPTH_TEST) ? 1 : 0,
+      glIsEnabled(GL_STENCIL_TEST) ? 1 : 0, geti(GL_TRANSFORM_FEEDBACK_ACTIVE), geti(GL_PIXEL_UNPACK_BUFFER_BINDING),
+      static_cast<unsigned>(glGetError()), qPrintable(attribs));
+}
+
+// GL ES 3.0 defaults for the state above (what a fresh context has); QRhi sets what it draws with itself.
+void reset_gl_state() {
+  glBindVertexArray(0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+  glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_RASTERIZER_DISCARD);
+  GLint n = 0;
+  glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &n);
+  for (GLint i = 0; i < n; ++i) {
+    glVertexAttribDivisor(static_cast<GLuint>(i), 0);
+    glDisableVertexAttribArray(static_cast<GLuint>(i));
+  }
+}
+
 // ISSUE-1784 (DIAGNOSTICS, do not merge): AT1 once more with three readbacks (the window, the PictureHost item's own
 // colour buffer, the surface's output texture), the item's quad drawn as a 4-vertex strip or a 6-vertex list.
-void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<std::uint8_t>& expected, bool list) {
+// hook 0: nothing more. hook 1: at the start of the window's main pass (before Qt composites the item), flush QRhi
+// (beginExternalCommands: the item's pass has run), log Qt's GL state and end the external section, which makes QRhi
+// forget the state it believes is set. hook 2: as 1, and also set that state back to the GL ES defaults. hook 3: only
+// log the state there, with no flush (QRhi's GLES backend runs its commands at endFrame, so this is the state the
+// previous frame and our own calls on Qt's context left).
+void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<std::uint8_t>& expected, bool list,
+                  int hook = 0) {
   const int w = static_cast<int>(frame->picture.coded_width);
   const int h = static_cast<int>(frame->picture.coded_height);
   diag1784::g_triangle_list = list;  // latched when the renderer creates its vertex buffer
@@ -429,15 +500,41 @@ void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<
   diag1784::g_rhi = harness.rhi();
   diag1784::g_item_readback = &item_rb;
   diag1784::g_src_readback = &src_rb;
+  diag1784::g_log_contexts = true;
+  QMetaObject::Connection hooked;
+  if (hook != 0) {
+    QQuickWindow* win = harness.window();
+    hooked = QObject::connect(
+        win, &QQuickWindow::beforeRenderPassRecording, win,
+        [win, hook] {
+          if (hook == 3) {
+            log_gl_state("before-composite(no-flush)");
+            return;
+          }
+          win->beginExternalCommands();
+          log_gl_state(hook == 2 ? "before-composite(reset)" : "before-composite");
+          if (hook == 2) {
+            reset_gl_state();
+          }
+          win->endExternalCommands();
+        },
+        Qt::DirectConnection);
+  }
   const std::vector<std::uint8_t> shown = harness.frame();
+  if (hook != 0) {
+    QObject::disconnect(hooked);
+  }
+  diag1784::g_log_contexts = false;
   diag1784::g_item_readback = nullptr;
   diag1784::g_src_readback = nullptr;
   diag1784::g_rhi = nullptr;
   diag1784::g_triangle_list = false;
-  qInfo("OVT: picture-selftest diag1784 list=%d backend=%s device=\"%s\" ndc_y_up=%d fb_y_up=%d item=%dx%d src=%dx%d",
-        list ? 1 : 0, qPrintable(harness.backend()), qPrintable(harness.device()), harness.y_up_ndc() ? 1 : 0,
-        harness.y_up_fb() ? 1 : 0, item_rb.pixelSize.width(), item_rb.pixelSize.height(), src_rb.pixelSize.width(),
-        src_rb.pixelSize.height());
+  qInfo(
+      "OVT: picture-selftest diag1784 list=%d hook=%d backend=%s device=\"%s\" ndc_y_up=%d fb_y_up=%d item=%dx%d "
+      "src=%dx%d",
+      list ? 1 : 0, hook, qPrintable(harness.backend()), qPrintable(harness.device()), harness.y_up_ndc() ? 1 : 0,
+      harness.y_up_fb() ? 1 : 0, item_rb.pixelSize.width(), item_rb.pixelSize.height(), src_rb.pixelSize.width(),
+      src_rb.pixelSize.height());
   log_1784("window", shown, expected, w, h);
   log_1784("item", readback_rows(item_rb, harness.y_up_fb()), expected, w, h);
   log_1784("item-noflip", readback_rows(item_rb, false), expected, w, h);
@@ -480,6 +577,9 @@ void run_at1() {
     // ISSUE-1784: where the failing pixels are, with the item's quad as the usual strip and as a triangle list.
     run_at1_diag(frame, expected, false);
     run_at1_diag(frame, expected, true);
+    run_at1_diag(frame, expected, false, 3);
+    run_at1_diag(frame, expected, false, 1);
+    run_at1_diag(frame, expected, false, 2);
   }
 }
 

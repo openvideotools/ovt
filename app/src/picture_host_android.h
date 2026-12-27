@@ -49,6 +49,7 @@ class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& gl)
       : scope_(gl != nullptr ? gl->share() : nullptr) {}
+  [[nodiscard]] bool active() const noexcept { return scope_.active(); }  // ISSUE-1784 DIAGNOSTICS
 
  private:
   android_shell::GlShareContext::Scope scope_;
@@ -64,6 +65,7 @@ class AndroidGlInterop {  // never created off Android
 class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& /*gl*/) {}
+  [[nodiscard]] bool active() const noexcept { return false; }  // ISSUE-1784 DIAGNOSTICS
 };
 
 #endif

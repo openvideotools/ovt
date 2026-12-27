@@ -63,6 +63,7 @@ bool g_triangle_list = false;  // draw the item's quad as a 6-vertex triangle li
 QRhiReadbackResult* g_item_readback = nullptr;  // the item's own colour buffer after its pass
 QRhiReadbackResult* g_src_readback = nullptr;   // the surface's output texture (what libplacebo wrote)
 QRhi* g_rhi = nullptr;                          // only the renderer on this QRhi (the self-check's) takes the readbacks
+bool g_log_contexts = false;                    // log, once, which EGL context is current inside the surface's scope
 }  // namespace diag1784
 
 namespace {
@@ -690,6 +691,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
       read_caps();
       ext = surface_->output_texture();
+#if defined(__ANDROID__)
+      if (diag1784::g_log_contexts && rhi_ == diag1784::g_rhi) {
+        diag1784::g_log_contexts = false;
+        const auto* share = gl_ != nullptr ? gl_->share() : nullptr;
+        qInfo("OVT: picture-selftest diag1784 contexts scope_active=%d current=%p share=%p qt=%p",
+              scope.active() ? 1 : 0, static_cast<void*>(eglGetCurrentContext()),
+              share != nullptr ? static_cast<void*>(share->context()) : nullptr,
+              share != nullptr ? static_cast<void*>(share->share_parent()) : nullptr);
+      }
+#endif
     }
     if (ext.width <= 0 || ext.height <= 0) {
       return nullptr;
