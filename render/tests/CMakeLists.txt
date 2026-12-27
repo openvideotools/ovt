@@ -156,6 +156,8 @@ target_include_directories(ovt_tests_render PRIVATE "${PROJECT_SOURCE_DIR}/rende
 # WI-1.408: plane modes Y/U/V/gray and raw code values (§10.6.1). The image goldens are tests/golden/render/plane_*.png
 # (png_io.h; OVT_UPDATE_GOLDEN=1 rewrites them, never on CI).
 target_sources(ovt_tests_render PRIVATE test_plane_views.cpp)
+# WI-A.411: the R16F plane fallback (#1736); its upload cases run in gles/.
+target_sources(ovt_tests_render PRIVATE test_plane_format.cpp)
 target_compile_definitions(ovt_tests_render
                            PRIVATE "OVT_RENDER_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/render\"")
 

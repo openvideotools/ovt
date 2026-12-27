@@ -6,9 +6,8 @@
 # the installed debug test APK, then prints one line per AT (PASS, FAIL or SKIPPED with the reason) and the logcat
 # lines the ATs name, and writes the whole record to --out for docs/acceptance/wi/WI-A.401b.md. An AT that the
 # device cannot run (AT1/AT3 on an SDR panel, AT2 on an HDR one) is SKIPPED, never PASS, so an SDR run cannot read
-# as an HDR pass. AT1/AT3 pass only with a presented frame: where the GPU has no sampleable r16 (#1736) the frame is
-# refused and they are SKIPPED "output path only", so an HDR display without EXT_texture_norm16 ends in FAIL (no AT
-# passed) until the #1736 fallback lands.
+# as an HDR pass. AT1/AT3 pass only with a presented frame: where the GPU has neither a sampleable r16 nor, since
+# WI-A.411, r16hf (#1736), the frame is refused and they are SKIPPED "output path only".
 #
 #   tools/android/hdr_surface_at.sh [--serial <adb serial>] [--apk <app.apk> --test-apk <androidTest.apk>] [--out <dir>]
 #

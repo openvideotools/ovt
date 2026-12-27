@@ -72,5 +72,10 @@ void hdr_reset_for_test() noexcept;
 // native_failures, presented), then "native_error=<reason>", "render_error=<last set_frame/render error>" and
 // "hdr_reason=<DisplayCaps reason>" lines.
 std::string hdr_surface_test_state() noexcept;
+// WI-A.411's device record (#1736): while the NATIVE producer holds the window, uploads a 3840x2160 10-bit 4:2:0
+// limited-range BT.2020 PQ picture `frames` times through its VideoSurface (set_frame, a new generation each time),
+// with the R16F fallback forced when `force_half`, then puts the pattern frame back. Returns one line
+// "frames= force_half= median_ms= max_ms= error=", or "error=<why>" when nothing was timed.
+std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept;
 
 }  // namespace ovt::android_shell
