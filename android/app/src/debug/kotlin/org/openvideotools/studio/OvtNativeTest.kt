@@ -13,6 +13,60 @@ object OvtNativeTest {
     /** `ovt_jni_surface_stats` (WI-A.400): the native window bookkeeping, in [SurfaceStats] field order. */
     @JvmStatic
     external fun surfaceStats(): LongArray?
+
+    /** WI-A.401b: forces the display's HDR_TYPE_* values (null: the real ones again); main thread only. */
+    @JvmStatic
+    external fun forceHdrTypes(types: IntArray?)
+
+    /**
+     * WI-A.401b: faults in the renderer's real EGL backend. [dataspaceRc] non-zero answers every HDR dataspace set
+     * (AT3); [failWindowSurface] makes every eglCreateWindowSurface fail (a complete NATIVE failure, C3).
+     */
+    @JvmStatic
+    external fun failHdr(
+        dataspaceRc: Int,
+        failWindowSurface: Boolean,
+    )
+
+    /** WI-A.401b: clears the faults, forced types and the process's HDR-disabled flags (main thread). */
+    @JvmStatic
+    external fun resetHdr()
+
+    /** WI-A.401b: `hdr_surface_test_state()`, parsed by [HdrSurfaceState.read]. */
+    @JvmStatic
+    external fun hdrSurfaceState(): String?
+}
+
+/** The HDR sibling's producer state (`OvtNativeTest.hdrSurfaceState`, WI-A.401b part 2). */
+data class HdrSurfaceState(
+    val fields: Map<String, String>,
+    val nativeError: String,
+    val hdrReason: String,
+) {
+    val producer get() = fields["producer"] ?: "none"
+    val encoding get() = fields["encoding"] ?: "SRGB"
+    val nativeBuild get() = fields["native_build"] == "1"
+    val nativeFailures get() = fields["native_failures"]?.toIntOrNull() ?: 0
+    val eglSurface get() = fields["egl_surface"] == "1"
+    val video get() = fields["video"] == "1"
+
+    companion object {
+        fun read(): HdrSurfaceState {
+            val lines = (OvtNativeTest.hdrSurfaceState() ?: "").split('\n')
+            val fields =
+                lines
+                    .firstOrNull()
+                    .orEmpty()
+                    .split(' ')
+                    .mapNotNull {
+                        val at = it.indexOf('=')
+                        if (at > 0) it.substring(0, at) to it.substring(at + 1) else null
+                    }.toMap()
+
+            fun line(key: String) = lines.firstOrNull { it.startsWith("$key=") }?.removePrefix("$key=").orEmpty()
+            return HdrSurfaceState(fields, line("native_error"), line("hdr_reason"))
+        }
+    }
 }
 
 /** The native window bookkeeping of WI-A.400 (`OvtNativeTest.surfaceStats`), for the instrumentation tests. */

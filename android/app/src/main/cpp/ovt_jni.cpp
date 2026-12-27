@@ -364,6 +364,34 @@ static jlongArray ovt_jni_surface_stats(JNIEnv* env, jclass /*clazz*/) noexcept 
   return out;
 }
 
+// Debug-only test hooks of WI-A.401b part 2 (OvtNativeTest, HdrSurfaceTest): forced HDR types (null: the real
+// ones), the libovt-render EGL faults, a reset, and the producer state as text.
+static void ovt_jni_force_hdr_types(JNIEnv* env, jclass /*clazz*/, jintArray types) noexcept {
+  try {
+    std::vector<std::int32_t> values;
+    if (types != nullptr) {
+      values.resize(static_cast<std::size_t>(env->GetArrayLength(types)));
+      env->GetIntArrayRegion(types, 0, static_cast<jsize>(values.size()), values.data());
+    }
+    ovt::android_shell::hdr_force_hdr_types_for_test(values.data(), values.size(), types != nullptr);
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_force_hdr_types: %s", error.what());
+  }
+}
+
+static void ovt_jni_fail_hdr(JNIEnv* /*env*/, jclass /*clazz*/, jint dataspace_rc,
+                             jboolean fail_window_surface) noexcept {
+  ovt::android_shell::hdr_fail_for_test(dataspace_rc, fail_window_surface == JNI_TRUE);
+}
+
+static void ovt_jni_reset_hdr(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+  ovt::android_shell::hdr_reset_for_test();
+}
+
+static jstring ovt_jni_hdr_surface_state(JNIEnv* env, jclass /*clazz*/) noexcept {
+  return env->NewStringUTF(ovt::android_shell::hdr_surface_test_state().c_str());
+}
+
 static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jfloat hdr_sdr_ratio) noexcept {
   ovt::android_shell::hdr_set_headroom(hdr_sdr_ratio);
 }
@@ -424,8 +452,12 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 1> test_methods{{
+    const std::array<JNINativeMethod, 5> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
+        {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
+        {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
+        {"resetHdr", "()V", reinterpret_cast<void*>(&ovt_jni_reset_hdr)},
+        {"hdrSurfaceState", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_hdr_surface_state)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));
