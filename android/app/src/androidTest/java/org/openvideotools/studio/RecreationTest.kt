@@ -49,6 +49,10 @@ class RecreationTest {
     private val recreations =
         InstrumentationRegistry.getArguments().getString("ovt.recreations")?.toInt() ?: RECREATIONS
 
+    // Issue #1673: with -e ovt.stallHoldMs N (instrumented.sh --stall-dumps, also in CI) a stall is held N ms before
+    // the test fails, so that the stacks of every thread of the live process can be taken.
+    private val stallHoldMs = InstrumentationRegistry.getArguments().getString("ovt.stallHoldMs")?.toLong() ?: 0L
+
     @After
     fun finishTheLast() =
         onMain {
@@ -99,6 +103,99 @@ class RecreationTest {
         }
         val standIns = onMain { OvtQtSurface.standInCount() } - standInsBefore
         assertTrue("the closed Activity's Qt window got no stand-in surface", standIns >= 1)
+    }
+
+    /**
+     * Issue #1739: in a quick recreation the old Activity goes away about 120 ms after its Qt window's QtTextureView
+     * delivered a surface, before the window's first frame. When Qt dropped that delivery (the #1386 race), the detach
+     * cancels the #1386 check and no #1650 stand-in came (the view had delivered), so Qt's render thread waited for good
+     * and the Qt thread behind it (main's emulator smoke, recreation 3). The seam drops the recreated Activity's first
+     * delivered surface; that Activity is recreated straight away, and the next one must still reach a ready, drawn
+     * root, through a stand-in OvtQtSurface.UNDRAWN_DETACH_CHECK_MS after the detach. Without the late check the
+     * next Activity never gets ready and this fails at READY_TIMEOUT_MS (Qt then stays wedged in this process).
+     */
+    @Test
+    fun aRecreationRightAfterADroppedSurfaceDoesNotWedgeQt() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the first MainActivity") { true }
+        val dropsBefore = onMain { OvtQtSurface.droppedDeliveredSurfacesForTest() }
+        val lateBefore = onMain { OvtQtSurface.undrawnDetachStandIns() }
+        val firstId =
+            onMain {
+                OvtQtSurface.dropNextDeliveredSurfaceForTest = true
+                System.identityHashCode(resumedActivity()!!.also { it.recreate() })
+            }
+        // The recreated Activity's window delivers its surface, which the seam takes; recreate it again at once, before
+        // the #1386 check (OvtQtSurface.RECOVERY_DELAY_MS) could hand the surface over again.
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (onMain { OvtQtSurface.droppedDeliveredSurfacesForTest() } == dropsBefore) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the recreated Activity's window delivers a surface" }
+            Thread.sleep(5L)
+        }
+        val secondId =
+            onMain {
+                val second = resumedActivity()!!
+                check(System.identityHashCode(second) != firstId) { "the dropped surface was not the recreated Activity's" }
+                second.recreate()
+                System.identityHashCode(second)
+            }
+        waitForReady("the MainActivity after one whose delivered surface Qt dropped") {
+            System.identityHashCode(it) != secondId
+        }
+        onMain {
+            assertTrue("the seam did not drop a delivered surface", !OvtQtSurface.dropNextDeliveredSurfaceForTest)
+            val late = OvtQtSurface.undrawnDetachStandIns() - lateBefore
+            assertEquals("late stand-ins for an undrawn detached window (#1739)", 1, late)
+        }
+    }
+
+    /**
+     * Issue #1725: Qt 6.8.3 drops a surface handed over before its window's m_surfaceCreated flag is set
+     * (QAndroidPlatformWindow::setSurface), and its render thread then waits for good; in CI a stand-in handed over
+     * from inside Qt's own createSurface runnable was dropped so, and the Qt thread went silent. The seam drops the
+     * closing Activity's first stand-in surface the same way; the window must get a new one after
+     * OvtQtSurface.STAND_IN_RETRY_MS (a retry), and the next MainActivity must still reach a ready, drawn root. On a
+     * build without the retry the next Activity never gets ready and this fails at READY_TIMEOUT_MS.
+     */
+    @Test
+    fun aDroppedStandInSurfaceIsHandedOverAgain() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra(QtSurfaceSwitches.EXTRA_DROP_FIRST_SURFACE, true)
+                .putExtra(QtSurfaceSwitches.EXTRA_NO_SURFACE_RECOVERY, true),
+        )
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { it.qtStarted && it.hasQtView } ?: false }) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the first MainActivity started Qt" }
+            Thread.sleep(20L)
+        }
+        Thread.sleep(WITHHELD_MS)
+        val standInsBefore = onMain { OvtQtSurface.standInCount() }
+        val retriesBefore = onMain { OvtQtSurface.standInRetries() }
+        val first =
+            onMain {
+                OvtQtSurface.dropNextStandInForTest = true
+                resumedActivity()!!.also { it.finish() }
+            }
+        val firstId = System.identityHashCode(first)
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the MainActivity after one whose stand-in surface Qt dropped") {
+            System.identityHashCode(it) != firstId
+        }
+        onMain {
+            assertTrue("the seam did not drop a stand-in surface", !OvtQtSurface.dropNextStandInForTest)
+            assertTrue("no stand-in surface after the dropped one", OvtQtSurface.standInCount() - standInsBefore >= 2)
+            // One retry is enough for a dropped stand-in; a slow first frame may take a second one.
+            val retries = OvtQtSurface.standInRetries() - retriesBefore
+            assertTrue("stand-in retries $retries (#1725)", retries in 1..2)
+        }
     }
 
     /**
@@ -252,6 +349,63 @@ class RecreationTest {
         }
     }
 
+    /**
+     * Issue #1720 (CI run 51986287884): a new MainActivity's window asked for its first surface while Qt ran and no
+     * Activity had stopped, but another thread held Qt's process-wide deadlock protector (the UI thread does during an
+     * IME call that Qt forwards to its thread). Qt 6.8.3 then gives the window no surface, QRhi creation fails, and
+     * the window can never draw; with nothing stopped the #1652 rule left it fatal ("Failed to initialize graphics
+     * backend for OpenGL"). The seam holds the window's exposes, then replays one while it holds the protector. The
+     * Activity must rebuild itself once, with no stop (MainActivity.unstoppedSceneGraphRebuilds), and reach a ready,
+     * drawn root.
+     */
+    @Test
+    fun aWindowThatGetsNoFirstSurfaceWithNothingStoppedRebuildsOnce() {
+        onMain { OvtSession.close() }
+        waitUntilNoMainActivity() // an older Activity stopping after this view exists would make it the #1652 case
+        val rebuildsBefore = MainActivity.sceneGraphRebuilds
+        val unstoppedBefore = MainActivity.unstoppedSceneGraphRebuilds
+        onMain { MainActivity.holdNextQtExposesForTest = true } // this launch's Qt view only, not its rebuild
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { it.qtStarted && it.isShellReady } ?: false } ||
+            !ShellBridgeNative.heldWindowReadyForTest()
+        ) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the launched MainActivity was ready" }
+            Thread.sleep(20L)
+        }
+        val firstId = System.identityHashCode(onMain { resumedActivity()!! })
+        assertTrue(
+            "the seam's replayed expose did not lose its first surface (no scene graph error within 3 s)",
+            ShellBridgeNative.replayHeldExposeWithoutSurfaceForTest(),
+        )
+        waitForReady("the MainActivity rebuilt after its window got no first surface") {
+            System.identityHashCode(it) != firstId
+        }
+        assertEquals("rebuilds for a lost scene graph", rebuildsBefore + 1, MainActivity.sceneGraphRebuilds)
+        assertEquals(
+            "rebuilds with no Activity stopped (#1720)",
+            unstoppedBefore + 1,
+            MainActivity.unstoppedSceneGraphRebuilds,
+        )
+    }
+
+    private fun waitUntilNoMainActivity() {
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        val live = Stage.values().filter { it != Stage.DESTROYED }
+        while (onMain {
+                live.any { stage ->
+                    ActivityLifecycleMonitorRegistry
+                        .getInstance()
+                        .getActivitiesInStage(stage)
+                        .any { it is MainActivity }
+                }
+            }
+        ) {
+            check(System.nanoTime() < deadline) { "timed out waiting until no MainActivity was left" }
+            Thread.sleep(20L)
+        }
+    }
+
     private fun waitUntilStopped(activity: MainActivity) {
         val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
         while (onMain { activity.lifecycle.currentState != Lifecycle.State.CREATED }) {
@@ -276,6 +430,10 @@ class RecreationTest {
                         } ?: "none resumed"
                     }
                 Log.e(TAG, "OVT: recreation stalled: $what, $state ${OvtQtResume.describe()}")
+                if (stallHoldMs > 0) {
+                    Log.e(TAG, "OVT: stall: holding $stallHoldMs ms for a thread dump (#1673)")
+                    Thread.sleep(stallHoldMs)
+                }
                 error("timed out waiting until $what has a ready QML root ($state)")
             }
             Thread.sleep(20L)

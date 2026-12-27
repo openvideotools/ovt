@@ -104,6 +104,11 @@ TestCase {
         verify(ws.compact)
         verify(!ws.dragEnabled)
         tryVerify(function () { return shown(findChild(shell, "compactBar")) })
+        // A tablet-sized window is not short (#1616): the compact bar stays a bar above the workspace, and the
+        // Picture keeps its tab header and its stacked header rule.
+        verify(!shell.shortWindow)
+        tryCompare(findChild(shell, "compactBar"), "width", shell.width)
+        verify(findChild(shell, "dockGroup_center").showTabBar)
         verify(shown(findChild(shell, "drawerButton")))
         verify(!shown(findChild(shell, "bottomNav")))
         compare(Selection.frameDecodeIndex, 42)
@@ -151,6 +156,12 @@ TestCase {
         verify(top < mid && mid <= low, "picture " + top + " / timeline " + mid + " / tabs " + low)
         if (bottom.visible)
             compare(bottom.height, 96)
+        // A tall window: the Picture gets exactly half the height (the column counts its handle, #1616), and the
+        // tabbed area the rest after the strip and both handles.
+        const ws = shell.dockWorkspace
+        tryVerify(function () { return Math.abs(center.height - ws.height / 2) <= 1 },
+                  1000, "picture " + center.height + " of " + ws.height)
+        verify(Math.abs(right.height - (ws.height / 2 - 96 - 2 * ws.handleSize)) <= 1, "tabs " + right.height)
         // Full width: the areas are stacked, not side by side.
         compare(right.width, shell.dockWorkspace.width)
     }
