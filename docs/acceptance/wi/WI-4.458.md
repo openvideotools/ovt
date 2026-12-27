@@ -77,6 +77,7 @@ OVT_HDR : display caps: hdr_capable=1 hdr_active=0 supports_pq=1 supports_hlg=1 
 **AT2 PASS.**
 
 By eye:
+
 - View ▸ HDR output is **enabled**.
 - Toggled on, it shows ✓ and the app logs `NATIVE GL: GL_VERSION OpenGL ES 3.2 v1.r54p3-…, r16 yes`.
 - Toggled off again, there is no crash.
