@@ -7755,7 +7755,14 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "demux_unprobed": {
+          "reason": "Could not open codec for input stream 0",
+          "streams": 1,
+          "packets_per_stream": [
+            300
+          ]
+        }
       }
     },
     {
@@ -8305,7 +8312,21 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "demux_unprobed": {
+          "reason": "Could not open codec for input stream 0",
+          "streams": 8,
+          "packets_per_stream": [
+            1808,
+            1808,
+            1808,
+            1808,
+            1808,
+            1808,
+            1808,
+            1808
+          ]
+        }
       }
     },
     {
@@ -8330,7 +8351,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "demux_unprobed": {
+          "reason": "Could not open codec for input stream 1",
+          "streams": 2,
+          "packets_per_stream": [
+            2279,
+            2279
+          ]
+        }
       }
     },
     {

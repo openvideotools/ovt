@@ -6,6 +6,7 @@
 // tools. The ffprobe parity cases (acceptance test 1) run when ffprobe is on PATH: over the synthetic files
 // always, over the corpus files that are present in the corpus cache otherwise skipped.
 
+#include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -34,7 +36,9 @@ extern "C" {
 
 #include "demux/demuxer.h"
 #include "io/memory_file.hpp"
+#include "io/ovt_file.hpp"
 #include "mp4_fixture.h"
+#include "ovt/container.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "test_support/corpus.h"
 
@@ -42,6 +46,7 @@ namespace {
 
 using ovt::demux::Demuxer;
 using ovt::demux::Packet;
+using ovt::demux::StreamInfo;
 using Bytes = std::vector<uint8_t>;
 
 // ---- builders ----------------------------------------------------------------------------------------------------
@@ -110,6 +115,7 @@ struct Read {
   int64_t file_pos;
   bool keyframe;
   Bytes data;
+  int64_t dts = AV_NOPTS_VALUE;
 };
 
 std::vector<Read> read_all(Demuxer& d) {
@@ -166,12 +172,14 @@ std::string run(const std::string& cmd) {
 
 // Runs ffprobe with the demuxer options the Demuxer passes for `hint` (§8.7.2 rule 4), so both sides demux the
 // same way. std::nullopt when ffprobe is missing or rejects the file.
+std::string probe_options(std::string_view hint) {
+  return hint == "isobmff" ? "-advanced_editlist 0 -export_all 1 " : hint == "mpegts" ? "-fflags +genpts " : "";
+}
+
 std::optional<std::vector<ProbePacket>> ffprobe_packets(const std::filesystem::path& path, std::string_view hint) {
-  const std::string opts = hint == "isobmff"  ? "-advanced_editlist 0 -export_all 1 "
-                           : hint == "mpegts" ? "-fflags +genpts "
-                                              : "";
-  std::istringstream lines(run("ffprobe -v error " + opts + "-show_entries packet=stream_index,pos -of csv=p=0 '" +
-                               path.string() + "' 2>/dev/null; echo \"rc=$?\""));
+  std::istringstream lines(run("ffprobe -v error " + probe_options(hint) +
+                               "-show_entries packet=stream_index,pos -of csv=p=0 '" + path.string() +
+                               "' 2>/dev/null; echo \"rc=$?\""));
   std::vector<ProbePacket> packets;
   std::string line;
   bool ok = false;
@@ -219,6 +227,7 @@ std::string ffprobe_libavformat() {
 // Our side of acceptance test 1 for one file: every packet read, and why the file was rejected ("" when it was not).
 // Never aborts the test, so the corpus loop goes on to the next entry.
 struct Demuxed {
+  std::vector<StreamInfo> streams;
   std::vector<Read> packets;
   std::string error;
   bool read_error = false;     // the error came from read_packet (after a successful open)
@@ -243,6 +252,87 @@ std::optional<ExpectedDemux> expected_demux(const nlohmann::json& entry) {
   return ExpectedDemux{d.at("packets").get<size_t>(), status, error};
 }
 
+// A manifest `expected.demux_unprobed` (#1750): ffprobe fails on this file outside libavformat (a decoder it cannot
+// open, a pixel format it refuses) while the pinned libavformat reads it to the end.
+// SPEC-ASSUMPTION(#1750): WI-1.230 acceptance test 1 then compares the packets with the file's own sample tables.
+struct ExpectedUnprobed {
+  std::string reason;                      // in ffprobe's stderr
+  size_t streams = 0;                      // the Demuxer's stream count
+  std::vector<size_t> packets_per_stream;  // by avstream_index
+};
+
+std::optional<ExpectedUnprobed> expected_unprobed(const nlohmann::json& entry) {
+  const auto expected = entry.value("expected", nlohmann::json::object());
+  if (!expected.contains("demux_unprobed")) {
+    return std::nullopt;
+  }
+  REQUIRE_FALSE(expected.contains("demux"));  // one shape or the other, never both (#1750)
+  const auto& u = expected.at("demux_unprobed");
+  return ExpectedUnprobed{u.at("reason").get<std::string>(), u.at("streams").get<size_t>(),
+                          u.at("packets_per_stream").get<std::vector<size_t>>()};
+}
+
+// Role A's view of one ISOBMFF track for check_unprobed(): its SampleTable and the decode-time shift libavformat
+// applies from its edit list with advanced_editlist off.
+struct RoleATrack {
+  std::unique_ptr<ovt::fb::SampleTableT> table;
+  int64_t time_offset = 0;  // track timescale; the Demuxer's dts is table->dts[i] - time_offset
+};
+
+// mov.c mov_build_index() with advanced_editlist off: only the first edit of the list (after one leading empty edit)
+// counts, and the dts start at -(media_time - empty duration), the empty duration rescaled from the movie timescale.
+// From the file's own elst (Role A's EditList and TrackInfo), so the comparison stays an oracle independent of
+// libavformat's tables.
+int64_t edit_time_offset(const ovt::fb::EditListT& edits, const ovt::fb::TrackInfoT& track) {
+  if (edits.segments.empty()) {
+    return 0;
+  }
+  size_t first = 0;
+  int64_t empty = 0;
+  if (edits.segments[0]->media_time == -1) {
+    empty = static_cast<int64_t>(edits.segments[0]->segment_duration);
+    first = 1;
+  }
+  const int64_t start =
+      first < edits.segments.size() && edits.segments[first]->media_time >= 0 ? edits.segments[first]->media_time : 0;
+  if ((empty == 0 && start == 0) || track.movie_timescale == 0) {
+    return 0;
+  }
+  return start - av_rescale(empty, track.timescale, track.movie_timescale);
+}
+
+// Role A of every track of an ISOBMFF file, by track_ID, through the C API.
+std::map<int64_t, RoleATrack> role_a_tracks(const std::filesystem::path& path) {
+  ovt_File handle{ovt::io::RandomAccessFile::open(path.string())};
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open(&handle, &c) == OVT_OK);
+  std::map<int64_t, RoleATrack> out;
+  const int n = ovt_container_track_count(c);
+  for (int i = 0; i < n; ++i) {
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): ovt_buffer_free() is in the shared library; rule 3a buffers are
+    // new[]
+    ovt_Buffer ti{};
+    REQUIRE(ovt_container_track_info(c, i, &ti) == OVT_OK);
+    const auto track =
+        std::unique_ptr<ovt::fb::TrackInfoT>(flatbuffers::GetRoot<ovt::fb::TrackInfo>(ti.data)->UnPack());
+    delete[] ti.data;
+    ovt_Buffer st{};
+    REQUIRE(ovt_container_sample_table(c, i, 0, 0, &st) == OVT_OK);
+    RoleATrack t;
+    t.table.reset(flatbuffers::GetRoot<ovt::fb::SampleTable>(st.data)->UnPack());
+    delete[] st.data;
+    ovt_Buffer el{};
+    REQUIRE(ovt_container_edit_list(c, i, nullptr, &el) == OVT_OK);
+    const auto edits = std::unique_ptr<ovt::fb::EditListT>(flatbuffers::GetRoot<ovt::fb::EditList>(el.data)->UnPack());
+    delete[] el.data;
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    t.time_offset = edit_time_offset(*edits, *track);
+    out.emplace(static_cast<int64_t>(track->track_id), std::move(t));
+  }
+  ovt_container_close(c);
+  return out;
+}
+
 Demuxed demux_all(const std::filesystem::path& path, std::string_view hint) {
   Demuxed out;
   std::shared_ptr<ovt::io::RandomAccessFile> file;
@@ -257,6 +347,7 @@ Demuxed demux_all(const std::filesystem::path& path, std::string_view hint) {
     out.error = "Demuxer::open: " + std::string(d.message());
     return out;
   }
+  out.streams = d.value()->streams();
   for (;;) {
     auto r = d.value()->read_packet();
     if (!r.has_value()) {
@@ -269,7 +360,8 @@ Demuxed demux_all(const std::filesystem::path& path, std::string_view hint) {
       return out;
     }
     const Packet& p = *r.value();
-    out.packets.push_back({p.avstream_index, p.pts, p.file_pos, p.keyframe, Bytes(p.data.begin(), p.data.end())});
+    out.packets.push_back(
+        {p.avstream_index, p.pts, p.file_pos, p.keyframe, Bytes(p.data.begin(), p.data.end()), p.dts});
   }
 }
 
@@ -284,6 +376,56 @@ bool check_expected_stop(const Demuxed& got, const ExpectedDemux& expect) {
   return ok;
 }
 
+// For an entry with `expected.demux_unprobed` (#1750), both sides: ffprobe still fails with the recorded reason, and
+// the Demuxer reads the file to the end with the recorded shape, every packet at the file_pos and dts of its sample in
+// the track's own sample table (stsz/stz2, stco/co64 + stsc, stts), the dts shifted by the track's first edit as
+// libavformat does with advanced_editlist off (edit_time_offset()).
+bool check_unprobed(const std::filesystem::path& path, std::string_view hint, const Demuxed& got,
+                    const ExpectedUnprobed& expect) {
+  // -v warning: ffprobe reports a decoder it cannot open ("Could not open codec for input stream N") at that level.
+  const std::string probe_err =
+      run("ffprobe -v warning " + probe_options(hint) + "-show_entries packet=stream_index,pos -of csv=p=0 '" +
+          path.string() + "' 2>&1 >/dev/null; echo \"rc=$?\"");
+  INFO("ffprobe: " << probe_err);
+  bool ok = probe_err.find("rc=0") == std::string::npos && probe_err.find(expect.reason) != std::string::npos;
+  CHECK(ok);  // a later FFmpeg that opens the file: the entry goes back to plain parity
+  INFO("the Demuxer: " << got.packets.size() << " packets, error '" << got.error << "'");
+  CHECK(got.error.empty());
+  CHECK(got.streams.size() == expect.streams);
+  std::vector<size_t> counts(got.streams.size(), 0);
+  for (const Read& p : got.packets) {
+    REQUIRE(p.avstream_index >= 0);
+    REQUIRE(static_cast<size_t>(p.avstream_index) < counts.size());
+    ++counts[static_cast<size_t>(p.avstream_index)];
+  }
+  CHECK(counts == expect.packets_per_stream);
+  ok = ok && got.error.empty() && got.streams.size() == expect.streams && counts == expect.packets_per_stream;
+  const auto tracks = role_a_tracks(path);
+  for (const StreamInfo& s : got.streams) {
+    const auto t = tracks.find(s.container_track_id);
+    REQUIRE(t != tracks.end());
+    const ovt::fb::SampleTableT& table = *t->second.table;
+    const int64_t shift = t->second.time_offset;
+    INFO("stream " << s.avstream_index << ", track_ID " << s.container_track_id << ", edit shift " << shift);
+    CHECK(s.time_base.num == 1);
+    CHECK(s.time_base.den == static_cast<int>(table.timescale));
+    CHECK(counts[static_cast<size_t>(s.avstream_index)] == table.offset.size());
+    size_t i = 0;
+    for (const Read& p : got.packets) {
+      if (p.avstream_index != s.avstream_index || i >= table.offset.size()) {
+        continue;
+      }
+      INFO("sample " << i);
+      const bool same = p.file_pos == static_cast<int64_t>(table.offset[i]) && p.dts == table.dts[i] - shift;
+      CHECK(p.file_pos == static_cast<int64_t>(table.offset[i]));
+      CHECK(p.dts == table.dts[i] - shift);
+      ok = ok && same;
+      ++i;
+    }
+  }
+  return ok;
+}
+
 // Acceptance test 1 for one file: packet counts per stream equal ffprobe's, and so does every file_pos.
 // `tolerant`: MPEG-TS / Annex B, where ±1 packet is accepted and positions are compared only on equal counts
 // (§8.7.1 "Oracle parity"). The open outcome is part of the parity: a file ffprobe reads must open and read to the
@@ -291,7 +433,8 @@ bool check_expected_stop(const Demuxed& got, const ExpectedDemux& expect) {
 // libavformat may parse boxes the other one does not know, e.g. FFmpeg ≥ 5.1 rejects a 'kind' box that has no
 // value string, which 4.4 skips). Uses CHECK only; returns false when any check failed.
 bool check_parity(const std::filesystem::path& path, std::string_view hint, bool tolerant,
-                  const std::optional<ExpectedDemux>& expect = std::nullopt) {
+                  const std::optional<ExpectedDemux>& expect = std::nullopt,
+                  const std::optional<ExpectedUnprobed>& unprobed = std::nullopt) {
   static const std::string ours = our_libavformat();
   static const std::string theirs = ffprobe_libavformat();
   const bool same_lavf = ours == theirs;
@@ -303,9 +446,16 @@ bool check_parity(const std::filesystem::path& path, std::string_view hint, bool
       WARN("ffprobe rejected " << path << "; not compared (ffprobe runs another libavformat)");
       return true;
     }
+    if (unprobed) {
+      return check_unprobed(path, hint, got, *unprobed);
+    }
     INFO("ffprobe rejected " << path << "; the Demuxer read " << got.packets.size() << " packets");
     CHECK_FALSE(got.error.empty());
     return !got.error.empty();
+  }
+  if (unprobed && same_lavf) {
+    FAIL_CHECK("ffprobe now reads " << path << ": give the entry plain parity instead of expected.demux_unprobed");
+    return false;
   }
   if (expect && !check_expected_stop(got, *expect)) {
     return false;
@@ -704,7 +854,7 @@ TEST_CASE("demux: packet counts and positions equal ffprobe on every corpus MP4/
       continue;
     }
     INFO("corpus " << id);
-    if (!check_parity(*path, *hint, c == "annexb" || c == "mpegts", expected_demux(entry))) {
+    if (!check_parity(*path, *hint, c == "annexb" || c == "mpegts", expected_demux(entry), expected_unprobed(entry))) {
       failed.push_back(id);
     }
     ++compared;
