@@ -75,7 +75,7 @@ PlaneFormat plane_format(pl_gpu gpu, int sample_bytes) {
     out.fmt = sampleable(r8, 1) ? r8 : nullptr;
     return out;
   }
-  if (!g_force_half.load() && !env_forces_half()) {
+  if (!half_planes_forced()) {
     pl_fmt r16 = pl_find_named_fmt(gpu, "r16");
     if (sampleable(r16, 2)) {
       out.fmt = r16;
@@ -89,6 +89,14 @@ PlaneFormat plane_format(pl_gpu gpu, int sample_bytes) {
     out.half = true;
   }
   return out;
+}
+
+bool half_planes_forced() {
+  return g_force_half.load() || env_forces_half();
+}
+
+bool half_planes_forced_by_env() {
+  return env_forces_half();
 }
 
 bool r16_unorm_available(pl_gpu gpu) {

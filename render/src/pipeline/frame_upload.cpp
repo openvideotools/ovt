@@ -8,6 +8,7 @@
 #include "pipeline/plane_format.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -216,6 +217,11 @@ std::string upload_picture(pl_gpu gpu, const Picture& pic, FrameSlot& slot, H273
   frame.color = mapping.space;
   for (std::string& line : notice_log.first_seen(pic.color, mapping)) {
     notices.push_back(std::move(line));
+  }
+  // Reviewer D's R1 (WI-A.411): the test-only switch announces itself once per process when it changes a plane format.
+  static std::atomic<bool> env_force_logged{false};
+  if (depth == 16 && half_planes_forced_by_env() && r16_unorm_available(gpu) && !env_force_logged.exchange(true)) {
+    notices.emplace_back("OVT_RENDER_FORCE_NO_R16=1: 2-byte planes use R16F (test-only switch)");
   }
   // Bit depth is declared on the frame (§10.3.1); samples are LSB-aligned and never pre-shifted.
   frame.repr.bits.sample_depth = depth;

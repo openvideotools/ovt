@@ -36,6 +36,13 @@ struct PlaneFormat {
 // The format for planes of `sample_bytes` (1 or 2) on `gpu`.
 PlaneFormat plane_format(pl_gpu gpu, int sample_bytes);
 
+// True while 2-byte planes are forced onto R16F where R16 exists: by OVT_RENDER_FORCE_NO_R16=1 (env, true for the
+// whole process) or by force_half_planes_for_test(). The NATIVE GL line then says "r16 forced" (Reviewer D, R1).
+bool half_planes_forced();
+// True when OVT_RENDER_FORCE_NO_R16=1 is set; upload_picture() logs that once per process, so a stray variable shows up
+// in the first log rather than as an unexplained precision loss or a 12-bit RND-0001 on a GPU that has R16.
+bool half_planes_forced_by_env();
+
 // True when `gpu` samples R16 UNORM (no fallback needed); `ovt doctor`'s gpu.r16_unorm.
 bool r16_unorm_available(pl_gpu gpu);
 

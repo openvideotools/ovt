@@ -305,6 +305,18 @@ TEST_CASE("render_plane_format: OVT_RENDER_FORCE_NO_R16=1 forces R16F where R16 
   REQUIRE(std::getenv("OVT_RENDER_FORCE_NO_R16") != nullptr);  // NOLINT(concurrency-mt-unsafe): test
   const Gl gl;
   REQUIRE(d::r16_unorm_available(gl.gpu()));  // the probe still reports the GPU's own format
+  CHECK(d::half_planes_forced());
+  // Reviewer D's R1: the switch announces itself once per process, on the first upload it changes.
+  const OwnedPicture pic = ramp_picture(1024, 10);
+  const std::string notice = "OVT_RENDER_FORCE_NO_R16=1: 2-byte planes use R16F (test-only switch)";
+  for (int round = 0; round < 2; ++round) {
+    d::FrameSlot slot;
+    d::H273NoticeLog notice_log;
+    std::vector<std::string> notices;
+    REQUIRE(d::upload_picture(gl.gpu(), pic.pic, slot, notice_log, notices).empty());
+    CHECK(std::count(notices.begin(), notices.end(), notice) == (round == 0 ? 1 : 0));
+    d::destroy_slot(gl.gpu(), slot);
+  }
   check_ramp(gl.gpu(), "r16hf");
 }
 

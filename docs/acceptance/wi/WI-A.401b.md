@@ -55,7 +55,7 @@ twice:
 
 Issue #1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
 Mali-G710 has it. Since WI-A.411, 9- to 11-bit frames, the pattern frame included, go to R16F there, and 12-bit
-frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no`.
+frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no|forced` (forced: R16 exists but WI-A.411's test switch is on).
 
 ## Reviewer D's part 2 conditions (emulator, CI)
 

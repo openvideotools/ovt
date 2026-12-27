@@ -40,7 +40,7 @@ adb logcat -d | grep 'OVT_HDR_AT: A411-UPLOAD'
 Each run logs two lines, `force_half=0` (the device's own format) and `force_half=1` (the fallback forced), with the
 median and maximum `set_frame` time of 20 uploads of a 3840x2160 10-bit 4:2:0 picture. The time is the CPU
 conversion plus the GL upload call, as the app's UI thread sees it, not GPU completion. The trailing `gl='…, r16
-yes|no, subnormals yes|no'` says which format `force_half=0` used and whether codes 1-3 survive.
+yes|no|forced, subnormals yes|no'` says which format `force_half=0` used and whether codes 1-3 survive.
 
 | Date | Device | GL (from the line, incl. subnormals) | force_half=0 median / max ms | force_half=1 median / max ms |
 | --- | --- | --- | --- | --- |
@@ -56,4 +56,5 @@ own rule (GL_ARB_compute_shader or GL 4.3 only, never GLES), the known gap of #1
 Budget check (AT5): the worst forced-fallback upload, 22.58 ms (max, emulator), is far inside the `pixel-tablet`
 first-frame budgets of chapter 14 §14.9.3 (`bench_render_first_frame` ≤ 150 ms warm; `bench_first_frame_*` ≤ 1 500 ms
 HW on Android), and no device logged `subnormals no`. So neither result calls for a `spec-question`. On Android the
-switch is the debug JNI hook (adb can't set an app's environment); `OVT_RENDER_FORCE_NO_R16=1` is the host form.
+switch is the debug JNI hook (adb can't set an app's environment); `OVT_RENDER_FORCE_NO_R16=1` is the host form
+(spec-question #1748, ruled by Reviewer D: the hook satisfies AT5).
