@@ -126,6 +126,26 @@ class HdrSurfaceTest {
         }
     }
 
+    // WI-A.411 (#1736) device record: the set_frame time of a 3840x2160 10-bit 4:2:0 PQ picture on the NATIVE GLES
+    // path, on the device's own format (R16 UNORM where EXT_texture_norm16 exists) and with the R16F fallback forced
+    // by the test-only switch. A record, not a budget: it logs `OVT_HDR_AT: A411-UPLOAD ...` for
+    // docs/acceptance/wi/WI-A.411.md and fails only when an upload is refused or nothing was timed.
+    @Test
+    fun uploadTimeOfA4k10BitPictureOnBothPlaneFormats() {
+        onMain { OvtNativeTest.forceHdrTypes(intArrayOf(DisplayCaps.HDR_TYPE_HDR10)) }
+        withAttachedSibling { _ ->
+            val state = HdrSurfaceState.read()
+            assertEquals("forced HDR: the NATIVE producer holds the window: $state", "native", state.producer)
+            for (forceHalf in listOf(false, true)) {
+                var line = ""
+                onMain { line = OvtNativeTest.timeHdrUpload(forceHalf, UPLOAD_FRAMES) ?: "error=null" }
+                Log.i(AT_TAG, "OVT_HDR_AT: A411-UPLOAD $line ${glLine()}")
+                assertTrue("timed $UPLOAD_FRAMES uploads: $line", line.startsWith("frames=$UPLOAD_FRAMES "))
+                assertTrue("no upload error: $line", line.endsWith(" error="))
+            }
+        }
+    }
+
     // C3: when NATIVE fails completely (every eglCreateWindowSurface fails), nothing draws into the window: the sibling
     // is not ready, no EGL surface or VideoSurface is left, the reason is logged once with an RND code, and the user
     // keeps the Qt EMBEDDED picture (the NATIVE-mode hole of WI-A.454 is never cut). No retry per draw.
@@ -226,8 +246,9 @@ class HdrSurfaceTest {
 
     /**
      * The coordinator's rule for AT1/AT3: an AT passes only with an error-free render and a presented frame. Where the
-     * GPU has no sampleable r16 (#1736) the 16-bit pattern frame is refused: the output side was checked, but the AT
-     * is reported SKIPPED ("output path only"), never PASS. Any other render error fails it.
+     * GPU has neither a sampleable r16 nor r16hf (#1736; R16F is WI-A.411's fallback), the pattern frame is refused:
+     * the output side was checked, but the AT is reported SKIPPED ("output path only"), never PASS. Any other render
+     * error fails it.
      */
     private fun passIfPresented(
         at: String,
@@ -369,5 +390,6 @@ class HdrSurfaceTest {
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
+        const val UPLOAD_FRAMES = 20
     }
 }

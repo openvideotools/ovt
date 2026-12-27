@@ -60,6 +60,9 @@ target_compile_definitions(
           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
+# The scalar reference of the Y'CbCr bit-for-bit test must not be fused into multiply-adds (clang does by default on
+# arm64), as the kernels it is compared with are built (core/src/metrics/CMakeLists.txt, #1737).
+set_source_files_properties(test_metrics_domain.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 get_property(_ovt_example_metrics GLOBAL PROPERTY OVT_EXAMPLE_METRIC_TARGETS)
 add_dependencies(ovt_tests_metrics ${_ovt_example_metrics})

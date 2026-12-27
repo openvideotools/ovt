@@ -276,7 +276,9 @@ TEST_CASE("metrics_domain_hwy: the Highway PQ and PU21 kernels match the scalar 
     hwy::SetSupportedTargetsForTest(target);
     INFO("target " << hwy::TargetName(target));
     // Float32 is the working precision (§9.2.5). The PQ EOTF loses most near E' = 1, where c2 − c3·p cancels;
-    // measured worst cases on x86_64: 2.2e-5 (AVX2/AVX3), 5.2e-5 (SSE4), inverse 1.4e-5, PU21 4.1e-5.
+    // measured worst cases on x86_64: 2.3e-5 with FMA (AVX2/AVX3, arm64) and 5.9e-5 without (SSE4, EMU128), because the
+    // log2/exp2 polynomials of PowFast (#1737) and the denominator use fused multiply-adds when the target has them
+    // (the old hwy::Log/Exp kernel measured 5.2e-5 on SSE4); inverse 1.4e-5, PU21 4.1e-5.
     pq_eotf_plane_scalar(e.data(), want.data(), e.size());
     pq_eotf_plane(e.data(), got.data(), e.size());
     const double eotf = worst(1e-3);
@@ -328,4 +330,145 @@ TEST_CASE("metrics_domain_code_to_rgb: H.273 range and matrix equations", "[metr
   CHECK(rgb[0] == 1.0F);
   CHECK(rgb[2] == 1.0F);
   CHECK(rgb[1] < 1.0F);
+}
+
+namespace {
+
+// The scalar arithmetic of the old code_to_rgb_prime loop (H.273 §8.3 range equations, Eq. 38-40), one sample at a
+// time.
+void ycc_scalar_reference(const std::array<std::vector<uint8_t>, 3>& planes, size_t stride_bytes, uint8_t bytes,
+                          uint8_t bit_depth, bool full_range, uint8_t matrix, uint32_t w, uint32_t h,
+                          std::array<std::vector<float>, 3>& out) {
+  const auto s = static_cast<double>(1U << (bit_depth - 8U));
+  const auto peak = static_cast<double>((1U << bit_depth) - 1U);
+  const double y_off = full_range ? 0.0 : 16.0 * s;
+  const double y_scale = full_range ? peak : 219.0 * s;
+  const double c_off = full_range ? static_cast<double>(1U << (bit_depth - 1U)) : 128.0 * s;
+  const double c_scale = full_range ? peak : 224.0 * s;
+  const double kr = matrix == 9 ? 0.2627 : 0.2126;
+  const double kb = matrix == 9 ? 0.0593 : 0.0722;
+  const double kg = 1.0 - kr - kb;
+  const double cr_r = 2.0 * (1.0 - kr);
+  const double cb_g = 2.0 * kb * (1.0 - kb) / kg;
+  const double cr_g = 2.0 * kr * (1.0 - kr) / kg;
+  const double cb_b = 2.0 * (1.0 - kb);
+  const auto at = [&](size_t p, size_t row, size_t x) {
+    const uint8_t* q = planes.at(p).data() + (row * stride_bytes) + (x * bytes);
+    return bytes == 1 ? static_cast<double>(q[0]) : static_cast<double>(q[0] | (q[1] << 8));
+  };
+  for (auto& o : out) {
+    o.assign(static_cast<size_t>(w) * h, 0.0F);
+  }
+  for (size_t row = 0; row < h; ++row) {
+    for (size_t x = 0; x < w; ++x) {
+      const double y0 = std::clamp((at(0, row, x) - y_off) / y_scale, 0.0, 1.0);
+      const double u = std::clamp((at(1, row, x) - c_off) / c_scale, -0.5, 0.5);
+      const double v = std::clamp((at(2, row, x) - c_off) / c_scale, -0.5, 0.5);
+      const size_t i = (row * w) + x;
+      out[0][i] = static_cast<float>(std::clamp(y0 + (cr_r * v), 0.0, 1.0));
+      out[1][i] = static_cast<float>(std::clamp(y0 - (cb_g * u) - (cr_g * v), 0.0, 1.0));
+      out[2][i] = static_cast<float>(std::clamp(y0 + (cb_b * u), 0.0, 1.0));
+    }
+  }
+}
+
+// A picture of random codes (all values of the depth, so clamping is exercised) with padded rows.
+struct RandomYcc {
+  std::array<std::vector<uint8_t>, 3> planes;
+  size_t stride_bytes = 0;
+  CodePlanes view;
+};
+
+RandomYcc make_random_ycc(uint32_t w, uint32_t h, uint8_t bit_depth, bool full_range, uint8_t matrix, uint32_t seed) {
+  RandomYcc r;
+  const uint8_t bytes = bit_depth > 8 ? 2 : 1;
+  r.stride_bytes = (static_cast<size_t>(w) * bytes) + 22;  // padding that is not a multiple of any lane count
+  uint32_t state = seed;
+  for (auto& pl : r.planes) {
+    pl.assign(r.stride_bytes * h, 0);
+    for (auto& b : pl) {
+      state = (state * 1664525U) + 1013904223U;
+      b = static_cast<uint8_t>(state >> 24U);
+    }
+    if (bytes == 2) {  // keep the sample inside the depth, but leave some above the legal range for the clamp
+      for (size_t i = 1; i < pl.size(); i += 2) {
+        pl[i] = static_cast<uint8_t>(pl[i] & ((1U << (bit_depth - 8U)) - 1U));
+      }
+    }
+  }
+  for (size_t p = 0; p < 3; ++p) {
+    r.view.data.at(p) = r.planes.at(p).data();
+    r.view.stride.at(p) = static_cast<ptrdiff_t>(r.stride_bytes);
+  }
+  r.view.width = w;
+  r.view.height = h;
+  r.view.planes = 3;
+  r.view.bit_depth = bit_depth;
+  r.view.sample_bytes = bytes;
+  r.view.matrix = matrix;
+  r.view.full_range = full_range;
+  return r;
+}
+
+}  // namespace
+
+TEST_CASE("metrics_domain_code_to_rgb_hwy: the vector Y'CbCr path equals the scalar arithmetic bit for bit",
+          "[metrics][domain][fast]") {
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const uint8_t depth : {uint8_t{8}, uint8_t{10}, uint8_t{12}}) {
+      for (const bool full : {false, true}) {
+        for (const uint8_t matrix : {uint8_t{1}, uint8_t{9}}) {
+          // 83 is prime, so it is no multiple of any lane count (2 to 64 doubles) and every row ends in the tail.
+          const uint32_t w = 83;
+          const uint32_t h = 7;
+          INFO("depth " << int{depth} << " full " << full << " matrix " << int{matrix});
+          const RandomYcc pic = make_random_ycc(w, h, depth, full, matrix, 1234U + depth);
+          std::array<std::vector<float>, 3> want;
+          ycc_scalar_reference(pic.planes, pic.stride_bytes, pic.view.sample_bytes, depth, full, matrix, w, h, want);
+          std::array<std::vector<float>, 3> got;
+          for (auto& g : got) {
+            g.assign(static_cast<size_t>(w) * h, -1.0F);
+          }
+          code_to_rgb_prime(pic.view, {got[0].data(), got[1].data(), got[2].data()});
+          for (size_t p = 0; p < 3; ++p) {
+            CHECK(got.at(p) == want.at(p));  // every float equal, bit for bit
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("metrics_domain_banding: convert_to_domain in bands of rows equals one pass at an odd height",
+          "[metrics][domain][fast]") {
+  const TargetScope scope;
+  const uint32_t w = 61;
+  const uint32_t h = 33;  // two full bands of 16 rows and a band of one
+  const RandomYcc pic = make_random_ycc(w, h, 10, false, 9, 99U);
+  ovt_ColorDescription color{};
+  color.struct_size = sizeof(ovt_ColorDescription);
+  color.primaries = 9;
+  color.transfer = 16;  // PQ
+  color.matrix = 9;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    const size_t n = static_cast<size_t>(w) * h;
+    std::array<std::vector<float>, 3> whole;
+    for (auto& p : whole) {
+      p.assign(n, 0.0F);
+    }
+    code_to_rgb_prime(pic.view, {whole[0].data(), whole[1].data(), whole[2].data()});
+    for (auto& p : whole) {
+      pq_eotf_plane(p.data(), p.data(), n);
+    }
+    std::array<std::vector<float>, 3> banded;
+    REQUIRE(convert_to_domain(pic.view, color, OVT_METRIC_DOMAIN_LINEAR_LIGHT, DisplayModel{}, banded).has_value());
+    for (size_t p = 0; p < 3; ++p) {
+      CHECK(banded.at(p) == whole.at(p));
+    }
+  }
 }

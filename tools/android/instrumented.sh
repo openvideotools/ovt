@@ -17,6 +17,12 @@
 # 30 s) gets the native and Java stacks of every thread of the still-running app process, in stall-threads-<n>.txt.
 # debuggerd needs root: adb root is asked once before the tests (a userdebug emulator grants it), and adb unroot
 # once after them. The stacks are evidence only; the stalled test still fails.
+#
+# Issue #1759: the run's logcat is also streamed to the host (instrumentation-logcat.stream.txt), so that a lost adb
+# link still leaves the log up to the cut; it is appended to instrumentation-logcat.txt when the final `adb logcat -d`
+# fails. When `am instrument` ends with no result line, the job log records why the link went (adb's view of the device,
+# a reconnect, the guest's uptime and adbd's, logd's and system_server's ages against the run's length, load, memory,
+# the crash and kernel logs). Evidence only: such a run still fails.
 set -euo pipefail
 
 # `timeout S CMD...`, also on macOS, which has no timeout(1) (the Mac Mini runs this script too).
@@ -99,6 +105,10 @@ fi
 
 echo "== instrumentation: $class_arg ($count classes) via $runner"
 adb logcat -c
+# #1759: after adb root (an adbd restart would end the stream). It ends by itself when the link goes.
+adb logcat -v threadtime > "$out/instrumentation-logcat.stream.txt" 2>&1 &
+streamer=$!
+run_started="$(date +%s)"
 if [ "${#extra_args[@]}" -gt 0 ]; then
   # Every 2 s: a new "OVT: stall: holding" line gets one dump of the app's threads (the test holds for 30 s).
   (
@@ -125,7 +135,43 @@ adb shell am instrument -w ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"$
   tee "$out/instrumentation.txt"
 set -e
 if [ -n "$watcher" ]; then kill "$watcher" 2> /dev/null || true; fi
-adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1 || true
+if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
+  echo "::warning::adb logcat -d failed; the host-side stream is appended to instrumentation-logcat.txt (#1759)"
+  # Appended, not copied over: keep whatever the failed dump did write.
+  {
+    echo "--------- host-side stream (#1759)"
+    cat "$out/instrumentation-logcat.stream.txt"
+  } >> "$out/instrumentation-logcat.txt" || true
+fi
+kill "$streamer" 2> /dev/null || true
+# #1759: no result line at all (no OK, FAILURES!!! or INSTRUMENTATION_ line) means the adb link went during the run.
+if ! grep -Eq '^OK \(|FAILURES!!!|INSTRUMENTATION_' "$out/instrumentation.txt"; then
+  echo "::warning::am instrument ended with no result line after $(($(date +%s) - run_started)) s; checking the adb link (#1759)"
+  {
+    echo "== adb devices -l"
+    limited 20 adb devices -l || true
+    echo "== adb get-state"
+    limited 20 adb get-state || true
+    limited 20 adb reconnect || true
+    if limited 60 adb wait-for-device; then
+      echo "== guest /proc/uptime (s since the guest booted; the run started $(($(date +%s) - run_started)) s ago)"
+      limited 20 adb shell cat /proc/uptime || true
+      echo "== sys.boot_completed: $(limited 20 adb shell getprop sys.boot_completed || true)"
+      # How long adbd, logd and system_server have run: shorter than the run means that one restarted during it.
+      echo "== process ages (ETIME)"
+      limited 20 adb shell ps -A -o PID,ETIME,NAME 2>&1 | grep -E 'ETIME|adbd|logd|system_server|lmkd' || true
+      echo "== /proc/loadavg and memory"
+      limited 20 adb shell cat /proc/loadavg || true
+      limited 20 adb shell head -n 3 /proc/meminfo || true
+      echo "== crash buffer, last 30 lines"
+      limited 30 adb logcat -b crash -d 2>&1 | tail -n 30 || true
+      echo "== kernel log, last 60 lines"
+      limited 30 adb logcat -b kernel -d 2>&1 | tail -n 60 || true
+    else
+      echo "== the device did not come back within 60 s"
+    fi
+  } 2>&1 | tr -d '\r' | cut -c1-240
+fi
 if [ "$rooted" = 1 ]; then
   # Back to a shell adbd, so that the scripts after this one (screen_off_launch.sh, relaunch_race.sh) run as on main.
   { limited 60 adb unroot > /dev/null 2>&1 && limited 30 adb wait-for-device; } ||

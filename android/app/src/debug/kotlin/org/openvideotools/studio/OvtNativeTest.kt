@@ -35,6 +35,16 @@ object OvtNativeTest {
     /** WI-A.401b: `hdr_surface_test_state()`, parsed by [HdrSurfaceState.read]. */
     @JvmStatic
     external fun hdrSurfaceState(): String?
+
+    /**
+     * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
+     * through the NATIVE VideoSurface, with the R16F fallback forced when [forceHalf]. Call on the main thread.
+     */
+    @JvmStatic
+    external fun timeHdrUpload(
+        forceHalf: Boolean,
+        frames: Int,
+    ): String?
 }
 
 /** The HDR sibling's producer state (`OvtNativeTest.hdrSurfaceState`, WI-A.401b part 2). */

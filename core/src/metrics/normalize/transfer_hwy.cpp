@@ -36,6 +36,49 @@ HWY_INLINE VF Pow(DF d, VF x, VF y) {
   return hn::IfThenElseZero(pos, hn::Exp(d, hn::Mul(y, hn::Log(d, safe))));
 }
 
+// log2(x) for normal x > 0: x = 2^e · m with m ∈ [√½, √2), ln m = 2·atanh(s) with s = (m − 1) / (m + 1) summed to s^9
+// (truncation below 1e-9), so the result carries float32 rounding only (#1737).
+HWY_INLINE VF Log2Fast(DF d, VF x) {
+  const hn::RebindToSigned<DF> di;
+  const auto bits = hn::BitCast(di, x);
+  const auto adj = hn::Sub(bits, hn::Set(di, 0x3F3504F3));
+  const VF e = hn::ConvertTo(d, hn::ShiftRight<23>(adj));
+  const VF m = hn::BitCast(d, hn::Add(hn::And(adj, hn::Set(di, 0x007FFFFF)), hn::Set(di, 0x3F3504F3)));
+  const VF f = hn::Sub(m, hn::Set(d, 1.0F));
+  const VF s = hn::Div(f, hn::Add(hn::Set(d, 2.0F), f));
+  const VF s2 = hn::Mul(s, s);
+  VF q = hn::MulAdd(hn::Set(d, 1.0F / 9.0F), s2, hn::Set(d, 1.0F / 7.0F));
+  q = hn::MulAdd(q, s2, hn::Set(d, 0.2F));
+  q = hn::MulAdd(q, s2, hn::Set(d, 1.0F / 3.0F));
+  q = hn::MulAdd(q, s2, hn::Set(d, 1.0F));
+  return hn::MulAdd(hn::Mul(hn::Add(s, s), q), hn::Set(d, 1.44269504F), e);
+}
+
+// 2^x for x ∈ [−126, 127): 2^round(x) · P(x − round(x)) with the degree-6 polynomial of 2^f on [−½, ½].
+HWY_INLINE VF Exp2Fast(DF d, VF x) {
+  const hn::RebindToSigned<DF> di;
+  const VF xi = hn::Round(x);
+  const VF f = hn::Sub(x, xi);
+  VF p = hn::Set(d, 1.5353111e-4F);
+  p = hn::MulAdd(p, f, hn::Set(d, 1.3333558e-3F));
+  p = hn::MulAdd(p, f, hn::Set(d, 9.6181291e-3F));
+  p = hn::MulAdd(p, f, hn::Set(d, 5.5504109e-2F));
+  p = hn::MulAdd(p, f, hn::Set(d, 2.4022651e-1F));
+  p = hn::MulAdd(p, f, hn::Set(d, 6.9314718e-1F));
+  p = hn::MulAdd(p, f, hn::Set(d, 1.0F));
+  const VF scale = hn::BitCast(d, hn::ShiftLeft<23>(hn::Add(hn::ConvertTo(di, xi), hn::Set(di, 127))));
+  return hn::Mul(p, scale);
+}
+
+// x^y for x > 0 and results above 2^-125; 0 where x <= 0 or the result would be below that.
+HWY_INLINE VF PowFast(DF d, VF x, VF y) {
+  const auto pos = hn::Gt(x, hn::Zero(d));
+  const VF safe = hn::Max(x, hn::Set(d, 1.17549435e-38F));
+  const VF t = hn::Mul(y, Log2Fast(d, safe));
+  const auto ok = hn::And(pos, hn::Ge(t, hn::Set(d, -125.0F)));
+  return hn::IfThenElseZero(ok, Exp2Fast(d, hn::Min(hn::Max(t, hn::Set(d, -125.0F)), hn::Set(d, 126.0F))));
+}
+
 // Applies `f` to n samples; the tail is processed in a zero-padded buffer.
 template <class F>
 HWY_INLINE void Apply(const float* in, float* out, size_t n, F f) {
@@ -66,10 +109,10 @@ constexpr float kC3 = 2392.0F / 4096.0F * 32.0F;
 void PqEotf(const float* in, float* out, size_t n) {
   Apply(in, out, n, [](DF d, VF e) {
     e = hn::Min(hn::Max(e, hn::Zero(d)), hn::Set(d, 1.0F));
-    const VF p = Pow(d, e, hn::Set(d, 1.0F / kM2));
+    const VF p = PowFast(d, e, hn::Set(d, 1.0F / kM2));
     const VF num = hn::Max(hn::Sub(p, hn::Set(d, kC1)), hn::Zero(d));
     const VF den = hn::NegMulAdd(hn::Set(d, kC3), p, hn::Set(d, kC2));
-    return hn::Mul(hn::Set(d, 10000.0F), Pow(d, hn::Div(num, den), hn::Set(d, 1.0F / kM1)));
+    return hn::Mul(hn::Set(d, 10000.0F), PowFast(d, hn::Div(num, den), hn::Set(d, 1.0F / kM1)));
   });
 }
 

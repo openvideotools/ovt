@@ -18,7 +18,8 @@ extern "C" {
  * (display_probe() of §10.4.5 on the default target) and returns one JSON object:
  *
  *   {"gpu":{"available":bool,"error":"…","devices":[{"name","type","api_version","driver_version","vendor_id",
- *    "device_id"}],"selected":"<device name>","glsl_version":N,"max_texture_2d":N},
+ *    "device_id"}],"selected":"<device name>","glsl_version":N,"max_texture_2d":N,
+ *    "r16_unorm":bool},
  *    "displays":[{"hdr_capable","hdr_active","headroom","potential_headroom","sdr_white_nits","max_nits","min_nits",
  *    "max_fall_nits","supports_pq","supports_hlg","supports_scrgb","wide_gamut","primaries","source","reason",
  *    "platform_detail"}]}

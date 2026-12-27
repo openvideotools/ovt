@@ -2,7 +2,8 @@
 
 Spec: 1.0-rc132. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarget()` and the host GLES tests. Part 2:
 `HdrSurfaceTest.kt`, the HDR sibling drawing through `VideoSurface` (hdr_surface.cpp), and the device runs below.
-**WI-A.401b is not Done until the AT1–AT3 device rows below are filled in** (`[needs-android-hdr]` stays on AT1, AT3).
+**WI-A.401b is not Done until the AT1 and AT3 device rows below (Lenovo Googlebook 15) are filled in**
+(`[needs-android-hdr]` stays on AT1, AT3). AT2 is met by the Mac Mini emulator run below (Reviewer D, 12-27).
 
 ## How to run (any device)
 
@@ -13,8 +14,9 @@ tools/android/hdr_surface_at.sh --serial <adb serial> --out <record dir>
 ```
 
 It runs `HdrSurfaceTest` and prints one line per AT: `PASS`, `FAIL` or `SKIPPED <reason>`. AT1 and AT3 pass only with an
-error-free render and a presented frame. Where the GPU has no sampleable r16 (#1736), the frame is refused, and they
-are `SKIPPED output path only, frame rejected: #1736`. An AT that the display
+error-free render and a presented frame. Since WI-A.411 a GPU without a sampleable r16 takes the 10-bit pattern frame
+as R16F (#1736). Only where it has neither r16 nor r16hf is the frame refused, and then they are `SKIPPED output path
+only, frame rejected: #1736`. An AT that the display
 can't run (AT1/AT3 on SDR, AT2 on HDR) is SKIPPED, never PASS. It also prints the `OVT_HDR` / RND-0050 / `NATIVE GL:`
 logcat lines and keeps device.txt, instrumentation.txt, logcat.txt and result.txt in the record dir.
 
@@ -25,13 +27,16 @@ Test: `HdrSurfaceTest.at1HdrDisplayPresentsThePatternInPq`. Host stand-in (part 
 
 Device record: _owed_ (device, ChromeOS/ARC build, date, the script's result lines).
 
-## AT2: Dell XPS Googlebook (SDR panel), NATIVE never requested, `Srgb8`, no RND-0050
+## AT2: SDR panel or SDR-only emulator, NATIVE never requested, `Srgb8`, no RND-0050
 
 Test: `HdrSurfaceTest.at2SdrDisplayNeverRequestsNative`. It asserts that the SDR pattern producer holds the window and
 that no `VideoSurface` was made. On SDR the sibling keeps the WI-0.052 plain-GLES pattern (temporary, until WI-A.454),
 and the Qt EMBEDDED picture covers it. The emulator is SDR, so CI runs this AT on every PR.
 
-Device record: _owed_.
+Record: **met** by the Mac Mini emulator run of 2026-12-27 ("Emulator runs" below: `AT2 PASS producer=sdr-pattern
+active=SRGB no RND-0050, NATIVE not requested`). Chapter 14 §14.9.2 allows the Dell XPS Googlebook or an SDR-only
+emulator for AT2; Reviewer D ruled that this run meets it (#1747, comment 8125810438). A Dell run is an optional
+extra.
 
 ## AT3: Lenovo with the dataspace set refused (fault injection, rc −22) → `Srgb8`, RND-0050 once, `dataspace=SRGB`
 
@@ -49,12 +54,13 @@ real HDR10 video has (10-bit 4:2:0 limited-range BT.2020 NCL PQ) is a host case 
 `render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path`. It runs
 twice:
 
-- On GLES 3.0, which is CI's override, without EXT_texture_norm16: it asserts the exact RND-0001 refusal of #1736.
-- On GLES 3.2: it must draw.
+- On GLES 3.0, which is CI's override, without EXT_texture_norm16: it draws through WI-A.411's R16F fallback.
+- On GLES 3.2, with the extension: it draws with R16 UNORM.
 
 Issue #1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
-Mali-G710 has it. On a device without it, every 16-bit frame, the pattern frame included, is refused with RND-0001
-until the R16F fallback lands. The `NATIVE GL:` log line records `r16 yes|no`.
+Mali-G710 has it. Since WI-A.411, 9- to 11-bit frames, the pattern frame included, go to R16F there, and 12-bit
+frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no|forced` (forced: R16 exists but
+WI-A.411's test switch is on).
 
 ## Reviewer D's part 2 conditions (emulator, CI)
 
@@ -92,5 +98,6 @@ NATIVE GL: GL_VERSION OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no
 ```
 
 0 `Fatal signal` and 0 `FATAL EXCEPTION` in every streamed log. On this emulator the forced-HDR case logs
-`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736, to be fixed by WI-A.411, open).
+`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736; the run predates
+WI-A.411, which fixes it).
 `compute no` is libplacebo on GLES (#1534).

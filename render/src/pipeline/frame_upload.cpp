@@ -5,7 +5,10 @@
 
 #include "pipeline/frame_upload.h"
 
+#include "pipeline/plane_format.h"
+
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -120,12 +123,19 @@ namespace {
 int upload_plane(pl_gpu gpu, const Picture& pic, uint8_t i, FrameSlot& slot, struct pl_frame& frame, std::string& err) {
   const PlaneData& p = pic.planes[i];
   const char* fmt_name = p.sample_bytes == 1 ? "r8" : "r16";
-  // R8 or R16 UNORM, chosen by name. pl_upload_plane()'s format search can land on a format whose samples are not
-  // LSB-aligned (lavapipe offers R10X6, which keeps the value in the high bits), and the surface must never pre-shift
-  // samples (§10.3.1), so the plane texture is created and filled directly.
-  pl_fmt fmt = pl_find_named_fmt(gpu, fmt_name);
-  if (fmt == nullptr || (fmt->caps & PL_FMT_CAP_SAMPLEABLE) == 0 || fmt->texel_size != p.sample_bytes) {
+  // R8 or R16 UNORM, chosen by name, or R16F with the same values where the GPU has no sampleable R16 (GLES 3.0
+  // without EXT_texture_norm16, WI-A.411, plane_format.h). pl_upload_plane()'s format search can land on a format
+  // whose samples are not LSB-aligned (lavapipe offers R10X6, which keeps the value in the high bits), and the surface
+  // must never pre-shift samples (§10.3.1), so the plane texture is created and filled directly.
+  const PlaneFormat chosen = plane_format(gpu, p.sample_bytes);
+  pl_fmt fmt = chosen.fmt;
+  if (fmt == nullptr) {
     err = reject(std::string("the GPU has no sampleable ") + fmt_name + " format");
+    return 0;
+  }
+  if (chosen.half && pic.color.bit_depth > kHalfFallbackMaxBits) {
+    // A half float keeps only 11 significant bits: 12-bit codes would merge (Reviewer D's ruling, #1736).
+    err = reject(std::to_string(pic.color.bit_depth) + "-bit planes need a sampleable r16 format");
     return 0;
   }
   struct pl_tex_params tp = {};
@@ -148,6 +158,11 @@ int upload_plane(pl_gpu gpu, const Picture& pic, uint8_t i, FrameSlot& slot, str
   xfer.tex = slot.tex[i];
   xfer.row_pitch = p.stride_bytes;
   xfer.ptr = const_cast<void*>(p.data);  // NOLINT(cppcoreguidelines-pro-type-const-cast): uploads only read it
+  if (chosen.half) {
+    convert_unorm16_to_half(p.data, p.stride_bytes, p.width, p.height, slot.half_staging);
+    xfer.row_pitch = static_cast<size_t>(p.width) * 2U;
+    xfer.ptr = slot.half_staging.data();
+  }
   if (!pl_tex_upload(gpu, &xfer)) {
     err = reject("upload of plane " + std::to_string(i) + " failed");
     return 0;
@@ -161,7 +176,8 @@ int upload_plane(pl_gpu gpu, const Picture& pic, uint8_t i, FrameSlot& slot, str
   plane.shift_x = 0;
   plane.shift_y = 0;
   plane.flipped = false;
-  return fmt->component_depth[0];
+  // R16F carries the R16 UNORM values (code / 65535), so it counts as a 16-bit sample like R16 (repr.bits).
+  return chosen.half ? 16 : fmt->component_depth[0];
 }
 
 }  // namespace
@@ -201,6 +217,11 @@ std::string upload_picture(pl_gpu gpu, const Picture& pic, FrameSlot& slot, H273
   frame.color = mapping.space;
   for (std::string& line : notice_log.first_seen(pic.color, mapping)) {
     notices.push_back(std::move(line));
+  }
+  // Reviewer D's R1 (WI-A.411): the test-only switch announces itself once per process when it changes a plane format.
+  static std::atomic<bool> env_force_logged{false};
+  if (depth == 16 && half_planes_forced_by_env() && r16_unorm_available(gpu) && !env_force_logged.exchange(true)) {
+    notices.emplace_back("OVT_RENDER_FORCE_NO_R16=1: 2-byte planes use R16F (test-only switch)");
   }
   // Bit depth is declared on the frame (§10.3.1); samples are LSB-aligned and never pre-shifted.
   frame.repr.bits.sample_depth = depth;
