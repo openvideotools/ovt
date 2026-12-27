@@ -1183,6 +1183,10 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    // Any thread: QtView.addQtWindow sets the reference on the Qt thread before Qt first shows the window.
+    private fun ownsQtWindow(windowRef: Long): Boolean =
+        windowRef != 0L && ::qtView.isInitialized && OvtQtResume.windowReferenceOf(qtView) == windowRef
+
     /** Issue #1720, Qt thread: takes the process's one rebuild without a stop per [UNSTOPPED_REBUILD_SPACING_MS]. */
     private fun mayRebuildWithoutStop(): Boolean {
         val now = SystemClock.uptimeMillis()
@@ -1328,6 +1332,12 @@ class MainActivity : AppCompatActivity() {
          */
         @VisibleForTesting
         var holdNextQtExposesForTest = false
+
+        /** ShellBridgeNative.windowHasLiveOwner (Qt thread, #1742): whether a live MainActivity's Qt view shows [windowRef]. */
+        fun windowHasLiveOwner(windowRef: Long): Boolean {
+            val owners = synchronized(liveInstances) { liveInstances.toList() }
+            return owners.any { it.ownsQtWindow(windowRef) }
+        }
 
         /** ShellBridgeNative.sceneGraphLost (Qt thread): asks the Activity that owns [windowRef] to rebuild. */
         fun sceneGraphLost(windowRef: Long): Boolean {

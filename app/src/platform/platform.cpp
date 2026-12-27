@@ -76,13 +76,18 @@ void reportFirstFrame(QQuickWindow* window) {
 //   another thread holds its deadlock protector, as the UI thread does during an IME call it forwards to Qt. The
 //   Activity rebuilds itself too, but this way at most once per 30 s in the process, so that a genuine graphics
 //   failure, which fails again on the rebuilt window, stays fatal.
+// - No live MainActivity owns the window (#1742): its Activity was destroyed before Qt had even created the window (a
+//   finish or recreation while the Qt thread was behind, so the window never got the going-away mark), and it is
+//   never shown. Logged and passed over.
 // - Anything else (a genuine graphics failure, one after the first frame, or a second unstopped one within 30 s) stays
-//   fatal, with Qt's own message.
+//   fatal, with Qt's own message, after one line that names the window and why no rule took it.
 void handleSceneGraphErrors(QQuickWindow* window) {
   QObject::connect(
       window, &QQuickWindow::sceneGraphError, window,
       [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
         noteSceneGraphError();
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto window_ref = static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window));
         if (windowGoingAway(window)) {
           qWarning(
               "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
@@ -90,10 +95,19 @@ void handleSceneGraphErrors(QQuickWindow* window) {
               static_cast<const void*>(window), qPrintable(message));
           return;
         }
-        if (!windowDrawn(window) && QJniObject::callStaticMethod<jboolean>(
-                                        "org/openvideotools/studio/ShellBridgeNative", "sceneGraphLost", "(J)Z",
-                                        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-                                        static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window)))) {
+        const bool live_owner = QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                                                       "windowHasLiveOwner", "(J)Z", window_ref);
+        if (!live_owner) {
+          qWarning(
+              "OVT: scene graph error on the window %p, which no live Activity owns (its Activity was destroyed "
+              "before the window was made), passed over (#1742%s): %s",
+              static_cast<const void*>(window), windowForcedByTestSeam(window) ? ", forced by the test seam" : "",
+              qPrintable(message));
+          return;
+        }
+        const bool drawn = windowDrawn(window);
+        if (!drawn && QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                                             "sceneGraphLost", "(J)Z", window_ref)) {
           qWarning(
               "OVT: scene graph error on the window %p, which drew nothing; the Activity rebuilds it "
               "(#1652, #1720%s): %s",
@@ -101,8 +115,36 @@ void handleSceneGraphErrors(QQuickWindow* window) {
               qPrintable(message));
           return;
         }
+        qCritical(
+            "OVT: scene graph error on the window %p of a live Activity, drawn=%d, no rebuild taken (#1652, #1720, "
+            "#1742); fatal",
+            static_cast<const void*>(window), static_cast<int>(drawn));
         qFatal("%s", qPrintable(message));
       });
+}
+
+// Issue #1742 test seam (debuggable builds, armed by QtViewWindowRaceTest through ShellBridgeNative, once): the next
+// shell window reports a scene graph error as soon as the Qt thread gets back to its event loop, as Qt does when the
+// window's render thread cannot create its QRhi. The test arms it for the window of an Activity destroyed before Qt
+// made that window.
+void failSceneGraphIfAsked(QQuickWindow* window) {
+  if (!QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                              "takeFailSceneGraphForTest", "()Z")) {
+    return;
+  }
+  markForcedByTestSeam(window);
+  QMetaObject::invokeMethod(
+      window,
+      [window] {
+        qWarning("OVT: test seam: forcing a scene graph error on the window %p (#1742)",
+                 static_cast<const void*>(window));
+        emit window->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                     QStringLiteral("Failed to initialize graphics backend for OpenGL."));
+        // Reached only when the handler did not abort.
+        QJniObject::callStaticMethod<void>("org/openvideotools/studio/ShellBridgeNative",
+                                           "forcedSceneGraphErrorSurvivedForTest", "()V");
+      },
+      Qt::QueuedConnection);
 }
 
 void watchShellWindow(QQuickWindow* window) {
@@ -112,6 +154,7 @@ void watchShellWindow(QQuickWindow* window) {
   handleSceneGraphErrors(window);
   reportFirstFrame(window);
   holdExposesIfAsked(window);
+  failSceneGraphIfAsked(window);
 }
 #endif
 

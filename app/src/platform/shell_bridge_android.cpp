@@ -497,6 +497,10 @@ bool windowForcedByTestSeam(const void* window) {
   return hasMark(window, kForced);
 }
 
+void markForcedByTestSeam(QWindow* window) {
+  setMark(window, kForced);
+}
+
 void holdExposesIfAsked(QWindow* window) {
   // MainActivity sets the request (debuggable builds, armed by a test) before it creates its QtQuickView.
   if (window == nullptr || !QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
