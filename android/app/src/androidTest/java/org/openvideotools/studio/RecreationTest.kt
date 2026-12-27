@@ -106,6 +106,53 @@ class RecreationTest {
     }
 
     /**
+     * Issue #1739: in a quick recreation the old Activity goes away about 120 ms after its Qt window's QtTextureView
+     * delivered a surface, before the window's first frame. When Qt dropped that delivery (the #1386 race), the detach
+     * cancels the #1386 check and no #1650 stand-in came (the view had delivered), so Qt's render thread waited for good
+     * and the Qt thread behind it (main's emulator smoke, recreation 3). The seam drops the recreated Activity's first
+     * delivered surface; that Activity is recreated straight away, and the next one must still reach a ready, drawn
+     * root, through a stand-in OvtQtSurface.UNDRAWN_DETACH_CHECK_MS after the detach. Without the late check the
+     * next Activity never gets ready and this fails at READY_TIMEOUT_MS (Qt then stays wedged in this process).
+     */
+    @Test
+    fun aRecreationRightAfterADroppedSurfaceDoesNotWedgeQt() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the first MainActivity") { true }
+        val dropsBefore = onMain { OvtQtSurface.droppedDeliveredSurfacesForTest() }
+        val lateBefore = onMain { OvtQtSurface.undrawnDetachStandIns() }
+        val firstId =
+            onMain {
+                OvtQtSurface.dropNextDeliveredSurfaceForTest = true
+                System.identityHashCode(resumedActivity()!!.also { it.recreate() })
+            }
+        // The recreated Activity's window delivers its surface, which the seam takes; recreate it again at once, before
+        // the #1386 check (OvtQtSurface.RECOVERY_DELAY_MS) could hand the surface over again.
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (onMain { OvtQtSurface.droppedDeliveredSurfacesForTest() } == dropsBefore) {
+            check(System.nanoTime() < deadline) { "timed out waiting until the recreated Activity's window delivers a surface" }
+            Thread.sleep(5L)
+        }
+        val secondId =
+            onMain {
+                val second = resumedActivity()!!
+                check(System.identityHashCode(second) != firstId) { "the dropped surface was not the recreated Activity's" }
+                second.recreate()
+                System.identityHashCode(second)
+            }
+        waitForReady("the MainActivity after one whose delivered surface Qt dropped") {
+            System.identityHashCode(it) != secondId
+        }
+        onMain {
+            assertTrue("the seam did not drop a delivered surface", !OvtQtSurface.dropNextDeliveredSurfaceForTest)
+            val late = OvtQtSurface.undrawnDetachStandIns() - lateBefore
+            assertEquals("late stand-ins for an undrawn detached window (#1739)", 1, late)
+        }
+    }
+
+    /**
      * Issue #1725: Qt 6.8.3 drops a surface handed over before its window's m_surfaceCreated flag is set
      * (QAndroidPlatformWindow::setSurface), and its render thread then waits for good; in CI a stand-in handed over
      * from inside Qt's own createSurface runnable was dropped so, and the Qt thread went silent. The seam drops the
