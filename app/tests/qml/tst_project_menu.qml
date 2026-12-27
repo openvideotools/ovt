@@ -9,6 +9,9 @@
 // The acceptance tests of WI-1.454d as ruled on #1275 (spec pass 85). "Killed and relaunched" is a fresh shell
 // (a second engine with its own Project, Bookmarks and Settings) started on the project file, while the first one
 // is left as it is: nothing it holds is written on the way.
+//
+// #1388 (reviewer D's ruling, delivered with WI-1.454e): launched with a media file while an older untitled autosave
+// exists, Recover keeps that file, and nothing autosaves until the prompt is answered.
 
 import QtQuick
 import QtQuick.Controls
@@ -259,5 +262,112 @@ TestCase {
         actions.trigger("file.save")
         verify(!chooser.visible)
         verify(!Project.dirty)
+    }
+
+    // #1388 (reviewer D's ruling): launched with a media file while an older untitled autosave exists. The autosave
+    // holds `clip` (A); the shell is launched with `which` (B, or A again).
+    function untitledAutosaveOf(file) {
+        Project.openFile(file)
+        verify(Project.path === "")
+        verify(Project.autosaveNow())
+        verify(Project.hasRecovery())
+        Project.closeAll()  // leaves the autosave; the test engine now holds nothing
+        return Platform.configDir + "/untitled.ovtproj.autosave"
+    }
+
+    function shellNames() {
+        return testSetup.shellFiles().map(f => f.name)
+    }
+
+    function shellActiveName() {
+        const files = testSetup.shellFiles()
+        const active = testSetup.shellActiveFile()
+        const found = files.find(f => f.id === active)
+        return found ? found.name : ""
+    }
+
+    // Recover keeps the launch file: A and B, B active and listed once; the prompt names B and needs a choice.
+    function test_recoverKeepsTheLaunchFile() {
+        untitledAutosaveOf(clip)
+        verify(testSetup.launchShell(other))
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        verify(testSetup.shellRecoveryProperty("message").indexOf("The file you opened (h264.mp4) is added") >= 0,
+               testSetup.shellRecoveryProperty("message"))
+        compare(testSetup.shellRecoveryProperty("closePolicy"), Popup.NoAutoClose)
+        testSetup.shellChooseRecovery(true)
+        tryVerify(function () { return testSetup.shellFileCount() === 2 }, 5000)
+        compare(shellNames().sort(), ["h264.mp4", "hevc.mp4"])
+        compare(shellActiveName(), "h264.mp4")
+        compare(testSetup.shellFiles().find(f => f.name === "h264.mp4").role, "distorted")
+        verify(!testSetup.shellRecoveryShown())
+    }
+
+    // Launched with the file the autosave already holds: it is listed once and active.
+    function test_recoverWithTheSameFileListsItOnce() {
+        untitledAutosaveOf(clip)
+        verify(testSetup.launchShell(clip))
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        testSetup.shellChooseRecovery(true)
+        tryVerify(function () { return testSetup.shellFileCount() === 1 }, 5000)
+        wait(50)
+        compare(shellNames(), ["hevc.mp4"])
+        compare(shellActiveName(), "hevc.mp4")
+    }
+
+    // Discard keeps only the launch file, deletes the autosave, and the next launch shows no prompt.
+    function test_discardKeepsOnlyTheLaunchFile() {
+        untitledAutosaveOf(clip)
+        verify(testSetup.launchShell(other))
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        testSetup.shellChooseRecovery(false)
+        compare(shellNames(), ["h264.mp4"])
+        verify(!Project.hasRecovery())
+        testSetup.closeShell()
+
+        verify(testSetup.launchShell(other))
+        tryVerify(function () { return testSetup.shellFileCount() === 1 }, 5000)
+        wait(100)
+        verify(!testSetup.shellRecoveryShown())
+    }
+
+    // While the prompt is open nothing autosaves: the autosave on offer keeps its bytes.
+    function test_noAutosaveWhileThePromptIsOpen() {
+        const autosave = untitledAutosaveOf(clip)
+        const before = testSetup.fileDigest(autosave)
+        verify(before !== "")
+        verify(testSetup.launchShell(other))
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        verify(!testSetup.shellAutosaveNow())
+        compare(testSetup.fileDigest(autosave), before)
+        testSetup.shellChooseRecovery(true)
+        verify(testSetup.shellAutosaveNow())  // resumed once answered
+        verify(testSetup.fileDigest(autosave) !== before)
+    }
+
+    // D2 on WI-1.454e: Escape on the prompt (no launch file) decides later. The offered autosave is set aside and
+    // offered again at the next start, and autosaving resumes on the usual path without touching it.
+    function test_escapeSetsTheAutosaveAsideAndAutosaveResumes() {
+        const autosave = untitledAutosaveOf(clip)
+        const aside = autosave + ".prev"
+        const before = testSetup.fileDigest(autosave)
+        verify(testSetup.launchShell())
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        compare(testSetup.shellRecoveryProperty("closePolicy"), Popup.CloseOnEscape)
+        testSetup.shellPressEscape()
+        tryVerify(function () { return !testSetup.shellRecoveryShown() }, 5000, "the prompt closes on Escape")
+        compare(testSetup.fileDigest(aside), before)
+        verify(testSetup.shellAutosaveNow())  // resumed
+        verify(testSetup.fileDigest(autosave) !== "")
+        compare(testSetup.fileDigest(aside), before)  // the next autosave leaves it alone
+        testSetup.closeShell()
+
+        // That session's own autosave goes the way closing an unsaved project removes it; the one set aside is offered.
+        Project.discardAutosave()
+        verify(Project.hasRecovery())
+        verify(testSetup.launchShell())
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "offered again")
+        testSetup.shellChooseRecovery(true)
+        tryVerify(function () { return testSetup.shellFileCount() === 1 }, 5000)
+        compare(shellNames(), ["hevc.mp4"])
     }
 }

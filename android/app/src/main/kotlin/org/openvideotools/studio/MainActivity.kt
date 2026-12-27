@@ -189,6 +189,9 @@ class MainActivity : AppCompatActivity() {
     /** The last system-bar, cutout and keyboard insets (px), applied by [applyInsets]. */
     private var windowInsets = Insets.NONE
 
+    /** #1713: the insets listener has delivered (or the fallback gave up waiting), so the root may show the picture. */
+    private var insetsReceived = false
+
     /**
      * The GUI state to save (WI-A.455): the saved instance state this Activity was created with until the QML root
      * publishes its own, then the latest the root published. Written by the Qt signal listener, read on the UI thread.
@@ -355,9 +358,11 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                         WindowInsetsCompat.Type.ime(),
                 )
-            if (bars != windowInsets) {
+            if (dropInsetsForTest) return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
+            if (bars != windowInsets || !insetsReceived) {
                 Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
                 windowInsets = bars
+                insetsReceived = true // zero insets count too (Chromebook, freeform, immersive)
                 applyInsets()
             }
             WindowInsetsCompat.CONSUMED
@@ -381,7 +386,26 @@ class MainActivity : AppCompatActivity() {
             shell.write(SHELL_INSET_TOP_PROPERTY, bars.top / density)
             shell.write(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
             shell.write(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+            // After the insets, which the Qt thread applies first; only real ones, or READY's zeros would jump (#1713).
+            if (insetsReceived) shell.write(SHELL_INSETS_KNOWN_PROPERTY, true)
         }
+    }
+
+    /**
+     * #1713, at READY: when the insets listener has not delivered yet, asks for a dispatch, and after
+     * [INSETS_FALLBACK_MS] shows the picture anyway, so a window that never dispatches insets is not left without it.
+     */
+    private fun awaitInsets() {
+        if (insetsReceived) return
+        val host = findViewById<FrameLayout>(R.id.ovt_host)
+        ViewCompat.requestApplyInsets(host)
+        host.postDelayed({
+            if (!isDestroyed && !isFinishing && !insetsReceived) {
+                Log.w(TAG, "OVT: no window insets after $INSETS_FALLBACK_MS ms; showing the picture without them (#1713)")
+                insetsReceived = true
+                applyInsets()
+            }
+        }, INSETS_FALLBACK_MS)
     }
 
     /**
@@ -433,10 +457,7 @@ class MainActivity : AppCompatActivity() {
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
-        view.setStatusChangeListener { status ->
-            Log.i(TAG, "OVT: QML root status $status receiver=$diagId current=${view === qtView} destroyed=$isDestroyed")
-            if (!isDestroyed && view === qtView) onShellStatus(status)
-        }
+        view.setStatusChangeListener { status -> deliverShellStatus(view, status) }
         // Otherwise Qt's ActivityLifecycleCallbacks set the state at the next onResume.
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) OvtQtResume.activityAlreadyResumed()
         OvtQtResume.whenStartupActionsRan {
@@ -498,6 +519,41 @@ class MainActivity : AppCompatActivity() {
         decor.viewTreeObserver.addOnPreDrawListener(gate)
     }
 
+    /**
+     * A status of [view]'s QML root. Not acted on once this Activity is finishing (#1712): its READY handler writes the
+     * width, insets, recent list and any pending document through [ShellBridge], and those go to the process's one
+     * shell root, which is the NEW Activity's after a relaunch (CLEAR_TASK), not this dying one's.
+     */
+    @VisibleForTesting
+    internal fun deliverShellStatus(
+        view: QtQuickView,
+        status: QtQmlStatus,
+    ) {
+        Log.i(TAG, "OVT: QML root status $status receiver=$diagId current=${view === qtView} destroyed=$isDestroyed")
+        if (isFinishing) {
+            Log.i(TAG, "OVT: QML root status $status ignored, receiver=$diagId is finishing (#1712)")
+        } else if (!isDestroyed && view === qtView) {
+            onShellStatus(status)
+        }
+    }
+
+    /** Test hook (FinishingShellStatusTest): [deliverShellStatus] of this Activity's own view. */
+    @VisibleForTesting
+    internal fun deliverShellStatusForTest(status: QtQmlStatus) = deliverShellStatus(qtView, status)
+
+    /** Test hook (FinishingShellStatusTest): the pushes a width change, new insets and a new recent list make. */
+    @VisibleForTesting
+    internal fun pushShellStateForTest() {
+        pushWindowWidth(resources.configuration)
+        applyInsets()
+        pushRecentToShell(recentFiles.entries)
+    }
+
+    /** Test hook (FinishingShellStatusTest): how many property writes this Activity has handed to the shell root. */
+    @VisibleForTesting
+    internal val shellWritesForTest: Int
+        get() = shell.writes
+
     /** Called on the UI thread whenever the QML root's status changes (QtQmlStatusChangeListener). */
     private fun onShellStatus(status: QtQmlStatus) {
         when (status) {
@@ -506,6 +562,7 @@ class MainActivity : AppCompatActivity() {
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
                 applyInsets() // insets that arrived while the QML loaded
+                awaitInsets()
                 bindPictureSurface()
                 bindUiState()
                 bindFiles()
@@ -812,10 +869,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Issue #1712: an Activity that is finishing or being recreated writes no more to the shell. Every write goes to the
+     * process's one shell root, which from here on is the NEW Activity's (a relaunch, a recreation): a late width,
+     * inset, recent-list or document write of this one would land there. Closing the bridge at onPause covers all of
+     * them at once; nothing needs it afterwards: the GUI state is saved from the copy the signal listener keeps
+     * ([onSaveInstanceState]), not read from the root, and the new Activity writes its own state. [onDestroy] closes it
+     * again (a no-op).
+     */
+    private fun closeShellWhenGoingAway() {
+        if (isFinishing || isChangingConfigurations) shell.close()
+    }
+
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
         hideQtWindowWhenGoingAway("pausing")
+        closeShellWhenGoingAway()
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
@@ -1116,10 +1186,16 @@ class MainActivity : AppCompatActivity() {
      * stopped since it created its Qt view, it rebuilds itself with recreate() (at once when resumed, else at the next
      * onResume), at most once: the new window is made while Qt runs, and it may rebuild again only after a later stop.
      * Returns whether the error is taken care of; false leaves it fatal (a genuine graphics failure).
+     *
+     * Issue #1720: Qt 6.8.3 also gives a window no first surface when another thread holds Qt's deadlock protector,
+     * as the UI thread does during an IME call that Qt forwards to its thread, so a window can lose its scene graph
+     * with nothing stopped. That rebuild is allowed once per [UNSTOPPED_REBUILD_SPACING_MS] in the process: a genuine
+     * graphics failure fails again on the rebuilt window within that time, and stays fatal.
      */
     private fun onSceneGraphLost(windowRef: Long): Boolean {
         if (!::qtView.isInitialized || OvtQtResume.windowReferenceOf(qtView) != windowRef) return false
-        if (activityStops == stopsAtViewCreation || rebuildAsked) return false
+        if (rebuildAsked) return false
+        if (activityStops == stopsAtViewCreation && !mayRebuildWithoutStop()) return false
         rebuildAsked = true
         if (exposeReplayedForTest) forcedSceneGraphLosses += 1
         runOnUiThread {
@@ -1129,6 +1205,26 @@ class MainActivity : AppCompatActivity() {
                 else -> rebuildWhenResumed = true
             }
         }
+        return true
+    }
+
+    // Any thread: QtView.addQtWindow sets the reference on the Qt thread before Qt first shows the window.
+    private fun ownsQtWindow(windowRef: Long): Boolean =
+        windowRef != 0L && ::qtView.isInitialized && OvtQtResume.windowReferenceOf(qtView) == windowRef
+
+    /** Issue #1720, Qt thread: takes the process's one rebuild without a stop per [UNSTOPPED_REBUILD_SPACING_MS]. */
+    private fun mayRebuildWithoutStop(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        synchronized(liveInstances) {
+            val last = lastUnstoppedRebuildAt
+            if (last != 0L && now - last < UNSTOPPED_REBUILD_SPACING_MS) {
+                Log.e(TAG, "OVT: scene graph lost again ${now - last} ms after a rebuild without a stop; fatal (#1720)")
+                return false
+            }
+            lastUnstoppedRebuildAt = now
+            unstoppedSceneGraphRebuilds += 1
+        }
+        Log.w(TAG, "OVT: scene graph lost before the first frame with no Activity stopped; rebuilding (#1720)")
         return true
     }
 
@@ -1239,6 +1335,17 @@ class MainActivity : AppCompatActivity() {
         @VisibleForTesting
         var sceneGraphRebuilds = 0
 
+        /** Issue #1720: when (uptime ms) the process last allowed a rebuild without a stop; 0 = never. */
+        private var lastUnstoppedRebuildAt = 0L
+
+        /** Issue #1720: the longest spacing of rebuilds without a stop; a second one within it stays fatal. */
+        const val UNSTOPPED_REBUILD_SPACING_MS = 30_000L
+
+        /** Issue #1720: how many of [sceneGraphRebuilds] came with no Activity stopped (tests). */
+        @Volatile
+        @VisibleForTesting
+        var unstoppedSceneGraphRebuilds = 0
+
         /** Issue #1652: how many of [sceneGraphRebuilds] were asked by an Activity whose onStop ran the test seam. */
         @Volatile
         @VisibleForTesting
@@ -1250,6 +1357,20 @@ class MainActivity : AppCompatActivity() {
          */
         @VisibleForTesting
         var holdNextQtExposesForTest = false
+
+        /** #1713 test seam: the insets listener drops every dispatch, as in a window that never sends insets. */
+        @Volatile
+        @VisibleForTesting
+        var dropInsetsForTest = false
+
+        /** #1713: how long READY waits for the first insets before showing the picture without them. */
+        const val INSETS_FALLBACK_MS = 500L
+
+        /** ShellBridgeNative.windowHasLiveOwner (Qt thread, #1742): whether a live MainActivity's Qt view shows [windowRef]. */
+        fun windowHasLiveOwner(windowRef: Long): Boolean {
+            val owners = synchronized(liveInstances) { liveInstances.toList() }
+            return owners.any { it.ownsQtWindow(windowRef) }
+        }
 
         /** ShellBridgeNative.sceneGraphLost (Qt thread): asks the Activity that owns [windowRef] to rebuild. */
         fun sceneGraphLost(windowRef: Long): Boolean {
@@ -1306,6 +1427,7 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_INSET_TOP_PROPERTY = "insetTop"
         const val SHELL_INSET_RIGHT_PROPERTY = "insetRight"
         const val SHELL_INSET_BOTTOM_PROPERTY = "insetBottom"
+        const val SHELL_INSETS_KNOWN_PROPERTY = "insetsKnown"
 
         /** Root signal of AndroidShell.qml carrying the GUI state as JSON after each change (WI-A.455). */
         const val SHELL_STATE_SIGNAL = "uiStateSaved"

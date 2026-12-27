@@ -1631,7 +1631,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.
-**Depends on:** WI-A.400, WI-A.401b, WI-1.456.
+**Depends on:** WI-A.400, WI-A.401b, WI-A.411, WI-1.456.
 **Produces:** `app/src/platform/android_native_host.cpp`, `android/app/src/main/kotlin/org/openvideotools/studio/HdrSurfacePositioner.kt`, `android/app/src/androidTest/java/org/openvideotools/studio/SiblingSurfaceTest.kt`.
 **Interface:** `NativeSurfaceHost` (WI-1.463) Android backend; `pictureRectChanged(x, y, w, h)`; `nativeSetVisible(bool)`.
 **Steps:** 1. Geometry relay (coalesced per frame). 2. Popup watcher. 3. Lifecycle (`surfaceCreated/Destroyed` → `retarget`). 4. Tests.

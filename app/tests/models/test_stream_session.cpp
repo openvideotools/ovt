@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtEndian>
 
@@ -96,6 +97,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::atomic<bool> analysis_hold{false};
   std::atomic<bool> release{false};
   std::atomic<bool> index_started{false};
+  std::atomic<int> index_calls{0};
   std::atomic<bool> analysis_started{false};
   std::vector<std::vector<std::uint8_t>> tracks;           // TrackInfo per track; empty = an elementary stream
   std::vector<ovt::app::DiagnosticEntry> container_diags;  // what the container tree reports (WI-1.453b)
@@ -142,6 +144,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::uint8_t stream_codec(ovt_Stream* /*stream*/) override { return 2; }  // H.265
   ovt_status build_index(ovt_Stream* /*stream*/, ovt_Job* job, std::vector<std::uint8_t>& out) override {
     index_started = true;
+    ++index_calls;
     const ovt_status held = hold(job, index_mode.load());
     if (held != OVT_OK) {
       return held;
@@ -748,6 +751,67 @@ TEST_CASE("StreamSession #1623: with the plugin, pending then analysed is unchan
   fx.host.analyseFrame(fx.selection.frame_decode_index());
   CHECK(spin_until([&] { return modes.legendState() == "ready"; }, 5s));
   fx.project.closeAll();
+}
+
+TEST_CASE("StreamSession: Close All asks the jobs of every file to stop before the first close waits",
+          "[fast][gui][open]") {
+  // WI-1.454e: Project::closeAll() emits filesClosing(ids) before the fileClosing() of each file, and StreamSessions
+  // signals every session's jobs then, so the cancellation waits run side by side (about one wait, not one per file).
+  Fixture fx;
+  fx.sessions->setCancelWait(300ms);
+  fx.core->index_mode = FakeCore::Mode::IgnoreCancelUntilReleased;
+  fx.project.openFile(fx.file("a.265"));
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  REQUIRE(fx.project.fileCount() == 2);
+  REQUIRE(spin_until([&] { return fx.core->index_calls.load() == 2; }, 5s));  // both index jobs are running
+  QStringList closing;
+  QObject::connect(&fx.project, &Project::filesClosing, &fx.project,
+                   [&closing](const QStringList& ids) { closing = ids; });
+  long cancels_at_first_detach = -1;
+  QObject::connect(&fx.jobs, &JobsModel::jobDetached, &fx.jobs, [&] {
+    if (cancels_at_first_detach < 0) {
+      const Events events = fx.core->events();
+      cancels_at_first_detach = std::ranges::count(events, std::string("cancel"));
+    }
+  });
+  const QStringList ids{fx.project.files().at(0).id, fx.project.files().at(1).id};
+  QStringList owners;
+  for (const QString& id : ids) {
+    REQUIRE(fx.sessions->session(id) != nullptr);
+    owners.push_back(fx.sessions->session(id)->owner());
+  }
+  fx.project.closeAll();
+  CHECK(closing == ids);
+  CHECK(cancels_at_first_detach == 2);  // the second file's job saw the cancel while the first close waited
+  // Once the waits have ended no job of a closed file is listed as active: the ones that ignored the cancel are
+  // detached (WI-2.490), and their owners stay busy, keeping what they use alive, until they return.
+  CHECK(fx.jobs.activeCount() == 0);
+  for (const QString& owner : owners) {
+    CHECK(fx.jobs.ownerBusy(owner));
+  }
+  fx.core->release = true;
+  REQUIRE(spin_until([&] { return fx.core->live() == 0; }, 5s));
+  CHECK(fx.sessions->sessionCount() == 0);
+  for (const QString& owner : owners) {
+    REQUIRE(spin_until([&] { return !fx.jobs.ownerBusy(owner); }, 5s));
+  }
+}
+
+TEST_CASE("StreamSession: closing one file signals only that file's jobs", "[fast][gui][open]") {
+  Fixture fx;
+  fx.sessions->setCancelWait(30ms);
+  fx.core->index_mode = FakeCore::Mode::IgnoreCancelUntilReleased;
+  fx.project.openFile(fx.file("a.265"));
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  REQUIRE(spin_until([&] { return fx.core->index_calls.load() == 2; }, 5s));
+  const QSignalSpy closing(&fx.project, &Project::filesClosing);
+  fx.project.removeFile(fx.project.files().at(1).id);
+  CHECK(closing.isEmpty());
+  CHECK(std::ranges::count(fx.core->events(), std::string("cancel")) == 1);
+  fx.core->release = true;
+  fx.project.closeAll();  // one file left: no filesClosing either
+  CHECK(closing.isEmpty());
+  REQUIRE(spin_until([&] { return fx.core->live() == 0; }, 5s));
 }
 
 }  // namespace

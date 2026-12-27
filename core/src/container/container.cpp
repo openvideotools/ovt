@@ -670,11 +670,6 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
   }
 }
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
-  ovt::api::clear_last_error();
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (out == nullptr) {
@@ -816,13 +811,14 @@ ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::
     if (todo.empty() || todo == previous) {
       return OVT_OK;
     }
+    const uint64_t total = done + todo.size();  // the boxes known so far; a later pass can raise it
     for (const uint64_t offset : todo) {
       cancel.throw_if_requested();  // one box per check: a single expand is far below 50 ms
       const ovt_status st = expand_box(c, offset);
       if (st != OVT_OK) {
         return st;
       }
-      sink(jobs::Progress{++done, 0, "expand"});
+      sink(jobs::Progress{++done, total, "expand"});
     }
     previous = todo;
   }

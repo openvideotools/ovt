@@ -193,12 +193,16 @@ void JobsModel::cancelAll() {
   }
 }
 
-bool JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
+void JobsModel::requestCancelOwner(const QString& owner) {
   for (const auto& entry : entries_) {
     if (entry->owner == owner && entry->active()) {
       ovt_job_cancel(entry->shared->job.get());
     }
   }
+}
+
+bool JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
+  requestCancelOwner(owner);
   QElapsedTimer waited;
   waited.start();
   const auto pending = [&] {

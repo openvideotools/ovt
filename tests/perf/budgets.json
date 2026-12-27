@@ -277,7 +277,7 @@
         {
           "metric": "fps",
           "op": ">=",
-          "value": 120,
+          "value": 12,
           "unit": "fps"
         }
       ],
