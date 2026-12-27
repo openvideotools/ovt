@@ -77,8 +77,10 @@ Bytes matrix() {
   return words({0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000});
 }
 
-// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd.
-Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
+// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd. `complete`: also the boxes and
+// parameter sets the Standard rules ask for (dinf/dref, one SPS and one PPS in avcC), so that ovt_container_validate
+// finds no Error (WI-1.224g); the goldens use the bare file.
+Bytes moov(bool encrypted = false, const Bytes& elst = {}, bool complete = false) {
   const Bytes mvhd = full_box(
       "mvhd", 0, cat({words({0, 0, 1000, 0, 0x10000}), Bytes{1, 0}, Bytes(10, 0), matrix(), Bytes(24, 0), words({2})}));
   const Bytes tkhd =
@@ -87,8 +89,14 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes hdlr = full_box("hdlr", 0, cat({words({0}), Bytes{'v', 'i', 'd', 'e'}, Bytes(13, 0)}));
   Bytes entry = Bytes(6, 0);
   put(entry, 1, 2);
-  entry = cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
-               words({0x18, 0xFFFF}, 2), box("avcC", Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
+  entry =
+      cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
+           words({0x18, 0xFFFF}, 2),
+           box("avcC", complete ? Bytes{0x01, 0x4D, 0x40, 0x0A, 0xFF, 0xE1, 0x00, 0x17, 0x67, 0x4D, 0x40, 0x0A, 0xEC,
+                                        0xA2, 0x3D, 0x80, 0x88, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x03, 0x01,
+                                        0x90, 0x78, 0x91, 0x2C, 0xB0, 0x01, 0x00, 0x05, 0x68, 0xEA, 0xE3, 0xCB, 0x20}
+                                // the avcC of core/tests/data/container_stream/h264.mp4
+                                : Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
   if (encrypted) {  // a cenc sinf: frma avc1, schm cenc, tenc (protected, 8-byte IVs, KID a0..af)
     Bytes kid;
     for (std::uint8_t i = 0; i < 16; ++i) {
@@ -101,7 +109,8 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box(encrypted ? "encv" : "avc1", entry)})),
                                       full_box("stts", 0, words({0})), full_box("stsc", 0, words({0})),
                                       full_box("stsz", 0, words({0, 0})), full_box("stco", 0, words({0}))}));
-  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), stbl}));
+  const Bytes dinf = complete ? box("dinf", full_box("dref", 0, cat({words({1}), full_box("url ", 1, {})}))) : Bytes{};
+  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), dinf, stbl}));
   const Bytes edts = elst.empty() ? Bytes{} : box("edts", elst);
   const Bytes trak = box("trak", cat({tkhd, edts, box("mdia", cat({mdhd, hdlr, minf}))}));
   const Bytes mvex = box("mvex", full_box("trex", 0, words({1, 1, 100, 0, 0})));
@@ -146,10 +155,10 @@ Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool
 // `rotate_from`: the first sample (a multiple of 4) whose fragments map their samples to `kRotatedKid` through `seig`.
 const Bytes kRotatedKid(16, 0x5C);
 Bytes fragmented_mp4(int fragments, bool encrypted = false, const Bytes& elst = {},
-                     std::optional<std::uint32_t> rotate_from = std::nullopt) {
+                     std::optional<std::uint32_t> rotate_from = std::nullopt, bool complete = false) {
   Bytes b =
       cat({box("ftyp", cat({Bytes{'i', 's', 'o', '6'}, words({0}), Bytes{'i', 's', 'o', '6', 'm', 'p', '4', '1'}})),
-           moov(encrypted, elst)});
+           moov(encrypted, elst, complete)});
   for (int i = 0; i < fragments; ++i) {
     const bool rotated = rotate_from && static_cast<std::uint32_t>(i) * 4U >= *rotate_from;
     b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted,
@@ -845,9 +854,11 @@ TEST_CASE("probe: --demux-check reports the track-to-stream findings, not CLI-00
 }
 
 TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an Error", "[cli][probe][fast]") {
-  Bytes mp4 = fragmented_mp4(1);
+  Bytes mp4 = fragmented_mp4(1, false, {}, std::nullopt, true);
   const TempFile ok(mp4);
-  CHECK(invoke({ok.path.string(), "--validate", "-f", "json"}).code == 0);
+  const Result clean = invoke({ok.path.string(), "--validate", "-f", "json"});
+  INFO(clean.out);
+  CHECK(clean.code == 0);
   mp4.resize(mp4.size() - 10);  // the last mdat now runs past the end of the file
   const TempFile cut(mp4);
   const Result r = invoke({cut.path.string(), "--validate", "-f", "json"});

@@ -74,8 +74,8 @@ class ContainerSource {
   [[nodiscard]] virtual std::size_t read(std::uint64_t /*offset*/, std::uint8_t* /*dst*/, std::size_t /*len*/) const {
     return 0;
   }
-  // Validate (WI-1.460f): the DiagnosticList of ovt_container_validate in `out`, or its failure status; then
-  // expand_all decodes every box, so that the tree carries every finding the decoders raise.
+  // Validate (WI-1.460f): the DiagnosticList of ovt_container_validate in `out`, or its failure status. The core
+  // expands every box first, so the list carries every finding the decoders raise (WI-1.224g).
   virtual ovt_status validate(std::vector<std::uint8_t>& /*out*/) { return OVT_E_UNSUPPORTED; }
   virtual ovt_status expand_all() { return OVT_E_UNSUPPORTED; }
 };
@@ -272,8 +272,8 @@ class ContainerTreeModel : public QAbstractItemModel {
   // target is either the old file or the whole box. False, and nothing is written, when `path` exists and `replace` is
   // false, or when a job is already running; exportFinished reports the result.
   Q_INVOKABLE bool exportBoxBytes(const QModelIndex& index, const QString& path, bool replace = false);
-  // Runs the chapter 8 checks in a job and replaces this file's container findings in Diagnostics: the
-  // ovt_container_validate DiagnosticList where the core has it, and every finding on the fully expanded box tree.
+  // Runs the chapter 8 checks in a job and replaces this file's container findings in Diagnostics with the
+  // ovt_container_validate DiagnosticList (none for a format without rules).
   Q_INVOKABLE bool validate();
 
  Q_SIGNALS:
