@@ -138,8 +138,8 @@ void failSceneGraphIfAsked(QQuickWindow* window) {
       [window] {
         qWarning("OVT: test seam: forcing a scene graph error on the window %p (#1742)",
                  static_cast<const void*>(window));
-        emit window->sceneGraphError(QQuickWindow::ContextNotAvailable,
-                                     QStringLiteral("Failed to initialize graphics backend for OpenGL."));
+        Q_EMIT window->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                       QStringLiteral("Failed to initialize graphics backend for OpenGL."));
         // Reached only when the handler did not abort.
         QJniObject::callStaticMethod<void>("org/openvideotools/studio/ShellBridgeNative",
                                            "forcedSceneGraphErrorSurvivedForTest", "()V");
