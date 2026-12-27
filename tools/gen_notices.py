@@ -220,7 +220,10 @@ def components(report: dict) -> list[dict]:
 def display_name(component: str) -> str:
     """What the notices call a component. A library file named by an absolute path in the manifest (a vcpkg `.a`
     behind tp::placebo, `/usr/lib/libxxhash.so`) shows the id of its port (`glslang`, `lcms`, `xxhash`), never the path
-    of the machine that built it (#1680)."""
+    of the machine that built it (#1680). Qt's targets (`Qt6::Core`, `Qt6::Gui`, ...) are one row, named `Qt`, so a reader
+    looking for Qt finds it; the modules are listed under the summary."""
+    if key_of(component) == "qt":
+        return "Qt"
     if component.startswith("/"):
         return key_of(component) or Path(component).name
     return component
@@ -325,6 +328,11 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
             f"{cell(modified_cell(pin.get('patches', [])))} | {cell(pin.get('url') or '–')} |"
         )
     out.append("")
+    qt_modules = sorted(
+        {e["component"] for e in lg.inventory(report) if e.get("targets") and key_of(e["component"]) == "qt"}
+    )
+    if qt_modules:
+        out.append(f"Qt modules linked in this artefact: {', '.join(qt_modules)}.\n")
     out.append("## Required statements\n")
     statements = [AV1_SENTENCE, FFMPEG_SENTENCE]
     if args.patent_notice:
