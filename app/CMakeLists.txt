@@ -368,8 +368,9 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
-    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
-    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+    # The Statistics panel's aggregator and its §12.2.20 CSV writer, shared with `ovt stats` (WI-2.524a), likewise
+    # compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp"
     # The embedded ovt_model.bfbs of the Selection Info panel's reflection decode (WI-0.083), likewise compiled in.
     "${PROJECT_SOURCE_DIR}/core/src/model/bfbs_resources.cpp"
     ${picture_sources}

@@ -1139,8 +1139,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125, WI-1.125b, WI-1.125c |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
 | SYN | FR-SYN-018 | 1 | must | WI-1.508, WI-1.508b |
-| SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.543 |
-| SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.543 |
+| SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.109b, WI-4.109c, WI-4.543 |
+| SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.109b, WI-4.109d, WI-4.543 |
 | DEC | FR-DEC-001 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-002 | 1 | must | WI-1.111, WI-1.122, WI-4.113 |
 | DEC | FR-DEC-003 | 1 | must | WI-1.115, WI-1.123, WI-4.113 |
