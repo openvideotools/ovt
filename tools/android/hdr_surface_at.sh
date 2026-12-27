@@ -48,18 +48,29 @@ runner="$(adb_ shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumen
   echo "runner:  $runner"
 } | tee "$out/device.txt"
 
+# The log is streamed from before the first test to after the last: a `logcat -d` dump at the end is not enough,
+# because each test clears the buffer in its @Before and logd may keep only a few KiB readable (the Mini's emulator
+# kept about 23 KiB, run 1 of 12-27), so earlier AT lines would be gone by then.
 adb_ logcat -c
+adb_ logcat -v time > "$out/logcat.txt" 2>&1 &
+logcat_pid=$!
+trap 'kill "$logcat_pid" 2> /dev/null || true' EXIT
+sleep 1
 set +e
 adb_ shell am instrument -w -e class org.openvideotools.studio.HdrSurfaceTest "$runner" 2>&1 | tr -d '\r' > "$out/instrumentation.txt"
 set -e
-adb_ logcat -d -v time > "$out/logcat.txt" 2>&1 || true
+sleep 2 # let the stream catch the last lines
+kill "$logcat_pid" 2> /dev/null || true
+wait "$logcat_pid" 2> /dev/null || true
+trap - EXIT
+tr -d '\r' < "$out/logcat.txt" > "$out/logcat.tmp" && mv "$out/logcat.tmp" "$out/logcat.txt"
 
 # HdrSurfaceTest logs one `OVT_HDR_AT: AT<n> <PASS|FAIL|SKIPPED> <details>` line per AT (tag OVT_HDR_AT).
 echo "---- result ----" | tee "$out/result.txt"
 fails=0 passes=0
 for at in AT1 AT2 AT3; do
-  line="$(grep -E "OVT_HDR_AT.*: $at (PASS|FAIL|SKIPPED)" "$out/logcat.txt" | tail -n 1 | sed -E 's/^.*OVT_HDR_AT[^:]*: //')"
-  [ -n "$line" ] || line="$at FAIL no result line (the test did not reach it; see instrumentation.txt)"
+  line="$({ grep -E "OVT_HDR_AT.*: $at (PASS|FAIL|SKIPPED)" "$out/logcat.txt" || true; } | tail -n 1 | sed -E 's/^.*OVT_HDR_AT[^:]*: //')"
+  [ -n "$line" ] || line="$at FAIL missing: no OVT_HDR_AT result line in the streamed log (the test failed before it, or did not run; see instrumentation.txt)"
   case "$line" in
     "$at PASS"*) passes=$((passes + 1)) ;;
     "$at FAIL"*) fails=$((fails + 1)) ;;

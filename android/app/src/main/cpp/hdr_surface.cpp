@@ -229,7 +229,7 @@ struct State {
 
   Producer producer = Producer::None;                         // what holds the window now
   bool attempted = false;                                     // a producer was started for this window (ready or not)
-  OutputEncoding attempted_encoding = OutputEncoding::Srgb8;  // wanted_encoding() after that start
+  OutputEncoding attempted_display = OutputEncoding::Srgb8;  // display_encoding() when that producer was started
   int native_failures = 0;                                    // full NATIVE failures in this process (C3)
   std::string native_error;                                   // the last one's reason, "" when none
   std::uint64_t presented = 0;  // NATIVE frames rendered without an error since the last start
@@ -453,14 +453,19 @@ void check_owner(State& s) {
   }
 }
 
-// The encoding the display asks for (§10.4.3 rule), Srgb8 once HDR output was disabled in this process (RND-0050 or
-// no 10-bit surface, here or in libovt-render).
+// The encoding the display's HDR types ask for (§10.4.3 rule), whether or not HDR output was disabled since.
+OutputEncoding display_encoding(const State& s) {
+  return choose_encoding(s.force_types ? s.forced_types : s.hdr_types);
+}
+
+// The encoding the display asks for, Srgb8 once HDR output was disabled in this process (RND-0050 or no 10-bit
+// surface, here or in libovt-render).
 OutputEncoding wanted_encoding(const State& s) {
   bool disabled = s.hdr_disabled;
 #if OVT_HDR_SURFACE_NATIVE
   disabled = disabled || ovt::render::detail::android_hdr_disabled();
 #endif
-  return disabled ? OutputEncoding::Srgb8 : choose_encoding(s.force_types ? s.forced_types : s.hdr_types);
+  return disabled ? OutputEncoding::Srgb8 : display_encoding(s);
 }
 
 #if OVT_HDR_SURFACE_NATIVE
@@ -626,7 +631,7 @@ bool start_producer(State& s) {
     ready = open_native(s, wanted);
     s.producer = ready ? Producer::Native : Producer::None;
     s.attempted = true;
-    s.attempted_encoding = wanted_encoding(s);
+    s.attempted_display = display_encoding(s);
     return ready;
   }
 #endif
@@ -638,7 +643,7 @@ bool start_producer(State& s) {
   }
   s.producer = ready ? Producer::SdrPattern : Producer::None;
   s.attempted = true;
-  s.attempted_encoding = wanted_encoding(s);
+  s.attempted_display = display_encoding(s);
   return ready;
 }
 
@@ -667,12 +672,30 @@ bool draw(State& s) {
   return false;
 }
 
-// A DisplayCaps change (or a forced one in a test) while a window is attached: when the wanted encoding differs from
-// the one the current producer was started for, the old producer lets go of the window completely, then the new one
-// takes it, under the same lock (D's condition 1). The window reference itself stays with the lifecycle.
+// The producer start_producer() gives the window to for `wanted`.
+Producer producer_for(OutputEncoding wanted) {
+#if OVT_HDR_SURFACE_NATIVE
+  return wanted != OutputEncoding::Srgb8 ? Producer::Native : Producer::SdrPattern;
+#else
+  static_cast<void>(wanted);
+  return Producer::SdrPattern;
+#endif
+}
+
+// A DisplayCaps change (or a forced one in a test) while a window is attached. It acts only when the display's own
+// encoding changed since the current producer was started. When the producer or encoding the display now gets differs
+// from the current one, the old producer lets go of the window completely, then the new one takes it, under the same
+// lock (D's condition 1); the window reference stays with the lifecycle. The display's encoding is the trigger, not the
+// wanted one: a NATIVE start that fell back to SRGB (RND-0050, no 10-bit surface) disables HDR, so it already wants
+// Srgb8, and it must still give the window to the SDR pattern when the display itself turns SDR (option 1: NATIVE only
+// for Pq10/Hlg10; seen in the Mini's emulator run 1, 12-27).
 void reconfigure_locked(State& s) {
+  if (s.window == nullptr || !s.attempted || display_encoding(s) == s.attempted_display) {
+    return;
+  }
   const OutputEncoding wanted = wanted_encoding(s);
-  if (s.window == nullptr || !s.attempted || wanted == s.attempted_encoding) {
+  if (s.producer != Producer::None && s.producer == producer_for(wanted) && s.encoding == wanted) {
+    s.attempted_display = display_encoding(s);  // the same producer and encoding: nothing to hand over
     return;
   }
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "hdr_surface: display now wants %s, switching from %s",

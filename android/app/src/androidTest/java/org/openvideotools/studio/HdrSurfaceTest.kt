@@ -161,6 +161,41 @@ class HdrSurfaceTest {
         stats().let { assertEquals("balanced after close: $it", it.acquired, it.released) }
     }
 
+    // Option 1 (NATIVE only for Pq10/Hlg10) after a downgrade: a NATIVE producer that fell back to SRGB (here a refused
+    // dataspace; on the Mini's emulator a missing 10-bit window surface) gives the window to the SDR pattern when the
+    // display turns SDR, although the wanted encoding was SRGB before and after. HDR stays off for the process, so a
+    // flip back to HDR keeps the pattern and logs no second RND-0050. Found by emulator run 1 (12-27).
+    @Test
+    fun aDowngradedNativeProducerGivesTheWindowBackWhenTheDisplayTurnsSdr() {
+        onMain {
+            OvtNativeTest.forceHdrTypes(intArrayOf(DisplayCaps.HDR_TYPE_HDR10))
+            OvtNativeTest.failHdr(EINVAL, false)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val activity = activityOf(scenario)
+            waitForVisibleSibling(activity)
+            waitUntil("the sibling is ready") { stats().ready }
+            val downgraded = HdrSurfaceState.read()
+            assertEquals("the downgraded NATIVE producer: $downgraded", "native", downgraded.producer)
+            assertEquals("SRGB after the refused dataspace: $downgraded", "SRGB", downgraded.encoding)
+            val before = stats()
+            onMain { OvtNativeTest.forceHdrTypes(intArrayOf()) }
+            val sdr = HdrSurfaceState.read()
+            assertEquals("an SDR display gets the SDR pattern: $sdr", "sdr-pattern", sdr.producer)
+            assertFalse("the VideoSurface is gone: $sdr", sdr.video)
+            onMain { OvtNativeTest.forceHdrTypes(intArrayOf(DisplayCaps.HDR_TYPE_HDR10)) }
+            val again = HdrSurfaceState.read()
+            assertEquals("HDR stays off for the process: $again", "sdr-pattern", again.producer)
+            assertFalse("still no VideoSurface: $again", again.video)
+            val now = stats()
+            assertEquals("the same window, no new reference: $now", before.acquired, now.acquired)
+            assertEquals("one window held: $now", 1L, now.held)
+            val log = shell("logcat -d -s OVT_HDR:I OVT:W")
+            assertEquals("RND-0050 logged once:\n$log", 1, Regex("RND-0050").findAll(log).count())
+        }
+        stats().let { assertEquals("balanced after close: $it", it.acquired, it.released) }
+    }
+
     // D's condition 1: a capability flip while attached (an HDR toggle, an external display) hands the window from
     // one producer to the other completely, under one lock, without a new Surface, and leaves nothing behind.
     @Test
