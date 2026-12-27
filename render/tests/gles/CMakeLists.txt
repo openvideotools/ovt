@@ -30,3 +30,12 @@ target_compile_definitions(
                                 "OVT_RENDER_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../fixtures\"")
 ovt_set_license(ovt_tests_render_gles "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_render_gles EXTRA_LABELS gles ENVIRONMENT_MODIFICATION ${lsan_dtls_preload})
+# #1736 (Reviewer D's ruling): the 10-bit 4:2:0 NATIVE case once more on Mesa's own GLES 3.2, which has
+# EXT_texture_norm16, so the success path of 16-bit planes is proven in CI next to the 3.0 lane's refusal. The harness
+# sets the 3.0 override only where none is set (gles_context.h).
+add_test(NAME "render_android_native_gl: 10-bit 4:2:0 on GLES 3.2 with EXT_texture_norm16" COMMAND ovt_tests_render_gles
+                                                                                                   "[gles_r16]")
+set_tests_properties(
+  "render_android_native_gl: 10-bit 4:2:0 on GLES 3.2 with EXT_texture_norm16"
+  PROPERTIES LABELS "fast;render;gles" ENVIRONMENT "MESA_GLES_VERSION_OVERRIDE=3.2;OVT_REQUIRE_R16=1"
+             ENVIRONMENT_MODIFICATION "${lsan_dtls_preload}")

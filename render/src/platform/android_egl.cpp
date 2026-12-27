@@ -18,6 +18,7 @@
 #include <android/native_window.h>
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -62,6 +63,9 @@ static_assert(kEglMetadataScaling == EGL_METADATA_SCALING_EXT);
 
 namespace {
 
+std::atomic<int> g_hdr_dataspace_fault{0};        // android_fail_hdr_dataspace_for_test
+std::atomic<bool> g_window_surface_fault{false};  // android_fail_window_surface_for_test
+
 std::string egl_error(const char* what) {
   std::array<char, 16> code{};
   (void)std::snprintf(code.data(), code.size(), "0x%x", static_cast<unsigned>(eglGetError()));
@@ -82,7 +86,13 @@ class AndroidEglBackend final : public EglBackend {
     }
   }
 
-  int set_dataspace(std::int32_t dataspace) override { return ANativeWindow_setBuffersDataSpace(window_, dataspace); }
+  int set_dataspace(std::int32_t dataspace) override {
+    const int fault = g_hdr_dataspace_fault.load();
+    if (fault != 0 && dataspace != android_dataspace(OutputEncoding::Srgb8)) {
+      return fault;
+    }
+    return ANativeWindow_setBuffersDataSpace(window_, dataspace);
+  }
 
   bool init_display(std::string& error) override {
     if (display_ != EGL_NO_DISPLAY) {
@@ -123,6 +133,10 @@ class AndroidEglBackend final : public EglBackend {
   }
 
   bool create_surface(std::int32_t colorspace, std::string& error) override {
+    if (g_window_surface_fault.load()) {
+      error = "eglCreateWindowSurface failed (injected by android_fail_window_surface_for_test)";
+      return false;
+    }
     const std::array<EGLint, 3> attribs{EGL_GL_COLORSPACE_KHR, colorspace, EGL_NONE};
     surface_ = eglCreateWindowSurface(display_, config_, window_, colorspace != 0 ? attribs.data() : nullptr);
     if (surface_ == EGL_NO_SURFACE) {
@@ -245,6 +259,14 @@ class AndroidEglBackend final : public EglBackend {
 };
 
 }  // namespace
+
+void android_fail_hdr_dataspace_for_test(int rc) {
+  g_hdr_dataspace_fault.store(rc);
+}
+
+void android_fail_window_surface_for_test(bool fail) {
+  g_window_surface_fault.store(fail);
+}
 
 std::unique_ptr<GlNativeOutput> create_android_gl_output(ANativeWindow* window) {
   if (window == nullptr) {

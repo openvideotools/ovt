@@ -16,3 +16,4 @@ org.openvideotools.studio.HdrSurfaceGeometryTest
 org.openvideotools.studio.QtViewWindowRaceTest
 org.openvideotools.studio.SessionTest
 org.openvideotools.studio.FinishingShellStatusTest
+org.openvideotools.studio.HdrSurfaceTest

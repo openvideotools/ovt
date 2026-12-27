@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -60,6 +61,7 @@ struct Window {
   int swaps = 0;
   std::array<std::uint8_t, 4> centre{};  // RGBA8 at the centre, read before the last swap
   bool foreign_context_restored = true;  // release_current() always made the caller's context current again
+  std::vector<std::string> log;          // "<tag>: <line>" of every EglBackend::log() call
 };
 
 class PbufferBackend final : public EglBackend {
@@ -183,7 +185,9 @@ class PbufferBackend final : public EglBackend {
     ++w_->swaps;
     return eglSwapBuffers(display_, surface_) == EGL_TRUE;
   }
-  void log(Level /*level*/, const char* /*tag*/, const std::string& /*line*/) override {}
+  void log(Level /*level*/, const char* tag, const std::string& line) override {
+    w_->log.push_back(std::string(tag) + ": " + line);
+  }
   [[nodiscard]] void* egl_display() const override { return display_; }
   [[nodiscard]] void* egl_context() const override { return context_; }
 
@@ -315,6 +319,45 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   CHECK(w->foreign_context_restored);
 }
 
+// WI-A.401b part 2, Reviewer D's R1: the device ATs send a 4:4:4 GBR pattern frame; real HDR10 video is 10-bit 4:2:0
+// limited-range BT.2020 NCL PQ YCbCr. This case puts that shape through the NATIVE GLES pl_gpu (chroma-plane upload,
+// 16-bit limited-range samples) after the EMBEDDED -> NATIVE switch.
+TEST_CASE("render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path",
+          "[fast][render][gles][gles_r16]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 10, 1, 2);
+  pic.pic.color.primaries = 9;  // BT.2020
+  pic.pic.color.transfer = 16;  // PQ
+  pic.pic.color.matrix = 9;     // BT.2020 NCL
+  pic.pic.color.full_range = 0;
+  pic.pic.color.chroma_siting = 1;
+  auto surface = surface_or_skip(kW, kH);
+  surface->retarget(window_target(Enc::Pq10));
+  REQUIRE(std::string(surface->last_error()).empty());
+  REQUIRE(surface->active_encoding() == Enc::Pq10);
+  pic.fill_plane(0, 64 + ((940 - 64) * 3 / 4));  // a bright grey in limited range
+  pic.fill_plane(1, 512);
+  pic.fill_plane(2, 512);
+  pic.pic.generation = 1;
+  surface->set_frame(pic.pic);
+  surface->render(view());
+  const std::string error = surface->last_error();
+  CHECK(surface->active_encoding() == Enc::Pq10);
+  // Reviewer D's ruling on #1736: two registrations of this case (gles/CMakeLists.txt). The harness's GLES 3.0 lane has
+  // no EXT_texture_norm16 under Mesa's version override, so 16-bit planes are refused with the exact reason below;
+  // this assertion breaks on purpose once the R16F fallback lands. The GLES 3.2 lane (OVT_REQUIRE_R16) has the
+  // extension and must draw.
+  // SPEC-ASSUMPTION(#1736): no 16-bit plane upload on GLES without EXT_texture_norm16 yet.
+  if (std::getenv("OVT_REQUIRE_R16") == nullptr) {  // NOLINT(concurrency-mt-unsafe): test
+    CHECK(error == "RND-0001 picture rejected: the GPU has no sampleable r16 format");
+    return;
+  }
+  INFO("last_error: " << error);
+  CHECK(error.empty());
+  CHECK(w->swaps == 1);
+  CHECK(w->centre != std::array<std::uint8_t, 4>{});  // something was drawn
+}
+
 TEST_CASE("render_android_native_gl: a refused dataspace is SRGB with RND-0050, and DisplayCaps tells why",
           "[fast][render][gles]") {
   const WindowScope w;
@@ -345,6 +388,27 @@ TEST_CASE("render_android_native_gl: an SDR display gets an 8-bit SRGB surface w
   CHECK(w->bits == 8);
   CHECK(w->dataspaces == std::vector<std::int32_t>{d::android_dataspace(Enc::Srgb8), d::android_dataspace(Enc::Srgb8)});
   CHECK_FALSE(d::android_hdr_disabled());
+}
+
+// The Mini's emulator run 2 (12-27): the device records read b1's "NATIVE GL: GL_VERSION …, r16 yes|no" line in
+// logcat, but libovt-render's own lines go to stderr, which an Android app never shows. The line now also goes through
+// the EglBackend log (logcat tag OVT), on the HDR start and on the SRGB fallback after a refused dataspace alike.
+TEST_CASE("render_android_native_gl: the NATIVE GL line reaches the platform log, also after an SRGB fallback",
+          "[fast][render][gles]") {
+  for (const int rc : {0, -22}) {
+    INFO("dataspace rc " << rc);
+    const WindowScope w;
+    w->dataspace_rc = rc;
+    auto surface = surface_or_skip(kW, kH);
+    surface->retarget(window_target(Enc::Pq10));
+    REQUIRE(std::string(surface->last_error()).empty());
+    CHECK(surface->active_encoding() == (rc == 0 ? Enc::Pq10 : Enc::Srgb8));
+    const auto gl_lines = std::count_if(w->log.begin(), w->log.end(), [](const std::string& line) {
+      return line.rfind("OVT: NATIVE GL: GL_VERSION ", 0) == 0 && line.find(", r16 ") != std::string::npos;
+    });
+    INFO("log: " << w->log.size() << " lines");
+    CHECK(gl_lines == 1);
+  }
 }
 
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",

@@ -407,6 +407,36 @@ class HdrSurfaceGeometryTest {
         }
     }
 
+    // WI-A.401b part 2, Reviewer D's C2: surfaceDestroyed while the NATIVE path holds the window (forced HDR10 types,
+    // so the SDR emulator takes it too) lets go of everything before the window reference goes: no EGL surface, no
+    // VideoSurface, and every acquired reference released.
+    @Test
+    fun destroyingTheActivityWithANativeSurfaceReleasesEverything() {
+        onMain { OvtNativeTest.forceHdrTypes(intArrayOf(DisplayCaps.HDR_TYPE_HDR10)) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val activity = activityOf(scenario)
+                waitForVisibleSibling(activity)
+                waitUntil("the native surface is ready") { stats().ready }
+                val state = HdrSurfaceState.read()
+                assertEquals("the NATIVE producer holds the window: $state", "native", state.producer)
+                assertTrue("a VideoSurface draws: $state", state.video)
+            }
+            val end = stats()
+            assertEquals("no window held after destroy: $end", 0L, end.held)
+            assertEquals("acquired - released: $end", 0L, end.acquired - end.released)
+            HdrSurfaceState.read().let {
+                assertEquals("no producer: $it", "none", it.producer)
+                assertTrue("no EGL surface and no VideoSurface: $it", !it.eglSurface && !it.video)
+            }
+        } finally {
+            onMain {
+                OvtNativeTest.forceHdrTypes(null)
+                OvtNativeTest.resetHdr()
+            }
+        }
+    }
+
     private fun waitForVisibleSibling(activity: MainActivity): PictureGeometry {
         waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity.isShellReady }
         // The insets written at READY reach the root late on a slow emulator and then move the picture area (#1713).

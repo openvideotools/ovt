@@ -20,6 +20,15 @@ namespace ovt::render::detail {
 // and releases its own. nullptr for a null window. No EGL call is made before configure().
 std::unique_ptr<GlNativeOutput> create_android_gl_output(ANativeWindow* window);
 
+// Fault injection for the device test of WI-A.401b AT3 (HdrSurfaceTest.kt, debug APKs only): while `rc` is non-zero,
+// the real backend answers every HDR dataspace set with `rc` instead of calling ANativeWindow_setBuffersDataSpace, as a
+// window without HDR support would. The SRGB set still reaches the window. 0 turns it off.
+OVT_RENDER_API void android_fail_hdr_dataspace_for_test(int rc);
+
+// Fault injection for Reviewer D's C3 (a device where NATIVE fails completely): while true, every
+// eglCreateWindowSurface of the real backend fails, SDR included, so GlNativeOutput::configure() fails.
+OVT_RENDER_API void android_fail_window_surface_for_test(bool fail);
+
 }  // namespace ovt::render::detail
 
 #endif  // OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_H
