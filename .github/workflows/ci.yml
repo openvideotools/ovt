@@ -1059,9 +1059,10 @@ jobs:
           # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
           # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
+          # --stall-dumps (#1673): a test that stalls (RecreationTest) is held 30 s and the app's thread stacks are taken.
           script: |
             tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
-            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out --stall-dumps
             tools/android/screen_off_launch.sh --out build/smoke-out
             tools/android/relaunch_race.sh --out build/smoke-out
 
@@ -1082,6 +1083,7 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt
             build/smoke-out/race-*.png
