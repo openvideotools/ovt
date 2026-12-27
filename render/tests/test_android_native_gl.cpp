@@ -61,6 +61,7 @@ struct Window {
   int swaps = 0;
   std::array<std::uint8_t, 4> centre{};  // RGBA8 at the centre, read before the last swap
   bool foreign_context_restored = true;  // release_current() always made the caller's context current again
+  std::vector<std::string> log;          // "<tag>: <line>" of every EglBackend::log() call
 };
 
 class PbufferBackend final : public EglBackend {
@@ -184,7 +185,9 @@ class PbufferBackend final : public EglBackend {
     ++w_->swaps;
     return eglSwapBuffers(display_, surface_) == EGL_TRUE;
   }
-  void log(Level /*level*/, const char* /*tag*/, const std::string& /*line*/) override {}
+  void log(Level /*level*/, const char* tag, const std::string& line) override {
+    w_->log.push_back(std::string(tag) + ": " + line);
+  }
   [[nodiscard]] void* egl_display() const override { return display_; }
   [[nodiscard]] void* egl_context() const override { return context_; }
 
@@ -385,6 +388,27 @@ TEST_CASE("render_android_native_gl: an SDR display gets an 8-bit SRGB surface w
   CHECK(w->bits == 8);
   CHECK(w->dataspaces == std::vector<std::int32_t>{d::android_dataspace(Enc::Srgb8), d::android_dataspace(Enc::Srgb8)});
   CHECK_FALSE(d::android_hdr_disabled());
+}
+
+// The Mini's emulator run 2 (12-27): the device records read b1's "NATIVE GL: GL_VERSION …, r16 yes|no" line in
+// logcat, but libovt-render's own lines go to stderr, which an Android app never shows. The line now also goes through
+// the EglBackend log (logcat tag OVT), on the HDR start and on the SRGB fallback after a refused dataspace alike.
+TEST_CASE("render_android_native_gl: the NATIVE GL line reaches the platform log, also after an SRGB fallback",
+          "[fast][render][gles]") {
+  for (const int rc : {0, -22}) {
+    INFO("dataspace rc " << rc);
+    const WindowScope w;
+    w->dataspace_rc = rc;
+    auto surface = surface_or_skip(kW, kH);
+    surface->retarget(window_target(Enc::Pq10));
+    REQUIRE(std::string(surface->last_error()).empty());
+    CHECK(surface->active_encoding() == (rc == 0 ? Enc::Pq10 : Enc::Srgb8));
+    const auto gl_lines = std::count_if(w->log.begin(), w->log.end(), [](const std::string& line) {
+      return line.rfind("OVT: NATIVE GL: GL_VERSION ", 0) == 0 && line.find(", r16 ") != std::string::npos;
+    });
+    INFO("log: " << w->log.size() << " lines");
+    CHECK(gl_lines == 1);
+  }
 }
 
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",

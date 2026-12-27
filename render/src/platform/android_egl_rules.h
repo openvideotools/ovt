@@ -201,6 +201,9 @@ class OVT_RENDER_API GlNativeOutput {
   bool swap_buffers();
   [[nodiscard]] void* egl_display() const { return backend_->egl_display(); }
   [[nodiscard]] void* egl_context() const { return backend_->egl_context(); }
+  // An info line in the platform log (logcat tag OVT on Android): libovt-render's own lines go to stderr, which an
+  // Android app does not see.
+  void log_info(const std::string& line) { backend_->log(EglBackend::Level::Info, kLogTag, line); }
 
  private:
   bool build(OutputEncoding encoding, std::string& error);
