@@ -121,6 +121,8 @@ class ExportActions : public QObject {
   // StreamSession::closed and QObject::destroyed: every export still pending on the session fails.
   void on_session_closed();
   void on_session_gone(QObject* session);
+  // StreamSessions::activeChanged: a pending Frame as PNG of a file that is no longer the active one fails (WI-1.454e).
+  void on_active_changed();
   // PictureHost::pngExported, connected by name.
   void on_png_exported(quint64 request, bool ok, const QString& error);
 
@@ -128,7 +130,7 @@ class ExportActions : public QObject {
   struct Pending {
     QString id;
     QString path;
-    const QObject* session = nullptr;  // compared only: may be gone
+    const QObject* session = nullptr;  // compared only: may be gone (Frame as PNG: the active file's, or null)
     std::shared_ptr<ExportCallRequest> request;
     QString json_root;  // non-empty: the bytes are a FlatBuffer written as JSON of this root
   };
