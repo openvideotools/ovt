@@ -318,7 +318,7 @@ bool goingAwayForTest(const QWindow* window) {
   return window == goingAwayInTest;
 }
 
-const QWindow* shellWindowsInTest[2] = {nullptr, nullptr};
+std::array<const QWindow*, 2> shellWindowsInTest{nullptr, nullptr};
 
 // The test's "Activity" windows have plain parents, not the foreign windows of Android views.
 bool shellWindowForTest(const QWindow* window) {

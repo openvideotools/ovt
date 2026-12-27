@@ -4,6 +4,7 @@
 #include "platform/display_density.h"
 
 #include <algorithm>
+#include <ranges>
 
 // Qt's private API (QHighDpi), tied to Qt's private ABI: on Android it is covered by the Qt pin below.
 #include <private/qguiapplication_p.h>
@@ -137,6 +138,22 @@ bool isShellWindow(const QWindow* window) {
   return check != nullptr ? check(window) : isEmbeddedChild(window);
 }
 
+// Logs a key press with the focus state (ovt.keys). Split out of eventFilter to keep its cognitive complexity under
+// the clang-tidy limit.
+void logKeyPress(const QWindow* window, const QEvent* event) {
+  const auto* key = static_cast<const QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+  const QObject* focus = window->focusObject();
+  // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
+  const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
+                              ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
+                                    QByteArray::number(key->modifiers().toInt(), 16)
+                              : QByteArray("printable key");
+  qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
+         window->metaObject()->className(),
+         QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className() : "none",
+         focus != nullptr ? focus->metaObject()->className() : "none");
+}
+
 class RatioWatcher final : public QObject {
  public:
   using QObject::QObject;
@@ -148,18 +165,7 @@ class RatioWatcher final : public QObject {
     }
     auto* window = static_cast<QWindow*>(watched);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
     if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
-      const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-      const QObject* focus = window->focusObject();
-      // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
-      const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
-                                  ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
-                                        QByteArray::number(key->modifiers().toInt(), 16)
-                                  : QByteArray("printable key");
-      qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
-             window->metaObject()->className(),
-             QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
-                                                       : "none",
-             focus != nullptr ? focus->metaObject()->className() : "none");
+      logKeyPress(window, event);
     }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     // QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed,
@@ -299,8 +305,7 @@ bool passKeyFocus(const QWindow* leaving) {
   // The newest shell window: MainActivity is singleTask, so besides a going-away one there is only one Activity
   // window at a time, and it is the one Android focuses.
   const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
-  for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
-    QWindow* heir = *it;
+  for (QWindow* heir : std::views::reverse(windows)) {
     if (heir == focus || !isShellWindow(heir) || !heir->isVisible() || isGoingAway(heir) ||
         (leaving != nullptr && (heir == leaving || leaving->isAncestorOf(heir)))) {
       continue;
