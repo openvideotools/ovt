@@ -163,3 +163,33 @@ def test_a_kit_left_by_a_stopped_install_is_removed(
     assert outside.is_dir()
     if not kept:
         assert "a stopped install" in err
+
+
+def test_a_symlinked_key_folder_is_an_error_and_its_target_survives(tmp_path: Path) -> None:
+    victim = tmp_path / "victim"
+    make_kit(victim, marker=False)  # would be removed if the link were followed
+    base = tmp_path / ".ovt-qt"
+    base.mkdir()
+    (base / KEY).symlink_to(victim, target_is_directory=True)
+    rc, out, _ = run(base, tmp_path / "temp" / "Qt", 40)
+    assert rc == 2
+    assert out == {}
+    assert (victim / "6.8.3" / "macos" / "bin").is_dir()
+
+
+@pytest.mark.parametrize("link", ["version", "kit"])
+def test_a_symlinked_version_or_kit_folder_is_skipped_and_its_target_survives(tmp_path: Path, link: str) -> None:
+    victim = tmp_path / "victim"
+    target = make_kit(victim, marker=False)  # victim/6.8.3/macos, no marker
+    base = tmp_path / ".ovt-qt"
+    if link == "version":
+        (base / KEY).mkdir(parents=True)
+        (base / KEY / "6.8.3").symlink_to(victim / "6.8.3", target_is_directory=True)
+    else:
+        (base / KEY / "6.8.3").mkdir(parents=True)
+        (base / KEY / "6.8.3" / "macos").symlink_to(target, target_is_directory=True)
+    rc, out, err = run(base, tmp_path / "temp" / "Qt", 40)
+    assert rc == 0
+    assert out["persistent"] == "true"
+    assert (target / "bin").is_dir()
+    assert "a symlink" in err

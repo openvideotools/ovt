@@ -79,9 +79,19 @@ done
 # A kit (<base>/<key>/<version>/<kit>) without the completion marker that tools/install_qt.py writes last, or with
 # the marker but without mkspecs/ or QtCore, is a leftover of a stopped install: remove it, so that install_qt.py
 # installs it into an empty folder. Only kit folders directly under this key's version folders are looked at.
+# Never follow a symlink out of <base> (review of #1793): a linked key folder is an error, and a linked version or
+# kit folder is skipped.
+if [ -L "$base/$key" ]; then
+  echo "::error::qt_dir: $base/$key is a symlink; remove it by hand" >&2
+  exit 2
+fi
 if [ -d "$base/$key" ]; then
   for kit in "$base/$key"/*/*; do
     [ -d "$kit" ] || continue
+    if [ -L "$(dirname "$kit")" ] || [ -L "$kit" ]; then
+      echo "qt_dir: skipping $kit (a symlink)" >&2
+      continue
+    fi
     reason=""
     if [ ! -f "$kit/.ovt-install-complete" ]; then
       reason="no completion marker"
