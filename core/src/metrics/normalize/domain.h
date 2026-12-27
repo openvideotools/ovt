@@ -61,6 +61,12 @@ void hlg_ootf(double& r, double& g, double& b, double lw, double lb, double gamm
 // the scalar ones within float32 precision (1e-4 relative at worst, see transfer_hwy.cpp).
 void pq_eotf_plane(const float* in, float* out, size_t n) noexcept;
 void pq_inverse_eotf_plane(const float* in, float* out, size_t n) noexcept;
+// The BT.1886, sRGB and HLG EOTFs of a plane (HLG: inverse OETF and OOTF on three planes in place), on double lanes
+// of the same Highway dispatch (#1767). Each sample is the result of bt1886_eotf(), srgb_eotf() or
+// hlg_inverse_oetf() + hlg_ootf() above, up to one float ulp on the rare sample near a rounding boundary.
+void bt1886_eotf_plane(const float* in, float* out, size_t n, double lw, double lb) noexcept;
+void srgb_eotf_plane(const float* in, float* out, size_t n, double lw) noexcept;
+void hlg_eotf_planes(float* r, float* g, float* b, size_t n, double lw, double lb, double gamma) noexcept;
 void pq_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept;
 void pq_inverse_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept;
 
