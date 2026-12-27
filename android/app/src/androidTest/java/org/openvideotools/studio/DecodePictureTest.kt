@@ -208,6 +208,8 @@ class DecodePictureTest {
         override fun hashCode(): Int = toString().hashCode()
 
         companion object {
+            // Before EMPTY, which reads it: a companion's properties are initialised in order.
+            val BARS = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
             val EMPTY = BarScan(null, IntArray(BARS.size), DoubleArray(BARS.size))
 
             fun of(
@@ -246,8 +248,6 @@ class DecodePictureTest {
                     v <= LOW -> false
                     else -> null
                 }
-
-            val BARS = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
 
             // RGB bits (r=4, g=2, b=1) to the bar index; black (0) and white (7) are no bar.
             private val BAR_OF_BITS = intArrayOf(-1, 3, 1, 5, 0, 4, 2, -1)
