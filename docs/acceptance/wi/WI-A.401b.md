@@ -55,7 +55,8 @@ twice:
 
 Issue #1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
 Mali-G710 has it. Since WI-A.411, 9- to 11-bit frames, the pattern frame included, go to R16F there, and 12-bit
-frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no|forced` (forced: R16 exists but WI-A.411's test switch is on).
+frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no|forced` (forced: R16 exists but
+WI-A.411's test switch is on).
 
 ## Reviewer D's part 2 conditions (emulator, CI)
 
@@ -93,5 +94,6 @@ NATIVE GL: GL_VERSION OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no
 ```
 
 0 `Fatal signal` and 0 `FATAL EXCEPTION` in every streamed log. On this emulator the forced-HDR case logs
-`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736, to be fixed by WI-A.411, open).
+`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736; the run predates
+WI-A.411, which fixes it).
 `compute no` is libplacebo on GLES (#1534).
