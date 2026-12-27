@@ -91,5 +91,5 @@ NATIVE GL: GL_VERSION OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no
 ```
 
 0 `Fatal signal` and 0 `FATAL EXCEPTION` in every streamed log. On this emulator the forced-HDR case logs
-`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736, fixed by WI-A.411).
+`render_error='RND-0001 picture rejected: the GPU has no sampleable r16 format'` (#1736, to be fixed by WI-A.411, open).
 `compute no` is libplacebo on GLES (#1534).
