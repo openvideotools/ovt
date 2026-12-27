@@ -86,6 +86,14 @@ Page {
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
+    // The Overlays menu's mode, for DecodePictureTest (#1776): writing overlayModeRequest (1 to 12) runs that mode's
+    // menu action, and overlayMode is the mode now. Its colour-bar scan needs Plain picture, with no block grid.
+    property int overlayModeRequest: 0
+    readonly property int overlayMode: OverlayModes.mode
+    onOverlayModeRequestChanged: {
+        if (overlayModeRequest >= 1 && overlayModeRequest <= 12)
+            shell.actions.trigger("overlays.mode.f" + overlayModeRequest)
+    }
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return

@@ -39,7 +39,8 @@ import java.io.File
  * in the area, on its scale or on the renderer's exact colour conversion. Only a scan of the laid-out picture area
  * counts, and the same scan before the file opens must not pass (the HDR sibling draws a test pattern of its own).
  * Only pixels that changed since that scan count, so a part of the picture that is never drawn is not checked (#1784:
- * on CI's 320x640 emulator only the area's upper-left triangle is drawn).
+ * on CI's 320x640 emulator only the area's upper-left triangle is drawn). The scan runs in the Overlays menu's Plain
+ * picture: a block grid and slice frame are new pixels too, and at 320x640 they moved AV1's bars.
  */
 @RunWith(AndroidJUnit4::class)
 class DecodePictureTest {
@@ -89,6 +90,7 @@ class DecodePictureTest {
         try {
             // Before the file opens, nothing on screen may pass for its picture: not the HDR sibling's own test
             // pattern, nor a picture left from an earlier test (#1776 review). The area, or the whole screen.
+            waitUntil("the Overlays menu's Plain picture is on", SHELL_TIMEOUT_MS) { plainPicture(activity!!) }
             val baseline = screenshot()
             val before = BarScan.of(baseline, pictureArea(activity!!), null)
             if (before.barsInOrder()) throw AssertionError("$clip: the colour bars show before the file opens: $before")
@@ -110,7 +112,9 @@ class DecodePictureTest {
                 last = BarScan.of(shot, area, baseline)
                 lastShot?.recycle()
                 lastShot = shot
-                if (last.passes()) break
+                // The bars count only in Plain picture: an overlay's grid and slice frame are new pixels too, and at
+                // 320x640 they moved AV1's bar positions (Mac Mini runner). Opening the file may restore another mode.
+                if (last.passes() && plainPicture(activity!!)) break
                 SystemClock.sleep(POLL_MS)
             }
             if (!last.passes()) {
@@ -132,6 +136,7 @@ class DecodePictureTest {
                     } ?: "no screenshot"
                 throw AssertionError(
                     "$clip: no decoded picture in the picture area within $PICTURE_TIMEOUT_MS ms: $last " +
+                        "overlay mode ${activity!!.shellValue("overlayMode")} " +
                         "(screenshot $saved)\n$pictures\nlogcat:\n$log",
                 )
             }
@@ -145,6 +150,17 @@ class DecodePictureTest {
                 waitUntil("the MainActivity is destroyed", SHELL_TIMEOUT_MS) { shown.isDestroyed }
             }
         }
+    }
+
+    /**
+     * Asks for the Overlays menu's Plain picture (mode 11, no block grid or slice frame) unless it is on, through the
+     * menu's own action; whether it is on. Any thread: the mode is read back from the Qt thread a poll later.
+     */
+    private fun plainPicture(activity: MainActivity): Boolean {
+        if (activity.shellValue("overlayMode") == PLAIN_PICTURE) return true
+        activity.writeShellForTest("overlayModeRequest", 0)
+        activity.writeShellForTest("overlayModeRequest", PLAIN_PICTURE)
+        return false
     }
 
     /**
@@ -340,6 +356,7 @@ class DecodePictureTest {
 
     private companion object {
         const val TAG = "OVT"
+        const val PLAIN_PICTURE = 11 // OverlayModes: "Plain picture"
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
         const val OPEN_TIMEOUT_MS = 20_000L
         const val PICTURE_TIMEOUT_MS = 20_000L
