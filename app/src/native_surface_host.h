@@ -95,7 +95,8 @@ class NativeWindowBackend {
   [[nodiscard]] virtual bool display_hdr_capable() const { return false; }
   [[nodiscard]] virtual int display_encoding() const { return 0; }
   // Called (GUI thread) when window_ready(), the size or the display changed. One listener: the host.
-  virtual void set_listener(std::function<void()> /*changed*/) {}
+  // By value: the backends move it into place.
+  virtual void set_listener(std::function<void()> /*changed*/) {}  // NOLINT(performance-unnecessary-value-param)
 };
 
 // This platform's backend (macOS: mac_native_host.mm), or nullptr where phase 1 has none.

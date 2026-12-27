@@ -334,22 +334,23 @@ void NativeSurfaceHost::retarget_external() {
   const bool native =
       owner && backend_->window_ready() && backend_->window_width() > 0 && backend_->window_height() > 0;
   // One line per change of the decision, with every input (SiblingSurfaceTest's failures name their cause from it).
+  const auto flag = [](bool on) { return on ? 1 : 0; };
   const QString decision = QStringLiteral(
                                "want=%1 owner=%2 native=%3 requested=%4 capable=%5 failed=%6 popup=%7 panel=%8 item=%9 "
                                "geometry=%10x%11 window=%12 ready=%13 size=%14x%15")
-                               .arg(want)
-                               .arg(owner)
-                               .arg(native)
-                               .arg(requested_)
-                               .arg(backend_->display_hdr_capable())
-                               .arg(failed_)
-                               .arg(popup_open_)
-                               .arg(panel_visible_)
-                               .arg(item_ != nullptr && item_->isVisible())
+                               .arg(flag(want))
+                               .arg(flag(owner))
+                               .arg(flag(native))
+                               .arg(flag(requested_))
+                               .arg(flag(backend_->display_hdr_capable()))
+                               .arg(flag(failed_))
+                               .arg(flag(popup_open_))
+                               .arg(flag(panel_visible_))
+                               .arg(flag(item_ != nullptr && item_->isVisible()))
                                .arg(geometry_.width())
                                .arg(geometry_.height())
-                               .arg(parent_window_ != nullptr)
-                               .arg(backend_->window_ready())
+                               .arg(flag(parent_window_ != nullptr))
+                               .arg(flag(backend_->window_ready()))
                                .arg(backend_->window_width())
                                .arg(backend_->window_height());
   if (decision != last_external_decision_) {
