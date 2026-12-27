@@ -1567,7 +1567,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     gl_info_logged_ = true;
     std::string version = "unknown";
     if (gl_out_->make_current()) {
-      const auto* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));  // NOLINT: GL returns GLubyte*
+      // GL returns the version as const GLubyte*.
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      const auto* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
       if (v != nullptr) {
         version = v;
       }
