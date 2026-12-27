@@ -105,16 +105,51 @@ fi
 
 echo "== instrumentation: $class_arg ($count classes) via $runner"
 adb logcat -c
-# #1759: after adb root (an adbd restart would end the stream). It ends by itself when the link goes.
-adb logcat -v threadtime > "$out/instrumentation-logcat.stream.txt" 2>&1 &
+# #1759: the host-side stream, started after adb root (an adbd restart would end it). When the link goes, adb logcat
+# ends; it is started again with -T from the last line it wrote, so the stream goes on once the link is back (the line
+# at that time can come twice). The stall watcher reads this file, so it opens no adb session of its own until a stall.
+stream="$out/instrumentation-logcat.stream.txt"
+: > "$stream"
+(
+  since=""
+  while :; do
+    if [ -n "$since" ]; then
+      {
+        echo "--------- stream restarted from $since (#1759)"
+        adb logcat -v threadtime -T "$since" || true
+      } >> "$stream" 2>&1
+    else
+      adb logcat -v threadtime >> "$stream" 2>&1 || true
+    fi
+    # adb logcat has ended here, so nothing writes the file while it is read.
+    since="$(grep -Eo '^[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}' "$stream" | tail -n 1 || true)"
+    sleep 1
+  done
+) &
 streamer=$!
+# Stops the stream: the loop first, so that it starts no new adb logcat, then the adb logcat it ran.
+stop_stream() {
+  local kids
+  kids="$(pgrep -P "$streamer" 2> /dev/null || true)"
+  kill "$streamer" 2> /dev/null || true
+  # shellcheck disable=SC2086 # one pid per word
+  [ -z "$kids" ] || kill $kids 2> /dev/null || true
+}
+# The adb server's pid and start time, to tell after a lost link whether the server was restarted during the run.
+adb_server() {
+  local pid
+  pid="$(pgrep -f 'adb .*fork-server' 2> /dev/null | head -n 1 || true)"
+  if [ -n "$pid" ]; then ps -o pid=,lstart= -p "$pid" 2> /dev/null || echo "$pid"; else echo "none"; fi
+}
+server_at_start="$(adb_server)"
 run_started="$(date +%s)"
 if [ "${#extra_args[@]}" -gt 0 ]; then
-  # Every 2 s: a new "OVT: stall: holding" line gets one dump of the app's threads (the test holds for 30 s).
+  # Every 2 s: a new "OVT: stall: holding" line in the stream gets one dump of the app's threads (the test holds for
+  # 30 s). Distinct lines are counted, because a restarted stream can repeat one.
   (
     seen=0
     while sleep 2; do
-      n="$(adb logcat -d 2> /dev/null | grep -c 'OVT: stall: holding' || true)"
+      n="$(grep 'OVT: stall: holding' "$stream" | sort -u | wc -l | tr -d ' ' || true)"
       [ "$n" -gt "$seen" ] || continue
       seen="$n"
       pkg="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
@@ -140,14 +175,19 @@ if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
   # Appended, not copied over: keep whatever the failed dump did write.
   {
     echo "--------- host-side stream (#1759)"
-    cat "$out/instrumentation-logcat.stream.txt"
+    cat "$stream"
   } >> "$out/instrumentation-logcat.txt" || true
 fi
-kill "$streamer" 2> /dev/null || true
+stop_stream
 # #1759: no result line at all (no OK, FAILURES!!! or INSTRUMENTATION_ line) means the adb link went during the run.
 if ! grep -Eq '^OK \(|FAILURES!!!|INSTRUMENTATION_' "$out/instrumentation.txt"; then
   echo "::warning::am instrument ended with no result line after $(($(date +%s) - run_started)) s; checking the adb link (#1759)"
   {
+    echo "== host adb server (pid, start): at the run's start $server_at_start; now $(adb_server)"
+    echo "== host memory"
+    if command -v free > /dev/null 2>&1; then free -m || true; else vm_stat 2> /dev/null | head -n 6 || true; fi
+    echo "== host kernel log, last 40 lines"
+    sudo -n dmesg 2> /dev/null | tail -n 40 || echo "(no dmesg without a password)"
     echo "== adb devices -l"
     limited 20 adb devices -l || true
     echo "== adb get-state"
