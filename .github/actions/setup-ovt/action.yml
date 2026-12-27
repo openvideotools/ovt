@@ -41,6 +41,9 @@ outputs:
   tp-key:
     description: Cache key of the third_party install prefix, so that a job can save it early (see the prefix cache step).
     value: ${{ steps.tpkey.outputs.key }}
+  tp-hash:
+    description: The tools/ci/tp_key.py hash in tp-key, for a job that caches a second prefix (ci.yml's Android arm64-v8a).
+    value: ${{ steps.tpkey.outputs.hash }}
   vcpkg-key:
     description: Key of the vcpkg binary cache, for a workflow that saves it itself before a long step
     value: ${{ steps.vcpkgkey.outputs.key }}
@@ -259,7 +262,7 @@ runs:
         changed() { git diff --quiet "$BASE_SHA" HEAD -- "$@" && echo false || echo true; }
         {
           echo "vcpkg=$(changed vcpkg.json third_party/vcpkg-triplets third_party/vcpkg-overlays)"
-          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/patches 'plugins/*/patches/*')"
+          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/ffmpeg third_party/hm third_party/libaom third_party/meson third_party/licenses third_party/patches 'plugins/*/patches/*' 'cmake/OvtThirdParty*.cmake' cmake/OvtMeson.cmake cmake/OvtLibvmafIntrospect.cmake cmake/toolchains CMakePresets.json tools/apply_patches.py tools/versions_to_cmake.py cmake/OvtOptions.cmake vcpkg.json third_party/vcpkg-overlays third_party/vcpkg-triplets tools/ci/tp_key.py)"
           echo "qt=$(changed tools/install_qt.py)"
           echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
         } | tee -a "$GITHUB_OUTPUT"
@@ -291,12 +294,23 @@ runs:
         key: ${{ steps.vcpkgkey.outputs.key }}
         restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
 
-    # The android-* presets also hash third_party/ffmpeg/** (WI-0.057: the Android 16 KB link flag is in
-    # configure_flags.cmake), appended so that every other preset's key stays byte-for-byte the same.
+    # tools/ci/tp_key.py hashes what the prefix is built from: the VERSIONS.md rows other than Qt, Gradle, pybind11,
+    # vendored sources, models and corpora (an unknown or unparseable row counts as built), the third_party scripts
+    # and their helper trees and patches, the CMake that drives them, the scripts and option defaults it uses, the vcpkg
+    # manifest, overlays and triplets (the Meson builds link through them), CMakePresets.json and the compilers' --version.
+    # A Qt-only VERSIONS.md edit (#1410, #1472) no longer makes every preset's prefix cold. An empty or failed hash
+    # fails the step rather than give a constant key.
     - name: third_party install prefix key
       id: tpkey
       shell: bash
-      run: echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}${{ startsWith(inputs.preset, 'android-') && format('-{0}', hashFiles('third_party/ffmpeg/**')) || '' }}" >> "$GITHUB_OUTPUT"
+      run: |
+        hash=$(python -I tools/ci/tp_key.py --explain)
+        if ! [[ "$hash" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "::error::tools/ci/tp_key.py printed '$hash', not a SHA-256"
+          exit 1
+        fi
+        echo "hash=${hash}" >> "$GITHUB_OUTPUT"
+        echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${hash}" >> "$GITHUB_OUTPUT"
 
     - name: third_party install prefix cache
       if: steps.savepolicy.outputs.tp == 'true'
