@@ -303,7 +303,7 @@ add_executable(ovt_tests_app_window_handover models/test_external_window_handove
 target_include_directories(ovt_tests_app_window_handover PRIVATE ../src)
 target_link_libraries(ovt_tests_app_window_handover PRIVATE ovt::flags ${Catch2_TARGET})
 ovt_set_license(ovt_tests_app_window_handover "GPL-3.0-or-later")
-ovt_catch_discover_tests(ovt_tests_app_window_handover)
+ovt_catch_discover_tests(ovt_tests_app_window_handover EXTRA_LABELS gui)
 
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs

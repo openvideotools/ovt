@@ -49,7 +49,8 @@ struct FakeWindow {
 
 }  // namespace
 
-TEST_CASE("handover: the renderer takes its own reference and drops it after leaving the window", "[handover]") {
+TEST_CASE("handover: the renderer takes its own reference and drops it after leaving the window",
+          "[fast][threads][handover]") {
   FakeWindow w{1};
   {
     ExternalWindowHandover h(&acquire, &release);
@@ -75,7 +76,8 @@ TEST_CASE("handover: the renderer takes its own reference and drops it after lea
   CHECK(ref_count(&w) == 0);
 }
 
-TEST_CASE("handover: a renderer that left for EMBEDDED drops its reference and takes a new one later", "[handover]") {
+TEST_CASE("handover: a renderer that left for EMBEDDED drops its reference and takes a new one later",
+          "[fast][threads][handover]") {
   FakeWindow w{7};
   ExternalWindowHandover h(&acquire, &release);
   h.publish(&w, 100, 100);
@@ -94,7 +96,7 @@ TEST_CASE("handover: a renderer that left for EMBEDDED drops its reference and t
   CHECK(ref_count(&w) == 0);
 }
 
-TEST_CASE("handover: an idle renderer does not make withdraw() wait", "[handover]") {
+TEST_CASE("handover: an idle renderer does not make withdraw() wait", "[fast][threads][handover]") {
   FakeWindow w{2};
   ExternalWindowHandover h(&acquire, &release, milliseconds(250));
   h.publish(&w, 100, 100);
@@ -108,7 +110,7 @@ TEST_CASE("handover: an idle renderer does not make withdraw() wait", "[handover
   CHECK(ref_count(&w) == 0);
 }
 
-TEST_CASE("handover: withdraw() waits for a frame in flight on the window, then returns", "[handover]") {
+TEST_CASE("handover: withdraw() waits for a frame in flight on the window, then returns", "[fast][threads][handover]") {
   FakeWindow w{3};
   ExternalWindowHandover h(&acquire, &release, milliseconds(2000));
   h.publish(&w, 100, 100);
@@ -129,7 +131,8 @@ TEST_CASE("handover: withdraw() waits for a frame in flight on the window, then 
   CHECK(ref_count(&w) == 0);
 }
 
-TEST_CASE("handover: a frame that never ends costs the bound, and the window stays referenced", "[handover]") {
+TEST_CASE("handover: a frame that never ends costs the bound, and the window stays referenced",
+          "[fast][threads][handover]") {
   FakeWindow w{4};
   ExternalWindowHandover h(&acquire, &release, milliseconds(60));
   h.publish(&w, 100, 100);
@@ -147,7 +150,7 @@ TEST_CASE("handover: a frame that never ends costs the bound, and the window sta
 }
 
 TEST_CASE("handover: a frame in flight with no window, or another window, does not make withdraw() wait",
-          "[handover]") {
+          "[fast][threads][handover]") {
   FakeWindow a{5};
   FakeWindow b{6};
   ExternalWindowHandover h(&acquire, &release, milliseconds(2000));
@@ -176,7 +179,8 @@ TEST_CASE("handover: a frame in flight with no window, or another window, does n
   CHECK(ref_count(&b) == 0);
 }
 
-TEST_CASE("handover: a window published again at the same address after a withdraw is a new window", "[handover]") {
+TEST_CASE("handover: a window published again at the same address after a withdraw is a new window",
+          "[fast][threads][handover]") {
   FakeWindow w{11};
   ExternalWindowHandover h(&acquire, &release);
   h.publish(&w, 640, 360);
@@ -209,7 +213,8 @@ TEST_CASE("handover: a window published again at the same address after a withdr
   CHECK(ref_count(&w) == 0);
 }
 
-TEST_CASE("handover: one owner at a time; presented only while the renderer holds the window", "[handover]") {
+TEST_CASE("handover: one owner at a time; presented only while the renderer holds the window",
+          "[fast][threads][handover]") {
   FakeWindow w{12};
   ExternalWindowHandover h(&acquire, &release);
   const int first = 1;
