@@ -227,11 +227,11 @@ struct State {
   EGLContext context = EGL_NO_CONTEXT;
   EGLSurface surface = EGL_NO_SURFACE;
 
-  Producer producer = Producer::None;                         // what holds the window now
-  bool attempted = false;                                     // a producer was started for this window (ready or not)
+  Producer producer = Producer::None;                        // what holds the window now
+  bool attempted = false;                                    // a producer was started for this window (ready or not)
   OutputEncoding attempted_display = OutputEncoding::Srgb8;  // display_encoding() when that producer was started
-  int native_failures = 0;                                    // full NATIVE failures in this process (C3)
-  std::string native_error;                                   // the last one's reason, "" when none
+  int native_failures = 0;                                   // full NATIVE failures in this process (C3)
+  std::string native_error;                                  // the last one's reason, "" when none
   std::uint64_t presented = 0;  // NATIVE frames rendered without an error since the last start
   std::string render_error;     // the last NATIVE set_frame/render error since the last start, "" when none
 #if OVT_HDR_SURFACE_NATIVE
