@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt_container_validate (chapter 12 §12.3.7, WI-1.224g, #1485): the Standard rules of the container's
-// format as one DiagnosticList, in file order and capped at 10 000 entries with the CNT-0112 marker. The fast cases
-// use committed isobmff-broken files and OBU streams built here.
+// ovt_container_validate and ovt_container_validate_ex (chapter 12 §12.3.7, WI-1.224g, WI-1.224h, #1485, #1719): the
+// rules of the container's format at a §8.5 level as one DiagnosticList, in file order and capped at 10 000 entries
+// with the CNT-0112 marker; cancellable through an ovt_Job. The fast cases use committed isobmff-broken files and OBU
+// streams built here.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -25,6 +26,7 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/container.h"
+#include "ovt/jobs.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "test_support/corpus.h"
@@ -83,6 +85,17 @@ std::pair<ovt_status, Bytes> validate(ovt_Container* c) {
   const ovt_status st = ovt_container_validate(c, &out);
   if (st != OVT_OK) {
     CHECK(out.data == nullptr);
+  }
+  return {st, take(out)};
+}
+
+// The status and, on OVT_OK, the list of one ovt_container_validate_ex call.
+std::pair<ovt_status, Bytes> validate_ex(ovt_Container* c, ovt_ValidationLevel level, ovt_Job* job = nullptr) {
+  ovt_Buffer out{nullptr, 0};
+  const ovt_status st = ovt_container_validate_ex(c, level, job, &out);
+  if (st != OVT_OK) {
+    CHECK(out.data == nullptr);
+    CHECK(out.size == 0);
   }
   return {st, take(out)};
 }
@@ -235,4 +248,142 @@ TEST_CASE("ovt_container_validate AT4: a format without chapter 08 rules is OVT_
   const Opened a(Bytes{0x00, 0x00, 0x00, 0x01, 0x09, 0x10, 0x00, 0x00, 0x00, 0x01, 0x09, 0x10});
   REQUIRE(std::string_view(ovt_container_format(a.c)) == "annexb");
   CHECK(validate(a.c).first == OVT_E_UNSUPPORTED);
+}
+
+// ---- WI-1.224h: ovt_container_validate_ex (level and job) ----------------------------------------------------------
+
+namespace {
+
+// True when every row of `small` is in `big` at least as many times (`big` and `small` are each in file order).
+bool contains_all(std::vector<Row> big, std::vector<Row> small) {
+  const auto key = [](const Row& a, const Row& b) {
+    return std::tie(a.bit_offset, a.code, a.message) < std::tie(b.bit_offset, b.code, b.message);
+  };
+  std::ranges::sort(big, key);
+  std::ranges::sort(small, key);
+  return std::ranges::includes(big, small, key);
+}
+
+bool has_code(const std::vector<Row>& r, std::string_view code) {
+  return std::ranges::any_of(r, [&](const Row& x) { return x.code == code; });
+}
+
+// A progress callback that cancels its job on the first report.
+void cancel_on_report(const ovt_JobProgress* /*p*/, void* user) {
+  ovt_job_cancel(static_cast<ovt_Job*>(user));
+}
+
+}  // namespace
+
+TEST_CASE("ovt_container_validate_ex AT1: the quick list is in the standard list, the standard list in the deep list",
+          "[container][validate][fast]") {
+  for (const std::string_view name :
+       {"syn_mp4_broken_av01_unsized_obu.mp4", "tkhd_mdhd_duration.mp4", "frag_zero_duration.mp4"}) {
+    CAPTURE(name);
+    const Opened o(broken(name));
+    const auto [sq, quick] = validate_ex(o.c, OVT_VALIDATION_QUICK);
+    const auto [ss, standard] = validate_ex(o.c, OVT_VALIDATION_STANDARD);
+    const auto [sd, deep] = validate_ex(o.c, OVT_VALIDATION_DEEP);
+    REQUIRE(sq == OVT_OK);
+    REQUIRE(ss == OVT_OK);
+    REQUIRE(sd == OVT_OK);
+    const std::vector<Row> q = rows(quick);
+    const std::vector<Row> s = rows(standard);
+    const std::vector<Row> d = rows(deep);
+    CHECK(in_file_order(q));
+    CHECK(in_file_order(d));
+    CHECK(contains_all(s, q));
+    CHECK(contains_all(d, s));
+    // Quick is groups 0 and 1 only.
+    CHECK(std::ranges::all_of(q,
+                              [](const Row& x) { return x.code.starts_with("CNT-0") || x.code.starts_with("CNT-1"); }));
+    // A list depends on its level alone: after the deep run, a fresh handle's standard and quick lists are the same.
+    CHECK(validate_ex(o.c, OVT_VALIDATION_STANDARD).second == standard);
+    CHECK(validate_ex(o.c, OVT_VALIDATION_QUICK).second == quick);
+    const Opened fresh(broken(name));
+    CHECK(validate_ex(fresh.c, OVT_VALIDATION_STANDARD).second == standard);
+  }
+  // The Deep-only finding: CNT-7009 (an Error) reads sample bytes, so only the deep list has it.
+  const Opened u(broken("syn_mp4_broken_av01_unsized_obu.mp4"));
+  CHECK(has_code(rows(validate_ex(u.c, OVT_VALIDATION_DEEP).second), "CNT-7009"));
+  CHECK_FALSE(has_code(rows(validate_ex(u.c, OVT_VALIDATION_STANDARD).second), "CNT-7009"));
+  // A Standard-only group 1 rule: CNT-1033 (the per-track header rules do not run at Quick).
+  const Opened t(broken("tkhd_mdhd_duration.mp4"));
+  CHECK(has_code(rows(validate_ex(t.c, OVT_VALIDATION_STANDARD).second), "CNT-1033"));
+  CHECK_FALSE(has_code(rows(validate_ex(t.c, OVT_VALIDATION_QUICK).second), "CNT-1033"));
+}
+
+TEST_CASE("ovt_container_validate_ex AT2: a cancelled job is OVT_E_CANCELLED and leaves the output empty",
+          "[container][validate][fast]") {
+  ovt_Job* job = nullptr;
+  REQUIRE(ovt_job_create(&job) == OVT_OK);
+  const Bytes obu = {0x12, 0x00, 0x0A, 0x01, 0x00, 0x12, 0x00, 0x32, 0x7F, 0x00, 0x00};
+  for (const Bytes& bytes : {broken("frag_zero_duration.mp4"), broken("tkhd_mdhd_duration.mp4"), obu}) {
+    for (const ovt_ValidationLevel level : {OVT_VALIDATION_QUICK, OVT_VALIDATION_STANDARD, OVT_VALIDATION_DEEP}) {
+      CAPTURE(level);
+      // Cancelled before the call.
+      const Opened before(bytes);
+      ovt_job_reset(job);
+      ovt_job_cancel(job);
+      CHECK(validate_ex(before.c, level, job).first == OVT_E_CANCELLED);
+      // Cancelled by its first progress report: the next check between boxes, rule passes or OBUs stops the run.
+      const Opened during(bytes);
+      ovt_job_reset(job);
+      ovt_job_set_progress_callback(job, &cancel_on_report, job);
+      CHECK(validate_ex(during.c, level, job).first == OVT_E_CANCELLED);
+      ovt_job_set_progress_callback(job, nullptr, nullptr);
+      // The handle still validates after a cancelled run, with the same list as a fresh one.
+      const Opened fresh(bytes);
+      CHECK(validate_ex(during.c, level).second == validate_ex(fresh.c, level).second);
+    }
+  }
+  ovt_job_free(job);
+}
+
+TEST_CASE("ovt_container_validate_ex AT3: Standard without a job is ovt_container_validate, byte for byte",
+          "[container][validate][fast]") {
+  Bytes hostile = {0x03, 0x02, 0x01, 0x10, 0x03, 0x02, 0x01, 0x10};
+  for (int i = 0; i < 20000; ++i) {
+    hostile.insert(hostile.end(), {0x02, 0x01, 0x00});
+  }
+  const std::vector<Bytes> files = {broken("tkhd_mdhd_duration.mp4"),
+                                    broken("tkhd_flags_reserved.mp4"),
+                                    broken("frag_zero_duration.mp4"),
+                                    broken("syn_mp4_broken_av01_unsized_obu.mp4"),
+                                    Bytes{0x12, 0x00, 0x0A, 0x01, 0x00, 0x12, 0x00, 0x80, 0x00},
+                                    hostile};
+  for (const Bytes& bytes : files) {
+    const Opened a(bytes);
+    const Opened b(bytes);
+    const auto [st, list] = validate(a.c);
+    REQUIRE(st == OVT_OK);
+    const auto [st_ex, list_ex] = validate_ex(b.c, OVT_VALIDATION_STANDARD);
+    REQUIRE(st_ex == OVT_OK);
+    CHECK(list_ex == list);
+  }
+}
+
+TEST_CASE("ovt_container_validate_ex: OBU lists the same at every level; bad arguments",
+          "[container][validate][fast]") {
+  Bytes hostile = {0x03, 0x02, 0x01, 0x10, 0x03, 0x02, 0x01, 0x10};
+  for (int i = 0; i < 20000; ++i) {
+    hostile.insert(hostile.end(), {0x02, 0x01, 0x00});
+  }
+  const Opened o(hostile);
+  const Bytes standard = validate_ex(o.c, OVT_VALIDATION_STANDARD).second;
+  const std::vector<Row> r = rows(standard);
+  REQUIRE(r.size() == ovt::container::kMaxListFindings);  // the same cap at every level
+  CHECK(r.back().code == "CNT-0112");
+  CHECK(validate_ex(o.c, OVT_VALIDATION_QUICK).second == standard);
+  CHECK(validate_ex(o.c, OVT_VALIDATION_DEEP).second == standard);
+  // A level outside 0..2, a NULL container or output.
+  ovt_Buffer out{nullptr, 0};
+  CHECK(ovt_container_validate_ex(o.c, static_cast<ovt_ValidationLevel>(3), nullptr, &out) == OVT_E_INVALID_ARG);
+  CHECK(out.data == nullptr);
+  CHECK(ovt_container_validate_ex(nullptr, OVT_VALIDATION_STANDARD, nullptr, &out) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_validate_ex(o.c, OVT_VALIDATION_STANDARD, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  // A format without rules is OVT_E_UNSUPPORTED at every level.
+  const Opened a(Bytes{0x00, 0x00, 0x00, 0x01, 0x09, 0x10, 0x00, 0x00, 0x00, 0x01, 0x09, 0x10});
+  CHECK(validate_ex(a.c, OVT_VALIDATION_QUICK).first == OVT_E_UNSUPPORTED);
+  CHECK(validate_ex(a.c, OVT_VALIDATION_DEEP).first == OVT_E_UNSUPPORTED);
 }

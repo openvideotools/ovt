@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <flatbuffers/flatbuffers.h>
@@ -22,6 +23,7 @@
 #include "api/last_error.hpp"
 #include "cache/atomic_file.hpp"
 #include "metrics/export/export.h"
+#include "ovt/cxx/model/json.hpp"
 #include "ovt/metrics.h"
 #include "ovt/status.h"
 #include "ovt_metrics_generated.h"
@@ -252,11 +254,74 @@ void summary_table(const ovt::fb::MetricsReport& report, std::string& out) {
 
 }  // namespace
 
-CsvTables csv_tables(const ovt::fb::MetricsReport& report) {
+namespace {
+
+// False when the FlatBuffers string is present and not UTF-8.
+bool utf8_or_absent(const flatbuffers::String* s) {
+  return s == nullptr || model::is_utf8(s->string_view());
+}
+
+// Every element of a string vector, or the vector absent.
+bool all_utf8(const flatbuffers::Vector<flatbuffers::Offset<flatbuffers::String>>* strings) {
+  if (strings == nullptr) {
+    return true;
+  }
+  return std::all_of(strings->begin(), strings->end(), [](const flatbuffers::String* s) { return utf8_or_absent(s); });
+}
+
+// The first string of one result that the tables copy and that is not UTF-8, named for the message; empty when none.
+std::string_view non_utf8_field(const ovt::fb::MetricsResult& r) {
+  if (const auto* d = r.descriptor(); d != nullptr) {
+    if (!utf8_or_absent(d->id())) {
+      return "descriptor.id";
+    }
+    if (!all_utf8(d->outputs())) {
+      return "descriptor.outputs[]";
+    }
+  }
+  if (r.frames() != nullptr) {
+    const bool blobs_ok = std::all_of(r.frames()->begin(), r.frames()->end(), [](const ovt::fb::FrameScore* f) {
+      return f == nullptr || utf8_or_absent(f->map_blob_id());
+    });
+    if (!blobs_ok) {
+      return "frames[].map_blob_id";
+    }
+  }
+  return {};
+}
+
+// The first string the tables copy into their text that is not UTF-8, named for the message; empty when all are
+// (FR-VQ-014, §12.1.4: the CSV is UTF-8). The job writes ASCII ids, so a real report never fails here.
+std::string_view non_utf8_field(const ovt::fb::MetricsReport& report) {
+  if (report.results() != nullptr) {
+    for (const auto* r : *report.results()) {
+      if (const std::string_view field = r == nullptr ? std::string_view() : non_utf8_field(*r); !field.empty()) {
+        return field;
+      }
+    }
+  }
+  if (report.groups() != nullptr) {
+    const bool keys_ok =
+        std::all_of(report.groups()->begin(), report.groups()->end(),
+                    [](const ovt::fb::PoolingGroup* g) { return g == nullptr || utf8_or_absent(g->key()); });
+    if (!keys_ok) {
+      return "groups[].key";
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+Result<CsvTables> csv_tables(const ovt::fb::MetricsReport& report) {
+  if (const std::string_view field = non_utf8_field(report); !field.empty()) {
+    return Result<CsvTables>::error(OVT_E_CORRUPT,
+                                    "metrics export: a string is not UTF-8 (" + std::string(field) + ")");
+  }
   CsvTables t;
   frames_table(report, t.frames);
   summary_table(report, t.summary);
-  return t;
+  return Result<CsvTables>::ok(std::move(t));
 }
 
 }  // namespace ovt::metrics::exporter
@@ -275,15 +340,19 @@ OVT_API ovt_status ovt_metrics_export_csv(const void* report_fb, size_t report_s
       ovt::api::set_last_error("API-0003", report.message(), "chapter 9 §9.9.1");
       return report.status();
     }
-    const ovt::metrics::exporter::CsvTables tables = ovt::metrics::exporter::csv_tables(report.value().root());
+    const auto tables = ovt::metrics::exporter::csv_tables(report.value().root());
+    if (!tables) {
+      ovt::api::set_last_error("API-0003", tables.message(), "chapter 9 §9.9.1");
+      return tables.status();
+    }
     const std::string base(base_path);
     // write_file_atomic throws CacheError(OVT_E_IO) on a failure, which guarded() records with that status.
     const auto bytes = [](const std::string& s) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): text to bytes
       return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(s.data()), s.size());
     };
-    ovt::cache::write_file_atomic(std::filesystem::path(base + "_frames.csv"), bytes(tables.frames));
-    ovt::cache::write_file_atomic(std::filesystem::path(base + "_summary.csv"), bytes(tables.summary));
+    ovt::cache::write_file_atomic(std::filesystem::path(base + "_frames.csv"), bytes(tables.value().frames));
+    ovt::cache::write_file_atomic(std::filesystem::path(base + "_summary.csv"), bytes(tables.value().summary));
     return OVT_OK;
   });
 }

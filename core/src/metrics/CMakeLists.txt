@@ -36,6 +36,7 @@ target_sources(
           host/sequence_combine.cpp
           export/csv.cpp
           export/fb.cpp
+          export/json.cpp
           jobspec_json.cpp
           kernels/de_itp.cpp
           kernels/identity.cpp

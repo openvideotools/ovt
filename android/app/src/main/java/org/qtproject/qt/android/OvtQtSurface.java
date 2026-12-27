@@ -59,6 +59,8 @@ import java.util.WeakHashMap;
  * hide MainActivity posted and delete the window. It acts when the view is added or detached, and posts the hand-over
  * (#1725: Qt drops a surface that comes before its window's m_surfaceCreated flag); a window that still draws no frame
  * gets a new stand-in after STAND_IN_RETRY_MS, a few times at most.
+ * A window whose view had delivered a surface but drew no frame before the view was detached gets the same stand-in
+ * a little later (#1739: Qt may have dropped that delivery, and the detach cancels the #1386 check).
  * Re-check on every Qt version change (platform_android.cpp stops the build on another Qt).
  */
 public final class OvtQtSurface {
@@ -228,16 +230,20 @@ public final class OvtQtSurface {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
                 if (deliver()) {
+                    boolean first = !gotSurface[0];
                     gotSurface[0] = true;
-                    view.onSurfaceTextureAvailable(texture, width, height);
+                    if (!(first && droppedForTest(window)))
+                        view.onSurfaceTextureAvailable(texture, width, height);
                 }
             }
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
                 if (deliver()) {
+                    boolean first = !gotSurface[0];
                     gotSurface[0] = true;
-                    view.onSurfaceTextureSizeChanged(texture, width, height);
+                    if (!(first && droppedForTest(window)))
+                        view.onSurfaceTextureSizeChanged(texture, width, height);
                 }
             }
 
@@ -280,6 +286,8 @@ public final class OvtQtSurface {
                 watch.surfaceLost();
                 if (!gotSurface[0])
                     standInIfGoingAway(view, window, watch, "detached before its first surface");
+                else if (!watch.hasSwapped())
+                    standInLaterIfNoFrame(view, window, watch);
             }
         });
         if (!view.isAttachedToWindow())
@@ -381,6 +389,69 @@ public final class OvtQtSurface {
             new Handler(Looper.getMainLooper()).postDelayed(
                 () -> handOverStandIn(view, window, watch, why, retry + 1), STAND_IN_RETRY_MS);
         }
+    }
+
+    /**
+     * #1739: a QtTextureView that delivered its surface but whose window had drawn no frame when the view was detached
+     * (its Activity going away about 120 ms after the surface, as a quick recreation does). Qt may have dropped that
+     * delivery (the #1386 race); the detach has cancelled the #1386 check that would hand it over again, and the window
+     * can never get another surface from this view, so Qt's render thread would wait in eglSurface() for good and the
+     * Qt thread behind it. {@link #UNDRAWN_DETACH_CHECK_MS} later, on the UI thread and without waiting for anything:
+     * a window that has drawn by then (the usual case: about 250 ms after its surface), that has a newer QtTextureView,
+     * whose view Qt has removed (it is done with the window) or whose view is attached again is left alone; otherwise
+     * it gets a stand-in surface as in #1650, with the #1725 retries.
+     */
+    private static void standInLaterIfNoFrame(QtTextureView view, QtWindow window, OvtSurfaceWatch watch) {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (watch.hasSwapped() || s_watches.get(window) != watch || view.isAttachedToWindow())
+                return;
+            if (view.getParent() != window) {
+                Log.i(TAG, "OVT: Qt window " + id(window) + " drew no frame before its view was detached, but Qt has"
+                    + " removed its surface or the window since; no stand-in (#1739)");
+                return;
+            }
+            ++s_undrawnDetachStandIns;
+            standInIfGoingAway(view, window, watch, "drew no frame " + UNDRAWN_DETACH_CHECK_MS
+                + " ms after its view, which had delivered a surface, was detached (#1739)");
+        }, UNDRAWN_DETACH_CHECK_MS);
+    }
+
+    /** #1739: how long after the detach a window that had a surface but no frame is checked again. */
+    static final long UNDRAWN_DETACH_CHECK_MS = 1000;
+
+    private static volatile int s_undrawnDetachStandIns;
+
+    /** Test hook (RecreationTest): how many #1739 late checks went on to the stand-in path. */
+    @VisibleForTesting
+    public static int undrawnDetachStandIns() {
+        return s_undrawnDetachStandIns;
+    }
+
+    /**
+     * Test seam (#1739, RecreationTest; debuggable builds set it only from tests): the next first surface a
+     * QtTextureView delivers is not passed to Qt, as when Qt's setSurface() drops it (it came before m_surfaceCreated), while
+     * OvtQtSurface counts it as delivered. Taken once; {@link #droppedDeliveredSurfacesForTest()} counts the drops.
+     */
+    @VisibleForTesting
+    public static volatile boolean dropNextDeliveredSurfaceForTest;
+
+    private static volatile int s_droppedDeliveredForTest;
+
+    /** Test hook (RecreationTest): how many delivered surfaces the #1739 seam has dropped. */
+    @VisibleForTesting
+    public static int droppedDeliveredSurfacesForTest() {
+        return s_droppedDeliveredForTest;
+    }
+
+    // UI thread: true when the #1739 seam takes this delivery.
+    private static boolean droppedForTest(QtWindow window) {
+        if (!dropNextDeliveredSurfaceForTest)
+            return false;
+        dropNextDeliveredSurfaceForTest = false;
+        ++s_droppedDeliveredForTest;
+        Log.w(TAG, "OVT: test: dropping the delivered surface of Qt window " + id(window) + ", as Qt does when it"
+            + " comes before its m_surfaceCreated flag (#1739)");
+        return true;
     }
 
     /** #1725: how long a window may go without a frame after a stand-in surface before it gets a new one. */
