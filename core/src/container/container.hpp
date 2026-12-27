@@ -7,12 +7,14 @@
 #ifndef OVT_CONTAINER_CONTAINER_HPP
 #define OVT_CONTAINER_CONTAINER_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "container/byte_service.h"
+#include "container/diagnostics.h"
 #include "container/format.hpp"
 #include "ovt/container.h"
 #include "ovt/cxx/io/random_access_file.hpp"
@@ -44,9 +46,25 @@ class Reader {
   // A counter expand() bumps whenever it changes the tree, so the handle skips re-serialising the whole tree after a
   // no-op expand (an O(tree) cost per call). nullopt: the reader does not track it and every OVT_OK re-reads tree().
   [[nodiscard]] virtual std::optional<uint64_t> tree_revision() const noexcept { return std::nullopt; }
+  // ovt_container_validate_ex (WI-1.224g, WI-1.224h): runs the format's chapter 08 validation rules at `level` over a
+  // copy of the tree as it is now and returns that copy, serialised, with their findings added; the reader's own tree
+  // is left as it was, so a list never depends on an earlier call's level. Reports each rule pass to `sink` and polls
+  // `cancel` between passes (throws ovt::Cancelled). nullopt when the reader has no rules of its own.
+  virtual std::optional<std::vector<uint8_t>> rules_tree(ValidationLevel level, jobs::Cancel& cancel,
+                                                         const jobs::Pool::ProgressSink& sink) {
+    static_cast<void>(level);
+    static_cast<void>(cancel);
+    static_cast<void>(sink);
+    return std::nullopt;
+  }
   // RawVideoFormat FlatBuffer (Y4M and raw readers); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> raw_format() const { return {}; }
-  // SampleTable FlatBuffer of `count` samples from `first` (count 0 = all); empty when unsupported.
+  // The track's sample count as the §12.3.7 slice rule reads it (SPEC-ASSUMPTION(#1671)): `first` past it is
+  // OVT_E_INVALID_ARG. The default reads TrackInfo.sample_count; a reader that learns the count only by building
+  // its table (Matroska) overrides it. nullopt when the track is unknown.
+  [[nodiscard]] virtual std::optional<uint64_t> sample_count(int track_index) const;
+  // SampleTable FlatBuffer of `count` samples from `first` (count 0 = all); empty when unsupported. The reader clamps
+  // `first` and `count` to its table; the entry point applies the §12.3.7 range rule (#1671) before the caller sees it.
   [[nodiscard]] virtual std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const {
     (void)track_index;
     (void)first;
@@ -141,6 +159,16 @@ ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::
 // demuxer for the format; the Demuxer's open status otherwise (OVT_E_CORRUPT, OVT_E_IO, OVT_E_NOMEM). May throw
 // (std::bad_alloc).
 ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c);
+// The most findings one returned diagnostics list holds (§8.5, #1485): past it the list keeps kMaxListFindings - 1 and
+// ends with the CNT-0112 marker, which carries the exact counts.
+inline constexpr size_t kMaxListFindings = 10000;
+// Body of ovt_container_validate_ex (WI-1.224g, WI-1.224h, validate_list.cpp): ISOBMFF expands the whole tree, runs
+// the reader's rules at `level` and lists every finding on it (at Quick, the group 0 and 1 codes only); OBU adds the
+// §8.6.4 walk to the detection's finding; MPEG-TS lists the reader's open-time findings (both the same at every level).
+// File order (offset, then code), capped. OVT_E_UNSUPPORTED for any other format. Polls `cancel` between boxes and
+// between OBUs (throws ovt::Cancelled) and reports to `sink`. May throw (std::bad_alloc).
+ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c, ValidationLevel level, jobs::Cancel& cancel,
+                                                        const jobs::Pool::ProgressSink& sink);
 // A DiagnosticList FlatBuffer (ovt_model.fbs; root identifier "OVTD", not size-prefixed) holding `diagnostics`.
 std::vector<uint8_t> pack_diagnostic_list(const std::vector<fb::DiagnosticT>& diagnostics);
 // The root identifier of the DiagnosticList table (chapter 06 §6.1.1).

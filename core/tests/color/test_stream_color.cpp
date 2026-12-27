@@ -303,3 +303,17 @@ TEST_CASE("AT a1, a6, a8: the HEVC PQ corpus clips give BT.2020 / PQ with MDCV a
   CHECK(c.c.max_cll == 1000);
   CHECK(c.c.max_fall == 400);
 }
+
+TEST_CASE("WI-1.240d: raw streams get the kind of their own description", "[color][stream_color][hdr_kind][fast]") {
+  const auto kind = [](const std::filesystem::path& path) {
+    const Colour c = colour_of(path);
+    return ovt_color_hdr_kind(&c.c);
+  };
+  // hdr_pq.265 carries the SEI mastering display: HDR10, as its MP4 HdrMetadata says (hdr_summary_test.cpp).
+  CHECK(kind(kData / "hdr/hdr_pq.265") == OVT_HDR_KIND_HDR10);
+  CHECK(kind(kData / "hdr/hdr_pq.mp4") == OVT_HDR_KIND_HDR10);
+  CHECK(kind(kData / "hdr/hdr_hlg.mp4") == OVT_HDR_KIND_HLG);
+  CHECK(kind(kData / "hdr/sdr_bars.265") == OVT_HDR_KIND_SDR);
+  CHECK(kind(kData / "hdr/sdr_unspecified.265") == OVT_HDR_KIND_UNKNOWN);
+  CHECK(kind(kData / "container_stream/hevc.265") == OVT_HDR_KIND_UNKNOWN);
+}

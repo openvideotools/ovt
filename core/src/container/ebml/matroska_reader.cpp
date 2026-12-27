@@ -145,6 +145,14 @@ std::vector<uint64_t> MatroskaReader::sample_positions(int track_index) const {
   return it != positions_.end() ? it->second : std::vector<uint64_t>{};
 }
 
+std::optional<uint64_t> MatroskaReader::sample_count(int track_index) const {
+  if (track_index < 0) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<const fb::SampleTableT> t = table(static_cast<size_t>(track_index), jobs::Cancel::never());
+  return t ? std::optional<uint64_t>(t->count) : std::nullopt;
+}
+
 std::vector<uint8_t> MatroskaReader::sample_table(int track_index, uint32_t first, uint32_t count) const {
   if (track_index < 0) {
     return {};

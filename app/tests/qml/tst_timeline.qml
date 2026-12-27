@@ -306,7 +306,7 @@ TestCase {
     }
 
     // Reviewer R1: a deliberate one-finger double-tap, away from any two-finger gesture, still fits the chart
-    // (§11.3.1 "double-click → fit"; SPEC-ASSUMPTION(#1572): §11.4.4's table says "Navigate" for the Timeline).
+    // (§11.3.1 "double-click → fit"; Spec rc126 (#1572): §11.4.4's table says "Navigate" for the Timeline).
     function test_doubleTapStillFits() {
         const panel = createPanel()
         const chart = panel.chart

@@ -48,4 +48,31 @@ class SurfaceOwnershipTest {
         assertFalse(ownership.mayRedraw(old))
         assertTrue(ownership.mayRedraw(new))
     }
+
+    @Test
+    fun aReplacedViewCannotHideTheOwnersPicture() {
+        // WI-A.400: nativeSetVisible follows the owner; before any surface exists the first view may set it.
+        val ownership = SurfaceOwnership<Any>()
+        assertTrue("no owner yet: visibility may be set", ownership.mayControl(old))
+        assertTrue(ownership.created(old))
+        assertTrue(ownership.created(new))
+        assertFalse("the replaced view going GONE leaves the native flag alone", ownership.mayControl(old))
+        assertTrue(ownership.mayControl(new))
+    }
+
+    @Test
+    fun theNewOwnerPushesItsVisibilityOverAHideFromTheOldView() {
+        // Reviewer C on #854: the new view's change is skipped while the old one owns, the old view then hides and
+        // its surface goes, and the new surface is created. Without the push in created() native stays hidden.
+        val ownership = SurfaceOwnership<Any>()
+        var nativeVisible = true
+        val push: (Boolean) -> Unit = { nativeVisible = it }
+        ownership.created(old, true, push)
+        ownership.visibilityChanged(new, true, push)
+        ownership.visibilityChanged(old, false, push)
+        assertFalse("the owner may hide", nativeVisible)
+        assertTrue(ownership.destroyed(old))
+        ownership.created(new, true, push)
+        assertTrue("the new owner shows its picture", nativeVisible)
+    }
 }

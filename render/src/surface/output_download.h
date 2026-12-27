@@ -43,6 +43,9 @@ OVT_RENDER_API void set_compare_clock(VideoSurface& surface, std::function<int64
 OVT_RENDER_API bool wait_id_readback(VideoSurface& surface, uint64_t timeout_ns);
 OVT_RENDER_API void set_id_region_mode(VideoSurface& surface, bool region);
 OVT_RENDER_API uint64_t probe_window_downloads(const VideoSurface& surface);
+// The raw id-buffer value at device pixel (px, py), 0 = none, also outside the picture where pick() does not look
+// (review of WI-A.408b: the whole buffer is cleared every frame).
+OVT_RENDER_API uint32_t id_buffer_at(VideoSurface& surface, int px, int py);
 
 // WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): `pass` becomes unavailable with `reason`, as on a GPU that cannot run it.
 OVT_RENDER_API bool force_overlay_pass_failure(VideoSurface& surface, OverlayPass pass, const std::string& reason);

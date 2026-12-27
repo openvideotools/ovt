@@ -94,7 +94,7 @@ ToolBar {
             onClicked: Playback.toggle()
         }
         // Step ◁ / ▷ and the frame box (WI-1.469): one frame in the current order, like ← / →; the box shows the
-        // selected frame's position in that order (0-based, SPEC-ASSUMPTION(#1368)) and goes to the one typed.
+        // selected frame's position in that order (0-based, Spec rc122 (#1368)) and goes to the one typed.
         HitButton {
             objectName: "stepBackButton"
             text: "Step ◁"

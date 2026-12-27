@@ -7,7 +7,7 @@
 // WI-3.301 step 1 (#1125): a luma window with an odd origin in a subsampled direction has no whole chroma origin.
 // The luma window stays exact; the chroma window starts at floor(x0 / sub), the chroma sample nearest the luma origin
 // (the tie goes to the lower index for left, centre and top-left siting).
-// SPEC-ASSUMPTION(#1375): the chroma window is ceil(w / sub) x ceil(h / sub) samples from that origin, not
+// Spec rc123 (#1375): the chroma window is ceil(w / sub) x ceil(h / sub) samples from that origin, not
 // [floor(x0 / sub), ceil((x0 + w) / sub)) as #1125 wrote it. The size then depends on the luma size alone, so two
 // streams with equal luma windows always get equal chroma planes whatever the parity of their origins (with the old
 // end, x0 = 0 and x0 = 1 at w = 62 on 4:2:0 gave 31 and 32 chroma samples). It never runs past the plane:

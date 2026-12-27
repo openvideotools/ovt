@@ -240,6 +240,10 @@ jobs:
       # definition under core/src/ is noexcept and either trivial or entered through ovt::api::guarded().
       - name: C API boundary (noexcept and guard)
         run: python -I tools/check_c_api.py --sources
+      # WI-1.513 (#1615): every OVT_API declaration of chapter 12 §12.3 is in a header under core/include/ovt/ or named
+      # by the work item that produces it, so the spec and the headers stay in step.
+      - name: C API declarations of chapter 12 §12.3
+        run: python -I tools/check_c_api.py --spec
       - name: C API Doxygen comments
         if: runner.environment == 'github-hosted'
         run: |
@@ -844,7 +848,7 @@ jobs:
           if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
 
-      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # WI-0.057, chapter 13 §13.4.6 item 2 (#1390, rc123): 16 KB page support of
       # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
       # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
       # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
@@ -1059,9 +1063,10 @@ jobs:
           # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
           # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
+          # --stall-dumps (#1673): a test that stalls (RecreationTest) is held 30 s and the app's thread stacks are taken.
           script: |
             tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
-            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out --stall-dumps
             tools/android/screen_off_launch.sh --out build/smoke-out
             tools/android/relaunch_race.sh --out build/smoke-out
 
@@ -1082,6 +1087,7 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt
             build/smoke-out/race-*.png

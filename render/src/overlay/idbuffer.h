@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // The id buffer and the CPU side of VideoSurface::pick() (chapter 10 §10.5.1, §10.5.6, §10.5.7; WI-2.435): a
-// drawable-size R32_UINT texture the fill and arrow passes write ids into, its double-buffered asynchronous readback,
-// and the 64x64-sample code-value windows the probe reads. Internal to libovt-render; render thread only.
+// drawable-size R32_UINT texture (RGBA8 holding the id's bytes on GL, SPEC-ASSUMPTION(#1530)) the fill and arrow passes
+// write ids into, its double-buffered asynchronous readback, and the 64x64-sample code-value windows the probe reads.
+// Internal to libovt-render; render thread only.
 
 #ifndef OVT_RENDER_SRC_OVERLAY_IDBUFFER_H
 #define OVT_RENDER_SRC_OVERLAY_IDBUFFER_H
@@ -45,12 +46,12 @@ class IdBuffer {
   void invalidate();
 
   // The id at device pixel (px, py) of the newest completed readback (at most one frame stale), kIdNone when there
-  // is none. Never blocks. In region mode it returns the texel read at the previous cursor and remembers (px, py)
-  // for the next readback (§10.5.7 GLES fallback).
+  // is none. Never blocks on Vulkan. In region mode it returns the texel read at the previous cursor and remembers
+  // (px, py) for the next readback (§10.5.7 fallback). GL reads the newest frame's texel now, synchronously.
   uint32_t lookup(int px, int py);
 
-  // Region mode (step 6): 1x1 downloads at the cursor instead of the whole texture. Chosen for backends other than
-  // Vulkan (GLES without host-mapped buffers); tests force it.
+  // Region mode (step 6): 1x1 downloads at the cursor instead of the whole texture; tests force it. GL never needs it:
+  // it reads the texel under the cursor synchronously in lookup() (SPEC-ASSUMPTION(#1530)).
   void set_region_mode(bool region) { region_ = region; }
   [[nodiscard]] bool region_mode() const { return region_; }
 
@@ -81,6 +82,10 @@ class IdBuffer {
   int cursor_x_ = 0;
   int cursor_y_ = 0;
   bool region_ = false;
+  // SPEC-ASSUMPTION(#1530): GL reads the id buffer synchronously (glReadPixels of the cursor texel into host memory),
+  // as libplacebo's GLES backend creates no pl_buf; pick() runs on demand, and its cost on tilers belongs to WI-A.405.
+  bool sync_ = false;
+  bool sync_ready_ = false;  // GL: the texture holds the ids of the newest frame
 };
 
 // The 64 x 64-sample windows of a picture slot's planes around the probe position (§10.5.7). A window is downloaded

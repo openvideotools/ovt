@@ -216,6 +216,38 @@ def components(report: dict) -> list[dict]:
     return sorted(seen.values(), key=lambda e: (e["component"].lower(), e["component"]))
 
 
+def display_name(component: str) -> str:
+    """What the notices call a component. A library file named by an absolute path in the manifest (a vcpkg `.a`
+    behind tp::placebo, `/usr/lib/libxxhash.so`) shows the id of its port (`glslang`, `lcms`, `xxhash`), never the path
+    of the machine that built it (#1680)."""
+    if component.startswith("/"):
+        return key_of(component) or Path(component).name
+    return component
+
+
+LOCAL_PATH = re.compile(
+    r"(?<![\w.:/%~-])(?:/(?:[\w.+@-]+/)+[\w.+@-]+"  # Unix: two or more parts
+    r"|~/[\w.+@-]+"  # home-relative
+    r"|file:///[\w.+@%-]+)"  # file URL
+    r"|(?<![\w/])[A-Za-z]:(?:\\[\w .\\-]+|/[\w.+@-]+)"  # Windows drive, back or forward slashes
+)
+
+
+def local_paths(text: str) -> list[str]:
+    """Lines outside the fenced licence texts that hold an absolute path (a Unix path of two or more parts, or a
+    Windows drive path, a `~/` or `file:///` path): a notices file must not carry the build machine's folders (#1680)."""
+    found: list[str] = []
+    fence = ""
+    for line in text.splitlines():
+        m = re.match(r"(`{3,})", line)
+        if m:
+            fence = "" if fence and m.group(1) == fence else (fence or m.group(1))
+            continue
+        if not fence and LOCAL_PATH.search(line):
+            found.append(line)
+    return found
+
+
 # --- licence texts ----------------------------------------------------------------------------------------------
 
 
@@ -288,7 +320,7 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
         pin = pins.get(key_of(c["component"]), {})
         lic = c.get("chosen") or c["license"]
         out.append(
-            f"| {cell(c['component'])} | {cell(str(c.get('version', '')))} | {cell(lic)} | "
+            f"| {cell(display_name(c['component']))} | {cell(str(c.get('version', '')))} | {cell(lic)} | "
             f"{cell(modified_cell(pin.get('patches', [])))} | {cell(pin.get('url') or '–')} |"
         )
     out.append("")
@@ -302,7 +334,7 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
         files = texts.get(c["component"])
         if not files:
             continue
-        out.append(f"### {c['component']}\n")
+        out.append(f"### {display_name(c['component'])}\n")
         for fname, body in files:
             if len(files) > 1:
                 out.append(f"**{fname}**\n")
@@ -375,6 +407,11 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         for name in missing:
             print(f"E-NOTICE-MISSING {name}", file=sys.stderr)
+        return 1
+    leaked = local_paths(text)
+    if leaked:
+        for line in leaked:
+            print(f"E-NOTICE-LOCAL-PATH {line}", file=sys.stderr)
         return 1
     atomic_write(args.out, text)
     if args.patent_notice:

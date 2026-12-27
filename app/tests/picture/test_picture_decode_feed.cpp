@@ -362,6 +362,20 @@ TEST_CASE("WI-1.468: a failed decode keeps the last picture and reports the erro
   CHECK(fx.feed.shownDisplayIndex() == 5);
 }
 
+// Reviewer D on #1661: when the first picture of a new source fails to decode, the previous file's picture would
+// stay on screen under the new file; the panel clears instead (later failures keep the last picture, as above).
+TEST_CASE("PictureDecodeFeed: a failed first decode of a new source clears the picture", "[fast][gui][picture]") {
+  FeedFixture fx;
+  ScriptedDecoder decoder;
+  decoder.failAt(0);
+  fx.feed.setSource(&decoder, QStringLiteral("clip#3"));
+  REQUIRE(fx.settle());
+  CHECK_FALSE(fx.feed.error().isEmpty());
+  REQUIRE_FALSE(fx.shown.empty());
+  CHECK(fx.shown.back() == nullptr);
+  CHECK(fx.feed.shownDisplayIndex() < 0);
+}
+
 TEST_CASE("WI-1.468: without a stream the feed asks nothing and clears the picture", "[fast][gui][picture]") {
   FeedFixture fx;
   fx.feed.request(3, 3);

@@ -29,6 +29,9 @@ Rectangle {
     property bool monitor: false
     // The PictureHost item once PictureView.qml is loaded, else null.
     readonly property var host: pictureView.item ? pictureView.item.host : null
+    // The picture area below the header and above the status strip: the rectangle the Android HDR sibling covers
+    // (AndroidShell.qml, WI-A.400; chapter 11 §11.5.5 item 1).
+    readonly property alias pictureArea: canvas
     readonly property alias controller: controller
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
@@ -36,6 +39,11 @@ Rectangle {
     readonly property alias dual: dual
     readonly property alias contextMenu: contextMenu
     readonly property bool showsPicture: Project.fileCount > 0
+    // A short window (AppShell.shortWindow, a phone in landscape, #1616): the header never takes a second row; the
+    // compare controls scroll sideways beside the planes instead, so the frame keeps its height.
+    property bool compactHeader: false
+    // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
+    readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
     color: OvtStyle.panel
     Accessible.name: DockModel.panelTitle(panelId)
@@ -166,7 +174,8 @@ Rectangle {
         // side on a narrow panel, #1468), the compare controls move to a second row instead of running under the
         // planes, and scroll sideways if that row is still too narrow for them.
         readonly property real rowHeight: OvtStyle.minHitTarget + 4
-        readonly property bool stacked: compareRow.width + planeRow.width + 3 * OvtStyle.spacing > width
+        readonly property bool stacked: !panel.compactHeader
+                                        && compareRow.width + planeRow.width + 3 * OvtStyle.spacing > width
 
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
@@ -180,7 +189,9 @@ Rectangle {
             objectName: "compareStrip"
             x: OvtStyle.spacing
             y: (header.stacked ? header.rowHeight : 0) + (header.rowHeight - height) / 2
-            width: Math.min(compareRow.width, Math.max(0, header.width - 2 * OvtStyle.spacing))
+            // Its own row when stacked; beside the planes otherwise, scrolling when it does not fit there.
+            width: Math.min(compareRow.width, Math.max(0, header.width - 2 * OvtStyle.spacing
+                                                       - (header.stacked ? 0 : planeRow.width + OvtStyle.spacing)))
             height: compareRow.height
             contentWidth: compareRow.width
             contentHeight: compareRow.height

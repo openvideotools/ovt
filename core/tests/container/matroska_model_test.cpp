@@ -206,6 +206,8 @@ ovt_ColorDescription color_of(const ovt::fb::HdrMetadataT& h) {
   REQUIRE(h.color.size() == sizeof(ovt_ColorDescription));
   ovt_ColorDescription c{};
   std::memcpy(&c, h.color.data(), sizeof(c));
+  // WI-1.240d: the public classifier gives the track's kind from its description alone.
+  CHECK(ovt_color_hdr_kind(&c) == static_cast<ovt_HdrKind>(h.kind));
   return c;
 }
 

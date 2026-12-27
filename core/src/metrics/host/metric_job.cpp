@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -31,6 +32,7 @@
 #include "metrics/host/sequence_combine.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "metrics/pool/pooling.h"
 #include "metrics/pool/scene_cut.h"
 #include "metrics/vmaf/vmaf_host.h"
@@ -371,6 +373,9 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
   resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
   const std::string normalization = resolved.dump();
   results_.clear();
+  groups_.clear();
+  const std::vector<pool::FrameTag> tags =
+      spec_.group_by != 0 && dist_ ? dist_->frame_tags() : std::vector<pool::FrameTag>{};
   for (ScoredMetric& m : scored) {
     ovt::fb::MetricsResultT r;
     r.descriptor.reset(m.plugin->descriptor()->UnPack());
@@ -396,6 +401,10 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
       r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
     }
     pool::pool_result(r);  // §9.8.1 fixed statistics
+    if (spec_.group_by != 0) {
+      auto rows = pool::pooling_groups(r, static_cast<uint32_t>(results_.size()), tags, r.scenes, spec_.group_by);
+      std::move(rows.begin(), rows.end(), std::back_inserter(groups_));
+    }
     // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
     r.sequence = std::move(m.sequence);
     results_.push_back(std::move(r));
@@ -577,6 +586,10 @@ Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> Me
 
 const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexcept {
   return maps_;
+}
+
+const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& MetricJob::groups() const noexcept {
+  return groups_;
 }
 
 const std::vector<ovt::fb::MetricsResultT>& MetricJob::results() const noexcept {

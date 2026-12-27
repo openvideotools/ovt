@@ -187,11 +187,13 @@ class IvfReader final : public Reader {
   }
 
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override {
-    if (track_index != 0 || first > f_.frames.size()) {
+    if (track_index != 0) {
       return {};
     }
-    const size_t n = count == 0 ? f_.frames.size() - first : std::min<size_t>(count, f_.frames.size() - first);
-    return build_sample_table(first, n);
+    // Clamped to the table (#1671): a slice past the end is an empty table here; the entry point rejects it.
+    const size_t begin = std::min<size_t>(first, f_.frames.size());
+    const size_t n = count == 0 ? f_.frames.size() - begin : std::min<size_t>(count, f_.frames.size() - begin);
+    return build_sample_table(begin, n);
   }
 
  private:

@@ -73,8 +73,11 @@ std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>> pooling_groups(
       }
       buckets[{kGroupByTid, t->temporal_id}].push_back(fs.get());
     }
+    // Scene segments are in reference display indices (§9.8.2), like FrameScore.ref_frame (#1394); `frame` is the
+    // distorted picture and stands in only for a NoReference job, whose ref_frame is absent.
+    const int32_t ref_d = fs->ref_frame != nullptr ? fs->ref_frame->display_index() : d;
     for (size_t s = 0; s < scenes.size(); ++s) {
-      if (scenes[s] != nullptr && d >= scenes[s]->first_display_index && d <= scenes[s]->last_display_index) {
+      if (scenes[s] != nullptr && ref_d >= scenes[s]->first_display_index && ref_d <= scenes[s]->last_display_index) {
         buckets[{kGroupByScene, static_cast<uint32_t>(s)}].push_back(fs.get());
       }
     }

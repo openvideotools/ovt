@@ -68,7 +68,7 @@ endif()
 # VERSIONS.md pin (ovt_tp_declare() set OVT_TP_VERSION_tp_<dep>); one taken from the system (OVT_SYSTEM_<DEP>=ON)
 # reports the version pkg-config found, as "<version> (system)"; one the build does not contain (a plugin or
 # render option OFF) is left out. Qt is not linked by core: the GUI adds its own entry (WI-1.515).
-# SPEC-ASSUMPTION(#1369): the array is the build's own list, not the libraries a plugin loaded at run time uses.
+# Spec rc123 (#1369): the array is the build's own list, not the libraries a plugin loaded at run time uses.
 set(_ovt_tp_json "")
 set(_ovt_tp_sep "")
 foreach(_ovt_tp_entry

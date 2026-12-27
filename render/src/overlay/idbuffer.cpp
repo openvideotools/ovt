@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -61,7 +62,7 @@ Staged stage_rect(pl_gpu gpu, pl_tex tex, const pl_rect3d& rc, pl_tex& scratch) 
 
 }  // namespace
 
-IdBuffer::IdBuffer(pl_gpu gpu) : gpu_(gpu), region_(!gpu->glsl.vulkan) {}
+IdBuffer::IdBuffer(pl_gpu gpu) : gpu_(gpu), sync_(!gpu->glsl.vulkan) {}
 
 IdBuffer::~IdBuffer() {
   for (Readback& r : slots_) {
@@ -72,10 +73,13 @@ IdBuffer::~IdBuffer() {
 }
 
 bool IdBuffer::begin(int w, int h, std::string& err) {
-  pl_fmt fmt = pl_find_named_fmt(gpu_, "r32u");
+  // R32UI; on GL RGBA8 holding the id's 4 little-endian bytes, the readback GLES always has (PassDialect::id_output,
+  // SPEC-ASSUMPTION(#1530)).
+  const char* name = gpu_->glsl.vulkan ? "r32u" : "rgba8";
+  pl_fmt fmt = pl_find_named_fmt(gpu_, name);
   constexpr auto kNeeded = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
   if (fmt == nullptr || (fmt->caps & kNeeded) != kNeeded) {
-    err = "id buffer format r32u is not renderable and host-readable";
+    err = std::string("id buffer format ") + name + " is not renderable and host-readable";
     return false;
   }
   struct pl_tex_params params = {};
@@ -91,6 +95,8 @@ bool IdBuffer::begin(int w, int h, std::string& err) {
     return false;
   }
   // SPEC-ASSUMPTION(#712): §10.5.1 clears to 0 (the WI note says 0xFFFFFFFF); 0 is "no id" as fills write block_id + 1.
+  // GL: RGBA8 is cleared with glClearColor; libplacebo would clear an integer texture with glClearColorIuiEXT, which
+  // GLES lacks. The clear covers the whole texture, so no id survives outside the picture after a pan.
   union pl_clear_color none = {};
   none.u[0] = kIdNone;
   pl_tex_clear_ex(gpu_, tex_, none);
@@ -111,6 +117,10 @@ void IdBuffer::poll() {
 
 void IdBuffer::readback() {
   if (tex_ == nullptr) {
+    return;
+  }
+  if (sync_) {
+    sync_ready_ = true;  // lookup() reads the texel it is asked for
     return;
   }
   poll();
@@ -167,11 +177,28 @@ void IdBuffer::readback() {
 }
 
 void IdBuffer::invalidate() {
+  sync_ready_ = false;
   latest_ = -1;
   valid_from_ = seq_ + 1;
 }
 
 uint32_t IdBuffer::lookup(int px, int py) {
+  if (sync_) {
+    // GL: the texel under the cursor, read now with glReadPixels into host memory (the id buffer still holds the last
+    // frame's ids). RGBA8 holds the id's little-endian bytes, so the 4 bytes read are the uint32. Render thread only,
+    // with the context current (VideoSurface::pick).
+    if (!sync_ready_ || tex_ == nullptr || px < 0 || py < 0 || px >= tex_->params.w || py >= tex_->params.h) {
+      return kIdNone;
+    }
+    static_assert(std::endian::native == std::endian::little, "the RGBA8 bytes are read as a little-endian uint32");
+    uint32_t id = kIdNone;
+    struct pl_tex_transfer_params tp = {};
+    tp.tex = tex_;
+    tp.rc = {px, py, 0, px + 1, py + 1, 1};
+    tp.row_pitch = sizeof(id);
+    tp.ptr = &id;
+    return pl_tex_download(gpu_, &tp) ? id : kIdNone;
+  }
   cursor_x_ = px;
   cursor_y_ = py;
   poll();
@@ -238,19 +265,27 @@ bool SampleWindows::fetch(pl_gpu gpu, const FrameSlot& slot, int ix, int iy) {
     const int dw = st.rc.x1 - st.rc.x0;
     const int dh = st.rc.y1 - st.rc.y0;
     const size_t bytes = static_cast<size_t>(dw) * static_cast<size_t>(dh) * texel;
-    // Through an explicit host-readable buffer, as the scope readback: libplacebo's pointer download path crashes on
-    // MoltenVK with an imported device.
-    struct pl_buf_params bp = {};
-    bp.size = bytes;
-    bp.host_readable = true;
-    pl_buf buf = pl_buf_create(gpu, &bp);
+    // Vulkan: through an explicit host-readable buffer, as the scope readback: libplacebo's pointer download path
+    // crashes on MoltenVK with an imported device. GL: straight into host memory, as its GLES backend creates no
+    // pl_buf (SPEC-ASSUMPTION(#1530)).
     std::vector<uint8_t> raw(bytes);
     struct pl_tex_transfer_params tp = {};
     tp.tex = st.tex;
     tp.rc = st.rc;
     tp.row_pitch = static_cast<size_t>(dw) * texel;
-    tp.buf = buf;
-    const bool ok = buf != nullptr && pl_tex_download(gpu, &tp) && pl_buf_read(gpu, buf, 0, raw.data(), bytes);
+    pl_buf buf = nullptr;
+    bool ok = false;
+    if (gpu->glsl.vulkan) {
+      struct pl_buf_params bp = {};
+      bp.size = bytes;
+      bp.host_readable = true;
+      buf = pl_buf_create(gpu, &bp);
+      tp.buf = buf;
+      ok = buf != nullptr && pl_tex_download(gpu, &tp) && pl_buf_read(gpu, buf, 0, raw.data(), bytes);
+    } else {
+      tp.ptr = raw.data();
+      ok = pl_tex_download(gpu, &tp);
+    }
     pl_buf_destroy(gpu, &buf);
     pl_tex_destroy(gpu, &scratch);
     if (!ok) {

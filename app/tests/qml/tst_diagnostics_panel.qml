@@ -106,4 +106,39 @@ TestCase {
         if (!wasOpen)
             DockModel.closePanel("diagnostics")
     }
+
+    // WI-1.453b AT3 and AT4: a real file opened through the app shell reaches the panel and the status bar badge.
+    function openThroughShell(path) {
+        Project.closeAll()
+        DiagnosticsModel.clear()
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        DockModel.openPanel("diagnostics")
+        tryVerify(function () { return findChild(window, "diagnosticsPanel") !== null })
+        Project.openFile(path)
+        return window
+    }
+
+    function test_brokenMp4ShowsItsFindings() {
+        const window = openThroughShell(testSetup.writeMp4("broken.mp4", false))
+        tryVerify(function () { return DiagnosticsModel.warningCount + DiagnosticsModel.errorCount > 0 }, 15000)
+        const list = findChild(findChild(window, "diagnosticsPanel"), "errorsList")
+        verify(list.count > 0)
+        let found = false
+        for (let i = 0; i < DiagnosticsModel.rowCount(); ++i) {
+            if (DiagnosticsModel.data(DiagnosticsModel.index(i, 1)) === "CNT-0108")
+                found = true
+        }
+        verify(found, "the CNT-0108 row of the cut-off mdat")
+        Project.closeAll()
+        compare(DiagnosticsModel.warningCount, 0)
+    }
+
+    // SPEC-ASSUMPTION(#1660): the one Error row is GUI-PROJ-0003 with the core's code and message inside it.
+    function test_refusedFileShowsOneErrorAndTheBadge() {
+        const window = openThroughShell(testSetup.writeMp4("text.mp4", true))
+        tryCompare(DiagnosticsModel, "errorCount", 1, 15000)
+        compare(findChild(window, "statusDiagnostics").text, "1 errors")
+        Project.closeAll()
+    }
 }

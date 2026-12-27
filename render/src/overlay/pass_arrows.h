@@ -12,10 +12,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <libplacebo/gpu.h>
 
 #include "overlay/arrow_instances.h"
+#include "overlay/pass_dialect.h"
 
 namespace ovt::render::detail {
 
@@ -31,7 +33,7 @@ struct ArrowPassConstants {
   int32_t first = 0;                     // first instance of the draw
   int32_t tex_w = 0;                     // instance texture width (texels per row)
 };
-static_assert(sizeof(ArrowPassConstants) == 56, "must match the std430 layout of the arrow prelude");
+static_assert(sizeof(ArrowPassConstants) == 56, "must match the std430 layout of kFields in pass_arrows.cpp");
 
 // Instance texture width; rows = ceil(instances / width).
 inline constexpr int kInstanceTexWidth = 4096;
@@ -83,10 +85,13 @@ class ArrowPass {
   pl_tex geom_ = nullptr;
   pl_tex attr_ = nullptr;
   pl_buf corners_ = nullptr;
-  size_t corner_capacity_ = 0;   // vertices
-  pl_fmt corner_fmt_ = nullptr;  // r8u, or wider where the vertex stride must be aligned
+  size_t corner_capacity_ = 0;        // vertices
+  pl_fmt corner_fmt_ = nullptr;       // r8u, or wider where the vertex stride must be aligned
+  std::vector<uint8_t> corner_data_;  // GL: streamed per draw as vertex_data (no pl_buf there, #1530)
   pl_pass pass_ = nullptr;
   pl_pass id_pass_ = nullptr;  // id-buffer variant of pass_
+  PassDialect dialect_;        // of pass_ and id_pass_ (their constants bindings)
+  PassDialect id_dialect_;
 };
 
 }  // namespace ovt::render::detail

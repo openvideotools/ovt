@@ -8,9 +8,9 @@ import android.view.Surface
 /**
  * Kotlin side of the JNI glue `android/app/src/main/cpp/ovt_jni.cpp` (chapter 13 §13.4.4). The native functions
  * are registered with RegisterNatives from JNI_OnLoad of libovt_jni.so; they are internal to the app and not part
- * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points and WI-0.052 the
- * surface, headroom and display entry points, WI-0.053 the plugin entry points and #1624 the analysis probe; the
- * lifecycle entry points are not here yet.
+ * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points, WI-0.052 the
+ * surface, headroom and display entry points, WI-0.053 the plugin entry points, #1624 the analysis probe and WI-A.400
+ * the resize and visibility ones; the lifecycle entry points are not here yet.
  */
 object OvtNative {
     init {
@@ -50,19 +50,35 @@ object OvtNative {
     external fun infoJson(session: Long): String?
 
     /**
-     * `ovt_jni_surface_attach`: tags [surface] with the dataspace of the display's encoding, logs
-     * `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` and draws into it. Attaching the attached surface again only
-     * redraws it. False when nothing could be drawn (the reason is in logcat, tag OVT).
+     * `ovt_jni_surface_attach` (WI-A.400 `nativeSurfaceCreated`, per #849): tags [surface] with the
+     * dataspace of the display's encoding, logs `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` and draws into it while
+     * the sibling is visible. The attached surface again only redraws it; a new surface releases the old window first.
+     * False when the surface could not be initialised (the reason is in logcat, tag OVT).
      */
     @JvmStatic
-    external fun surfaceAttach(
+    external fun nativeSurfaceCreated(
         session: Long,
         surface: Surface,
     ): Boolean
 
-    /** `ovt_jni_surface_detach`: releases the surface; call from `surfaceDestroyed`. */
+    /** `ovt_jni_surface_resize` (WI-A.400): redraws at the new size; false if detached, hidden or failed. */
     @JvmStatic
-    external fun surfaceDetach(session: Long)
+    external fun nativeSurfaceChanged(
+        session: Long,
+        width: Int,
+        height: Int,
+    ): Boolean
+
+    /** `ovt_jni_surface_detach` (WI-A.400 `nativeSurfaceDestroyed`): releases the window; call from `surfaceDestroyed`. */
+    @JvmStatic
+    external fun nativeSurfaceDestroyed(session: Long)
+
+    /** `ovt_jni_set_visible` (WI-A.400): shown or hidden by the popup rule (R-ARCH-3); hidden draws nothing. */
+    @JvmStatic
+    external fun nativeSetVisible(
+        session: Long,
+        visible: Boolean,
+    )
 
     /** `ovt_jni_set_headroom`: the live `Display.hdrSdrRatio` (API 34+) for `DisplayTarget.headroom`. */
     @JvmStatic

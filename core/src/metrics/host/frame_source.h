@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "ovt/color.h"
 #include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/cxx/result.hpp"
@@ -71,6 +72,11 @@ class FrameSource {
   // Display indices of the random access points, ascending (§9.3.1 step 7 realign_per_gop reads them from
   // StreamIndex.frames[].is_rap). Empty for a source without an index (raw and Y4M), so no GOP is re-aligned.
   [[nodiscard]] virtual std::vector<uint32_t> rap_display_indices() const { return {}; }
+
+  // The frame type and temporal id of every shown picture, sorted by display index (pool::frame_tags of the
+  // StreamIndex), for the §9.8.3 `--group-by type,tid` rows (WI-3.312). Empty for a source without an index
+  // (raw and Y4M), so no type or tid row is produced.
+  [[nodiscard]] virtual std::vector<pool::FrameTag> frame_tags() const { return {}; }
 };
 
 // The raw YUV / Y4M source. `raw_format` is the optional `WxH:pix_fmt[:fps]` string (JobSpec ref_raw_format /

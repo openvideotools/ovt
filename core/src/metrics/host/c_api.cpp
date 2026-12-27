@@ -37,6 +37,7 @@ struct ovt_MetricsJob {
   void* user = nullptr;
   std::string reference_name;
   std::string distorted_name;
+  std::string spec_json;  // MetricsReport.spec_json: the text as given (WI-3.312, SPEC-ASSUMPTION(#1621) 3b)
 };
 
 namespace {
@@ -99,6 +100,7 @@ OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEven
     handle->user = user;
     handle->reference_name = spec.value().ref_path ? basename_of(*spec.value().ref_path) : std::string();
     handle->distorted_name = basename_of(spec.value().dist_path);
+    handle->spec_json = spec_json;
     ovt_MetricsJob* raw = handle.get();
     handle->job = ovt::metrics::MetricJob::create(
         spec.value(), ovt::jobs::Pool::global(), [raw](const ovt::metrics::JobEvent& e) { deliver_event(*raw, e); },
@@ -132,15 +134,25 @@ OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer
       results.push_back(ovt::fb::MetricsResult::Pack(fbb, &r));
     }
     const auto results_vec = fbb.CreateVector(results);
+    std::vector<flatbuffers::Offset<ovt::fb::PoolingGroup>> groups;
+    for (const auto& g : job->job->groups()) {
+      groups.push_back(ovt::fb::PoolingGroup::Pack(fbb, g.get()));
+    }
+    const auto groups_vec = fbb.CreateVector(groups);
     const auto ref_name = fbb.CreateString(job->reference_name);
     const auto dist_name = fbb.CreateString(job->distorted_name);
     const auto version = fbb.CreateString(std::string("ovt ") + OVT_VERSION_STRING_VALUE);
+    const auto spec_text = fbb.CreateString(job->spec_json);
     ovt::fb::MetricsReportBuilder report(fbb);
     report.add_schema_version(1);
     report.add_results(results_vec);
+    if (!groups.empty()) {
+      report.add_groups(groups_vec);  // §9.8.3 rows of JobSpec.group_by (WI-3.312)
+    }
     report.add_reference_name(ref_name);
     report.add_distorted_name(dist_name);
     report.add_ovt_version(version);
+    report.add_spec_json(spec_text);
     fbb.FinishSizePrefixed(report.Finish(), ovt::fb::MetricsReportIdentifier());
     return ovt::api::make_buffer(fbb.GetBufferPointer(), fbb.GetSize(), out_report_fb);
   });
