@@ -116,7 +116,13 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
  *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). A zero-length item is
  *  OVT_OK with an empty buffer; a read error gives OVT_E_IO, an allocation failure OVT_E_NOMEM. */
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) OVT_NOEXCEPT;
-/** Validation findings as a DiagnosticList; *@p out is caller-owned. */
+/** Validation findings as a DiagnosticList; *@p out is caller-owned. Runs the chapter 08 validation rules of the
+ *  container's format at the Standard level (§8.5) and returns every finding, the open-time diagnostics of the
+ *  format's reader included, in file order (offset, then code); the output is deterministic. A list holds at most
+ *  10 000 entries: when more findings exist, its last entry is CNT-0112 with the exact counts. OVT_OK, with a possibly
+ *  empty list, for a format with chapter 08 rules (isobmff, obu, mpegts); OVT_E_UNSUPPORTED for a format without
+ *  (annexb, ivf, y4m, raw, ebml, hls, dash); OVT_E_INVALID_ARG for a NULL argument; OVT_E_NOMEM or OVT_E_IO as usual.
+ *  Not cancellable. */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;
 /**
  * Track ↔ stream matching check (chapter 08 §8.1.4; `ovt probe --demux-check`, WI-1.232b). Opens the libavformat

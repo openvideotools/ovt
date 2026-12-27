@@ -25,6 +25,9 @@ void windowDrew(QWindow* window);
 // Issue #1652 test seam: whether the seam replayed `window`'s first expose with Qt stopped on purpose. Any thread.
 bool windowForcedByTestSeam(const void* window);
 
+// Issue #1720: a scene graph error was reported (platform.cpp's handler, before it decides). Any thread.
+void noteSceneGraphError();
+
 // Issue #1652 test seam: holds back `window`'s exposes until the Activity's onStop, when MainActivity asked for it
 // (debuggable builds, once). Qt thread.
 void holdExposesIfAsked(QWindow* window);

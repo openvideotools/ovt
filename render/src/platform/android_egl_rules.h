@@ -1,0 +1,208 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// The EGL side of the Android NATIVE target (chapter 10 §10.4.3, WI-A.401): the encoding rule, the window dataspace,
+// the 10-bit EGL config with its 8-bit retry, the BT.2020 surface colour space and the SMPTE 2086 / CTA-861.3 surface
+// metadata. The decisions live here, portable, so the host tests run them against a fake EGL; android_egl.cpp is the
+// real EGL + ANativeWindow backend and is compiled for Android only. Internal to libovt-render.
+//
+// SPEC-ASSUMPTION(#1630): GL targets get their own seam, GlNativeOutput, next to the Vulkan-only NativeOutput of
+// native_target.h; the VideoSurface swapchain on top of it (libplacebo's OpenGL backend) is the second part of the
+// split.
+
+#ifndef OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
+#define OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "ovt/render/render_api.h"
+#include "ovt/render/video_surface.h"
+
+namespace ovt::render::detail {
+
+using OutputEncoding = DisplayTarget::OutputEncoding;
+
+// android.view.Display.HdrCapabilities HDR_TYPE_* (the values Kotlin's DisplayCaps passes down).
+inline constexpr std::int32_t kHdrTypeDolbyVision = 1;
+inline constexpr std::int32_t kHdrTypeHdr10 = 2;
+inline constexpr std::int32_t kHdrTypeHlg = 3;
+inline constexpr std::int32_t kHdrTypeHdr10Plus = 4;
+
+// The ADataSpace fields of <android/data_space.h>, spelled out so that the rules compile on every host.
+// android_egl.cpp checks each one against the NDK name; only the unit test keeps the combined literals (§10.4.3).
+inline constexpr std::int32_t kDataspaceStandardBt709 = 1 << 16;
+inline constexpr std::int32_t kDataspaceStandardBt2020 = 6 << 16;
+inline constexpr std::int32_t kDataspaceTransferSmpte170m = 3 << 22;
+inline constexpr std::int32_t kDataspaceTransferSt2084 = 7 << 22;
+inline constexpr std::int32_t kDataspaceTransferHlg = 8 << 22;
+inline constexpr std::int32_t kDataspaceRangeFull = 1 << 27;
+inline constexpr std::int32_t kDataspaceRangeLimited = 2 << 27;
+
+// EGL tokens of EGL_KHR_gl_colorspace, EGL_EXT_gl_colorspace_bt2020_pq/_hlg, EGL_EXT_surface_SMPTE2086_metadata and
+// EGL_EXT_surface_CTA861_3_metadata (checked against <EGL/eglext.h> in android_egl.cpp).
+inline constexpr std::int32_t kEglGlColorspace = 0x309D;
+inline constexpr std::int32_t kEglColorspaceBt2020Pq = 0x3340;
+inline constexpr std::int32_t kEglColorspaceBt2020Hlg = 0x3540;
+inline constexpr std::int32_t kEglSmpte2086PrimaryRx = 0x3341;
+inline constexpr std::int32_t kEglSmpte2086PrimaryRy = 0x3342;
+inline constexpr std::int32_t kEglSmpte2086PrimaryGx = 0x3343;
+inline constexpr std::int32_t kEglSmpte2086PrimaryGy = 0x3344;
+inline constexpr std::int32_t kEglSmpte2086PrimaryBx = 0x3345;
+inline constexpr std::int32_t kEglSmpte2086PrimaryBy = 0x3346;
+inline constexpr std::int32_t kEglSmpte2086WhiteX = 0x3347;
+inline constexpr std::int32_t kEglSmpte2086WhiteY = 0x3348;
+inline constexpr std::int32_t kEglSmpte2086MaxLuminance = 0x3349;
+inline constexpr std::int32_t kEglSmpte2086MinLuminance = 0x334A;
+inline constexpr std::int32_t kEglCta8613MaxCll = 0x3360;
+inline constexpr std::int32_t kEglCta8613MaxFall = 0x3361;
+inline constexpr std::int32_t kEglMetadataScaling = 50000;
+
+inline constexpr const char* kExtColorspaceBt2020Pq = "EGL_EXT_gl_colorspace_bt2020_pq";
+inline constexpr const char* kExtColorspaceBt2020Hlg = "EGL_EXT_gl_colorspace_bt2020_hlg";
+inline constexpr const char* kExtSmpte2086 = "EGL_EXT_surface_SMPTE2086_metadata";
+inline constexpr const char* kExtCta8613 = "EGL_EXT_surface_CTA861_3_metadata";
+
+// Above the PQ peak a luminance is clamped before it is scaled for EGL.
+inline constexpr double kMaxMetadataNits = 10000.0;
+
+// The reasons android_hdr_disabled_reason() reports, for the Display panel (DisplayCaps.reason, §10.4.5).
+inline constexpr const char* kHdrReasonDataspace = "the window refused the HDR dataspace (RND-0050); SDR output";
+inline constexpr const char* kHdrReason10Bit = "10-bit EGL window surface unavailable on this GPU; SDR output";
+
+// Logcat tags: "OVT" for diagnostics, "OVT_HDR" for the normative `dataspace=<name>` line (chapter 13 §13.4.4).
+inline constexpr const char* kLogTag = "OVT";
+inline constexpr const char* kHdrLogTag = "OVT_HDR";
+
+// The §10.4.3 encoding choice: Pq10 if the display supports HDR10 or HDR10+, else Hlg10 if it supports HLG, else
+// Srgb8. Srgb8 also when HDR output was disabled by RND-0050 earlier in this process.
+OVT_RENDER_API OutputEncoding android_encoding(std::span<const std::int32_t> hdr_types, bool hdr_disabled);
+
+// The window dataspace of an encoding: BT2020_PQ, BT2020_HLG, or BT709 for every other encoding (SDR, logged as
+// SRGB; chapter 4 FR-AND-002). The name is the one of the `OVT_HDR dataspace=<name>` line.
+OVT_RENDER_API std::int32_t android_dataspace(OutputEncoding encoding);
+OVT_RENDER_API const char* android_dataspace_name(OutputEncoding encoding);
+
+// Static HDR metadata in real units (chromaticity, cd/m²); 0 = unknown. Filled from libplacebo's pl_hdr_metadata.
+struct HdrStaticMetadata {
+  float red_x = 0.0F, red_y = 0.0F, green_x = 0.0F, green_y = 0.0F, blue_x = 0.0F, blue_y = 0.0F;
+  float white_x = 0.0F, white_y = 0.0F;
+  float max_luma = 0.0F, min_luma = 0.0F;
+  float max_cll = 0.0F, max_fall = 0.0F;
+};
+
+struct EglAttrib {
+  std::int32_t attrib = 0;
+  std::int32_t value = 0;
+  bool operator==(const EglAttrib&) const = default;
+};
+
+// The eglSurfaceAttrib calls for `m`: every value × EGL_METADATA_SCALING_EXT, rounded (§10.4.3 step 4), after
+// clamping chromaticities to [0, 1] and luminances, MaxCLL and MaxFALL to kMaxMetadataNits. The SMPTE 2086
+// primaries and white point go only when all eight are known, the mastering luminances only when the maximum is
+// known, MaxCLL and MaxFALL each when known. `smpte2086` / `cta861_3` say which extensions the display has.
+OVT_RENDER_API std::vector<EglAttrib> egl_metadata_attribs(const HdrStaticMetadata& m, bool smpte2086, bool cta861_3);
+
+// The calls GlNativeOutput makes, so that the rules can be tested without EGL. android_egl.cpp implements it on one
+// ANativeWindow with its own EGLDisplay / EGLContext / EGLSurface.
+class EglBackend {
+ public:
+  enum class Level : std::uint8_t { Info, Warn, Error };
+
+  EglBackend() = default;
+  EglBackend(const EglBackend&) = delete;
+  EglBackend& operator=(const EglBackend&) = delete;
+  EglBackend(EglBackend&&) = delete;
+  EglBackend& operator=(EglBackend&&) = delete;
+  virtual ~EglBackend() = default;
+
+  // ANativeWindow_setBuffersDataSpace; returns its result (0 = success).
+  virtual int set_dataspace(std::int32_t dataspace) = 0;
+  // eglGetDisplay + eglInitialize (once; later calls return the first result).
+  virtual bool init_display(std::string& error) = 0;
+  virtual bool has_extension(const char* name) = 0;
+  // An ES3 window config with exactly `bits` per colour channel (alpha 2 for 10, 8 for 8), and an ES3 context on it.
+  virtual bool create_context(int bits, std::string& error) = 0;
+  // eglCreateWindowSurface on the window, with EGL_GL_COLORSPACE_KHR = `colorspace` when it is not 0.
+  virtual bool create_surface(std::int32_t colorspace, std::string& error) = 0;
+  virtual bool surface_attrib(std::int32_t attrib, std::int32_t value) = 0;
+  // Destroys surface and context (never the display: Qt's GLES context shares it).
+  virtual void destroy() = 0;
+  virtual bool make_current() = 0;
+  virtual void release_current() = 0;
+  virtual bool swap_buffers() = 0;
+  virtual void log(Level level, const char* tag, const std::string& line) = 0;
+};
+
+// HDR output disabled for the rest of the process (§10.4.3 "for this session"): after an RND-0050, or when no 10-bit
+// EGL window surface could be built and the SDR one could (FR-HDR-008 allows no 8-bit PQ / HLG). The reason is one of
+// kHdrReason*, empty while HDR is available; the first reason stays. Tests reset both.
+OVT_RENDER_API bool android_hdr_disabled();
+OVT_RENDER_API std::string android_hdr_disabled_reason();
+OVT_RENDER_API void android_reset_hdr_disabled_for_test();
+void disable_hdr(const char* reason);
+
+// One Android NATIVE window (SPEC-ASSUMPTION(#1630)): owns its EGL objects through the backend and mirrors
+// NativeOutput's configure() / set_content_metadata(); libplacebo's OpenGL backend uses make_current(),
+// release_current() and swap_buffers(). Exported for the render tests.
+class OVT_RENDER_API GlNativeOutput {
+ public:
+  explicit GlNativeOutput(std::unique_ptr<EglBackend> backend);
+  GlNativeOutput(const GlNativeOutput&) = delete;
+  GlNativeOutput& operator=(const GlNativeOutput&) = delete;
+  GlNativeOutput(GlNativeOutput&&) = delete;
+  GlNativeOutput& operator=(GlNativeOutput&&) = delete;
+  ~GlNativeOutput();
+
+  // Builds the EGL surface for `encoding` (§10.4.3 steps 1–3 and 5) and records `width` x `height` (device pixels;
+  // the EGL window surface follows the window, so only an encoding change rebuilds). Steps:
+  //  1. the encoding becomes Srgb8 when HDR output is disabled (android_hdr_disabled()) or is not Pq10 / Hlg10;
+  //  2. the window dataspace is set BEFORE the EGL surface exists; a non-zero result is RND-0050 (logged once per
+  //     process), HDR is disabled and the surface is built as Srgb8; every set is logged as `OVT_HDR dataspace=<name>`;
+  //  3. RGB10A2 config and window surface for Pq10 / Hlg10; when either fails, one Srgb8 build instead (FR-HDR-008:
+  //     no 8-bit PQ / HLG), and HDR is disabled for the process with kHdrReason10Bit when that SDR build succeeds;
+  //  4. EGL_GL_COLORSPACE_BT2020_PQ / _HLG on the surface when the extension is present (else a surface without);
+  //  5. the dataspace is set AGAIN after eglCreateWindowSurface (libEGL resets it from EGL_GL_COLORSPACE, #436); a
+  //     non-zero result is RND-0050 and the surface is rebuilt as Srgb8;
+  //  6. the static metadata of the last set_content_metadata() is applied (HDR only).
+  // An HDR request after HDR was disabled builds (or keeps) the Srgb8 surface without trying HDR again.
+  // Returns false with `error` when no surface could be built (not even Srgb8); active_encoding() is then Srgb8.
+  bool configure(OutputEncoding encoding, int width, int height, std::string& error);
+  // Keeps `m` and applies it to an HDR surface through the SMPTE 2086 / CTA-861.3 extensions the display has; an
+  // attribute sent before and unknown in `m` is set back to 0 ("not specified").
+  void set_content_metadata(const HdrStaticMetadata& m);
+
+  [[nodiscard]] OutputEncoding active_encoding() const { return active_; }
+  [[nodiscard]] bool has_surface() const { return has_surface_; }
+  [[nodiscard]] int config_bits() const { return bits_; }  // 10 for Pq10 / Hlg10, 8 for Srgb8, 0 without a surface
+  [[nodiscard]] int width() const { return width_; }
+  [[nodiscard]] int height() const { return height_; }
+
+  bool make_current();
+  void release_current();
+  bool swap_buffers();
+
+ private:
+  bool build(OutputEncoding encoding, std::string& error);
+  bool create_egl(OutputEncoding encoding, int& bits, std::string& error);
+  bool set_dataspace(OutputEncoding encoding);  // false: RND-0050 (HDR now disabled)
+  void apply_metadata();
+  void teardown();
+
+  std::unique_ptr<EglBackend> backend_;
+  OutputEncoding active_ = OutputEncoding::Srgb8;
+  bool has_surface_ = false;
+  int bits_ = 0;
+  int width_ = 0;
+  int height_ = 0;
+  HdrStaticMetadata metadata_;
+  bool have_metadata_ = false;
+  std::vector<std::int32_t> sent_;  // the metadata attributes set on the current surface
+};
+
+}  // namespace ovt::render::detail
+
+#endif  // OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H
