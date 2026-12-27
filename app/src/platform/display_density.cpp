@@ -307,7 +307,7 @@ bool passKeyFocus(const QWindow* leaving) {
   const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
   const auto is_heir = [&](const QWindow* w) {
     return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) &&
-           !(leaving != nullptr && (w == leaving || leaving->isAncestorOf(w)));
+           (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
   };
   const auto heirs = std::views::reverse(windows);
   const auto it = std::ranges::find_if(heirs, is_heir);
