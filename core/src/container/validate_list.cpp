@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt_container_validate (chapter 12 §12.3.7, WI-1.224g): the chapter 08 validation rules of the container's format
-// at the Standard level, returned as one DiagnosticList (§8.5 finding cap, #1485): the formats with rules are ISOBMFF
-// (HEIF included), the raw OBU stream and MPEG-TS; every list holds at most kMaxListFindings entries and ends with
-// CNT-0112 when findings were dropped.
+// ovt_container_validate and ovt_container_validate_ex (chapter 12 §12.3.7, WI-1.224g, WI-1.224h): the chapter 08
+// validation rules of the container's format at a §8.5 level, returned as one DiagnosticList (§8.5 finding cap, #1485):
+// the formats with rules are ISOBMFF (HEIF included), the raw OBU stream and MPEG-TS; every list holds at most
+// kMaxListFindings entries and ends with CNT-0112 when findings were dropped. Cancellable through an ovt_Job (#1719).
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,6 +28,7 @@
 #include "container/obu.hpp"
 #include "container/split_types.hpp"
 #include "io/ovt_file.hpp"
+#include "jobs/job_internal.hpp"
 #include "ovt/container.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
@@ -96,14 +98,25 @@ std::string_view text(const flatbuffers::String* s) {
   return s != nullptr ? s->string_view() : std::string_view{};
 }
 
+// Quick (WI-1.224h): the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only. The reader's open-time findings of the
+// other groups (a sample-table or fragment decoder's) belong to the rules that Quick does not run.
+bool in_level(std::string_view code, ValidationLevel level) {
+  constexpr std::string_view kPrefix = "CNT-";
+  if (level != ValidationLevel::Quick) {
+    return true;
+  }
+  return code.size() > kPrefix.size() && code.starts_with(kPrefix) &&
+         (code[kPrefix.size()] == '0' || code[kPrefix.size()] == '1');
+}
+
 // Every diagnostic of the box tree except CNT-0007 ("not yet expanded"), each naming its box as `ovt probe` did before
 // this list existed: "<message> (<fourcc> @<offset>)". A diagnostic without a span takes its box's offset.
 // NOLINTNEXTLINE(misc-no-recursion): bounded by kMaxBoxDepth in the reader
-void add_node(const fb::BoxNode& n, ListBuilder& out) {
+void add_node(const fb::BoxNode& n, ValidationLevel level, ListBuilder& out) {
   const uint64_t offset = n.file_span() != nullptr ? n.file_span()->offset() : 0;
   if (n.diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *n.diagnostics()) {
-      if (d == nullptr || text(d->code()) == "CNT-0007") {
+      if (d == nullptr || text(d->code()) == "CNT-0007" || !in_level(text(d->code()), level)) {
         continue;
       }
       fb::DiagnosticT t = copy_of(*d, std::string(text(d->message())) + " (" + std::string(text(n.fourcc())) + " @" +
@@ -117,21 +130,22 @@ void add_node(const fb::BoxNode& n, ListBuilder& out) {
   if (n.children() != nullptr) {
     for (const fb::BoxNode* c : *n.children()) {
       if (c != nullptr) {
-        add_node(*c, out);
+        add_node(*c, level, out);
       }
     }
   }
 }
 
-// The open-time diagnostics of the reader: the tree's root-level list and every node's list.
-void add_tree(const std::vector<uint8_t>& tree, ListBuilder& out) {
+// The open-time diagnostics of the reader (and the rules' findings, for a tree from rules_tree()): the tree's
+// root-level list and every node's list, those of `level` only.
+void add_tree(const std::vector<uint8_t>& tree, ValidationLevel level, ListBuilder& out) {
   if (tree.empty()) {
     return;
   }
   const auto* t = flatbuffers::GetRoot<fb::ContainerTree>(tree.data());
   if (t->diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *t->diagnostics()) {
-      if (d != nullptr) {
+      if (d != nullptr && in_level(text(d->code()), level)) {
         out.add(copy_of(*d, std::string(text(d->message()))));
       }
     }
@@ -139,21 +153,24 @@ void add_tree(const std::vector<uint8_t>& tree, ListBuilder& out) {
   if (t->root() != nullptr) {
     for (const fb::BoxNode* n : *t->root()) {
       if (n != nullptr) {
-        add_node(*n, out);
+        add_node(*n, level, out);
       }
     }
   }
 }
 
 // The §8.6.4 walk of a raw OBU stream in the framing the detection chose (CNT-OBU-0001 on a later OBU, -0003, -0004).
-void add_obu_walk(const io::RandomAccessFile& file, ListBuilder& out) {
+// Polls `cancel` after each OBU and reports the walked bytes over the file size, at most once per kProgressStep.
+void add_obu_walk(const io::RandomAccessFile& file, jobs::Cancel& cancel, const jobs::Pool::ProgressSink& sink,
+                  ListBuilder& out) {
+  constexpr uint64_t kProgressStep = uint64_t{1} << 20;
   constexpr uint64_t kDetectWindow = uint64_t{64} * 1024;
   const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kDetectWindow)));
   const ObuDetectResult detected = obu_detect(head.bytes, file.size());
   if (detected.framing == ObuFraming::NotAv1) {
     return;
   }
-  const FindingSink sink = [&out](const Finding& f) {
+  const FindingSink findings = [&out](const Finding& f) {
     if (out.full()) {
       out.count_dropped();
       return;
@@ -167,12 +184,25 @@ void add_obu_walk(const io::RandomAccessFile& file, ListBuilder& out) {
     t.spec_ref = std::string(info.spec_ref);
     out.add(std::move(t));
   };
-  static_cast<void>(obu_walk(file, detected.framing, ObuVisitor{}, sink));
+  uint64_t reported = 0;
+  sink(jobs::Progress{0, file.size(), "validate"});
+  ObuVisitor visitor;
+  visitor.on_obu = [&](const ObuNode& n) {
+    cancel.throw_if_requested();
+    const uint64_t end = n.file_span.end();
+    if (end >= reported + kProgressStep) {
+      reported = end;
+      sink(jobs::Progress{std::min(end, file.size()), file.size(), "validate"});
+    }
+  };
+  static_cast<void>(obu_walk(file, detected.framing, visitor, findings));
+  sink(jobs::Progress{file.size(), file.size(), "validate"});
 }
 
 }  // namespace
 
-ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c) {
+ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c, ValidationLevel level, jobs::Cancel& cancel,
+                                                        const jobs::Pool::ProgressSink& sink) {
   using R = ovt::Result<std::vector<fb::DiagnosticT>>;
   if (!c.reader || c.file == nullptr || c.file->file == nullptr) {
     return R::error(OVT_E_UNSUPPORTED, "validate: the container has no reader");
@@ -180,31 +210,35 @@ ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c) {
   ListBuilder out;
   switch (c.format) {
     case Format::Isobmff: {
-      // The whole tree first (every deferred moof), then the driver at Standard over it (§8.5, WI-1.224).
-      jobs::Cancel never;
-      if (const ovt_status st = expand_all(c, never, [](const jobs::Progress&) {}); st != OVT_OK) {
+      // The whole tree first (every deferred moof, one cancel check per box), then the rules at `level` over a copy of
+      // it (§8.5, WI-1.224, WI-1.224h): the handle's tree keeps no finding, so every call lists only its own level.
+      if (const ovt_status st = expand_all(c, cancel, sink); st != OVT_OK) {
         return R::error(st, "validate: expanding the tree failed");
       }
       const std::lock_guard lock(c.bytes.tree_mutex());
-      if (c.reader->run_rules()) {
-        c.tree_stale = true;
+      const std::optional<std::vector<uint8_t>> checked = c.reader->rules_tree(level, cancel, sink);
+      if (checked) {
+        add_tree(*checked, level, out);
+      } else {
+        refresh_tree(c);
+        add_tree(c.tree, level, out);
       }
-      refresh_tree(c);
-      add_tree(c.tree, out);
       break;
     }
     case Format::Obu: {
+      // No level-specific rows: every level lists the Standard findings.
       const std::lock_guard lock(c.bytes.tree_mutex());
       refresh_tree(c);
-      add_tree(c.tree, out);  // the detection's CNT-OBU-0002 (#1484)
-      add_obu_walk(*c.file->file, out);
+      add_tree(c.tree, ValidationLevel::Standard, out);  // the detection's CNT-OBU-0002 (#1484)
+      add_obu_walk(*c.file->file, cancel, sink, out);
       break;
     }
     case Format::Mpegts: {
-      // No rules of its own yet: the reader's open-time list, so the contract is the same for every format with rows.
+      // No rules of its own yet: the reader's open-time list at every level, so the contract is the same for every
+      // format with rows.
       const std::lock_guard lock(c.bytes.tree_mutex());
       refresh_tree(c);
-      add_tree(c.tree, out);
+      add_tree(c.tree, ValidationLevel::Standard, out);
       break;
     }
     default:
@@ -216,24 +250,53 @@ ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c) {
 
 }  // namespace ovt::container
 
-extern "C" {
+namespace {
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
+// The body of both entry points: clears the last error, checks the arguments and runs the list under the job
+// boundary (jobs::run converts every exception, §12.3.1 rule 8).
+ovt_status validate_guarded(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
+                            ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
   *out = ovt_Buffer{nullptr, 0};
-  try {
-    auto r = ovt::container::validate_list(*container);
-    if (!r.has_value()) {
-      return r.status();
-    }
-    const std::vector<uint8_t> bytes = ovt::container::pack_diagnostic_list(r.value());
-    return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
-  } catch (...) {
-    return ovt::container::status_of_current_exception();
+  if (level != OVT_VALIDATION_QUICK && level != OVT_VALIDATION_STANDARD && level != OVT_VALIDATION_DEEP) {
+    return OVT_E_INVALID_ARG;
   }
+  const auto lvl = static_cast<ovt::container::ValidationLevel>(level);
+  std::vector<uint8_t> bytes;
+  // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED and std::bad_alloc to OVT_E_NOMEM; an I/O error keeps its code.
+  const ovt_status st =
+      ovt::jobs::run(job, "validate", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink& sink) {
+        try {
+          auto r = ovt::container::validate_list(*container, lvl, cancel, sink);
+          if (!r.has_value()) {
+            return r.status();
+          }
+          bytes = ovt::container::pack_diagnostic_list(r.value());
+          return OVT_OK;
+        } catch (const ovt::io::IoError& e) {
+          return e.code;
+        }
+      });
+  if (st != OVT_OK) {
+    return st;  // *out stays {NULL, 0}: a cancelled run hands back nothing
+  }
+  return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
+}
+
+}  // namespace
+
+extern "C" {
+
+OVT_API ovt_status ovt_container_validate_ex(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
+                                             ovt_Buffer* out) noexcept {
+  return validate_guarded(container, level, job, out);
+}
+
+OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
+  return validate_guarded(container, OVT_VALIDATION_STANDARD, nullptr, out);
 }
 
 }  // extern "C"

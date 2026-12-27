@@ -91,6 +91,55 @@ class QtViewWindowRaceTest {
         startCleared()
         waitForReady("the first MainActivity") { true }
         val firstId = onMain { System.identityHashCode(resumedActivity()) }
+        val heldActivity = destroyBeforeItsEmbeddedWindow(firstId) {}
+        repeat(RELAUNCHES) { n ->
+            val before = onMain { resumedActivity()?.let { System.identityHashCode(it) } ?: 0 }
+            startCleared()
+            waitForReady("relaunch ${n + 1} after an Activity destroyed before its embedded window existed") {
+                it !== heldActivity && System.identityHashCode(it) != firstId && System.identityHashCode(it) != before
+            }
+        }
+    }
+
+    /**
+     * Issue #1742: in a burst of quick finishes Qt's thread fell behind and made the shell window of an Activity that
+     * was already destroyed; that window's render thread could not create its QRhi, and the scene graph error handler
+     * (platform.cpp) found no going-away mark and no live owner, and aborted ("Failed to initialize graphics backend
+     * for OpenGL", main's emulator smoke on bdd406d). The seam makes such a window's scene graph fail
+     * (ShellBridgeNative.failNextSceneGraphForTest, the result of the failure, not its cause); the process must survive,
+     * and the next MainActivity must reach a ready, drawn root. Without the live-owner rule the process aborts.
+     */
+    @Test
+    fun aSceneGraphErrorOnTheWindowOfADestroyedActivityIsPassedOver() {
+        startCleared()
+        waitForReady("the first MainActivity") { true }
+        val firstId = onMain { System.identityHashCode(resumedActivity()) }
+        val survivedBefore = ShellBridgeNative.forcedSceneGraphErrorsSurvived
+        val heldActivity = destroyBeforeItsEmbeddedWindow(firstId) { ShellBridgeNative.failNextSceneGraphForTest = true }
+        assertTrue("the seam did not make a window's scene graph fail", !ShellBridgeNative.failNextSceneGraphForTest)
+        // The forced error is handled on the Qt thread once it is back in its event loop: wait for it, bounded.
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (ShellBridgeNative.forcedSceneGraphErrorsSurvived == survivedBefore) {
+            check(System.nanoTime() < deadline) { "the forced scene graph error was not handled" }
+            Thread.sleep(POLL_MS)
+        }
+        assertEquals("forced scene graph errors survived", survivedBefore + 1, ShellBridgeNative.forcedSceneGraphErrorsSurvived)
+        val before = onMain { resumedActivity()?.let { System.identityHashCode(it) } ?: 0 }
+        startCleared()
+        waitForReady("the MainActivity after a scene graph error on a destroyed Activity's window") {
+            it !== heldActivity && System.identityHashCode(it) != firstId && System.identityHashCode(it) != before
+        }
+    }
+
+    /**
+     * Holds the Qt thread before the next launch's embedded window exists, finishes that Activity and waits until it
+     * is destroyed, runs [beforeRelease] and lets the Qt thread go: Qt then makes the window of a destroyed Activity,
+     * which never got the going-away mark (its QtView had no window yet). Returns the destroyed Activity.
+     */
+    private fun destroyBeforeItsEmbeddedWindow(
+        firstId: Int,
+        beforeRelease: () -> Unit,
+    ): MainActivity {
         QtViewNative.holdNextWindowForTest(QtViewNative.BEFORE_CHILD)
         startCleared()
         val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
@@ -120,16 +169,11 @@ class QtViewWindowRaceTest {
         onMain { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback) }
         assertTrue("the held window's Activity was destroyed", wasDestroyed)
         Thread.sleep(DETACH_MS) // the destroyed Activity's views are detached
+        beforeRelease()
         QtViewNative.releaseWindowForTest()
         assertEquals("the seam's state", QtViewNative.RELEASED, QtViewNative.windowSeamStateForTest())
         Thread.sleep(SETTLE_MS)
-        repeat(RELAUNCHES) { n ->
-            val before = onMain { resumedActivity()?.let { System.identityHashCode(it) } ?: 0 }
-            startCleared()
-            waitForReady("relaunch ${n + 1} after an Activity destroyed before its embedded window existed") {
-                it !== heldActivity && System.identityHashCode(it) != firstId && System.identityHashCode(it) != before
-            }
-        }
+        return heldActivity
     }
 
     private fun startCleared() =

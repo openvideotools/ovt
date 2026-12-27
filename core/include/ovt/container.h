@@ -116,13 +116,27 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
  *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). A zero-length item is
  *  OVT_OK with an empty buffer; a read error gives OVT_E_IO, an allocation failure OVT_E_NOMEM. */
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) OVT_NOEXCEPT;
+/** The chapter 08 §8.5 validation levels (WI-1.224h). */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef enum ovt_ValidationLevel {
+  OVT_VALIDATION_QUICK = 0,    /**< §8.5 groups 0 and 1 only (CNT-0xxx, CNT-1xxx). */
+  OVT_VALIDATION_STANDARD = 1, /**< Every rule that needs no sample reads; what ovt_container_validate returns. */
+  OVT_VALIDATION_DEEP = 2      /**< Standard plus the §8.5 Deep rows (sample and sidx target reads). */
+} ovt_ValidationLevel;
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. Runs the chapter 08 validation rules of the
- *  container's format at the Standard level (§8.5) and returns every finding, the open-time diagnostics of the
- *  format's reader included, in file order (offset, then code); the output is deterministic. A list holds at most
- *  10 000 entries: when more findings exist, its last entry is CNT-0112 with the exact counts. OVT_OK, with a possibly
- *  empty list, for a format with chapter 08 rules (isobmff, obu, mpegts); OVT_E_UNSUPPORTED for a format without
- *  (annexb, ivf, y4m, raw, ebml, hls, dash); OVT_E_INVALID_ARG for a NULL argument; OVT_E_NOMEM or OVT_E_IO as usual.
- *  Not cancellable. */
+ *  container's format at @p level (§8.5) and returns every finding, the open-time diagnostics of the format's reader
+ *  included (at OVT_VALIDATION_QUICK those of groups 0 and 1 only), in file order (offset, then code); the output is
+ *  deterministic and does not depend on earlier calls. A list holds at most 10 000 entries at every level: when more
+ *  findings exist, its last entry is CNT-0112 with the exact counts. OBU and MPEG-TS have no level-specific rows and
+ *  return the Standard list at every level. @p job may be NULL; cancellation is observed between boxes (ISOBMFF) and
+ *  between OBUs (OBU) and returns OVT_E_CANCELLED with *@p out left {NULL, 0}. Progress: ISOBMFF reports the expanded
+ *  boxes ("expand"), then the rule passes ("rules"); OBU the walked bytes over the file size ("validate"). OVT_OK, with
+ *  a possibly empty list, for a format with chapter 08 rules (isobmff, obu, mpegts); OVT_E_UNSUPPORTED for a format
+ *  without (annexb, ivf, y4m, raw, ebml, hls, dash); OVT_E_INVALID_ARG for a NULL argument or a @p level outside
+ *  0..2; OVT_E_NOMEM or OVT_E_IO as usual. */
+OVT_API ovt_status ovt_container_validate_ex(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
+                                             ovt_Buffer* out) OVT_NOEXCEPT;
+/** ovt_container_validate_ex(@p container, OVT_VALIDATION_STANDARD, NULL, @p out). */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;
 /**
  * Track ↔ stream matching check (chapter 08 §8.1.4; `ovt probe --demux-check`, WI-1.232b). Opens the libavformat
