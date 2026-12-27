@@ -19,7 +19,7 @@
 # once after them. The stacks are evidence only; the stalled test still fails.
 #
 # Issue #1759: the run's logcat is also streamed to the host (instrumentation-logcat.stream.txt), so that a lost adb
-# link still leaves the log up to the cut; it stands in for instrumentation-logcat.txt when the final `adb logcat -d`
+# link still leaves the log up to the cut; it is appended to instrumentation-logcat.txt when the final `adb logcat -d`
 # fails. When `am instrument` ends with no result line, the job log records why the link went (adb's view of the device,
 # a reconnect, the guest's uptime and adbd's, logd's and system_server's ages against the run's length, load, memory,
 # the crash and kernel logs). Evidence only: such a run still fails.
@@ -136,8 +136,12 @@ adb shell am instrument -w ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"$
 set -e
 if [ -n "$watcher" ]; then kill "$watcher" 2> /dev/null || true; fi
 if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
-  echo "::warning::adb logcat -d failed; instrumentation-logcat.txt is the host-side stream instead (#1759)"
-  cp "$out/instrumentation-logcat.stream.txt" "$out/instrumentation-logcat.txt" || true
+  echo "::warning::adb logcat -d failed; the host-side stream is appended to instrumentation-logcat.txt (#1759)"
+  # Appended, not copied over: keep whatever the failed dump did write.
+  {
+    echo "--------- host-side stream (#1759)"
+    cat "$out/instrumentation-logcat.stream.txt"
+  } >> "$out/instrumentation-logcat.txt" || true
 fi
 kill "$streamer" 2> /dev/null || true
 # #1759: no result line at all (no OK, FAILURES!!! or INSTRUMENTATION_ line) means the adb link went during the run.
