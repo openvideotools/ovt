@@ -21,9 +21,12 @@
 #include <android/data_space.h>
 #include <android/log.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -35,6 +38,7 @@
 #include "hdr_frame.h"
 #include "ovt/render/picture.h"
 #include "ovt/render/video_surface.h"
+#include "pipeline/plane_format_hooks.h"
 #include "platform/android_egl.h"
 #include "platform/android_egl_rules.h"
 #endif
@@ -849,6 +853,82 @@ void hdr_reset_for_test() noexcept {
   s.native_error.clear();
 #if OVT_HDR_SURFACE_NATIVE
   ovt::render::detail::android_reset_hdr_disabled_for_test();
+#endif
+}
+
+std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  check_owner(s);
+  if (s.producer != Producer::Native || s.video == nullptr) {
+    return "error=the NATIVE producer does not hold the window";
+  }
+  try {
+    constexpr std::uint32_t kW = 3840;
+    constexpr std::uint32_t kH = 2160;
+    // A luma ramp and neutral chroma, LSB-aligned 10-bit codes in 16-bit little-endian samples.
+    std::array<std::vector<std::uint16_t>, 3> planes;
+    planes[0].resize(static_cast<std::size_t>(kW) * kH);
+    for (std::size_t i = 0; i < planes[0].size(); ++i) {
+      planes[0][i] = static_cast<std::uint16_t>(64U + (i % kW) * (940U - 64U) / (kW - 1U));
+    }
+    planes[1].assign(static_cast<std::size_t>(kW / 2) * (kH / 2), 512);
+    planes[2] = planes[1];
+    ovt::render::Picture pic;
+    pic.coded_width = kW;
+    pic.coded_height = kH;
+    pic.crop = ovt::fb::Rect(0, 0, static_cast<std::int32_t>(kW), static_cast<std::int32_t>(kH));
+    pic.num_planes = 3;
+    pic.color.struct_size = sizeof(ovt_ColorDescription);
+    pic.color.primaries = kH273PrimariesBt2020;
+    pic.color.transfer = kH273TransferPq;
+    pic.color.matrix = 9;  // BT.2020 NCL
+    pic.color.full_range = 0;
+    pic.color.chroma_siting = 1;
+    pic.color.chroma_format = 1;
+    pic.color.bit_depth = 10;
+    for (std::size_t p = 0; p < 3; ++p) {
+      ovt::render::PlaneData& plane = pic.planes[p];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+      plane.width = p == 0 ? kW : kW / 2;
+      plane.height = p == 0 ? kH : kH / 2;
+      plane.sample_bytes = 2;
+      plane.stride_bytes = plane.width * 2U;
+      plane.data = planes.at(p).data();
+    }
+    const ScopedCurrent current(s.embedded.display, s.embedded.surface, s.embedded.context);
+    if (!current.ok()) {
+      return "error=cannot make the embedded context current";
+    }
+    ovt::render::detail::force_half_planes_for_test(force_half);
+    std::vector<double> ms;
+    std::string error;
+    for (int i = 0; i < frames && error.empty(); ++i) {
+      pic.generation = 1000U + static_cast<std::uint64_t>(i);
+      const auto start = std::chrono::steady_clock::now();
+      s.video->set_frame(pic);
+      const auto end = std::chrono::steady_clock::now();
+      error = s.video->last_error();
+      ms.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+    }
+    ovt::render::detail::force_half_planes_for_test(false);
+    s.video->set_frame(pattern_picture(s));  // the pattern again, on the normal path
+    std::sort(ms.begin(), ms.end());
+    const double median = ms.empty() ? 0.0 : ms[ms.size() / 2];
+    const double worst = ms.empty() ? 0.0 : ms.back();
+    std::array<char, 160> line{};
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    std::snprintf(line.data(), line.size(), "frames=%zu force_half=%d median_ms=%.2f max_ms=%.2f", ms.size(),
+                  force_half ? 1 : 0, median, worst);
+    return std::string(line.data()) + " error=" + error;
+  } catch (const std::exception& e) {
+    ovt::render::detail::force_half_planes_for_test(false);
+    return std::string("error=") + e.what();
+  }
+#else
+  static_cast<void>(force_half);
+  static_cast<void>(frames);
+  return "error=built without libovt-render";
 #endif
 }
 

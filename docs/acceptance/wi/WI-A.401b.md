@@ -13,8 +13,9 @@ tools/android/hdr_surface_at.sh --serial <adb serial> --out <record dir>
 ```
 
 It runs `HdrSurfaceTest` and prints one line per AT: `PASS`, `FAIL` or `SKIPPED <reason>`. AT1 and AT3 pass only with an
-error-free render and a presented frame. Where the GPU has no sampleable r16 (#1736), the frame is refused, and they
-are `SKIPPED output path only, frame rejected: #1736`. An AT that the display
+error-free render and a presented frame. Since WI-A.411 a GPU without a sampleable r16 takes the 10-bit pattern frame
+as R16F (#1736). Only where it has neither r16 nor r16hf is the frame refused, and then they are `SKIPPED output path
+only, frame rejected: #1736`. An AT that the display
 can't run (AT1/AT3 on SDR, AT2 on HDR) is SKIPPED, never PASS. It also prints the `OVT_HDR` / RND-0050 / `NATIVE GL:`
 logcat lines and keeps device.txt, instrumentation.txt, logcat.txt and result.txt in the record dir.
 
@@ -49,12 +50,12 @@ real HDR10 video has (10-bit 4:2:0 limited-range BT.2020 NCL PQ) is a host case 
 `render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ frame renders on the NATIVE GL path`. It runs
 twice:
 
-- On GLES 3.0, which is CI's override, without EXT_texture_norm16: it asserts the exact RND-0001 refusal of #1736.
-- On GLES 3.2: it must draw.
+- On GLES 3.0, which is CI's override, without EXT_texture_norm16: it draws through WI-A.411's R16F fallback.
+- On GLES 3.2, with the extension: it draws with R16 UNORM.
 
 Issue #1736 (16-bit planes on GLES without EXT_texture_norm16): the Mini's emulator lacks the extension, and the Fold's
-Mali-G710 has it. On a device without it, every 16-bit frame, the pattern frame included, is refused with RND-0001
-until the R16F fallback lands. The `NATIVE GL:` log line records `r16 yes|no`.
+Mali-G710 has it. Since WI-A.411, 9- to 11-bit frames, the pattern frame included, go to R16F there, and 12-bit
+frames are refused with RND-0001. The `NATIVE GL:` log line records `r16 yes|no`.
 
 ## Reviewer D's part 2 conditions (emulator, CI)
 

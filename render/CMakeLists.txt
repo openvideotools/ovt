@@ -11,6 +11,8 @@ target_sources(ovt_render PRIVATE src/overlay/builder.cpp src/overlay/heatmap_so
 add_library(ovt::render ALIAS ovt_render)
 # WI-1.401: Picture -> pl_frame upload (§10.3.1).
 target_sources(ovt_render PRIVATE src/pipeline/frame_upload.cpp)
+# WI-A.411: the plane texture format, with the R16F fallback for GLES 3.0 without EXT_texture_norm16 (#1736).
+target_sources(ovt_render PRIVATE src/pipeline/plane_format.cpp)
 # WI-1.403: ViewState -> pl_render_params, target frames, dithering (§10.3.2, §10.3.4, §10.3.5).
 target_sources(ovt_render PRIVATE src/pipeline/render_params.cpp)
 # WI-1.408: plane modes Y/U/V/gray and raw code values (§10.6.1).

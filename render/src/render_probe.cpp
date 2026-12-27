@@ -22,6 +22,7 @@
 
 #include "ovt/render/display_caps.h"
 #include "ovt/render/video_surface.h"
+#include "pipeline/plane_format.h"
 
 namespace {
 
@@ -109,6 +110,8 @@ json probe_gpu() {
     gpu["available"] = true;
     gpu["glsl_version"] = vk->gpu->glsl.version;
     gpu["max_texture_2d"] = vk->gpu->limits.max_tex_2d_dim;
+    // WI-A.411 (#1736): false means 9- to 11-bit planes take the R16F fallback and 12- to 16-bit pictures are refused.
+    gpu["r16_unorm"] = ovt::render::detail::r16_unorm_available(vk->gpu);
     pl_vulkan_destroy(&vk);
   }
   pl_vk_inst_destroy(&inst);

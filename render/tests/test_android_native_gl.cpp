@@ -343,15 +343,9 @@ TEST_CASE("render_android_native_gl: a 10-bit 4:2:0 limited-range BT.2020 PQ fra
   surface->render(view());
   const std::string error = surface->last_error();
   CHECK(surface->active_encoding() == Enc::Pq10);
-  // Reviewer D's ruling on #1736: two registrations of this case (gles/CMakeLists.txt). The harness's GLES 3.0 lane has
-  // no EXT_texture_norm16 under Mesa's version override, so 16-bit planes are refused with the exact reason below;
-  // this assertion breaks on purpose once the R16F fallback lands. The GLES 3.2 lane (OVT_REQUIRE_R16) has the
-  // extension and must draw.
-  // SPEC-ASSUMPTION(#1736): no 16-bit plane upload on GLES without EXT_texture_norm16 yet.
-  if (std::getenv("OVT_REQUIRE_R16") == nullptr) {  // NOLINT(concurrency-mt-unsafe): test
-    CHECK(error == "RND-0001 picture rejected: the GPU has no sampleable r16 format");
-    return;
-  }
+  // Two registrations of this case (gles/CMakeLists.txt): the harness's GLES 3.0 lane has no EXT_texture_norm16
+  // under Mesa's version override, so the 10-bit planes take WI-A.411's R16F fallback (#1736); the GLES 3.2 lane
+  // (OVT_REQUIRE_R16) has the extension and uses R16 UNORM. Both must draw.
   INFO("last_error: " << error);
   CHECK(error.empty());
   CHECK(w->swaps == 1);
