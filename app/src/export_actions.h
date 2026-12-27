@@ -6,7 +6,8 @@
 //   Frame as PNG (SDR/HDR)  VideoSurface::export_png SdrPng8 / HdrPng16 (§10.8) via PictureHost::requestPngExport.
 //   Plane as PGM/Y4M        ovt_picture_export_plane (§10.8, WI-2.488b) via PictureHost::exportPlane: one plane as
 //                           binary PGM, or every plane as a one-frame Y4M with `ovt dump --container y4m`'s header.
-//   Statistics CSV          the Statistics panel's own Export CSV (the WI-0.089 YUView CSV of the panel's scope).
+//   Statistics CSV          the Statistics panel's own Export CSV (the §12.2.20 statistics CSV of the panel's
+//                           scope, WI-2.524a; SPEC-ASSUMPTION(#1288)).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Metrics                 disabled: metrics export is WI-3.450.
@@ -120,6 +121,8 @@ class ExportActions : public QObject {
   // StreamSession::closed and QObject::destroyed: every export still pending on the session fails.
   void on_session_closed();
   void on_session_gone(QObject* session);
+  // StreamSessions::activeChanged: a pending Frame as PNG of a file that is no longer the active one fails (WI-1.454e).
+  void on_active_changed();
   // PictureHost::pngExported, connected by name.
   void on_png_exported(quint64 request, bool ok, const QString& error);
 
@@ -127,7 +130,7 @@ class ExportActions : public QObject {
   struct Pending {
     QString id;
     QString path;
-    const QObject* session = nullptr;  // compared only: may be gone
+    const QObject* session = nullptr;  // compared only: may be gone (Frame as PNG: the active file's, or null)
     std::shared_ptr<ExportCallRequest> request;
     QString json_root;  // non-empty: the bytes are a FlatBuffer written as JSON of this root
   };
@@ -138,7 +141,10 @@ class ExportActions : public QObject {
   bool run_png(const QString& path, const QString& option);
   // "" or the error: the host writes a sibling temporary file that replaces `path` once complete.
   QString export_plane(const QString& path, const QString& option);
-  // Fails every pending Frame as PNG request with `error` (the host went, or another replaced it).
+  // Withdraws a Frame as PNG request from the picture host: true when the file is not written and never will be.
+  bool cancel_png(quint64 request);
+  // Fails every pending Frame as PNG request with `error` (the host went, or another replaced it), withdrawing each
+  // from the host first.
   void fail_png(const QString& error);
   bool run_session(const QString& id, const QString& path);
   // "" or the error.

@@ -4,10 +4,16 @@
 """Verify (and optionally repair) the dynamic-library references of a macOS .app bundle.
 
 Chapter 13 §13.5.2, WI-0.060. Every Mach-O file inside the bundle may reference only `@rpath/` and `@executable_path/`
-paths, `/usr/lib/` and `/System/` (`@loader_path` is allowed in LC_RPATH entries, which are checked separately); every `@rpath/` reference must resolve through the file's own
-LC_RPATH entries to a file that exists inside the bundle.
+paths, `/usr/lib/` and `/System/` (`@loader_path` is allowed in LC_RPATH entries, which are checked separately, but
+not as a reference: --fix rewrites Qt's `@loader_path/../../Frameworks/X.framework/...` to `@rpath/X.framework/...`).
+Every `@rpath/` reference must resolve through the file's own LC_RPATH entries to a file that exists inside the bundle.
 
-    fix_rpaths.py <OVT Studio.app> [--fix] [--otool P] [--install-name-tool P]
+    fix_rpaths.py <OVT Studio.app> [--fix] [--qt-lib DIR] [--otool P] [--install-name-tool P]
+
+--qt-lib DIR (with --fix) first copies into Contents/Frameworks every `X.framework` that a file of the bundle needs
+through `@rpath/X.framework/...` and that is missing there, from DIR (Qt's lib directory), then repeats for the copied
+frameworks. macdeployqt leaves such frameworks out in some cases (QtGraphs needs QtQuick3D, QtQuick3DRuntimeRender and
+QtQuick3DUtils; the Mini run of 2026-12-25), and the check below would otherwise fail on them.
 
 Without --fix the script only reports. Exit status: 0 clean, 1 violations remain, 2 usage or tool error.
 
@@ -26,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -125,6 +132,16 @@ def rpaths_by_arch(otool: str, path: Path) -> list[tuple[str | None, list[str]]]
     return [(arch, parse_rpaths(lines)) for arch, lines in slices(run([otool, "-l", str(path)]), path)]
 
 
+def has_install_name(otool: str, path: Path) -> bool:
+    """Whether the file has an LC_ID_DYLIB (`otool -D` prints its install name under the header).
+
+    Frameworks and dylibs do. Qt's plugins are MH_BUNDLE files without one, so the first line of their `otool -L` is
+    already a dependency, not an install name."""
+    for _, lines in slices(run([otool, "-D", str(path)]), path)[:1]:
+        return any(line.strip() for line in lines)
+    return False
+
+
 def list_deps(otool: str, path: Path) -> list[str]:
     """The first slice's references; --fix acts on these (install_name_tool edits every slice alike). The
     verification checks every slice, so a slice that differs still fails."""
@@ -157,8 +174,10 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     """Problems of every architecture slice. A problem that only some slices of a universal file have (a lipo-merged
     tree where one build left an absolute path) names those architectures; one that all slices share is listed once."""
     rpath_slices = dict(rpaths_by_arch(otool, file))
+    has_id = has_install_name(otool, file)
     per_slice = [
-        (arch, check_slice(app, file, deps, rpath_slices.get(arch, []))) for arch, deps in deps_by_arch(otool, file)
+        (arch, check_slice(app, file, deps, rpath_slices.get(arch, []), has_id))
+        for arch, deps in deps_by_arch(otool, file)
     ]
     problems: list[str] = []
     for _, found in per_slice:
@@ -170,14 +189,13 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     return problems
 
 
-def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str]) -> list[str]:
+def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str], has_id: bool) -> list[str]:
     problems = []
     rel = file.relative_to(app)
-    is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     for n, dep in enumerate(deps):
         if not dep.startswith(ALLOWED_PREFIXES):
             problems.append(f"{rel}: forbidden reference {dep}")
-        elif is_lib and n == 0:
+        elif has_id and n == 0:
             continue  # the library's own install name: nothing has to resolve to it by name
         elif dep.startswith("@rpath/") and not resolve_rpath_dep(dep, file, app, rpaths):
             problems.append(f"{rel}: {dep} does not resolve through its LC_RPATH {rpaths}")
@@ -222,6 +240,45 @@ def framework_tail(path: str) -> str | None:
     return None
 
 
+FRAMEWORK_SKIP = ("Headers", "*_debug", "*_debug.*", "*.prl", "*.dSYM")
+
+
+def missing_frameworks(app: Path, machos: list[Path], otool: str) -> list[str]:
+    """Names (`QtQuick3D`) of the frameworks that a file refers to as `@rpath/X.framework/...` and Frameworks lacks."""
+    fw = app / "Contents" / "Frameworks"
+    names: list[str] = []
+    for f in machos:
+        for _, deps in deps_by_arch(otool, f):
+            for dep in deps:
+                tail = framework_tail(dep) if dep.startswith("@rpath/") else None
+                if tail:
+                    name = tail.split("/", 1)[0]
+                    if not (fw / name).exists() and name not in names:
+                        names.append(name)
+    return names
+
+
+def complete_frameworks(app: Path, qt_lib: Path, otool: str) -> list[str]:
+    """Copy the frameworks the bundle needs and lacks from `qt_lib`; repeat until nothing new is missing.
+
+    A framework that `qt_lib` does not hold stays missing, and the verification then names the reference."""
+    fw = app / "Contents" / "Frameworks"
+    copied: list[str] = []
+    while True:
+        wanted = [n for n in missing_frameworks(app, find_machos(app), otool) if (qt_lib / n).is_dir()]
+        if not wanted:
+            return copied
+        fw.mkdir(parents=True, exist_ok=True)
+        for name in wanted:
+            shutil.copytree(
+                qt_lib / name,
+                fw / name,
+                symlinks=True,
+                ignore=shutil.ignore_patterns(*FRAMEWORK_SKIP),
+            )
+            copied.append(name)
+
+
 def rpath_for(app: Path, file: Path) -> str:
     fw = app / "Contents" / "Frameworks"
     rel = os.path.relpath(fw, file.parent).replace(os.sep, "/")
@@ -235,12 +292,12 @@ def lookup(dep: str, index: dict[str, str]) -> str | None:
     return index.get(dep.rsplit("/", 1)[-1])
 
 
-def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, str]) -> None:
+def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, str]) -> list[str]:
+    """Repair one file; return the references it could not rewrite (nothing in Frameworks has that name)."""
     fw = app / "Contents" / "Frameworks"
     deps = list_deps(otool, file)
-    is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     cmd: list[str] = [int_tool]
-    if is_lib and deps:  # `otool -L` prints the install name of a library first
+    if deps and has_install_name(otool, file):  # `otool -L` prints the install name of a library first
         if fw in file.parents:
             want_id = "@rpath/" + file.relative_to(fw).as_posix()
         else:
@@ -248,12 +305,15 @@ def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, 
         if deps[0] != want_id:
             cmd += ["-id", want_id]
         deps = deps[1:]
+    unrewritten: list[str] = []
     for dep in deps:
         if dep.startswith(ALLOWED_PREFIXES):
             continue
         new = lookup(dep, index)
         if new:
             cmd += ["-change", dep, new]
+        else:
+            unrewritten.append(dep)
     existing = list_rpaths(otool, file)
     want = rpath_for(app, file)
     # install_name_tool rejects the same -delete_rpath twice in one call, and one -delete_rpath removes one LC_RPATH.
@@ -267,6 +327,7 @@ def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, 
         run(cmd + [str(file)])
     if len(set(existing)) != len(existing):
         drop_duplicate_rpaths(file, want, otool, int_tool, len(existing))
+    return unrewritten
 
 
 def drop_duplicate_rpaths(file: Path, want: str, otool: str, int_tool: str, bound: int) -> None:
@@ -289,7 +350,16 @@ def drop_duplicate_rpaths(file: Path, want: str, otool: str, int_tool: str, boun
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fix_rpaths.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("app", type=Path, help="path of 'OVT Studio.app'")
-    ap.add_argument("--fix", action="store_true", help="repair install names, references and rpaths first")
+    ap.add_argument(
+        "--fix",
+        action="store_true",
+        help="repair install names, references and rpaths first",
+    )
+    ap.add_argument(
+        "--qt-lib",
+        type=Path,
+        help="with --fix: copy missing Qt frameworks into the bundle from here",
+    )
     ap.add_argument("--otool", default="otool")
     ap.add_argument("--install-name-tool", default="install_name_tool")
     args = ap.parse_args(argv)
@@ -303,9 +373,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"fix_rpaths.py: no Mach-O file under {app}", file=sys.stderr)
             return 2
         if args.fix:
+            if args.qt_lib:
+                for name in complete_frameworks(app, args.qt_lib, args.otool):
+                    print(f"fix_rpaths.py: copied {name} from {args.qt_lib}")
+                machos = find_machos(app)
+                for name in missing_frameworks(app, machos, args.otool):
+                    print(
+                        f"fix_rpaths.py: {name} is needed by the bundle and is not in {args.qt_lib}: "
+                        "install the Qt module that provides it (tools/install_qt.py installs qtquick3d for QtGraphs)",
+                        file=sys.stderr,
+                    )
             index = frameworks_index(app)
             for f in machos:
-                fix_file(app, f, args.otool, args.install_name_tool, index)
+                for dep in fix_file(app, f, args.otool, args.install_name_tool, index):
+                    print(
+                        f"fix_rpaths.py: {f.relative_to(app)}: cannot rewrite {dep}: nothing in Frameworks matches",
+                        file=sys.stderr,
+                    )
         problems = []
         for f in machos:
             problems += check_file(app, f, args.otool)

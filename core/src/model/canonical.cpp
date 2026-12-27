@@ -304,12 +304,12 @@ class AlignedCopy {
 // (regression input core/tests/fuzz/regressions/canonical/; upstream report tracked as a follow-up of #271).
 // This verifier walks the schema the same way but checks every slot first (Table::VerifyOffset), as generated
 // verifiers do, and it enforces `required`. Unions and 64-bit vectors, which the OVT schemas do not use, fail.
-// Limits are those of WI-0.094 (verifier_options(): max_depth 64, max_tables 10 000 000), as in the validator.
-// The depth is bounded by max_depth (VerifyTableStart / EndTable), hence the recursion is too.
+// Limits are those of WI-0.094 (verifier_options(): max_depth 64, max_tables max(10 000 000, size / 4), #1605), as in
+// the validator. The depth is bounded by max_depth (VerifyTableStart / EndTable), hence the recursion is too.
 class SafeVerifier {
  public:
   SafeVerifier(const reflection::Schema& schema, ByteView buffer)
-      : schema_(schema), verifier_(buffer.data(), buffer.size(), detail::verifier_options()) {}
+      : schema_(schema), verifier_(buffer.data(), buffer.size(), detail::verifier_options(buffer.size())) {}
 
   // NOLINTNEXTLINE(misc-no-recursion): bounded by the schema, the verifier depth and the nested-buffer limit
   bool table(const reflection::Object& object, const flatbuffers::Table* table) {

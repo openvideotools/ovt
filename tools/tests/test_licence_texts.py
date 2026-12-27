@@ -24,6 +24,7 @@ EXPECTED = {
     "CC0-1.0.txt",  # generated corpus test patterns (WI-1.413)
     "LicenseRef-AOM-Patent-License-1.0.txt",
     "LicenseRef-DCO-verbatim.txt",  # DCO, taken verbatim (WI-0.604)
+    "LicenseRef-Qt-embedded-notice-verbatim.txt",  # the texts shipped as notices for code embedded in Qt (WI-0.060)
     # Texts of code bundled in dependencies (third_party/licenses/, WI-0.017 follow-up; REUSE needs each id's text).
     "ISC.txt",
     "MIT.txt",

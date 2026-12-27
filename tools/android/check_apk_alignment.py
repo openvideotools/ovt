@@ -18,7 +18,7 @@ with a 4 KB segment does. Each ``--require`` glob must match at least one librar
 change cannot make the check pass by dropping the libraries it is meant to watch. A library matching a ``--forbid``
 glob is a finding whatever its alignment (#1398: test-only Qt libraries that the app must not ship).
 
-SPEC-ASSUMPTION(#1390): chapter 13 §13.4.6 item 2 (staged in spec pass 91) asks for 16 KB alignment of every
+Chapter 13 §13.4.6 item 2 (#1390, rc123) asks for 16 KB alignment of every
 packaged library; CI allows only the Qt 6.8.3 kit libraries until the Qt 6.10 pin.
 
 Exit status: 0 all good, 1 a finding, 2 a usage error or an unreadable APK. The ELF reader is self-contained (no NDK

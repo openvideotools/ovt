@@ -156,7 +156,7 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (unknown codec)");
     return OVT_E_UNSUPPORTED;
   }
-  // SPEC-ASSUMPTION(#1538): DEC-PLAY-0004, a tool the libavcodec decoders do not decode refuses the whole stream, so
+  // Spec rc126 (#1538): DEC-PLAY-0004, a tool the libavcodec decoders do not decode refuses the whole stream, so
   // that no picture of it is passed off as right (reviewer ruling on #1538).
   if (const std::string_view tool = unsupported_tool(host->index(), *host->file_); !tool.empty()) {
     set_error(err, std::string(kUnsupportedToolCode), unsupported_tool_message(tool));

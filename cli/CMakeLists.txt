@@ -147,6 +147,12 @@ ovt_set_license(ovt_cli "GPL-3.0-or-later")
 
 if(OVT_BUILD_TESTS)
   ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
+  # #1716: ovt_tests_cli renders through libovt-render and `ovt doctor` probes the GPU, so both load lavapipe; in the
+  # clang 16 ASan build they preload Mesa's libLLVM (render/tests/lsan_dtls_preload.cmake).
+  set(cli_lavapipe_env "")
+  if(COMMAND ovt_lsan_dtls_preload)
+    ovt_lsan_dtls_preload(cli_lavapipe_env)
+  endif()
   add_executable(
     ovt_tests_cli
     tests/test_globals.cpp
@@ -180,7 +186,17 @@ if(OVT_BUILD_TESTS)
             "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
             "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
-  ovt_catch_discover_tests(ovt_tests_cli)
+  ovt_catch_discover_tests(ovt_tests_cli ENVIRONMENT_MODIFICATION ${cli_lavapipe_env})
+  # #1476: WI-1.505 acceptance test 1 times five builds against five cache reads and needs a 5x speed-up. Under the
+  # parallel ctest of the macOS CI job the machine's load decided the result (4.2x on 12-24, 3.6x on #1728; the cache
+  # hit itself happened both times). RUN_SERIAL times it with nothing else running; the ratio and the input are
+  # unchanged. The test is added at ctest time by the discovery include above, so its property goes in a second include
+  # file that ctest reads after that one (as in core/tests/decode).
+  set(_ovt_cli_serial "${CMAKE_CURRENT_BINARY_DIR}/ovt_tests_cli_serial.cmake")
+  file(WRITE "${_ovt_cli_serial}"
+       "set_tests_properties(\"index AT1: a second run reads the cache (log line `cache hit`) and is faster\"\n"
+       "  PROPERTIES RUN_SERIAL TRUE)\n")
+  set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_ovt_cli_serial}")
 
   # WI-2.520: `ovt plugins` over the mock plugins of core/tests/analysis/mock_plugin and the fake (abi_version 2)
   # plugin of core/tests/plugins; its own executable because the plugin host is a process singleton that keeps every
@@ -251,7 +267,7 @@ if(OVT_BUILD_TESTS)
     ovt_tests_cli_doctor PRIVATE "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\""
                                  "OVT_CLI_TEST_OVT_EXE=\"$<TARGET_FILE:ovt_cli>\"")
   ovt_set_license(ovt_tests_cli_doctor "GPL-3.0-or-later")
-  ovt_catch_discover_tests(ovt_tests_cli_doctor)
+  ovt_catch_discover_tests(ovt_tests_cli_doctor ENVIRONMENT_MODIFICATION ${cli_lavapipe_env})
 
   # The real binary, for the acceptance lines that are about the process (exit status, stream contents).
   add_test(NAME cli_completion_zsh COMMAND ovt_cli completion zsh)

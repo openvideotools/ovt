@@ -448,13 +448,8 @@ Item {
                     onDoubleTapped: panel.openBox(cell.row)
                 }
                 // Right-click (long press on touch): the box's context menu (§11.3.7; WI-1.460f).
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: panel.openBoxMenu(cell.row)
-                }
-                TapHandler {
-                    acceptedDevices: PointerDevice.TouchScreen
-                    onLongPressed: panel.openBoxMenu(cell.row)
+                ContextMenuArea {
+                    onRequested: (x, y) => panel.openBoxMenu(cell.row)
                 }
             }
 

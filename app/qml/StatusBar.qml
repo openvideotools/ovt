@@ -12,6 +12,9 @@ import OvtStudio
 ToolBar {
     id: statusBar
 
+    // The shell's Actions (its statusNote); null in a bar without them.
+    property var actions: null
+
     objectName: "statusBar"
     Accessible.name: "Status bar"
     position: ToolBar.Footer
@@ -22,10 +25,53 @@ ToolBar {
         anchors.rightMargin: OvtStyle.spacing
         spacing: OvtStyle.spacing * 2
 
-        Label {
-            text: Project.fileCount > 0 ? Project.files.map(f => f.name).join("  |  ") : "No file open"
-            color: OvtStyle.textMuted
+        // The active file's name. With two or more files open it is a button whose menu switches the active file
+        // (WI-1.454e, #1353), like File ▸ Switch File.
+        ToolButton {
+            id: fileButton
+
             objectName: "statusFile"
+            // A 48 dp target on touch (§11.4.5), like the Diagnostics badge.
+            implicitWidth: OvtStyle.hitWidth(this)
+            implicitHeight: OvtStyle.hitHeight(this)
+            readonly property var active: Project.files.find(f => f.id === Project.activeFile) ?? null
+
+            text: Project.fileCount === 0 ? "No file open"
+                  : Project.fileCount === 1 ? Project.files[0].name
+                  : (active !== null ? active.name : "") + " ▾"
+            enabled: Project.fileCount > 1
+            flat: true
+            palette.buttonText: OvtStyle.textMuted
+            palette.brightText: OvtStyle.textMuted
+            Accessible.name: "Active file"
+            onClicked: fileMenu.open()
+
+            Menu {
+                id: fileMenu
+
+                objectName: "statusFileMenu"
+                y: -height  // above the status bar
+
+                Instantiator {
+                    model: Project.files
+                    delegate: MenuItem {
+                        required property var modelData
+
+                        objectName: "statusFileItem"
+                        text: modelData.role !== "single" ? modelData.name + " · " + modelData.role : modelData.name
+                        // Checkable only for the check mark: Fusion lays out the indicator for checkable items
+                        // alone. A click toggles `checked`, which would break the binding (and uncheck the active
+                        // file on a second click), so the toggle is undone at once and the binding is the only
+                        // source of the mark.
+                        checkable: true
+                        checked: modelData.id === Project.activeFile
+                        onToggled: checked = Qt.binding(() => modelData.id === Project.activeFile)
+                        onTriggered: Project.activeFile = modelData.id
+                    }
+                    onObjectAdded: (index, object) => fileMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => fileMenu.removeItem(object)
+                }
+            }
         }
         // The open stream's track (WI-2.490): "Track 1 · H.264 (avc1) · 1280×720".
         Label {
@@ -34,13 +80,24 @@ ToolBar {
             text: StreamSessions.trackText
             color: OvtStyle.textMuted
         }
+        // Spec rc126 (#1623): a one-line note, such as why A does nothing for this stream.
+        Label {
+            objectName: "statusNote"
+            visible: text !== ""
+            text: statusBar.actions?.statusNote ?? ""
+            color: OvtStyle.text
+        }
         Item { Layout.fillWidth: true }
-        // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing.
+        // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing; "25.0 fps (assumed)" for a stream
+        // without timing, with SYN-GEN-0104's text as the tooltip (#1539).
         Label {
             objectName: "statusPlayback"
             visible: Playback.playing
             text: Playback.statusText
             color: OvtStyle.textMuted
+            ToolTip.visible: playbackHover.hovered && Playback.rateAssumed
+            ToolTip.text: Playback.rateAssumedReason
+            HoverHandler { id: playbackHover }
         }
         Label { text: "100 %"; color: OvtStyle.textMuted; objectName: "statusZoom" }
         // The display's HDR capability (FR-GUI-016): "SDR", "HDR headroom 4.0×" or "PQ pass-through".

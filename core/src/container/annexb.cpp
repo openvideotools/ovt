@@ -209,4 +209,30 @@ AnnexBSummary annexb_split(const io::RandomAccessFile& file, const NalCallback& 
   return AnnexBSummary{s.nal_count()};
 }
 
+fb::Codec annexb_stream_codec(const io::RandomAccessFile& file) {
+  const AnnexBCodec guess = sniff_detail(file).annexb_codec;
+  if (guess == AnnexBCodec::H264) {
+    return fb::Codec::H264;
+  }
+  if (guess == AnnexBCodec::H265) {
+    return fb::Codec::H265;
+  }
+  constexpr uint64_t kCodecWindow = uint64_t{64} << 10U;  // parameter sets are looked for in the first 64 KiB
+  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kCodecWindow)));
+  fb::Codec codec = fb::Codec::Unknown;
+  annexb_split(head.bytes, 0, [&](const NalSpan& nal) {
+    if (codec != fb::Codec::Unknown || nal.file_span.length < 2) {
+      return;
+    }
+    const uint8_t b0 = nal.header_byte;
+    const uint8_t b1 = head.bytes[static_cast<size_t>(nal.file_span.offset) + 1];
+    if ((b0 == 0x40 || b0 == 0x42 || b0 == 0x44) && (b1 & 0xF8U) == 0 && (b1 & 0x07U) != 0) {
+      codec = fb::Codec::H265;
+    } else if ((b0 & 0x9FU) == 0x07) {
+      codec = fb::Codec::H264;
+    }
+  });
+  return codec;
+}
+
 }  // namespace ovt::container

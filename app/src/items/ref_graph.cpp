@@ -9,11 +9,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QStyleHints>
 #include <QVariantMap>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "models/timeline_geometry.h"
 
@@ -362,12 +364,47 @@ void RefGraph::geometryChange(const QRectF& new_geometry, const QRectF& old_geom
   update();
 }
 
-void RefGraph::mousePressEvent(QMouseEvent* event) {
-  const int hit = frameAt(event->position().x(), event->position().y());
-  if (hit >= 0 && !model_.isNull()) {
-    Q_EMIT frameClicked(hit, model_->frames().display_index_of(hit));
+double RefGraph::columnWidth() const {
+  return geometry().cell_width();
+}
+
+void RefGraph::set_multi_touch(bool on) {
+  if (on == multi_touch_) {
+    return;
   }
+  multi_touch_ = on;
+  if (on) {
+    press_frame_ = -1;  // the second finger landed: the first finger's press is part of a two-finger drag
+  }
+  Q_EMIT multiTouchChanged();
+}
+
+void RefGraph::mousePressEvent(QMouseEvent* event) {
+  const int hit = multi_touch_ ? -1 : frameAt(event->position().x(), event->position().y());
+  press_frame_ = hit;
+  press_pos_ = event->position();
   event->setAccepted(hit >= 0);
+}
+
+void RefGraph::mouseMoveEvent(QMouseEvent* event) {
+  if (press_frame_ >= 0 &&
+      (event->position() - press_pos_).manhattanLength() > QGuiApplication::styleHints()->startDragDistance()) {
+    press_frame_ = -1;  // a drag, not a click
+  }
+  event->accept();
+}
+
+void RefGraph::mouseReleaseEvent(QMouseEvent* event) {
+  const int pressed = std::exchange(press_frame_, -1);
+  if (pressed >= 0 && !multi_touch_ && !model_.isNull() &&
+      frameAt(event->position().x(), event->position().y()) == pressed) {
+    Q_EMIT frameClicked(pressed, model_->frames().display_index_of(pressed));
+  }
+  event->accept();
+}
+
+void RefGraph::mouseUngrabEvent() {
+  press_frame_ = -1;
 }
 
 void RefGraph::hoverMoveEvent(QHoverEvent* event) {

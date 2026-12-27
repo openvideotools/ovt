@@ -307,6 +307,42 @@ TEST_CASE("Display density: an embedded window takes the key focus nobody has", 
   CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // another live window keeps it
 }
 
+// Qt 6.8.3's Android plugin exposes a window shown while the application is Suspended never, if the window is a child
+// (the screen re-exposes only its top-level windows when the application is Active again), and an unexposed window
+// never renders, so Qt never creates its surface: no Qt UI after the screen went off right after a cold start (#1583).
+// The offscreen platform exposes every shown window itself, so the decision is tested from the window's facts.
+TEST_CASE("Display density: only a visible, unexposed child of an Active application is hidden and shown, once",
+          "[display_density][fast]") {
+  const int active = Qt::ApplicationActive;
+  CHECK(ovt::app::childNeedsReexposure(true, true, false, active, false));
+  CHECK_FALSE(ovt::app::childNeedsReexposure(true, true, true, active, false));    // exposed: the normal start
+  CHECK_FALSE(ovt::app::childNeedsReexposure(true, false, false, active, false));  // hidden
+  CHECK_FALSE(ovt::app::childNeedsReexposure(false, true, false, active, false));  // top level: the screen's job
+  CHECK_FALSE(ovt::app::childNeedsReexposure(true, true, false, active, true));    // once
+  for (const Qt::ApplicationState state : {Qt::ApplicationSuspended, Qt::ApplicationHidden, Qt::ApplicationInactive}) {
+    CHECK_FALSE(ovt::app::childNeedsReexposure(true, true, false, static_cast<int>(state), false));
+  }
+}
+
+TEST_CASE("Display density: an exposed child window and a top-level window are left alone", "[display_density][fast]") {
+  app();
+  QWindow parent;
+  parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&parent));
+  QQuickWindow child(&parent);
+  child.setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  child.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&child));
+  CHECK_FALSE(ovt::app::reexposeChildWindow(&child));
+  CHECK_FALSE(ovt::app::reexposeChildWindow(&parent));
+  CHECK_FALSE(ovt::app::reexposeChildWindow(nullptr));
+  CHECK(child.isVisible());
+  CHECK(child.isExposed());
+  child.hide();
+  CHECK_FALSE(ovt::app::reexposeChildWindow(&child));
+}
+
 namespace {
 
 // Sets `destroying` when its destructor starts; ~QQuickWindow then deletes its items, whose focus changes a focus

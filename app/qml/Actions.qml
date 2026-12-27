@@ -38,7 +38,7 @@ QtObject {
         "view.focusPanel9",
         "view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray",
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
-        "view.hdrOutput",
+        "view.hdrOutput", "help.about",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
         "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
         "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
@@ -109,6 +109,19 @@ QtObject {
         // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
+        // WI-1.454d: New Window, Save Project and Save Project As… are desktop only, like the chooser; Close File is not.
+        if (id === "file.newWindow")
+            return Qt.platform.os !== "android"
+        if (id === "file.save" || id === "file.saveAs")
+            return Qt.platform.os !== "android" && Project.fileCount > 0
+        if (id === "file.close")
+            return Project.fileCount > 0
+        // Close All Files and File ▸ Switch File (WI-1.454e, #1353).
+        if (id === "file.closeAll")
+            return Project.fileCount > 0
+        // File ▸ Switch File ▸ <file>: enabled while that file is still open.
+        if (id.indexOf(switchFilePrefix) === 0)
+            return Project.files.some(f => f.id === id.substring(switchFilePrefix.length))
         if (id.indexOf(recentOpenPrefix) === 0)
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
@@ -121,7 +134,7 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
-        // Play/Pause (WI-1.470) works while the active file has frames. SPEC-ASSUMPTION(#1419): a tap of Space triggers
+        // Play/Pause (WI-1.470) works while the active file has frames. Spec rc126 (#1419): a tap of Space triggers
         // it, Space held while dragging still pans (ShortcutLayer's SpaceTapFilter); another bound key fires on press.
         if (id === "navigate.playPause")
             return Playback.available
@@ -166,6 +179,9 @@ QtObject {
             return HdrMonitor.open
         if (id === "view.dualView")
             return dualViewActive
+        // File ▸ Switch File ▸ <file>: checked when it is the active file.
+        if (id.indexOf(switchFilePrefix) === 0)
+            return Project.activeFile === id.substring(switchFilePrefix.length)
         if (OverlayModes.handles(id))
             return OverlayModes.isChecked(id)
         return false
@@ -196,9 +212,49 @@ QtObject {
         return items
     }
 
+    // Spec rc126 (#1623): why a disabled action cannot run, where the user should be told ("" otherwise): the
+    // Analyse items and the analysis modes of a stream that can never be analysed. Shown under the menu item, and in
+    // the status bar when its key is pressed.
+    function disabledReason(id) {
+        if (id === "analysis.frame" || id === "analysis.gop" || id === "analysis.range")
+            return isEnabled(id) ? "" : OverlayModes.analysisUnavailableReason  // StreamSessions' active stream
+        if (id.indexOf("overlays.mode.f") === 0)
+            return OverlayModes.modeReason(parseInt(id.substring("overlays.mode.f".length)))
+        return ""
+    }
+
+    // A one-line note for the status bar (StatusBar.qml), cleared after a few seconds.
+    property string statusNote: ""
+
+    readonly property Timer statusNoteTimer: Timer {
+        interval: 4000
+        onTriggered: actions.statusNote = ""
+    }
+
+    // The Switch File entries carry the project's file id: "file.switch:<id>" (WI-1.454e, #1353).
+    readonly property string switchFilePrefix: "file.switch:"
+
+    // The open files as "name · role", the active one checked; "No file open" (disabled) when there is none. The File
+    // ▸ Switch File submenu and the status bar's file menu are both built from it, each time they open.
+    function switchFileItems() {
+        if (Project.fileCount === 0)
+            return [item("file.switch.none", "No file open")]
+        return Project.files.map(f => item(switchFilePrefix + f.id, fileLabel(f), true))
+    }
+
+    function fileLabel(f) {
+        return f.role !== undefined && f.role !== "" && f.role !== "single" ? f.name + " · " + f.role : f.name
+    }
+
     function trigger(id) {
-        if (!isEnabled(id))
+        if (!isEnabled(id)) {
+            const reason = disabledReason(id)
+            if (reason !== "") {
+                statusNote = reason
+                statusNoteTimer.restart()
+            }
             return
+        }
         activated(id)
         if (id === "file.open" && openHandler)
             openHandler()
@@ -208,6 +264,10 @@ QtObject {
             openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
+        else if (id.indexOf(switchFilePrefix) === 0)
+            Project.activeFile = id.substring(switchFilePrefix.length)
+        else if (id === "file.newWindow")
+            Project.launchNewWindow("")
         else if (id === "file.quit")
             Qt.quit()
         else if (id === "analysis.cancelAll")
@@ -264,6 +324,8 @@ QtObject {
             item("file.save", "Save Project"),
             item("file.saveAs", "Save Project As…"),
             item("file.close", "Close File"),
+            item("file.closeAll", "Close All Files"),
+            {"text": "Switch File", "switchFiles": true, "items": [item("file.switch.none", "No file open")]},
             separator,
             {"text": "Export", "items": [
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),

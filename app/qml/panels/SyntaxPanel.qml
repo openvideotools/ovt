@@ -303,9 +303,8 @@ Item {
                     }
                     onDoubleTapped: cell.treeView.toggleExpanded(cell.row)
                 }
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: panel.openRowMenu(cell.row, cell)
+                ContextMenuArea {
+                    onRequested: (x, y) => panel.openRowMenu(cell.row, cell)
                 }
             }
 

@@ -20,7 +20,8 @@ add_executable(
   test_picture_c_api.cpp
   test_picture_store.cpp
   test_tree.cpp
-  test_units.cpp)
+  test_units.cpp
+  test_verifier_options.cpp)
 target_link_libraries(ovt_tests_model PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags ovt_test_support
                                               ovt_golden_fixtures ${flatbuffers_TARGET} ${Catch2_TARGET})
 target_compile_definitions(

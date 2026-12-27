@@ -14,9 +14,13 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
 table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
-  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+  ref_frame:FrameId;     // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
                          // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
                          // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
+  frame_type:FrameType = Unknown; temporal_id:ubyte; pts_seconds:double = nan; }
+                         // the distorted picture's type, temporal id and presentation time (§9.9.1 columns), filled by the host
+                         // from the distorted StreamIndex where it fills ref_frame (#1621 addendum 5, WI-3.312c); a source
+                         // without an index (raw, Y4M, push) and the sequence-level score keep the defaults
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;
@@ -37,14 +41,22 @@ table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON 
 // ch. 6 additions
 // =====================================================================================
 
-enum ScaleFilter : ubyte { Bicubic = 0, Lanczos = 1, Spline36 = 2, Bilinear = 3, Point = 4 }   // zimg resize filters
+// A reader MUST treat an unknown ScaleFilter, AlignmentMode or BitDepthPolicy value (a newer writer's) as "other" and
+// take the exact setting from MetricsResult.normalization (the JSON); it MUST NOT reject the buffer (#1435).
+enum ScaleFilter : ubyte { Bicubic = 0, Lanczos = 1, Spline36 = 2, Bilinear = 3, Point = 4,
+                           Area = 5 }         // zimg resize filters; Area = the box filter of scale.kernel "area" (#1435)
+// AutoPsnrSearch = automatic content-similarity search (OVT: §9.3.3 luma-signature correlation; the name is historical);
+// AutoHashSearch is reserved for an exact-hash search (#1435).
 enum AlignmentMode : ubyte { NoAlignment = 0, FixedOffset = 1, AutoPsnrSearch = 2, AutoHashSearch = 3 }
-enum BitDepthPolicy : ubyte { PromoteToReference = 0, PromoteToDistorted = 1, PromoteTo16 = 2, KeepIfEqualElseError = 3 }
+// Fixed = bit_depth.rule "fixed", bit_depth_out = fixed_depth (16 included); PromoteTo16 is kept for readers and never
+// written by OVT; KeepIfEqualElseError is never written (#1435).
+enum BitDepthPolicy : ubyte { PromoteToReference = 0, PromoteToDistorted = 1, PromoteTo16 = 2, KeepIfEqualElseError = 3,
+                              Fixed = 4 }
 
 // Describes how reference and distorted frames were brought into the metric's WorkingDomain (ch. 9 normalisation stage).
 table NormalizationConfig {
   target_width:uint; target_height:uint;       // 0,0 = reference size
-  scale_filter:ScaleFilter = Lanczos;          // used when distorted size != target
+  scale_filter:ScaleFilter = Lanczos;          // the kernel applied when distorted size != target (area on an upscale: Bicubic, #1435)
   scale_which:ubyte;                           // 0 scale distorted to reference, 1 scale reference to distorted, 2 both to target
   crop_reference:Rect; crop_distorted:Rect;    // applied before scaling (w = h = 0 => none); coded coordinates
   chroma_format_out:ubyte;                     // 0 400, 1 420, 2 422, 3 444 (444 when the metric needs full chroma)
@@ -124,6 +136,7 @@ table MetricsReport {
   reference_name:string; distorted_name:string;   // basenames only
   ovt_version:string;                          // "ovt 0.3.0+gabcdef" — allowed here because a report is an export, not an analysis record
   diagnostics:[Diagnostic];
+  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (SPEC-ASSUMPTION(#1621) 3b); absent for a report not produced by a job
 }
 
 root_type MetricsReport;

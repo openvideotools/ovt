@@ -51,7 +51,9 @@ add_executable(
   rawyuv_test.cpp
   registry_gen_test.cpp
   registry_lookup_test.cpp
+  sample_slice_rule_test.cpp
   sample_table_test.cpp
+  validate_list_test.cpp
   sniff_test.cpp
   test_container_annexb.cpp
   test_container_ivf.cpp
@@ -61,6 +63,7 @@ add_executable(
   mpegts_pes_test.cpp
   tr101290_test.cpp
   test_container_isobmff_views.cpp
+  track_info_readers_test.cpp
   tracks_test.cpp
   ts_packets_robustness_test.cpp
   ts_packets_test.cpp

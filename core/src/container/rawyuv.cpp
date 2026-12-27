@@ -727,16 +727,27 @@ class RawReader final : public Reader {
   [[nodiscard]] int track_count() const noexcept override { return 1; }
   [[nodiscard]] std::vector<uint8_t> tree() const override { return build_tree(); }
   [[nodiscard]] std::vector<uint8_t> raw_format() const override { return build_raw_format(); }
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index != 0) {
+      return {};
+    }
+    treefb::Fbb fbb;
+    fbb.Finish(add_track(fbb));
+    return finish(fbb);
+  }
   ovt_status expand(uint64_t box_offset) override { return box_offset == 0 ? OVT_OK : OVT_E_INVALID_ARG; }
 
   // At most kMaxSamplesPerTable samples per call (count 0 = as many as that); page with `first`.
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override {
-    if (track_index != 0 || first > count_) {
+    if (track_index != 0) {
       return {};
     }
-    const uint64_t left = count_ - first;
+    // Clamped to the table (#1671): a slice past the end is an empty table here; the entry point rejects it.
+    const uint64_t begin = std::min<uint64_t>(first, count_);
+    const uint64_t left = count_ - begin;
     const uint64_t want = count == 0 ? left : std::min<uint64_t>(count, left);
-    return build_sample_table(first, static_cast<size_t>(std::min<uint64_t>(want, kMaxSamplesPerTable)));
+    return build_sample_table(static_cast<uint32_t>(begin),
+                              static_cast<size_t>(std::min<uint64_t>(want, kMaxSamplesPerTable)));
   }
 
  private:
@@ -744,6 +755,30 @@ class RawReader final : public Reader {
   RawFormat f_;
   uint64_t count_ = 0;
   std::vector<Diagnostic> diags_;
+
+  // TrackInfo of the single track; built at the same place in tree() and alone for track_info() (#1554).
+  [[nodiscard]] flatbuffers::Offset<fb::TrackInfo> add_track(treefb::Fbb& fbb) const {
+    const uint64_t dur = count_ * f_.fps_den;
+    const double dur_s = f_.fps_num == 0 ? -1.0 : static_cast<double>(dur) / f_.fps_num;
+    const auto handler_fourcc = fbb.CreateString("vide");
+    fb::TrackInfoBuilder tb(fbb);
+    tb.add_index(0);
+    tb.add_track_id(1);
+    tb.add_handler(fb::HandlerType::Video);
+    tb.add_handler_fourcc(handler_fourcc);
+    tb.add_codec(fb::Codec::Unknown);
+    tb.add_timescale(f_.fps_num);
+    tb.add_duration(dur);
+    tb.add_duration_seconds(dur_s);
+    tb.add_enabled(true);
+    tb.add_in_movie(true);
+    tb.add_width(f_.width);
+    tb.add_height(f_.height);
+    tb.add_coded_width(f_.width);
+    tb.add_coded_height(f_.height);
+    tb.add_sample_count(count_);
+    return tb.Finish();
+  }
 
   static std::vector<uint8_t> finish(treefb::Fbb& fbb) {
     const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
@@ -839,26 +874,7 @@ class RawReader final : public Reader {
       tree_diags.push_back(treefb::diagnostic(fbb, d.code, d.message, d.offset));
     }
 
-    const uint64_t dur = count_ * f_.fps_den;
-    const double dur_s = f_.fps_num == 0 ? -1.0 : static_cast<double>(dur) / f_.fps_num;
-    const auto handler_fourcc = fbb.CreateString("vide");
-    fb::TrackInfoBuilder tb(fbb);
-    tb.add_index(0);
-    tb.add_track_id(1);
-    tb.add_handler(fb::HandlerType::Video);
-    tb.add_handler_fourcc(handler_fourcc);
-    tb.add_codec(fb::Codec::Unknown);
-    tb.add_timescale(f_.fps_num);
-    tb.add_duration(dur);
-    tb.add_duration_seconds(dur_s);
-    tb.add_enabled(true);
-    tb.add_in_movie(true);
-    tb.add_width(f_.width);
-    tb.add_height(f_.height);
-    tb.add_coded_width(f_.width);
-    tb.add_coded_height(f_.height);
-    tb.add_sample_count(count_);
-    const auto track = tb.Finish();
+    const auto track = add_track(fbb);
     fbb.Finish(fb::CreateContainerTree(fbb, fbb.CreateString("raw"), fbb.CreateVector(&root, 1),
                                        fbb.CreateVector(&track, 1), fbb.CreateVector(tree_diags)));
     return finish(fbb);

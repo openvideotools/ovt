@@ -17,6 +17,11 @@ namespace ovt::container {
 // Values equal ovt.fb.Severity.
 enum class Severity : uint8_t { Info = 0, Warning = 1, Error = 2, Fatal = 3 };
 
+// The §8.5 validation levels; values equal ovt_ValidationLevel (ovt/container.h, WI-1.224h). `Quick` runs the
+// structural rules only (groups 0 and 1). `Standard` adds every rule that needs no sample reads. `Deep` also reads
+// sample bytes (the brand rows of isobmff/brands.h, CNT-7004/7008/7009).
+enum class ValidationLevel : uint8_t { Quick = 0, Standard = 1, Deep = 2 };
+
 struct DiagInfo {
   std::string_view code;  // "CNT-0101"
   Severity severity;

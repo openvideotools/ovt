@@ -328,23 +328,64 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: ffprobe from the oracle image
+      # The syn_metrics_* pairs are not part of the cached build/syn (several GB of raw video would crowd the 10 GB cache
+      # allowance, #1009): generated here every night, straight into build/corpora, and not handed to corpora-macos
+      # (#1026: the macOS metrics corpus tests still lack them). Cited by WI-3.592 AT3 (scale_range_pair) and by the
+      # psnr / ssim / ssim_x264 golden suites and the identity bitflip test (the other three). After the always-on GHCR
+      # login above. A low disk or a failed generation fails this step with an error, and the job goes on
+      # (continue-on-error), so the other corpora tests still run and the tests that cite a missing pair fail below.
+      - name: Generate the syn_metrics_* pairs (not cached)
+        continue-on-error: true
+        env:
+          IMAGE: ghcr.io/openvideotools/ovt-oracles:main
+          IDS: syn_metrics_scale_range_pair,syn_metrics_1080p_pair,syn_metrics_pq_1080p_pair,syn_metrics_1080p_bitflip_f37
+          MIN_FREE_GB: "12"
+        run: |
+          df -h build | tail -1
+          free_gb=$(( $(df -Pk build | awk 'NR == 2 { print $4 }') / 1048576 ))
+          if [ "${free_gb}" -lt "${MIN_FREE_GB}" ]; then
+            echo "::error::only ${free_gb} GB free, the syn_metrics_* pairs need ${MIN_FREE_GB} GB; not generated (${IDS})"
+            exit 1
+          fi
+          rc=0
+          docker pull "${IMAGE}" &&
+            docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
+              -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora --only "${IDS}" || rc=$?
+          rm -rf build/corpora/.work
+          df -h build | tail -1
+          missing=""
+          for id in ${IDS//,/ }; do
+            if [ ! -f "build/corpora/${id}/.ok" ]; then missing="${missing} ${id}"; fi
+          done
+          if [ "${rc}" != 0 ] || [ -n "${missing}" ]; then
+            echo "::error::generate.py exited ${rc}; missing:${missing:- none}. The tests that cite them fail below"
+            exit 1
+          fi
+
+      # mkvinfo and mediainfo come the same way (WI-4.202 AT3 and AT2): the runner has no mkvinfo, so the tests that
+      # need it skipped in the nightly (tool_exists() was false), and its own mediainfo is not the pinned 24.01.
+      - name: ffprobe, mkvinfo and mediainfo from the oracle image
         env:
           IMAGE: ghcr.io/openvideotools/ovt-oracles:main
         run: |
           docker pull -q "${IMAGE}"
-          wrapper="${RUNNER_TEMP}/ffprobe-oracle/ffprobe"
-          mkdir -p "$(dirname "$wrapper")"
-          # Same paths inside and outside: the workspace (corpora), the runner temp dir and /tmp (test scratch files).
-          cat > "$wrapper" <<EOF
+          bindir="${RUNNER_TEMP}/oracle-tools"
+          mkdir -p "${bindir}"
+          for tool in ffprobe mkvinfo mediainfo; do
+            wrapper="${bindir}/${tool}"
+            # Same paths inside and outside: the workspace (corpora), the runner temp dir and /tmp (test scratch files).
+            cat > "$wrapper" <<EOF
           #!/bin/sh
           case "\$PWD" in "${GITHUB_WORKSPACE}"*|"${RUNNER_TEMP}"*|/tmp*) wd="\$PWD" ;; *) wd=/tmp ;; esac
           exec docker run --rm -i --user "\$(id -u):\$(id -g)" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}:ro" \\
-            -v "${RUNNER_TEMP}:${RUNNER_TEMP}:ro" -v /tmp:/tmp:ro -w "\$wd" "${IMAGE}" ffprobe "\$@"
+            -v "${RUNNER_TEMP}:${RUNNER_TEMP}:ro" -v /tmp:/tmp:ro -w "\$wd" "${IMAGE}" ${tool} "\$@"
           EOF
-          chmod +x "$wrapper"
-          "$wrapper" -hide_banner -version | grep -E '^(ffprobe version|libavformat)'
-          echo "$(dirname "$wrapper")" >> "$GITHUB_PATH"
+            chmod +x "$wrapper"
+          done
+          "${bindir}/ffprobe" -hide_banner -version | grep -E '^(ffprobe version|libavformat)'
+          "${bindir}/mkvinfo" --version
+          "${bindir}/mediainfo" --Version
+          echo "${bindir}" >> "$GITHUB_PATH"
 
       # needs_corpus_demo is the deliberate missing-corpus demo of WI-0.550 (fails by design under OVT_REQUIRE_CORPORA).
       - name: Corpus and slow tests

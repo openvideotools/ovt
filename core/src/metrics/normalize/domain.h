@@ -104,6 +104,15 @@ struct CodePlanes {
 // float planes of width·height samples. A 4:0:0 picture gives R' = G' = B' = Y'; float_rgb planes are only clamped.
 void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept;
 
+// The Y'CbCr → R'G'B' constants of one picture (range map of §9.2.5 (a) and the H.273 Eq. 38-40 coefficients) and the
+// Highway row kernel of matrices_hwy.cpp that code_to_rgb_prime uses for 8- and 16-bit three-plane pictures (#1737);
+// `sample_bytes` is 1 or 2. Same results as the scalar loop in matrices.cpp.
+struct YccParams {
+  double y_off, y_scale, c_off, c_scale, cr_r, cb_g, cr_g, cb_b;
+};
+void ycc_row_hwy(const uint8_t* y, const uint8_t* cb, const uint8_t* cr, uint8_t sample_bytes, float* r, float* g,
+                 float* b, size_t width, const YccParams& params) noexcept;
+
 // ---- (f) ICtCp (ictcp.cpp) --------------------------------------------------------------------------------
 
 // Linear BT.2020 R,G,B in cd/m² (negative values clamped to 0) → I, Ct, Cp.

@@ -44,7 +44,7 @@ ls "build/macos-arm64-release/bundle/OVT Studio.app/Contents/Resources" | head -
 
 Record: command output, date, machine (to fill in).
 
-Mini run on main 9e32d98 (2026-12-25, macOS 15.8.2 arm64, Apple M4, Qt 6.8.3; the Mini's report is
+Mini run on main 9e32d98 (2026-12-25 Pacific, macOS 15.8.2 arm64, Apple M4, Qt 6.8.3; the Mini's report is
 `/mnt/project-files/wi-0.060-bundle-result.md`): `tools/mac/bundle.sh macos-arm64-release` exit 1 in the `ovt_notices`
 target. The licence gate passed (0 findings, 85 components); `gen_notices.py` stopped with `E-NOTICE-MISSING` for
 `CURL::libcurl`, `OpenSSL::Crypto` and `OpenSSL::SSL`. Cause: vcpkg's `curl[ssl]` is the `openssl` feature on every
@@ -53,6 +53,97 @@ statically linked libcurl and OpenSSL, and their texts are in the vcpkg port's `
 `share/openssl/copyright`. `gen_notices.py` looked for `libcurl` and `ssl`/`crypto` there. It now maps the CMake names to
 the port names (`tools/tests/test_gen_notices.py`). No bundle was built; the re-run on the head of the PR that fixes this
 is pending, and AT1 and AT2 stay open until then.
+
+Mini run 2 on #1632 (d2fc1fc, same machine; report `/mnt/project-files/wi-0.060-bundle-result-2.md`): the licence gate
+and the notices step pass (85 components, 26 in `THIRD_PARTY_NOTICES.md`, no `E-NOTICE-MISSING`). `bundle.sh` then
+stopped at `fix_rpaths.py --fix` with 17 problems after `macdeployqt`: QtGraphs (the Statistics panel's charts,
+WI-2.485) needs QtQuick3D, QtQuick3DRuntimeRender and QtQuick3DUtils, which `macdeployqt` did not copy (6 problems);
+eleven Qt plugins carry `@loader_path/../../Frameworks/...` references (11). `macdeployqt` also printed errors for the
+SQL driver plugins (their client libraries do not exist; `bundle.sh` removes `PlugIns/sqldrivers` afterwards, as
+Studio does not use QtSql) and for `@rpath/libMoltenVK.dylib` (the dylib is copied into Frameworks before it runs, and
+the verification would name it if it were missing). The follow-up PR makes `fix_rpaths.py --fix --qt-lib` copy the
+missing Qt frameworks from Qt's lib directory (repeatedly, for their own dependencies), reports every reference
+it cannot rewrite (so a plugin's `@loader_path/../../Frameworks/...` reference that stays is named, not allowed:
+spec section 13.5.2 and AT1 forbid `@loader_path` references), and `bundle.sh` runs `ovt doctor` on the finished
+bundle (a Vulkan/MoltenVK probe; fatal with `OVT_BUNDLE_REQUIRE_GPU=1`). Why the eleven plugin references were not
+rewritten in run 2 is not known; run 3 prints `cannot rewrite` lines if the cause is a missing library, and the kept
+bundle shows it otherwise. **No Mac bundle may be handed out until the Qt-embedded notices of #1644 are in**: the
+bundle gains QtQuick3D and QtShaderTools, and the notices file lacks what Qt embeds.
+
+Mini run 3 on #1648 (2a358d1, `/mnt/project-files/wi-0.060-bundle-result-3.md`): the same 17 problems, no `copied`
+and no `cannot rewrite` line, two causes. (1) `fix_file` and the check dropped the first `otool -L` line of every
+`.dylib` as its install name, but Qt's plugins are MH_BUNDLE files without `LC_ID_DYLIB`, so that line is their first
+real dependency (the `@loader_path/../../Frameworks/...` one in all 11 plugins): never rewritten, never reported. The
+script now drops it only for a file whose `otool -D` prints an install name
+(`test_a_bundle_without_an_install_name_keeps_its_first_dependency`). (2) The Mini's own Qt install has QtGraphs but no
+QtQuick3D: it predates `qtquick3d` in `tools/install_qt.py` (WI-2.485b, 2026-12-03; CI installs into its own
+`$RUNNER_TEMP/Qt` with the script, so it has it), so `--qt-lib` had nothing to copy. The script now names a framework
+that is needed and absent from Qt's lib directory. `tools/install_qt.py --target desktop` installs it (the kit marker
+lists the modules, so the old kit is installed again); that changes the Mini and waits for the owner. The `ovt doctor`
+probe runs only when the bundle was ad-hoc signed (an unsigned arm64 binary is killed); when it is skipped (unsigned, or
+no libMoltenVK.dylib) `bundle.sh` prints `doctor skipped (reason)` and fails if `OVT_BUNDLE_REQUIRE_GPU=1`. Run 4 is
+below.
+
+**AT1 was not met in runs 1 to 10 and is met by run 11 below (a Qt kit with qtquick3d, exit 0).** Run 4 on the Mini's
+first Qt showed what was left on the way: none of the 11 `@loader_path` problems, no problem except QtGraphs'
+QtQuick3D references, every remaining problem tied to a `QtQuick3D...framework is needed by the bundle and is not in
+<qt lib>` line, and identical `fix_rpaths.py` output when it is run twice.
+
+**Run 4** (2026-12-25 Pacific, Mac Mini Mac16,10 M4, PR #1648 at 4d1f1be, `OVT_BUNDLE_REQUIRE_GPU=1`, Qt without QtQuick3D;
+the Mini's log is summarised here, not committed). `bundle.sh` stopped at step 6 with rc=1, twice:
+`fix_rpaths.py` reported 122 Mach-O files and 6 problems, all QtGraphs and `libgraphsplugin.dylib` references to
+QtQuick3D, QtQuick3DRuntimeRender and QtQuick3DUtils, each with an `is needed by the bundle and is not in <qt lib>`
+line. None of the 11 `@loader_path` plugin problems is left (17 before), no `cannot rewrite` line, and the
+`fix_rpaths.py` lines of the repeat run are identical. AT1 was not met on that Qt (it has no qtquick3d).
+
+**Run 5** (2026-12-25 Pacific, Mini, 4d1f1be) used a Qt kit with qtquick3d at `~/Qt/ovt-quick3d`, installed by
+`tools/install_qt.py` with Karl's OK ("Yes, you can install a new copy of Qt.", 2026-12-25 18:04 Pacific).
+`fix_rpaths.py` copied the 11 QtQuick3D frameworks from the new kit, and run 4's 6 QtGraphs problems were gone. One
+problem was left (141 Mach-O files): `QtQuick3DAssetUtils` links `QtQuickTimeline`, an add-on module the kit does not
+have. Cause: macdeployqt copies the whole QtQuick3D QML directory, including the `QtQuick3D.AssetUtils` module
+(RuntimeLoader). Nothing in `app/` imports it (Studio imports QtQuick, Controls, Layouts, Window, Shapes, Dialogs, and
+QtGraphs for `StatisticsCharts.qml`). Fix: `bundle.sh` removes `Resources/qml/QtQuick3D/AssetUtils` and
+`QtQuick3DAssetUtils.framework` after macdeployqt, so the bundle needs no QtQuickTimeline. Run 6 on the same kit must
+give exit 0 for `bundle.sh` and `fix_rpaths.py`, no AssetUtils in the QML folder, and a Statistics panel that opens
+cleanly in the bundled Studio.
+
+**Run 6** (2026-12-25 Pacific, Mini, 72727c2, same kit) failed with the same one problem. macdeployqt also puts the
+module's QML plugin at `Contents/PlugIns/quick/libqtquick3dassetutilsplugin.dylib`, which the first fix did not remove;
+it links the framework, so `fix_rpaths.py` copied the framework back. Fix: `bundle.sh` removes everything named
+`*assetutils*` (any letter case) under the bundle, and fails if anything named AssetUtils or QuickTimeline is left after
+`fix_rpaths.py`. The Statistics panel's QtGraphs QML is checked without a click by `tools/mac/check_bundle_qml.sh`: Qt's
+own `qml` tool, copied to a scratch folder and pointed at the bundle's Frameworks, loads
+`tools/mac/bundle_qml_check.qml` (GraphsView with bar, pie and scatter series) with `QML_IMPORT_TRACE=1`,
+`QT_PLUGIN_PATH` and `QML_IMPORT_PATH` set to the bundle's folders; it fails if a plugin cannot load or a file outside
+the bundle is used. Run 7 passed the bundle (0 problems twice, no AssetUtils or Timeline, signed, doctor OK) and failed
+only in `check_bundle_qml.sh`: Qt's `qml` is a universal binary, so its rpath was listed once per architecture and the
+second `-delete_rpath` failed. The script now thins the copy to the host architecture, lists each rpath once, keeps
+spaces in paths (the app is named "OVT Studio.app"), re-signs after the edits, and creates its charts under a
+window-less QtObject root. Run 8 part 1 then stopped in `qml`: the bundle ships only the cocoa platform plugin, which is
+not usable on a runner without a screen. The script now copies the Qt kit's `libqoffscreen.dylib` next to its copy of
+`qml` (thinned, retargeted to the bundle's Frameworks and signed the same way; never into the bundle), and it proves
+what loaded: `DYLD_PRINT_LIBRARIES` (set inside perl, as dyld strips it for system programs) must list only images from
+the bundle, the scratch folder and the system, with QtCore, QtGui, QtQml, QtGraphs and QtQuick3D from the bundle, and
+the pass line is printed only after that. Run 9 part 1: the QML file ran to its end and printed its pass line
+(GraphsView works without a window), but on macOS 15.8.2 `DYLD_PRINT_LIBRARIES` gave only bare `move delayed to loaded:
+<name>` lines, no paths, so the image check failed. The proof now samples the live process (`lsof -p <pid> -Fn`, which
+keeps paths with spaces, plus `vmmap -w` when it works), requires the same bundle images, fails when no image is listed,
+prints qml's output and keeps the scratch folder on any failure, and has a `--probe` mode that only prints what each
+source gives. Run 10: the probe listed 444 images, all 20 Qt images from the bundle, and the QML check passed; the proof
+failed only because `vmmap` and `lsof` write the scratch folder differently (`/var/...` against `/private/var/...`). All
+paths are now compared without a leading `/private` before `/var`, `/tmp` or `/etc`, the bundle's and the Qt install's
+paths included. Run 11 repeats the check and then one full run.
+
+**Run 11** (2026-12-25 Pacific, Mini, #1648 head 2151099 plus patches 0001 to 0005, kit `~/Qt/ovt-quick3d/6.8.3`) passed
+both parts. The five patches it applied are the pushed commits `7e243cc`, `24b4e1e`, `69e0ebd`, `5a9a6e0` and `45d5b24`,
+byte for byte (`git format-patch` of each equals the patch file that was run). `check_bundle_qml.sh` on run 7's bundle:
+rc=0 and its pass line. One full `bundle.sh macos-arm64-release` with `OVT_BUNDLE_REQUIRE_GPU=1`: rc=0; `fix_rpaths.py`
+reported 139 Mach-O files and 0 problems twice (after `--fix` and at the final check) with 10 `copied` frameworks
+(QtQuick3D and its dependencies); nothing named AssetUtils or Timeline in the bundle; `ovt --version` printed OVT Studio
+0.1.0, Qt 6.8.3 and all plugins; `ovt doctor --strict` found Apple M4, Vulkan 1.2.296 through MoltenVK; the QtGraphs QML
+check passed; `codesign --verify --deep --strict` rc=0; size 255 MB. The output of `fix_rpaths.py` was identical on the
+repeat in runs 4 to 7. AT1 is met on this machine and Qt kit. Still open: AT2 (a clean macOS 13 VM), and no Mac bundle
+may be handed out until the Qt-embedded notices of #1644 are in.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
@@ -69,8 +160,8 @@ and VM image. Until then this line stays open.
 
 - The bundle is built from the built `OVT Studio.app` skeleton plus `cmake --install` into `Contents/`, then moved to
   the bundle layout (spec §13.5.2 amended, rc17), because `GNUInstallDirs` names are fixed at configure time.
-- `fix_rpaths.py` also accepts `@loader_path/` (macdeployqt uses it for Qt plugins); the spec sentence lists only
-  `@rpath`/`@executable_path`.
+- `fix_rpaths.py` rewrites an `@loader_path/` reference to `@rpath/` and rejects it if it cannot (the spec sentence
+  lists only `@rpath`/`@executable_path`); an `@loader_path` entry in `LC_RPATH` is allowed.
 - `bundle.sh` ad-hoc signs at the end because an arm64 binary will not run unsigned after `install_name_tool`/`strip`.
   Real signing, entitlements and notarisation stay with WI-0.061.
 - Not done here: the bundle icon is generated only if `rsvg-convert` and `iconutil` exist; the Mini may lack

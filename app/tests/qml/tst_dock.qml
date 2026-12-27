@@ -146,6 +146,31 @@ TestCase {
         tryVerify(() => find(window.contentItem, "dockTab_ref_graph") === null)
     }
 
+    // #1602 (§11.4.4): a touch tap on a tab selects it and opens no menu; a long-press or a right-click opens it.
+    function test_tabMenuByTouch() {
+        const window = createMain()
+        verify(DockModel.openPanel("ref_graph"))
+        verify(DockModel.movePanelToGroup("ref_graph", DockModel.groupOf("picture"), 1))
+        tryVerify(() => find(window.contentItem, "dockTab_ref_graph") !== null)
+        const tab = find(window.contentItem, "dockTab_picture")
+        const menu = findChild(tab, "dockTabMenu_picture")
+        verify(menu !== null)
+        const t = touchEvent(tab)
+        t.press(0, tab, tab.width / 2, tab.height / 2).commit()
+        t.release(0, tab, tab.width / 2, tab.height / 2).commit()
+        compare(DockModel.groups("center")[0].currentIndex, 0)
+        wait(50)
+        verify(!menu.opened, "a tap opened the tab menu")
+        t.press(0, tab, tab.width / 2, tab.height / 2).commit()
+        tryVerify(() => menu.opened, 3000, "a long-press opens the tab menu")  // opens while the finger is down
+        t.release(0, tab, tab.width / 2, tab.height / 2).commit()
+        menu.close()
+        tryVerify(() => !menu.visible)
+        mouseClick(tab, tab.width / 2, tab.height / 2, Qt.RightButton)
+        tryVerify(() => menu.opened, 1000, "a right-click opens the tab menu")
+        menu.close()
+    }
+
     function test_viewMenu() {
         const window = createMain()
         const view = window.menuBar.menuAt(2)

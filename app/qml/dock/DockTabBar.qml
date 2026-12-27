@@ -64,9 +64,8 @@ Rectangle {
                             bar.group.workspace.focusedPanel = tab.modelData
                         }
                     }
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: menu.popup()
+                    ContextMenuArea {
+                        onRequested: (x, y) => menu.popup()
                     }
                     DragHandler {
                         id: drag
@@ -87,6 +86,7 @@ Rectangle {
                     Menu {
                         id: menu
 
+                        objectName: "dockTabMenu_" + tab.modelData
                         MenuItem {
                             text: qsTr("Detach")
                             enabled: DockModel.floatingSupported && tab.modelData !== "picture"

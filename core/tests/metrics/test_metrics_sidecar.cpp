@@ -421,6 +421,7 @@ TEST_CASE("sidecar: the child runs in its own process group with the restricted 
   sc::HostOptions opt;
   opt.environment = parent.data();
   auto host = sc::SidecarHost::start(m, opt);
+  INFO(host.message());  // #1746: the start error, if any
   REQUIRE(host);
   const json& d = host.value()->descriptor();
   CHECK(d.at("pid") == host.value()->pid());
@@ -449,6 +450,7 @@ TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths",
     sc::HostOptions opt;
     opt.chdir_via_shell = via_shell;
     auto host = sc::SidecarHost::start(m, opt);
+    INFO(host.message());  // #1746: the start error, if any
     REQUIRE(host);
     CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), dir));
     CHECK(host.value()->descriptor().at("pgid") == host.value()->pid());
@@ -474,6 +476,7 @@ TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths",
     sc::HostOptions opt;
     opt.chdir_via_shell = via_shell;
     auto host = sc::SidecarHost::start(m, opt);
+    INFO(host.message());  // #1746: the start error, if any
     REQUIRE(host);
     CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), before / rel));
     host.value()->stop(/*graceful=*/true);
@@ -489,6 +492,7 @@ TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair"
   const auto dist = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc01_576x324"));
   REQUIRE(ref.size() == dist.size());
   auto started = sc::SidecarHost::start(fake("mse"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(ref[0].w, ref[0].h)));
@@ -529,6 +533,7 @@ TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair"
 TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is killed and leaves no shm",
           "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("silent", 0.3));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -562,6 +567,7 @@ TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is kil
 // WI-4.304 acceptance test 3.
 TEST_CASE("sidecar: a sidecar printing non-JSON fails with VQ-SIDE-0003", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("garbage"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const auto fin = one_frame(host);
@@ -577,6 +583,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   const auto rp = r.planes();
   {
     auto started = sc::SidecarHost::start(fake("crash"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     const auto fin = one_frame(host);
@@ -585,6 +592,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   }
   {  // death by a signal
     auto started = sc::SidecarHost::start(fake("signal"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     const auto fin = one_frame(*started.value());
     REQUIRE_FALSE(fin);
@@ -593,6 +601,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   }
   {
     auto started = sc::SidecarHost::start(fake("errors"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     REQUIRE(host.configure(geometry(64, 32)));
@@ -638,6 +647,7 @@ TEST_CASE("sidecar: no configure reply in time is VQ-SIDE-0001", "[metrics][side
   sc::Manifest m = fake("noconfig");
   m.handshake_timeout_s = 0.3;
   auto started = sc::SidecarHost::start(m);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const pid_t pid = host.pid();
@@ -650,6 +660,7 @@ TEST_CASE("sidecar: no configure reply in time is VQ-SIDE-0001", "[metrics][side
 
 TEST_CASE("sidecar: a map reply naming another object is VQ-SIDE-0003", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("badmap"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -673,6 +684,7 @@ TEST_CASE("sidecar: a child that ignores SIGTERM is killed with SIGKILL and leav
   opt.quit_grace = std::chrono::milliseconds(200);
   opt.term_grace = std::chrono::milliseconds(200);
   auto started = sc::SidecarHost::start(fake("stubborn"), opt);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -690,6 +702,7 @@ TEST_CASE("sidecar: a child that ignores SIGTERM is killed with SIGKILL and leav
 TEST_CASE("sidecar: stop() and a failure also kill the sidecar's own children", "[metrics][sidecar][fast]") {
   {
     auto started = sc::SidecarHost::start(fake("grandkid"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     const auto kid = started.value()->descriptor().at("grandchild").get<pid_t>();
     started.value()->stop(/*graceful=*/true);
@@ -697,6 +710,7 @@ TEST_CASE("sidecar: stop() and a failure also kill the sidecar's own children", 
   }
   {
     auto started = sc::SidecarHost::start(fake("grandkid"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     const auto kid = host.descriptor().at("grandchild").get<pid_t>();
@@ -712,6 +726,7 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
   sc::Manifest m = fake("deaf");
   m.handshake_timeout_s = 0.3;
   auto started = sc::SidecarHost::start(m);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   sc::Configure c = geometry(64, 32);
@@ -726,6 +741,7 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
 
 TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("map"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const auto fin = one_frame(host);
@@ -735,5 +751,26 @@ TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fa
   REQUIRE(map.size() == 8);  // (64 / 16) × (32 / 16) blocks
   for (const float v : map) {
     CHECK(v == 1.5F);
+  }
+}
+
+// #1520: the configure reply's optional "engine" becomes MetricsResult.engine; protocol version 1 is unchanged.
+TEST_CASE("sidecar: the configure reply may name the engine", "[metrics][sidecar][fast]") {
+  for (const char* mode : {"mse", "engine", "badengine"}) {
+    CAPTURE(mode);
+    auto started = sc::SidecarHost::start(fake(mode));
+    INFO(started.message());  // #1746: the start error, if any
+    REQUIRE(started);
+    auto& host = *started.value();
+    CHECK(host.engine() == "fake_mse");  // the descriptor has no version
+    const auto fin = one_frame(host);
+    if (std::string_view(mode) == "badengine") {
+      REQUIRE_FALSE(fin);
+      CHECK(fin.message().find("VQ-SIDE-0003") != std::string::npos);
+      CHECK_FALSE(host.running());
+      continue;
+    }
+    REQUIRE(fin);
+    CHECK(host.engine() == (std::string_view(mode) == "engine" ? "fake engine 2.0 (display None)" : "fake_mse"));
   }
 }

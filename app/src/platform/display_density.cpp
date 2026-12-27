@@ -16,11 +16,14 @@
 #include <QKeyEvent>
 #include <QLoggingCategory>
 #include <QObject>
+#include <QPlatformSurfaceEvent>
 #include <QPoint>
 #include <QPointer>
 #include <QRect>
 #include <QScreen>
 #include <QString>
+#include <QTimer>
+#include <QVariant>
 #include <QWindow>
 #include <QtGlobal>
 
@@ -61,6 +64,12 @@ void reportGeometry(QWindow* window) {
 // dp (view->setWidth/setHeight). Its natives cannot be replaced without Qt's private QAndroidQuickView, so the
 // watcher answers the child's resize instead: an embedded child at another size than its parent is put back to the
 // parent's size. On a relaunch after Back (same process) the Fold's view was 2208 dp in a parent of 841 (#1272).
+// That repair alone came after the QML root had been laid out at the pixel size (2560 dp on a 2560 px tablet at
+// ratio 2), and on one emulator run not before the test ended: createQuickView sets the pixel size, then calls
+// winId() and only then setSource(), which lays the root out at the window's size. So the watcher also fits the child
+// synchronously when its platform window is created (QPlatformSurfaceEvent::SurfaceCreated, sent from inside
+// winId()), between the wrong size and the first layout. This relies on Qt 6.8.3's createQuickView calling winId()
+// after setWidth/setHeight and before setSource: re-check that order on the Qt 6.10 move (#1185/#1390).
 bool isEmbeddedChild(const QWindow* window) {
   const QWindow* parent = window->parent();
   return parent != nullptr && parent->type() == Qt::ForeignWindow;
@@ -102,6 +111,13 @@ class RatioWatcher final : public QObject {
     if (event->type() == QEvent::DeferredDelete) {
       releaseKeyFocus(window);
     }
+    if (event->type() == QEvent::PlatformSurface && isEmbeddedChild(window)) {
+      const auto* surface =
+          static_cast<QPlatformSurfaceEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+      if (surface->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
+        fitToParent(window);  // synchronous: before createQuickView's setSource lays the root out
+      }
+    }
     if ((event->type() == QEvent::Resize || event->type() == QEvent::Show) && isEmbeddedChild(window)) {
       // Queued: not from inside the window's own resize.
       const QPointer<QWindow> guarded(window);
@@ -116,7 +132,42 @@ class RatioWatcher final : public QObject {
   }
 };
 
+// A child window the application became Active under, without it ever being exposed (reexposeChildWindow).
+void reexposeChildWindows() {
+  if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+    return;  // paused again meanwhile: the next change to Active asks again
+  }
+  const QList<QWindow*> windows = QGuiApplication::allWindows();
+  for (QWindow* window : windows) {
+    reexposeChildWindow(window);
+  }
+}
+
 }  // namespace
+
+bool childNeedsReexposure(bool is_child, bool visible, bool exposed, int app_state, bool already_done) {
+  return is_child && visible && !exposed && app_state == Qt::ApplicationActive && !already_done;
+}
+
+bool reexposeChildWindow(QWindow* window) {
+  constexpr const char* kDone = "ovtReexposed";
+  if (window == nullptr ||
+      !childNeedsReexposure(window->parent() != nullptr, window->isVisible(), window->isExposed(),
+                            static_cast<int>(QGuiApplication::applicationState()), window->property(kDone).toBool())) {
+    return false;
+  }
+  window->setProperty(kDone, true);
+  // Debug builds on Android set this from MainActivity's ovt_no_expose_fix intent extra, for the emulator check: it
+  // logs that the bug's condition occurred, and repairs nothing.
+  if (qEnvironmentVariableIsSet("OVT_NO_EXPOSE_FIX")) {
+    qInfo("OVT: a child window was never exposed; repair off, so it stays that way (would have been hidden and shown)");
+    return false;
+  }
+  qInfo("OVT: a child window was shown while Qt was suspended and was never exposed; hiding and showing it once");
+  window->hide();
+  window->show();
+  return true;
+}
 
 bool keyCodeIsLoggable(int key, const QString& text) {
   // A dead key types the accent of the next character, as a printable key does (Android's getUnicodeChar says so too).
@@ -167,6 +218,13 @@ void watchDevicePixelRatio() {
   // that exists only later and of a ratio that changes again (a fold, a display-size setting).
   auto* watcher = new RatioWatcher(QCoreApplication::instance());  // NOLINT(cppcoreguidelines-owning-memory)
   QCoreApplication::instance()->installEventFilter(watcher);
+  // Queued, so that Qt's own handling of the new state (the screen's re-exposure of its top-level windows, the event
+  // dispatcher restart) has run first.
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, watcher, [](Qt::ApplicationState state) {
+    if (state == Qt::ApplicationActive) {
+      QTimer::singleShot(0, qGuiApp, [] { reexposeChildWindows(); });
+    }
+  });
 #if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
   // Qt before 6.6 has no DevicePixelRatioChange event: the screens' signal, emitted after the factors are updated and
   // before the windows' ratios, will do (the geometry is converted with the screen's new factor).

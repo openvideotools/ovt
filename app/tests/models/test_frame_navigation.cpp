@@ -4,7 +4,7 @@
 // WI-1.469 (chapter 11 §11.2.3 Navigate, §11.4.3; FR-DEC-009, FR-GUI-005): which frame each Navigate move leads to,
 // over a synthetic IBBP stream in decode and in display order (navigation_target()), and the same moves through
 // FrameNavigator over a real file opened by StreamSessions, with the Selection singleton model they change.
-// SPEC-ASSUMPTION(#1368): the cases for GOP, ±1 s, hidden frames and "nothing selected" follow the assumptions
+// Spec rc122 (#1368): the cases for GOP, ±1 s, hidden frames and "nothing selected" follow the assumptions
 // marked in models/frame_navigation.cpp.
 
 #include <catch2/catch_test_macros.hpp>
@@ -260,6 +260,42 @@ void rap_moves(OpenFile& f, std::size_t min_raps) {
 }
 
 }  // namespace
+
+// #1539: the index's 1/1 frame-count base (SYN-GEN-0104) is timed at the assumed 25 fps, so ±1 s moves 25 frames;
+// a 1/1 time base without SYN-GEN-0104 (a container that really has one) keeps one tick a second.
+TEST_CASE("Navigate: ±1 s in the frame-count base moves 25 frames at the assumed rate", "[fast][gui][navigate]") {
+  std::vector<SyntheticFrame> frames;
+  frames.reserve(60);
+  for (std::int64_t i = 0; i < 60; ++i) {
+    frames.push_back({i, 900, 26, i == 0, 0});
+  }
+  const std::vector<std::uint8_t> plain = build_index(frames, 1, 1);
+  std::unique_ptr<ovt::fb::StreamIndexT> unpacked(flatbuffers::GetRoot<ovt::fb::StreamIndex>(plain.data())->UnPack());
+  auto diag = std::make_unique<ovt::fb::DiagnosticT>();
+  diag->severity = ovt::fb::Severity::Info;
+  diag->code = "SYN-GEN-0104";
+  diag->message = "no timing information; frame-count time base";
+  unpacked->diagnostics.push_back(std::move(diag));
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::StreamIndex::Pack(fbb, unpacked.get()));
+  const auto span = fbb.GetBufferSpan();
+
+  const auto counted = StreamIndexHandle::adopt(std::vector<std::uint8_t>(span.begin(), span.end()));
+  REQUIRE(counted != nullptr);
+  const FrameTable assumed(counted->index());
+  CHECK(assumed.rate_assumed());
+  CHECK(assumed.timebase_num() == 1);
+  CHECK(assumed.timebase_den() == 25);
+  CHECK(navigation_target(assumed, 0, Move::ForwardSecond) == 25);
+  CHECK(navigation_target(assumed, 40, Move::BackSecond) == 15);
+
+  const auto real = StreamIndexHandle::adopt(plain);
+  REQUIRE(real != nullptr);
+  const FrameTable one_hertz(real->index());
+  CHECK_FALSE(one_hertz.rate_assumed());
+  CHECK(one_hertz.timebase_den() == 1);
+  CHECK(navigation_target(one_hertz, 0, Move::ForwardSecond) == 1);
+}
 
 TEST_CASE("FrameNavigator: moves over a real .mp4 in both orders", "[fast][gui][navigate][open]") {
   OpenFile f(container_clip("h264.mp4"));

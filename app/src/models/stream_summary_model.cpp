@@ -93,7 +93,12 @@ void StreamSummaryModel::refresh() {
   const StreamSummary summary = summarize_stream(session->index()->index(), track);
   ColourBrief colour;
   HdrMetadataModel hdr;
-  if (hdr.setHdrMetadata(session->hdrMetadata())) {
+  bool described = hdr.setHdrMetadata(session->hdrMetadata());
+  if (const auto& stream_color = session->streamColor(); !described && stream_color.has_value()) {
+    hdr.setStreamColor(*stream_color);  // a raw stream: its own description, classified by the core (WI-1.240d)
+    described = true;
+  }
+  if (described) {
     colour.valid = true;
     colour.primaries = hdr_row(hdr, QStringLiteral("Colour primaries"));
     colour.transfer = hdr_row(hdr, QStringLiteral("Transfer characteristics"));

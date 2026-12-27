@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.openvideotools.studio
+
+/** Test-only JNI entry points (debug builds only, #849); `ovt_jni.cpp` registers them when this class is present. */
+object OvtNativeTest {
+    init {
+        // Its JNI_OnLoad registers this class too; no native call here (it may run before registration).
+        System.loadLibrary("ovt_jni")
+    }
+
+    /** `ovt_jni_surface_stats` (WI-A.400): the native window bookkeeping, in [SurfaceStats] field order. */
+    @JvmStatic
+    external fun surfaceStats(): LongArray?
+
+    /** WI-A.401b: forces the display's HDR_TYPE_* values (null: the real ones again); main thread only. */
+    @JvmStatic
+    external fun forceHdrTypes(types: IntArray?)
+
+    /**
+     * WI-A.401b: faults in the renderer's real EGL backend. [dataspaceRc] non-zero answers every HDR dataspace set
+     * (AT3); [failWindowSurface] makes every eglCreateWindowSurface fail (a complete NATIVE failure, C3).
+     */
+    @JvmStatic
+    external fun failHdr(
+        dataspaceRc: Int,
+        failWindowSurface: Boolean,
+    )
+
+    /** WI-A.401b: clears the faults, forced types and the process's HDR-disabled flags (main thread). */
+    @JvmStatic
+    external fun resetHdr()
+
+    /** WI-A.401b: `hdr_surface_test_state()`, parsed by [HdrSurfaceState.read]. */
+    @JvmStatic
+    external fun hdrSurfaceState(): String?
+
+    /**
+     * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
+     * through the NATIVE VideoSurface, with the R16F fallback forced when [forceHalf]. Call on the main thread.
+     */
+    @JvmStatic
+    external fun timeHdrUpload(
+        forceHalf: Boolean,
+        frames: Int,
+    ): String?
+}
+
+/** The HDR sibling's producer state (`OvtNativeTest.hdrSurfaceState`, WI-A.401b part 2). */
+data class HdrSurfaceState(
+    val fields: Map<String, String>,
+    val nativeError: String,
+    val hdrReason: String,
+    val renderError: String,
+) {
+    val producer get() = fields["producer"] ?: "none"
+    val encoding get() = fields["encoding"] ?: "SRGB"
+    val nativeBuild get() = fields["native_build"] == "1"
+    val nativeFailures get() = fields["native_failures"]?.toIntOrNull() ?: 0
+    val eglSurface get() = fields["egl_surface"] == "1"
+    val video get() = fields["video"] == "1"
+    val presented get() = fields["presented"]?.toLongOrNull() ?: 0L
+
+    /** The frame was refused because the GPU has no sampleable r16 (#1736): the output path ran, nothing presented. */
+    val frameRejectedNoR16 get() = renderError.contains("no sampleable r16")
+
+    companion object {
+        fun read(): HdrSurfaceState {
+            val lines = (OvtNativeTest.hdrSurfaceState() ?: "").split('\n')
+            val fields =
+                lines
+                    .firstOrNull()
+                    .orEmpty()
+                    .split(' ')
+                    .mapNotNull {
+                        val at = it.indexOf('=')
+                        if (at > 0) it.substring(0, at) to it.substring(at + 1) else null
+                    }.toMap()
+
+            fun line(key: String) = lines.firstOrNull { it.startsWith("$key=") }?.removePrefix("$key=").orEmpty()
+            return HdrSurfaceState(fields, line("native_error"), line("hdr_reason"), line("render_error"))
+        }
+    }
+}
+
+/** The native window bookkeeping of WI-A.400 (`OvtNativeTest.surfaceStats`), for the instrumentation tests. */
+data class SurfaceStats(
+    val held: Long,
+    val acquired: Long,
+    val released: Long,
+    val inits: Long,
+    val failures: Long,
+    val resizes: Long,
+    val width: Long,
+    val height: Long,
+    val visible: Boolean,
+    val ready: Boolean,
+) {
+    companion object {
+        /** Reads `OvtNativeTest.surfaceStats()`; null when the native side could not allocate the array. */
+        fun read(): SurfaceStats? {
+            val v = OvtNativeTest.surfaceStats() ?: return null
+            if (v.size < FIELDS) return null
+            return SurfaceStats(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8] != 0L, v[9] != 0L)
+        }
+
+        private const val FIELDS = 10
+    }
+}

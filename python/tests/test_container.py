@@ -232,3 +232,18 @@ def test_encrypted_track_encryption_map() -> None:
             c.encryption(0, count=0)
         with pytest.raises(ValueError):
             c.samples(0, count=0)
+
+
+def test_validate_levels() -> None:
+    """WI-1.224h through Python: ``validate(level=...)`` maps onto ovt_container_validate_ex. Quick lists a subset of
+    Standard, Standard is the default and an unknown level is a ValueError."""
+    with ovt.open(_fixture("h264.mp4")) as c:
+        standard = [(d.code, d.message) for d in c.validate()]
+        assert [(d.code, d.message) for d in c.validate(level="standard")] == standard
+        quick = [(d.code, d.message) for d in c.validate(level="quick")]
+        assert set(quick) <= set(standard)
+        assert all(code.startswith(("CNT-0", "CNT-1")) for code, _ in quick)
+        deep = [(d.code, d.message) for d in c.validate(level="deep")]
+        assert set(standard) <= set(deep)
+        with pytest.raises(ValueError):
+            c.validate(level="thorough")

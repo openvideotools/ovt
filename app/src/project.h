@@ -20,6 +20,7 @@
 #include <QPointer>
 #include <QQuickImageProvider>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
@@ -136,8 +137,13 @@ class Project : public QObject {
   Q_INVOKABLE void openAs(const QString& path_or_url, int choice);
   // Adds a raw YUV file with the format chosen in the Raw format dialog (first file: single; else distorted).
   Q_INVOKABLE void addRaw(const QString& path, int width, int height, const QString& chroma, int bit_depth, double fps);
-  // "New window": starts another instance of this program on `path` (desktop only; false elsewhere).
+  // "New window": starts another instance of this program on `path`, or on no file when `path` is empty (File ▸ New
+  // Window, WI-1.454d). Desktop only; false elsewhere.
   Q_INVOKABLE static bool launchNewWindow(const QString& path_or_url);
+  // How launchNewWindow starts the process: QProcess::startDetached unless a test installs its own (an empty function
+  // restores the default).
+  using WindowLauncher = std::function<bool(const QString& program, const QStringList& arguments)>;
+  static void setWindowLauncher(WindowLauncher launcher);
   Q_INVOKABLE void closeAll();
 
   // The sections the panels own: "layout", "panel_state", "view" (objects), "bookmarks", "comments",
@@ -178,8 +184,30 @@ class Project : public QObject {
   // <config>/untitled.ovtproj.autosave for an unsaved project), removed on a successful save.
   [[nodiscard]] QString autosavePath() const;
   Q_INVOKABLE bool autosaveNow();
-  [[nodiscard]] bool hasRecovery() const;
+  // The autosave the recovery prompt offers: autosavePath() when it exists, else the one set aside by
+  // deferRecovery() (deferredAutosavePath()), "" when there is neither.
+  [[nodiscard]] QString recoveryPath() const;
+  [[nodiscard]] QString deferredAutosavePath() const { return autosavePath() + QStringLiteral(".prev"); }
+  Q_INVOKABLE [[nodiscard]] bool hasRecovery() const;
   Q_INVOKABLE bool recover();
+  // The recovery prompt's Discard: deletes the autosave and the one set aside, so neither is offered again.
+  Q_INVOKABLE void discardRecovery() const;
+  // Closing an unsaved project: deletes this session's autosave only; one set aside by deferRecovery() stays offered.
+  Q_INVOKABLE void discardAutosave() const;
+  // The recovery prompt dismissed with Escape (D2 on WI-1.454e): the offered autosave moves to deferredAutosavePath(),
+  // where the next start offers it again, so autosaving can resume without overwriting it. It goes once recover() has
+  // read it and the result is saved or autosaved; a save without recovering it leaves it offered.
+  Q_INVOKABLE [[nodiscard]] bool deferRecovery() const;
+  // While the recovery prompt is open, nothing autosaves (neither the timer nor autosaveNow()), so the autosave on
+  // offer is not overwritten before the user chooses (#1388).
+  Q_INVOKABLE void setAutosaveSuspended(bool suspended) { autosave_suspended_ = suspended; }
+  [[nodiscard]] bool autosaveSuspended() const { return autosave_suspended_; }
+  // Recover with the file the app was launched with (#1388): restores the autosave, then adds `path_or_url` as the
+  // Distorted file (openAs, no Open-as dialog), or as the single file when the restored project is empty. When the
+  // restored project already holds two or more files (a Reference and a Distorted), no role changes: the launch file is
+  // added as one more Distorted file (Q1 on WI-1.454e). A file with the same normalised path is not added again. The
+  // launch file becomes the active one; the project stays dirty.
+  Q_INVOKABLE bool recoverWithLaunchFile(const QString& path_or_url);
   void setAutosaveIntervalMs(int ms);
 
   static constexpr int kDefaultAutosaveMs = 60'000;
@@ -189,11 +217,16 @@ class Project : public QObject {
   void dirtyChanged();
   void filesChanged();
   void diagnosticsChanged();
+  // Every raise(): the Diagnostics panel's GUI-PROJ-* rows (WI-1.453b). `severity` is "Error" or "Warning".
+  void diagnosticRaised(const QString& code, const QString& severity, const QString& message);
   // A file entered the project (also every readable file of a loaded project); its stream session opens on it.
   void fileOpened(const QString& id);
   // A file is about to leave the project (removed, replaced, closed or a project loaded over it): its stream
   // session is torn down before the entry goes.
   void fileClosing(const QString& id);
+  // Several files are about to leave at once (Close All Files, closeAll(), a project loaded over this one), before
+  // their fileClosing(): StreamSessions asks all their jobs to stop first (WI-1.454e).
+  void filesClosing(const QStringList& ids);
   void secondFileRequested(const QString& path);
 
  private:
@@ -226,6 +259,8 @@ class Project : public QObject {
   int next_id_ = 1;
   bool dirty_ = false;
   QTimer autosave_timer_;
+  bool autosave_suspended_ = false;
+  bool recovered_deferred_ = false;  // recover() read deferredAutosavePath(); the next autosave or save removes it
 };
 
 // The 20-entry recent files list of FR-GUI-027, kept in <config>/recent_files.json (pinned entries first).

@@ -6,7 +6,8 @@
 // at (pts_k - pts_0) × time base seconds after the start, which is the container frame rate for a constant-rate
 // stream and follows the timestamps of a variable-rate one. When the index has no time base, or the timestamps do not
 // increase along display order, every frame is due one kFallbackFrameNs after the one before.
-// SPEC-ASSUMPTION(#1368): the 25 fps fallback (FFmpeg's rate for a raw elementary stream) is not in the spec. No Qt.
+// §11.3.8 "25 fps (assumed)" (#1368, #1539; rc126): the 25 fps fallback (FFmpeg's rate for a raw elementary stream).
+// No Qt.
 
 #ifndef OVT_APP_MODELS_PLAYBACK_SCHEDULE_H
 #define OVT_APP_MODELS_PLAYBACK_SCHEDULE_H
@@ -14,6 +15,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "ovt/cxx/model/frame_rate.hpp"
 
 namespace ovt::app {
 
@@ -26,7 +29,9 @@ struct PlaybackFrame {
 
 class PlaybackSchedule {
  public:
-  static constexpr std::int64_t kFallbackFrameNs = 40'000'000;  // 25 fps
+  // One frame at the assumed rate of chapter 06 §6.2.6 (25 fps, #1539).
+  static constexpr std::int64_t kFallbackFrameNs =
+      std::int64_t{1'000'000'000} * model::kAssumedFrameRate.den / model::kAssumedFrameRate.num;
 
   PlaybackSchedule() = default;
   // `frames` in display order (shown frames only); the first one is due at 0. The time base is seconds per tick

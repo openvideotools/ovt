@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` drops the script directory
 
 import license_gate as lg  # noqa: E402
+import qt_embedded  # noqa: E402
 from versions_to_cmake import dep_id  # noqa: E402
 
 # SPEC-ASSUMPTION(#57): the artefact component set comes from tools/release/manifest.toml (chapter 13 WI-0.036,
@@ -260,6 +261,41 @@ def read_jar_notices(path: Path | None) -> dict[str, list[dict]]:
     return {k: v for k, v in data.items() if v}
 
 
+def display_name(component: str) -> str:
+    """What the notices call a component. A library file named by an absolute path in the manifest (a vcpkg `.a`
+    behind tp::placebo, `/usr/lib/libxxhash.so`) shows the id of its port (`glslang`, `lcms`, `xxhash`), never the path
+    of the machine that built it (#1680). Qt's targets (`Qt6::Core`, `Qt6::Gui`, ...) are one row, named `Qt`, so a reader
+    looking for Qt finds it; the modules are listed under the summary."""
+    if key_of(component) == "qt":
+        return "Qt"
+    if component.startswith("/"):
+        return key_of(component) or Path(component).name
+    return component
+
+
+LOCAL_PATH = re.compile(
+    r"(?<![\w.:/%~!-])(?:/(?:[\w.+@-]+/)+[\w.+@-]+"  # Unix: two or more parts (not an archive entry `x.jar!/a/b`)
+    r"|~/[\w.+@-]+"  # home-relative
+    r"|file:///[\w.+@%-]+)"  # file URL
+    r"|(?<![\w/])[A-Za-z]:(?:\\[\w .\\-]+|/[\w.+@-]+)"  # Windows drive, back or forward slashes
+)
+
+
+def local_paths(text: str) -> list[str]:
+    """Lines outside the fenced licence texts that hold an absolute path (a Unix path of two or more parts, or a
+    Windows drive path, a `~/` or `file:///` path): a notices file must not carry the build machine's folders (#1680)."""
+    found: list[str] = []
+    fence = ""
+    for line in text.splitlines():
+        m = re.match(r"(`{3,})", line)
+        if m:
+            fence = "" if fence and m.group(1) == fence else (fence or m.group(1))
+            continue
+        if not fence and LOCAL_PATH.search(line):
+            found.append(line)
+    return found
+
+
 # --- licence texts ----------------------------------------------------------------------------------------------
 
 
@@ -363,11 +399,16 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
         pin = pins.get(key_of(c["component"]), {})
         lic = c.get("chosen") or c["license"]
         out.append(
-            f"| {cell(c['component'])} | {cell(str(c.get('version', '')))} | {cell(lic)} | "
+            f"| {cell(display_name(c['component']))} | {cell(str(c.get('version', '')))} | {cell(lic)} | "
             f"{cell(modified_cell(pin.get('patches', [])))} | {cell(pin.get('url') or '–')} |"
         )
     out.append("")
     if not args.gradle:
+        qt_modules = sorted(
+            {e["component"] for e in lg.inventory(report) if e.get("targets") and key_of(e["component"]) == "qt"}
+        )
+        if qt_modules:
+            out.append(f"Qt modules linked in this artefact: {', '.join(qt_modules)}.\n")
         out.append("## Required statements\n")
         statements = [AV1_SENTENCE, FFMPEG_SENTENCE]
         if args.patent_notice:
@@ -405,12 +446,16 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
         files = texts.get(c["component"])
         if not files:
             continue
-        out.append(f"### {c['component']}\n")
+        out.append(f"### {display_name(c['component'])}\n")
         for fname, body in files:
             if len(files) > 1:
                 out.append(f"**{fname}**\n")
             fence = fence_for(body)
             out.append(f"{fence}text\n{body}{fence}\n")
+    qt_rows = [c for c in comps if key_of(c["component"]) == "qt"]
+    if args.qt_embedded and qt_rows:
+        qt_version = str(qt_rows[0].get("version") or "6")
+        out.extend(qt_embedded.render(args.qt_embedded, args.qt_platform, qt_version, args.root / "LICENSES"))
     out.append("## Files derived from other projects\n")
     if derived:
         out.append("| File in OVT | Upstream | Commit | Licence |")
@@ -439,6 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--versions", type=Path, required=True, help="third_party/VERSIONS.md")
     ap.add_argument("--licenses-dir", type=Path, action="append", default=[], help="repeatable")
     ap.add_argument("--qt-licenses", type=Path)
+    ap.add_argument("--qt-embedded", type=Path, help="third_party/qt-embedded: the code embedded in Qt's libraries")
+    ap.add_argument("--qt-platform", choices=qt_embedded.PLATFORMS, help="platform whose Qt build --qt-embedded lists")
     ap.add_argument("--vcpkg-share", type=Path, help="<vcpkg prefix>/share (ports' copyright files)")
     ap.add_argument("--derived", type=Path, help="tools/derived_files.toml")
     ap.add_argument("--artifact", required=True, help="artefact id, shown in the heading")
@@ -499,6 +546,8 @@ def main(argv: list[str] | None = None) -> int:
             except OSError as e:
                 raise UsageError(f"cannot read {args.gradle_components}: {e}") from e
             args.gradle_component_set = {ln.strip() for ln in lines if ln.strip()}
+        if args.qt_embedded and not args.qt_platform:
+            raise UsageError("--qt-embedded needs --qt-platform")
     except UsageError as e:
         print(f"gen_notices: {e}", file=sys.stderr)
         return 2
@@ -506,6 +555,11 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         for name in missing:
             print(f"E-NOTICE-MISSING {name}", file=sys.stderr)
+        return 1
+    leaked = local_paths(text)
+    if leaked:
+        for line in leaked:
+            print(f"E-NOTICE-LOCAL-PATH {line}", file=sys.stderr)
         return 1
     atomic_write(args.out, text)
     if args.patent_notice:

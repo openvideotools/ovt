@@ -1272,7 +1272,7 @@ void v021(Ctx& c) {
 
 template <class T>
 bool verifies_as(const flatbuffers::Vector<std::uint8_t>& bytes) {
-  const auto opts = verifier_options();
+  const auto opts = verifier_options(bytes.size());
   flatbuffers::Verifier verifier(bytes.data(), bytes.size(), opts);
   return verifier.VerifyBuffer<T>(nullptr);
 }
@@ -1996,7 +1996,7 @@ void v031(Reporter& r, const fb::StreamIndex& si) {
 // ---- driver ---------------------------------------------------------------------------------------------------
 
 const fb::FrameAnalysis* verify_frame_analysis(std::span<const std::uint8_t> buffer) {
-  const auto opts = verifier_options();
+  const auto opts = verifier_options(buffer.size());
   {
     flatbuffers::Verifier verifier(buffer.data(), buffer.size(), opts);
     if (fb::VerifyFrameAnalysisBuffer(verifier)) {
@@ -2061,7 +2061,7 @@ std::vector<Violation> run_frame_analysis(std::span<const std::uint8_t> buffer,
 
 const fb::StreamIndex* verify_stream_index(std::span<const std::uint8_t> buffer) {
   // StreamIndex has no file_identifier in the schema; the cache writes "OVTI", other producers none.
-  const auto opts = verifier_options();
+  const auto opts = verifier_options(buffer.size());
   {
     flatbuffers::Verifier verifier(buffer.data(), buffer.size(), opts);
     if (verifier.VerifyBuffer<fb::StreamIndex>(nullptr)) {

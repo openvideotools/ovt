@@ -110,14 +110,17 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
+      "${app_dir}/qml/dialogs/AboutDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
       "${app_dir}/qml/dialogs/FileChooser.qml"
+      "${app_dir}/qml/dialogs/RecoveryDialog.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
       "${app_dir}/qml/FirstRunBanner.qml"
       "${app_dir}/qml/controls/EmptyState.qml"
       "${app_dir}/qml/controls/TouchHandlers.qml"
+      "${app_dir}/qml/controls/ContextMenuArea.qml"
       "${app_dir}/qml/panels/DiagnosticsPanel.qml"
       "${app_dir}/qml/panels/UnitListPanel.qml"
       "${app_dir}/qml/panels/TimelinePanel.qml"
@@ -125,6 +128,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/BookmarksPanel.qml"
       "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/SelectionInfoPanel.qml"
+      "${app_dir}/qml/panels/StreamInfoPanel.qml"
       "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/BufferPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
@@ -186,7 +190,9 @@ function(ovt_studio_add_qml_module target)
         "${app_dir}/src/platform/qt_view_android.h"
         "${app_dir}/src/platform/qt_view_android.cpp"
         "${app_dir}/src/platform/key_input.h"
-        "${app_dir}/src/platform/key_input.cpp")
+        "${app_dir}/src/platform/key_input.cpp"
+        "${app_dir}/src/platform/pointer_log.h"
+        "${app_dir}/src/platform/pointer_log.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -235,12 +241,16 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/settings.cpp"
     "${app_dir}/src/models/diagnostics_model.h"
     "${app_dir}/src/models/diagnostics_model.cpp"
+    "${app_dir}/src/models/file_diagnostics.h"
+    "${app_dir}/src/models/file_diagnostics.cpp"
     "${app_dir}/src/project.h"
     "${app_dir}/src/project.cpp"
     "${app_dir}/src/keymap.h"
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/about_info.h"
+    "${app_dir}/src/about_info.cpp"
     "${app_dir}/src/spec_ref.h"
     "${app_dir}/src/spec_ref.cpp"
     "${app_dir}/src/models/sample_streams.h"
@@ -358,8 +368,9 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
-    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
-    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+    # The Statistics panel's aggregator and its §12.2.20 CSV writer, shared with `ovt stats` (WI-2.524a), likewise
+    # compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp"
     # The embedded ovt_model.bfbs of the Selection Info panel's reflection decode (WI-0.083), likewise compiled in.
     "${PROJECT_SOURCE_DIR}/core/src/model/bfbs_resources.cpp"
     ${picture_sources}
@@ -380,6 +391,11 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
+  # about_info.cpp (Help ▸ About and --version) prints the product name and OVT_VERSION_FULL; the test executables that
+  # include the module compile it too.
+  target_compile_definitions(${target} PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
+  target_include_directories(${target} PRIVATE "${OVT_GENERATED_DIR}")
+  add_dependencies(${target} ovt_version_header)
   if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
     ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()
@@ -615,9 +631,12 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
     ovt_studio_self_test
     PROPERTIES LABELS "fast;gui" TIMEOUT ${_ovt_self_test_timeout} RUN_SERIAL TRUE ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;OVT_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/self_test_config")
-  # WI-1.450 acceptance test 1: --version prints the versions and exits 0, without a display (no QT_QPA_PLATFORM).
+  # WI-1.450 acceptance test 1: --version prints the versions and exits 0, without a display (no QT_QPA_PLATFORM). The
+  # acceptance test sets no time limit; the CTest TIMEOUT only catches a hang. It was 5 s until a loaded Mac Mini runner
+  # timed it out in the parallel pr-macos lane while the release lane passed in 1.3 s (#1476), so it is 30 s, as for the
+  # self-test on Apple platforms.
   add_test(NAME ovt_studio_version COMMAND ovt_studio --version)
-  set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 5 PASS_REGULAR_EXPRESSION
+  set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 30 PASS_REGULAR_EXPRESSION
                                                      "core [0-9][^\n]*\nQt [0-9]")
   add_subdirectory(tests)
 endif()

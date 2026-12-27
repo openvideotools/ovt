@@ -297,3 +297,16 @@ SPDX-License-Identifier = "MIT"
 path = ["tools/registry_inputs/ebml/*.xml"]
 SPDX-FileCopyrightText = "IETF CELLAR working group contributors (ietf-wg-cellar/ebml-specification, ietf-wg-cellar/matroska-specification)"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+# Qt-embedded third-party notices (WI-0.060): verbatim licence and copyright texts copied from the Qt sources by
+# tools/qt_attributions.py, reproduced in THIRD_PARTY_NOTICES.md. Each file carries its own holder and terms.
+[[annotations]]
+path = ["third_party/qt-embedded/licenses/**", "third_party/qt-embedded/spdx/**"]
+SPDX-FileCopyrightText = "The authors named in each file, as shipped with Qt 6.8.3"
+SPDX-License-Identifier = "LicenseRef-Qt-embedded-notice-verbatim"
+
+# The records written by tools/qt_attributions.py from Qt's attribution files: facts about third-party code.
+[[annotations]]
+path = "third_party/qt-embedded/attributions.json"
+SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
+SPDX-License-Identifier = "CC0-1.0"

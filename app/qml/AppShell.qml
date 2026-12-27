@@ -24,6 +24,10 @@ Item {
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
+    // A short window in the two-pane or vertical class (a phone in landscape, 914 x 411 dp, #1616): the compact bar
+    // becomes a rail beside the workspace, a Picture alone in its group shows no tab header, and the Picture's header
+    // keeps one row, so the frame itself keeps a usable height. Tablets, the Fold and the desktop are never short.
+    readonly property bool shortWindow: (layoutClass === "two" || layoutClass === "vertical") && height < 480
     property real widthDp: Platform.widthDp
     // The layout class in force: "three", "two", "vertical" or "single".
     readonly property alias layoutClass: compactLayout.layoutClass
@@ -35,6 +39,14 @@ Item {
     readonly property alias openAsDialogItem: openAsDialog
     // The file chooser of File ▸ Open… (for tests).
     readonly property var fileChooserItem: dialogs.fileChooser
+    // The File menu's prompts (WI-1.454d), for tests.
+    readonly property var closeConfirmItem: dialogs.closeConfirm
+    readonly property var recoveryItem: dialogs.recovery
+
+    // Offers an autosave of the project for recovery (Main.qml calls it at start-up, WI-1.454d).
+    function offerRecovery(launchFile) {
+        dialogs.offerRecovery(launchFile)
+    }
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
     // True while a modal dialog of Dialogs.qml is open (the Keymap's shortcuts wait), for tests.
@@ -47,13 +59,14 @@ Item {
                                              "histogram": histogramComponent, "hex": hexComponent,
                                              "syntax": syntaxComponent, "statistics": statisticsComponent,
                                              "selection_info": selectionInfoComponent,
+                                             "stream_info": streamInfoComponent,
                                              "block_samples": blockSamplesComponent, "buffer": bufferComponent,
                                              "container": containerComponent, "ref_graph": refGraphComponent,
                                              "timeline": timelineComponent, "units": unitsComponent})
-    // The dock panels whose work items have not landed (panel id → the QML file that will hold it): Stream Info
-    // (WI-1.461) and Metrics (milestone M3). Their slots show the placeholder, which says so. tst_main fails once such a
+    // The dock panels whose work items have not landed (panel id → the QML file that will hold it): Metrics
+    // (milestone M3). Their slots show the placeholder, which says so. tst_main fails once such a
     // file is in the module, so a panel that gets built can't stay here.
-    readonly property var panelsNotBuilt: ({"stream_info": "StreamInfoPanel.qml", "metrics": "MetricsPanel.qml"})
+    readonly property var panelsNotBuilt: ({"metrics": "MetricsPanel.qml"})
 
     // Opens or closes the Jobs popover (toolbar indicator, Ctrl+J).
     function toggleJobs() {
@@ -153,9 +166,13 @@ Item {
 
         // The banner root is itself a layout, whose Layout.fillHeight defaults to true: left alone it takes a share of
         // the height from the dock workspace even while no banner shows.
+        // On a short window (a phone in landscape, #1616) the banners take at most a quarter of the height and scroll
+        // inside it, so the panels keep theirs; the first banner shown always fits whole.
+        // §11.8 First run (#1692, rc129): the banners take at most a quarter of the shell height; the rest scrolls.
         FirstRunBanner {
             Layout.fillWidth: true
             Layout.fillHeight: false
+            maximumHeight: shell.height * 0.25
         }
         CompactLayout {
             id: compactLayout
@@ -163,6 +180,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: shell.compactEnabled
+            rail: shell.shortWindow
             widthDp: shell.widthDp
             actions: actions
             panelComponents: shell.panelComponents
@@ -182,6 +200,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            compactHeader: shell.shortWindow
             onReadoutChanged: shell.pictureReadout = readout
         }
     }
@@ -261,6 +280,13 @@ Item {
         SelectionInfoPanel {
             sampleText: shell.pictureReadout
         }
+    }
+
+    // The Stream Info panel (§11.3.8, WI-1.461): the summary of the open stream and its container.
+    Component {
+        id: streamInfoComponent
+
+        StreamInfoPanel {}
     }
 
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.

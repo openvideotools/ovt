@@ -38,11 +38,16 @@ Item {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        RowLayout {
+        // A Flow, not a RowLayout: a row of fixed-width controls set the column's minimum width, so on a phone the
+        // graph was laid out wider than the panel and its last frames could never be seen (#1595, as #1568).
+        Flow {
+            objectName: "refGraphToolRow"
             Layout.fillWidth: true
             spacing: OvtStyle.spacing
 
             Label {
+                height: rowBox.height
+                verticalAlignment: Text.AlignVCenter
                 text: "Rows"
                 color: OvtStyle.text
             }
@@ -56,6 +61,8 @@ Item {
                 onActivated: graph.rowMode = currentIndex
             }
             Label {
+                height: rowBox.height
+                verticalAlignment: Text.AlignVCenter
                 text: "Order"
                 color: OvtStyle.text
             }
@@ -71,19 +78,22 @@ Item {
                 onActivated: graph.displayAxis = currentIndex === 1
             }
             Label {
+                height: rowBox.height
+                verticalAlignment: Text.AlignVCenter
                 text: "Arrows"
                 color: OvtStyle.text
             }
             Label {
                 objectName: "arrowSource"
+                height: rowBox.height
+                verticalAlignment: Text.AlignVCenter
                 // "Used" arrows need FrameAnalysis.refs, which the panel does not receive yet.
                 text: "declared"
                 color: OvtStyle.textMuted
             }
-            Item {
-                Layout.fillWidth: true
-            }
             Label {
+                height: rowBox.height
+                verticalAlignment: Text.AlignVCenter
                 text: "window ±64 frames · wheel scrolls"
                 color: OvtStyle.textMuted
             }
@@ -110,6 +120,7 @@ Item {
                 anchors.margins: 1
                 model: panel.index
                 selectedFrame: Selection.frameDecodeIndex
+                multiTouch: touchGestures.multiTouch
                 textColor: OvtStyle.text
                 outlineColor: OvtStyle.text
                 Accessible.role: Accessible.Chart
@@ -124,7 +135,8 @@ Item {
                     visible: false
                 }
                 onFrameHovered: decodeIndex => {
-                    if (decodeIndex < 0) {
+                    // Touch has no hover (§11.4.4): a finger's synthesized hover left the tooltip up after a drag.
+                    if (decodeIndex < 0 || touchGestures.touchPoints > 0) {
                         tip.visible = false
                         return
                     }
@@ -134,11 +146,14 @@ Item {
 
                 TapHandler {
                     acceptedButtons: Qt.RightButton
+                    // A touch tap reports no button, so a right-button TapHandler fires on every tap; touch opens the
+                    // menu by two-finger tap or long-press instead (§11.4.4, #1595).
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
                     onTapped: contextMenu.popup()
                 }
 
-                // Touch column of §11.4.4 (WI-A.453b): the two-finger drag scrolls the ±64 frame window like the wheel
-                // (the window spans the width, so one frame is width / 128 pixels).
+                // Touch column of §11.4.4 (WI-A.453b): the two-finger drag scrolls the ±64 frame window like the wheel,
+                // one frame per column width of finger travel.
                 TouchHandlers {
                     id: touchGestures
 
@@ -147,8 +162,12 @@ Item {
                     objectName: "refGraphTouch"
                     anchors.fill: parent
                     gesturesEnabled: panel.index !== null && panel.index.frameCount > 0
+                    onTouchPointsChanged: if (touchPoints > 0) tip.visible = false
+                    // The touch way to the context menu (§11.4.4).
+                    onTwoFingerTapped: (x, y) => contextMenu.popup()
+                    onLongPressed: (x, y) => contextMenu.popup()
                     onPinchPan: (dx, dy) => {
-                        carry += -dx * 128 / Math.max(1, graph.width)
+                        carry += -dx / Math.max(1, graph.columnWidth())
                         const frames = Math.trunc(carry)
                         if (frames !== 0) {
                             carry -= frames
@@ -159,6 +178,7 @@ Item {
                 Menu {
                     id: contextMenu
 
+                    objectName: "refGraphMenu"
                     MenuItem {
                         text: "Copy graph as SVG"
                         onTriggered: graph.copySvg()
@@ -172,16 +192,32 @@ Item {
         }
 
         // The DPB strip: the frames in the decoded picture buffer after the selected frame; a chip selects its frame.
+        // The DPB strip: the label, then the chips on one line that scrolls sideways. A DPB holds up to 16 frames of
+        // 48 dp chips; a wrapping strip took the graph's height on a narrow panel (#1617), and a row of them set the
+        // panel's minimum width (#1595).
         RowLayout {
+            objectName: "dpbStrip"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: OvtStyle.spacing
 
             Label {
                 objectName: "dpbLabel"
                 text: panel.dpbText()
                 color: OvtStyle.text
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.max(80, panel.width / 2)
             }
-            Repeater {
+            ListView {
+                objectName: "dpbChips"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                // One chip high, also while empty, so the graph doesn't jump when the selection changes.
+                Layout.preferredHeight: Math.max(OvtStyle.minHitTarget, contentItem.childrenRect.height)
+                orientation: ListView.Horizontal
+                spacing: OvtStyle.spacing
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: graph.dpbKnown && panel.index ? graph.dpbChips(Selection.frameDecodeIndex) : []
 
                 delegate: Button {
@@ -194,9 +230,6 @@ Item {
                     onClicked: Selection.selectFrame(modelData.decodeIndex, panel.index.displayIndexOf(modelData.decodeIndex),
                                                      panel.panelId)
                 }
-            }
-            Item {
-                Layout.fillWidth: true
             }
         }
     }

@@ -3113,7 +3113,8 @@
             "PromoteToReference",
             "PromoteToDistorted",
             "PromoteTo16",
-            "KeepIfEqualElseError"
+            "KeepIfEqualElseError",
+            "Fixed"
           ]
         },
         {
@@ -5147,6 +5148,17 @@
         },
         "ref_frame": {
           "$ref": "#/$defs/FrameId"
+        },
+        "frame_type": {
+          "$ref": "#/$defs/FrameType"
+        },
+        "temporal_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "pts_seconds": {
+          "$ref": "#/$defs/_Float"
         }
       },
       "additionalProperties": false
@@ -6893,6 +6905,9 @@
           "items": {
             "$ref": "#/$defs/Diagnostic"
           }
+        },
+        "spec_json": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -7988,7 +8003,8 @@
             "Lanczos",
             "Spline36",
             "Bilinear",
-            "Point"
+            "Point",
+            "Area"
           ]
         },
         {

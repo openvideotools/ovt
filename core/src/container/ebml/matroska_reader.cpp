@@ -3,7 +3,7 @@
 //
 // See matroska_reader.hpp. Chapter 08 §8.6.7, WI-4.202e.
 //
-// SPEC-ASSUMPTION(#1358): the points §8.6.7 leaves open for the reader, decided here:
+// Spec rc122 (#1358): the points §8.6.7 leaves open for the reader, decided here:
 //   1. A file whose first top-level element is not the EBML header is not Matroska (OVT_E_CORRUPT); the empty-tree stub
 //      of #953 is gone, the analysis path still reads units through libavformat (unit_source_policy, until WI-4.215b).
 //   2. track_info() reports `sample_count` of the track's SampleTable once sample_table() has built it, else 0 (the
@@ -143,6 +143,14 @@ std::vector<uint64_t> MatroskaReader::sample_positions(int track_index) const {
   const std::lock_guard lock(tables_mutex_);
   const auto it = positions_.find(static_cast<size_t>(track_index));
   return it != positions_.end() ? it->second : std::vector<uint64_t>{};
+}
+
+std::optional<uint64_t> MatroskaReader::sample_count(int track_index) const {
+  if (track_index < 0) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<const fb::SampleTableT> t = table(static_cast<size_t>(track_index), jobs::Cancel::never());
+  return t ? std::optional<uint64_t>(t->count) : std::nullopt;
 }
 
 std::vector<uint8_t> MatroskaReader::sample_table(int track_index, uint32_t first, uint32_t count) const {

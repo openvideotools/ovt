@@ -7,7 +7,7 @@
 # as a top-level project that adds the repository as a subdirectory, which the root's CMAKE_SOURCE_DIR uses forbid).
 # app/CMakeLists.txt also lists the library in QT_ANDROID_EXTRA_LIBS so that androiddeployqt packages it.
 
-add_library(ovt_jni SHARED ovt_jni.cpp hdr_surface.cpp hdr_pattern.cpp)
+add_library(ovt_jni SHARED ovt_jni.cpp hdr_surface.cpp hdr_pattern.cpp hdr_frame.cpp)
 # The C API only (ovt/version.h); the NDK's liblog (__android_log_print), libandroid (ANativeWindow_fromSurface),
 # libnativewindow (ANativeWindow_setBuffersDataSpace, API 28), EGL and GLESv3
 # for HdrSurfaceView's PQ test pattern (WI-0.052). hdr_pattern.cpp is also built on the host by
@@ -16,6 +16,16 @@ add_library(ovt_jni SHARED ovt_jni.cpp hdr_surface.cpp hdr_pattern.cpp)
 target_link_libraries(ovt_jni PRIVATE ovt::core "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags log android nativewindow
                                       EGL GLESv3)
 ovt_set_license(ovt_jni "GPL-3.0-or-later")
+# WI-A.401b part 2: on an HDR display the sibling draws through libovt-render's NATIVE GL path (VideoSurface
+# retargeted to the window); its Android EGL entry points and test faults are internal headers (render/src/platform).
+# Without libovt-render the WI-0.052 plain-GLES pattern stays the only producer.
+if(TARGET ovt::render)
+  target_link_libraries(ovt_jni PRIVATE ovt::render)
+  target_include_directories(ovt_jni PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
+  target_compile_definitions(ovt_jni PRIVATE OVT_HDR_SURFACE_NATIVE=1)
+else()
+  target_compile_definitions(ovt_jni PRIVATE OVT_HDR_SURFACE_NATIVE=0)
+endif()
 
 # #1624: the bundled AV1 analysis plugin (chapter 13 §13.4.6 item 1a). Nothing links a plugin (the registry
 # dlopens it from the nativeLibraryDir that PluginStore.kt passes to ovt_plugins_add_search_path), so androiddeployqt

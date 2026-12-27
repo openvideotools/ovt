@@ -32,6 +32,7 @@
 #include "models/stream_summary.h"
 #include "models/stream_summary_model.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
@@ -87,7 +88,7 @@ std::vector<std::uint8_t> with_sps(const std::vector<SyntheticFrame>& frames, st
   index.parameter_sets.push_back(h265_sps(high_tier, rate_text));
   if (timing_assumed) {
     auto d = std::make_unique<fb::DiagnosticT>();
-    d->code = "SYN-GEN-0104";
+    d->code = std::string(ovt::model::kFrameCountBaseCode);
     index.diagnostics.push_back(std::move(d));
   }
   for (auto& f : index.frames) {
@@ -173,8 +174,8 @@ TEST_CASE("StreamSummary: an assumed 1/1 time base is timed at the assumed rate 
   CHECK(s.timing_assumed);
   CHECK(s.rate_assumed);
   REQUIRE(s.duration_s.has_value());
-  CHECK(s.duration_s.value_or(-1.0) ==
-        9.0 / kAssumedFrameRate * 10.0 / 9.0);  // the span of 9 intervals, one more for the last frame
+  CHECK(s.duration_s.value_or(-1.0) == 9.0 / ovt::model::kAssumedFrameRate.fps() * 10.0 /
+                                           9.0);  // the span of 9 intervals, one more for the last frame
   REQUIRE(s.mean_bitrate_bps.has_value());
   CHECK(s.mean_bitrate_bps.value_or(-1.0) == static_cast<double>(s.total_bytes) * 8.0 / s.duration_s.value_or(-1.0));
   REQUIRE(s.peak_bitrate_bps.has_value());
@@ -301,6 +302,33 @@ TEST_CASE("Stream Info panel model: the HDR10 fixture shows profile, format, HDR
   model.refresh();
   CHECK(model.state() == QStringLiteral("empty"));
   CHECK(model.groups().isEmpty());
+}
+
+TEST_CASE("Stream Info panel model: a raw HEVC stream's Colour Format is the core's class (WI-1.240d AT2)",
+          "[fast][gui][stream_info]") {
+  using namespace std::chrono_literals;
+  testing::qt_app();
+  const QTemporaryDir dir;
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  StreamSessions sessions{coreStreamApi()};
+  sessions.bind(&project, &jobs, &host, &selection);
+  StreamSummaryModel model;
+  model.bind(&sessions);
+
+  project.openFile(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/hdr/hdr_pq.265"));
+  StreamSession* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 20s));
+  REQUIRE(session->state() == StreamSession::State::Ready);
+  model.refresh();
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  // No container table: the stream's VUI / SEI description, classified by ovt_color_hdr_kind, as the HDR tab shows it.
+  CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Format")) == QStringLiteral("HDR10"));
+  CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Transfer")).contains(QStringLiteral("16")));
+  project.closeAll();
 }
 
 // ---- acceptance test 1 on the named fixture ----------------------------------------------------------------------

@@ -121,6 +121,19 @@ void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept
   const auto luma = [&](uint32_t c) { return std::clamp((c - rm.y_off) / rm.y_scale, 0.0, 1.0); };
   const auto chroma = [&](uint32_t c) { return std::clamp((c - rm.c_off) / rm.c_scale, -0.5, 0.5); };
   const auto unit = [](double v) { return static_cast<float>(std::clamp(v, 0.0, 1.0)); };
+  // Three-plane Y'CbCr of 8 or 16 bit samples: the Highway row kernel (matrices_hwy.cpp) does the same arithmetic on
+  // double lanes. Everything else (G'B'R', luma only, other sample widths) takes the scalar loop below (#1737).
+  if (in.planes == 3 && in.matrix != 0 && (in.sample_bytes == 1 || in.sample_bytes == 2)) {
+    const YccParams k{rm.y_off, rm.y_scale, rm.c_off, rm.c_scale, cr_r, cb_g, cr_g, cb_b};
+    for (uint32_t y = 0; y < in.height; ++y) {
+      const size_t base = static_cast<size_t>(y) * in.width;
+      ycc_row_hwy(in.data[0] + (static_cast<ptrdiff_t>(y) * in.stride[0]),
+                  in.data[1] + (static_cast<ptrdiff_t>(y) * in.stride[1]),
+                  in.data[2] + (static_cast<ptrdiff_t>(y) * in.stride[2]), static_cast<uint8_t>(in.sample_bytes),
+                  rgb[0] + base, rgb[1] + base, rgb[2] + base, in.width, k);
+    }
+    return;
+  }
   for (uint32_t y = 0; y < in.height; ++y) {
     const uint8_t* row0 = in.data[0] + (static_cast<ptrdiff_t>(y) * in.stride[0]);
     const uint8_t* row1 = in.planes == 3 ? in.data[1] + (static_cast<ptrdiff_t>(y) * in.stride[1]) : nullptr;
