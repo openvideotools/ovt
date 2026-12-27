@@ -250,10 +250,12 @@ ovt::Result<std::vector<fb::DiagnosticT>> validate_list(ovt_Container& c, Valida
 
 }  // namespace ovt::container
 
-extern "C" {
+namespace {
 
-OVT_API ovt_status ovt_container_validate_ex(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
-                                             ovt_Buffer* out) noexcept {
+// The body of both entry points: clears the last error, checks the arguments and runs the list under the job
+// boundary (jobs::run converts every exception, §12.3.1 rule 8).
+ovt_status validate_guarded(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
+                            ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -284,8 +286,17 @@ OVT_API ovt_status ovt_container_validate_ex(ovt_Container* container, ovt_Valid
   return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
 }
 
+}  // namespace
+
+extern "C" {
+
+OVT_API ovt_status ovt_container_validate_ex(ovt_Container* container, ovt_ValidationLevel level, ovt_Job* job,
+                                             ovt_Buffer* out) noexcept {
+  return validate_guarded(container, level, job, out);
+}
+
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
-  return ovt_container_validate_ex(container, OVT_VALIDATION_STANDARD, nullptr, out);
+  return validate_guarded(container, OVT_VALIDATION_STANDARD, nullptr, out);
 }
 
 }  // extern "C"

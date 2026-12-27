@@ -119,9 +119,9 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
 /** The chapter 08 §8.5 validation levels (WI-1.224h). */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef enum ovt_ValidationLevel {
-  OVT_VALIDATION_QUICK = 0,    /* §8.5 groups 0 and 1 only (CNT-0xxx, CNT-1xxx) */
-  OVT_VALIDATION_STANDARD = 1, /* every rule that needs no sample reads; what ovt_container_validate returns */
-  OVT_VALIDATION_DEEP = 2      /* Standard plus the §8.5 Deep rows (sample and sidx target reads) */
+  OVT_VALIDATION_QUICK = 0,    /**< §8.5 groups 0 and 1 only (CNT-0xxx, CNT-1xxx). */
+  OVT_VALIDATION_STANDARD = 1, /**< Every rule that needs no sample reads; what ovt_container_validate returns. */
+  OVT_VALIDATION_DEEP = 2      /**< Standard plus the §8.5 Deep rows (sample and sidx target reads). */
 } ovt_ValidationLevel;
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. Runs the chapter 08 validation rules of the
  *  container's format at @p level (§8.5) and returns every finding, the open-time diagnostics of the format's reader
