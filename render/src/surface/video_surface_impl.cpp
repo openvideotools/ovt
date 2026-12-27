@@ -44,6 +44,7 @@
 #include "ovt/render/video_surface.h"
 #include "pipeline/compare.h"
 #include "pipeline/frame_upload.h"
+#include "pipeline/plane_format.h"
 #include "pipeline/plane_views.h"
 #include "pipeline/render_params.h"
 #include "pipeline/sample_grid.h"
@@ -1578,8 +1579,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     // r16: 10- to 16-bit planes upload only where libplacebo offers a sampleable R16 (GLES 3.0: EXT_texture_norm16).
     pl_fmt r16 = pl_find_named_fmt(gl_->gpu, "r16");
     const bool r16_ok = r16 != nullptr && (r16->caps & PL_FMT_CAP_SAMPLEABLE) != 0;
+    // Reviewer D's condition on WI-A.411: whether R16F's subnormal codes 1-3 survive sampling on this GPU.
+    std::string subnormal_err;
+    const int subnormals = detail::half_subnormals_sampled(gl_->gpu, subnormal_err);
     const std::string line = "NATIVE GL: GL_VERSION " + version + ", compute " +
-                             (gl_->gpu->glsl.compute ? "yes" : "no") + ", r16 " + (r16_ok ? "yes" : "no");
+                             (gl_->gpu->glsl.compute ? "yes" : "no") + ", r16 " + (r16_ok ? "yes" : "no") +
+                             ", subnormals " + (subnormals > 0 ? "yes" : subnormals == 0 ? "no" : "n/a");
     log_lines({line});
     gl_out_->log_info(line);  // stderr is not in logcat: the device records read this line there
   }

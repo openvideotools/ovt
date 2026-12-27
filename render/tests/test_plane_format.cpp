@@ -30,8 +30,10 @@
 
 #include "color/h273_map.h"
 #include "gles_context.h"
+#include "ovt/render/video_surface.h"
 #include "pipeline/frame_upload.h"
 #include "render_test_support.h"
+#include "surface/output_download.h"
 #endif
 
 namespace {
@@ -313,6 +315,79 @@ TEST_CASE("render_plane_format: 12-bit planes are refused on the R16F fallback",
     CHECK(upload(gl.gpu(), pic, r16_slot).empty());  // R16 UNORM takes 12 bits
     d::destroy_slot(gl.gpu(), r16_slot);
   }
+}
+
+TEST_CASE("render_plane_format: half subnormal codes 1-3 survive sampling on the test GPU", "[fast][render][gles]") {
+  // Reviewer D's condition: the device line logs the same probe as "subnormals yes|no" (NATIVE GL:).
+  const Gl gl;
+  std::string err;
+  const int sampled = d::half_subnormals_sampled(gl.gpu(), err);
+  INFO("probe: " << err);
+  CHECK(sampled == 1);
+}
+
+TEST_CASE("render_plane_format: R16 and the forced R16F fallback render alike at zoom 1.5",
+          "[fast][render][gles_r16]") {
+  // Reviewer D's optional check: the same 10-bit 4:2:0 picture, scaled (bilinear sampling of both formats), drawn to
+  // Rgba16F once on R16 UNORM and once on the forced fallback, within 1/1023 per channel. BT.709 SDR, so the output
+  // follows the sampled values closely: with PQ content, libplacebo's PQ-to-SDR tone mapping magnifies the drivers'
+  // filtering differences near its clip point (llvmpipe: 0.0044 on a few pixels, 0 at every texel centre, see the
+  // exact-ramp case above).
+  if (!require_r16()) {
+    SKIP("needs R16 UNORM: the GLES 3.2 lane (OVT_REQUIRE_R16) runs it");
+  }
+  constexpr std::uint32_t kPw = 64;
+  constexpr std::uint32_t kPh = 48;
+  constexpr int kVw = 96;
+  constexpr int kVh = 72;
+  OwnedPicture pic(kPw, kPh, 10, 1, 2);  // BT.709 limited range (OwnedPicture's default)
+  for (std::uint32_t y = 0; y < kPh; ++y) {
+    for (std::uint32_t x = 0; x < kPw; ++x) {
+      pic.set(0, x, y, 64U + ((x * 13U + y * 7U) % 877U));
+    }
+  }
+  for (std::uint8_t p = 1; p < 3; ++p) {
+    for (std::uint32_t y = 0; y < kPh / 2; ++y) {
+      for (std::uint32_t x = 0; x < kPw / 2; ++x) {
+        pic.set(p, x, y, 64U + (((x + p) * 29U + y * 11U) % 897U));
+      }
+    }
+  }
+  // Rgba16F: GLES offers no readable Rgb10A2 target in libplacebo; half floats are finer than 1/1023 here.
+  auto surface = ovt::render::test::surface_or_skip(kVw, kVh, ovt::render::DisplayTarget::OffscreenFormat::Rgba16F);
+  ovt::render::ViewState view;
+  view.zoom = 1.5;
+  view.pan_x = kPw / 2.0;
+  view.pan_y = kPh / 2.0;
+  std::array<ovt::render::detail::OutputPixels, 2> out;
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    d::force_half_planes_for_test(i == 1);
+    pic.pic.generation = 1 + i;  // a new generation: uploaded again, on the other format
+    surface->set_frame(pic.pic);
+    surface->render(view);
+    INFO("last_error: " << surface->last_error());
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(ovt::render::detail::download_output(*surface, out.at(i)));
+  }
+  d::force_half_planes_for_test(false);
+  REQUIRE(out[0].bytes.size() == out[1].bytes.size());
+  REQUIRE(out[0].texel_bytes == 8);
+  double worst = 0.0;
+  double brightest = 0.0;
+  for (std::size_t i = 0; i + 7 < out[0].bytes.size(); i += 8) {
+    for (std::size_t ch = 0; ch < 3; ++ch) {  // R, G, B; alpha is 1 in both
+      std::array<double, 2> v{};
+      for (std::size_t k = 0; k < 2; ++k) {
+        const std::vector<std::uint8_t>& b = out.at(k).bytes;
+        v.at(k) = half_to_double(static_cast<std::uint16_t>(b[i + (2 * ch)] | (b[i + (2 * ch) + 1] << 8U)));
+      }
+      worst = std::max(worst, std::abs(v[0] - v[1]));
+      brightest = std::max(brightest, v[0]);
+    }
+  }
+  INFO("worst difference " << worst << ", brightest " << brightest);
+  CHECK(brightest > 0.0);        // something was drawn
+  CHECK(worst <= 1.0 / 1023.0);  // within one 10-bit step
 }
 
 #endif  // OVT_RENDER_GLES_TEST

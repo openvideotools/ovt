@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <libplacebo/gpu.h>
@@ -37,6 +38,12 @@ PlaneFormat plane_format(pl_gpu gpu, int sample_bytes);
 
 // True when `gpu` samples R16 UNORM (no fallback needed); `ovt doctor`'s gpu.r16_unorm.
 bool r16_unorm_available(pl_gpu gpu);
+
+// Reviewer D's condition on WI-A.411: codes 1 to 3 are half subnormals at the code / 65535 scale, and a GPU may flush
+// them to 0 when it samples. Samples an R16F texture of codes 0..3 on `gpu` and returns 1 when they read back
+// exactly, 0 when they don't (flushed), -1 when it cannot tell (no r16hf or no RGBA8 readback; `err` says why). For the
+// `NATIVE GL:` log line's "subnormals yes|no|n/a"; a real device that flushes them is what would make it a fix.
+int half_subnormals_sampled(pl_gpu gpu, std::string& err);
 
 // Converts a `width` x `height` plane of little-endian 16-bit codes (row pitch `stride_bytes`) to tightly packed half
 // floats in `out` (width * height values).
