@@ -9,6 +9,7 @@ PATCH-level: the analysis cache format value moves from 2 to 3 (#1796, with the 
 - `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 3 }` and the example), §6.7.3 I2 (`meta.cache_format == 3`, why: a format-2 entry holds pre-canonical A6 records, a format-1 entry may hold raw A4 intermediate records; both are retired).
 - `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 2 → 3, titles updated — WI-0.091, WI-0.092.
 - `core/include/ovt/cxx/cache/meta.hpp` `kCacheFormat` 2 → 3 (the reader accepts only this value).
+- `06-data-model.md` §6.8.1 "absent / empty" row: a delivered `FrameAnalysis` is canonical (§6.9), so a vector that is empty (`planes` without `--planes`, `diagnostics`, …) is absent from `-f json` instead of `[]`, as the row already allows; read an absent vector as empty. `schema_version` stays 1.
 
 ## 1.0.0-rc134 — 2026-12-28
 
