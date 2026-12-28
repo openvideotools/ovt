@@ -70,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** dp from the bottom inset to the debug handle: the shell's `debugHandleLift` once READY (#1567). */
+    private var debugHandleLiftDp = STATUS_BAR_DP.toDouble()
+
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
 
@@ -372,17 +375,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
-    private fun applyInsets() {
+    /** Puts the debug overlay bottom-end, above the bottom inset by [debugHandleLiftDp] (WI-A.452b, #1567). */
+    private fun placeDebugOverlay() {
         val bars = windowInsets
         overlay?.let { view ->
             val params = view.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            // Bottom-end (WI-A.452b): above the navigation bar and the shell's status bar.
+            // Bottom-end (WI-A.452b): above the navigation bar, the shell's status bar and, in the single-pane layout,
+            // its bottom navigation (#1567: the handle covered the folded Fold's More tab).
             params.leftMargin = bars.left
             params.rightMargin = bars.right
-            params.bottomMargin = bars.bottom + (STATUS_BAR_DP * resources.displayMetrics.density).toInt()
+            params.bottomMargin = bars.bottom + (debugHandleLiftDp * resources.displayMetrics.density).toInt()
             view.layoutParams = params
         }
+    }
+
+    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
+    private fun applyInsets() {
+        val bars = windowInsets
+        placeDebugOverlay()
         if (shellReady) {
             val density = resources.displayMetrics.density.toDouble()
             shell.write(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
@@ -540,6 +550,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Test hook (WindowInsetsTest, #1567): the debug overlay of a debuggable build, else null. */
+    @VisibleForTesting
+    internal val debugOverlayForTest: DebugInfoOverlay?
+        get() = overlay
+
     /** Test hook (FinishingShellStatusTest): [deliverShellStatus] of this Activity's own view. */
     @VisibleForTesting
     internal fun deliverShellStatusForTest(status: QtQmlStatus) = deliverShellStatus(qtView, status)
@@ -642,6 +657,7 @@ class MainActivity : AppCompatActivity() {
                 bindUiState()
                 bindFiles()
                 followShellTheme()
+                followDebugHandleLift()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -773,6 +789,24 @@ class MainActivity : AppCompatActivity() {
             QtSignalListener<Boolean> { _, dark -> runOnUiThread { onShellTheme(dark) } },
         )
         shell.read(SHELL_DARK_THEME_PROPERTY) { value -> runOnUiThread { onShellTheme(value as? Boolean) } }
+    }
+
+    private fun followDebugHandleLift() {
+        if (overlay == null) return // a release build has no debug overlay
+        qtView.connectSignalListener(
+            SHELL_DEBUG_HANDLE_LIFT_SIGNAL,
+            Double::class.javaObjectType,
+            QtSignalListener<Double> { _, lift -> runOnUiThread { onDebugHandleLift(lift) } },
+        )
+        shell.read(SHELL_DEBUG_HANDLE_LIFT_PROPERTY) { value ->
+            runOnUiThread { onDebugHandleLift((value as? Number)?.toDouble()) }
+        }
+    }
+
+    private fun onDebugHandleLift(lift: Double?) {
+        if (isDestroyed || lift == null || lift.isNaN() || lift == debugHandleLiftDp) return
+        debugHandleLiftDp = lift
+        placeDebugOverlay()
     }
 
     private fun onShellTheme(dark: Boolean?) {
@@ -1599,6 +1633,8 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's theme (#1864): the property, its change signal and the test hook that sets it. */
         const val SHELL_DARK_THEME_PROPERTY = "darkTheme"
         const val SHELL_DARK_THEME_SIGNAL = "darkThemeReported"
+        const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
+        const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
         const val SHELL_THEME_FOR_TEST = "themeForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 

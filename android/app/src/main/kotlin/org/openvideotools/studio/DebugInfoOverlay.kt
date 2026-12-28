@@ -23,6 +23,11 @@ import android.widget.TextView
  * QML shell; this overlay stays as the debug probe. So that it no longer covers the shell's menu bar and Welcome page
  * (Pixel Fold, 2026-12-21), it sits in the bottom-end corner above the status bar and shows only its buttons; the
  * "Details" button shows the recent list and the info JSON.
+ *
+ * #1567: even three buttons covered the shell's bottom tabs on a phone and the Syntax panel on the unfolded Pixel
+ * Fold, so the overlay starts as one small "Debug" handle; a tap shows the buttons ([expanded]) and a second tap
+ * hides them and the details again. The handle's content description is [HANDLE_DESCRIPTION]
+ * (tools/android/uiautomator/pick_file.py taps it before it looks for [OPEN_LABEL]).
  */
 internal class DebugInfoOverlay(
     context: Context,
@@ -40,6 +45,22 @@ internal class DebugInfoOverlay(
         }
     private val recentList = LinearLayout(context).apply { orientation = VERTICAL }
     private val details = LinearLayout(context).apply { orientation = VERTICAL }
+    private val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val handle =
+        Button(context).apply {
+            text = HANDLE_LABEL
+            contentDescription = HANDLE_DESCRIPTION
+            setOnClickListener { expanded = !expanded }
+        }
+
+    /** Whether the buttons show (true) or only the handle (false, the start state; #1567). */
+    var expanded: Boolean = false
+        set(value) {
+            field = value
+            buttons.visibility = if (value) VISIBLE else GONE
+            if (!value) details.visibility = GONE
+            handle.text = if (value) HIDE_LABEL else HANDLE_LABEL
+        }
 
     init {
         orientation = VERTICAL
@@ -49,9 +70,10 @@ internal class DebugInfoOverlay(
         isFocusable = false
         setBackgroundColor(Color.argb(160, 0, 0, 0))
         setPadding(PAD, PAD, PAD, PAD)
+        gravity = Gravity.END
+        addView(handle, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(
-            LinearLayout(context).apply {
-                orientation = HORIZONTAL
+            buttons.apply {
                 addView(
                     Button(context).apply {
                         text = OPEN_LABEL
@@ -84,9 +106,17 @@ internal class DebugInfoOverlay(
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, MAX_INFO_HEIGHT),
         )
         details.visibility = GONE
+        buttons.visibility = GONE
         addView(details, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // MainActivity.applyInsets keeps the overlay clear of the system bars and display cutout (margins).
     }
+
+    /** Test hook (WindowInsetsTest, #1567): a tap on the handle. */
+    internal fun tapHandleForTest() = handle.performClick()
+
+    /** Test hook (WindowInsetsTest, #1567): whether the Open file… / Export info… / Details row is laid out. */
+    internal val buttonsShownForTest: Boolean
+        get() = buttons.visibility == VISIBLE
 
     /** Shows the JSON for the file just opened. */
     fun show(json: String?) {
@@ -140,6 +170,11 @@ internal class DebugInfoOverlay(
         const val OPEN_LABEL = "Open file…"
         const val EXPORT_LABEL = "Export info…"
         const val DETAILS_LABEL = "Details"
+
+        /** The collapsed overlay's one button (#1567), and its label while the buttons show. */
+        const val HANDLE_LABEL = "Debug"
+        const val HIDE_LABEL = "Hide"
+        const val HANDLE_DESCRIPTION = "ovt-debug-handle"
         private const val RECENT_HEADING = "Recent files"
         private const val MAX_RECENT_ROWS = 5
         private const val ROW_PAD = 12

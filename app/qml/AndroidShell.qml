@@ -168,6 +168,12 @@ Page {
         if (themeForTest === "light" || themeForTest === "dark" || themeForTest === "system")
             shell.actions.trigger("view.theme." + themeForTest)
     }
+    // #1567: the debug handle of a debuggable build (DebugInfoOverlay) sits this many dp above the bottom inset, clear
+    // of the status bar and, in the single-pane layout, of the bottom navigation (the folded Fold's More tab).
+    // MainActivity reads it at READY and follows `debugHandleLiftReported`.
+    readonly property real debugHandleLift: (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
+    signal debugHandleLiftReported(real lift)
+    onDebugHandleLiftChanged: debugHandleLiftReported(debugHandleLift)
 
     // §11.5.1 Back (WI-A.453d, #1252). `backConsumable` is true while a Popup, Menu or Dialog is open (a visible
     // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
