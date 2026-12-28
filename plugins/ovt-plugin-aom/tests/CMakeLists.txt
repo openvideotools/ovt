@@ -41,8 +41,9 @@ target_include_directories(ovt_plugin_aom_map_mi_tests PRIVATE "${CMAKE_CURRENT_
 target_include_directories(ovt_plugin_aom_map_mi_tests SYSTEM
                            PRIVATE "$<TARGET_PROPERTY:tp::aom,INTERFACE_INCLUDE_DIRECTORIES>")
 add_dependencies(ovt_plugin_aom_map_mi_tests tp_libaom)
-target_link_libraries(ovt_plugin_aom_map_mi_tests PRIVATE ovt_core_objects ovt_schemas ovt_test_support ovt::flags
-                                                          nlohmann_json::nlohmann_json ${Catch2_TARGET})
+target_link_libraries(
+  ovt_plugin_aom_map_mi_tests PRIVATE ovt_core_objects ovt_schemas ovt_plugin_support ovt_test_support ovt::flags
+                                      nlohmann_json::nlohmann_json ${Catch2_TARGET})
 target_compile_definitions(
   ovt_plugin_aom_map_mi_tests PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
                                       "OVT_AOM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\"")
@@ -102,8 +103,9 @@ ovt_catch_discover_tests(ovt_plugin_aom_golden_tests)
 add_executable(ovt_plugin_aom_map_mi_ext_tests test_aom_map_mi_ext.cpp ../src/map_mi.cpp ../src/map_mi_ext.cpp
                                                ../src/partition_reconstruct.cpp ../src/map_accounting.cpp)
 target_include_directories(ovt_plugin_aom_map_mi_ext_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-target_link_libraries(ovt_plugin_aom_map_mi_ext_tests PRIVATE ovt_core_objects ovt_schemas ovt_test_support ovt::flags
-                                                              nlohmann_json::nlohmann_json ${Catch2_TARGET})
+target_link_libraries(
+  ovt_plugin_aom_map_mi_ext_tests PRIVATE ovt_core_objects ovt_schemas ovt_plugin_support ovt_test_support ovt::flags
+                                          nlohmann_json::nlohmann_json ${Catch2_TARGET})
 target_compile_definitions(
   ovt_plugin_aom_map_mi_ext_tests PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
                                           "OVT_AOM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\"")

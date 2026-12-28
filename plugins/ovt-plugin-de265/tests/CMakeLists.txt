@@ -64,8 +64,8 @@ if(NOT OVT_SYSTEM_DE265)
   target_include_directories(ovt_plugin_de265_map_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src"
                                                                 "${PROJECT_SOURCE_DIR}/core/include")
   target_link_libraries(
-    ovt_plugin_de265_map_tests PRIVATE ovt_core_objects tp::ffmpeg_core ovt_schemas ovt_test_support ovt::flags
-                                       ${nlohmann_json_TARGET} ${Catch2_TARGET})
+    ovt_plugin_de265_map_tests PRIVATE ovt_core_objects tp::ffmpeg_core ovt_schemas ovt_plugin_support ovt_test_support
+                                       ovt::flags ${nlohmann_json_TARGET} ${Catch2_TARGET})
   target_compile_definitions(
     ovt_plugin_de265_map_tests PRIVATE "OVT_DE265_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_de265>\""
                                        "OVT_HEVC_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h265\"")
