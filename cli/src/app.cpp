@@ -1248,16 +1248,17 @@ Cli::Cli()
 // §12.2.0 `--no-cache` ("neither read nor write the cache") and `--cache-dir` / $OVT_CACHE_DIR reach the library
 // here: an analysis session opens the process default cache by itself (ovt_analysis_open, chapter 7 §7.5.5), so
 // without this the flags governed only the StreamIndex cache of `ovt index`, and `ovt analyze --no-cache` still read
-// and wrote frame records (#1792). A directory is passed only when the user named one; otherwise the library resolves
-// the same platform default. `ovt cache` sets both again for its own commands (cmd/cache.cpp).
+// and wrote frame records (#1792). A directory is passed only when the user named one; otherwise NULL lets the library
+// resolve the same platform default. `ovt cache` sets both again for its own commands (cmd/cache.cpp).
 void apply_cache_globals(const Globals& g) {
   if (g.no_cache) {
     static_cast<void>(ovt_cache_set_enabled(0));
     return;
   }
-  if (g.cache_dir_given) {
-    static_cast<void>(ovt_cache_set_dir(g.cache_dir.c_str()));
-  }
+  // The directory is process-wide and persists: NULL restores the §6.7.1 rule, so an earlier run's --cache-dir (or
+  // `ovt cache`'s own setting) does not carry over into a run that named none. Not g.cache_dir: that is resolved
+  // through ctx, which need not be the environment the library reads.
+  static_cast<void>(ovt_cache_set_dir(g.cache_dir_given ? g.cache_dir.c_str() : nullptr));
   static_cast<void>(ovt_cache_set_enabled(1));
 }
 
