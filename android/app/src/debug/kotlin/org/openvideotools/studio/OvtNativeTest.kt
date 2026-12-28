@@ -51,6 +51,19 @@ object OvtNativeTest {
     external fun forceHalfPlanes(force: Boolean)
 
     /**
+     * WI-A.454 part b1 (Reviewer D's conditions): while on, PictureHost keeps a NATIVE start that is SDR only for want
+     * of a 10-bit window config on the sibling's window (the emulator's hand-over tests), instead of going EMBEDDED;
+     * a refused dataspace (RND-0050) still goes EMBEDDED. Off by default; [resetHdr] clears it. A run with it on is
+     * never AT1 evidence: every OVT_HDR_AT line then says allow_sdr_native=1.
+     */
+    @JvmStatic
+    external fun allowSdrNativeForTest(allow: Boolean)
+
+    /** Whether [allowSdrNativeForTest] is on, as libovt-render sees it. */
+    @JvmStatic
+    external fun sdrNativeAllowedForTest(): Boolean
+
+    /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
      * through the NATIVE VideoSurface, with the R16F fallback forced when [forceHalf]. Call on the main thread.
      */

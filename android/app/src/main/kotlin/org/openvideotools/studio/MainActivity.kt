@@ -555,13 +555,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Test hook (SiblingSurfaceTest, WI-A.454): the app's DisplayCaps as an HDR display (true) or probed again (false),
-     * so that View ▸ HDR output is enabled on the SDR emulator. Debuggable builds only.
+     * Test hook (SiblingSurfaceTest, HdrSurfaceTest; WI-A.454): the display as an HDR PQ display (true), or the real
+     * one again (false), for both the app's DisplayCaps (View ▸ HDR output is then enabled on the SDR emulator) and
+     * the sibling's NativeSurfaceHost backend ([SiblingWindow.forceDisplayForTest], which a display change such as a
+     * rotation does not undo). Debuggable builds only. UI thread.
      */
     @VisibleForTesting
-    internal fun forceHdrDisplayForTest(hdr: Boolean) {
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) shell.write(SHELL_HDR_DISPLAY_FOR_TEST, hdr)
+    internal fun forceHdrDisplayForTest(hdr: Boolean) = forceDisplayForTest(if (hdr) "hdr" else "")
+
+    /** Test hook (HdrSurfaceTest): as [forceHdrDisplayForTest], an SDR display, on an HDR panel too. */
+    @VisibleForTesting
+    internal fun forceSdrDisplayForTest() = forceDisplayForTest("sdr")
+
+    private fun forceDisplayForTest(mode: String) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        SiblingWindow.forceDisplayForTest(
+            when (mode) {
+                "hdr" -> true
+                "sdr" -> false
+                else -> null
+            },
+        )
+        shell.write(SHELL_DISPLAY_FOR_TEST, "$mode:${++displayWritesForTest}")
     }
+
+    private var displayWritesForTest = 0
 
     /**
      * Test hook (SiblingSurfaceTest): the main Picture panel shows a synthetic 64x36 PQ picture of [bits] bits and luma
@@ -574,6 +592,37 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code")
+        }
+    }
+
+    /** Test hook (HdrSurfaceTest, WI-A.454 part b): View ▸ HDR output on or off without a key. Debuggable builds only. */
+    @VisibleForTesting
+    internal fun setHdrOutputForTest(on: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_HDR_OUTPUT_FOR_TEST, "$on:${++hdrOutputWritesForTest}")
+        }
+    }
+
+    private var hdrOutputWritesForTest = 0
+
+    /** Test hook (HdrSurfaceTest): the main Picture panel draws one more frame. Debuggable builds only. */
+    @VisibleForTesting
+    internal fun redrawPictureForTest() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_REDRAW_FOR_TEST, ++redrawsForTest)
+        }
+    }
+
+    private var redrawsForTest = 0
+
+    /**
+     * Test hook (HdrSurfaceTest, WI-A.454 part b, D's P6): the main Picture panel shows the WI-0.052 PQ (or HLG) test
+     * pattern as a decoded picture. Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun showPatternPictureForTest(hlg: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, if (hlg) "pattern:hlg" else "pattern:pq")
         }
     }
 
@@ -745,6 +794,29 @@ class MainActivity : AppCompatActivity() {
      */
     @VisibleForTesting
     internal fun shellValue(name: String): Any? = if (shellReady) shell.refresh(name) else null
+
+    /**
+     * Tests: `root.<name>` as it is now. [shellValue] returns the value of the read before (one poll old, or null
+     * before the first), which is fine in a polling wait but not for a value read once (HdrSurfaceTest, SiblingSurfaceTest).
+     * Not on the UI thread; null after [timeoutMs] or before the shell is READY.
+     */
+    @VisibleForTesting
+    internal fun shellValueNow(
+        name: String,
+        timeoutMs: Long = 5_000,
+    ): Any? {
+        if (!shellReady) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val value =
+            java.util.concurrent.atomic
+                .AtomicReference<Any?>()
+        shell.read(name) {
+            value.set(it)
+            latch.countDown()
+        }
+        latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return value.get()
+    }
 
     /** Tests: [shellValue] of a string property. */
     @VisibleForTesting
@@ -1481,8 +1553,14 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
         const val SHELL_BACK_PROPERTY = "backRequests"
-        const val SHELL_HDR_DISPLAY_FOR_TEST = "hdrDisplayForTest"
+        const val SHELL_DISPLAY_FOR_TEST = "displayRequestForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
+
+        /** Root property of AndroidShell.qml: View ▸ HDR output, set by HdrSurfaceTest (WI-A.454 part b). */
+        const val SHELL_HDR_OUTPUT_FOR_TEST = "hdrOutputRequestForTest"
+
+        /** Root property of AndroidShell.qml: one more Picture frame per change (HdrSurfaceTest). */
+        const val SHELL_REDRAW_FOR_TEST = "redrawForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

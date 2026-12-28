@@ -234,6 +234,7 @@ def test_fence_longer_than_text_backticks() -> None:
         ("pugixml::static", "pugixml"),
         ("nlohmann_json_schema_validator::validator", "json_schema_validator"),
         ("Catch2::Catch2WithMain", "catch2"),
+        ("c++_shared", "libcxx"),
     ],
 )
 def test_manifest_names_map_to_one_key(name: str, key: str) -> None:

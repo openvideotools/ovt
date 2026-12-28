@@ -851,8 +851,25 @@ void hdr_force_half_planes_for_test(bool force) noexcept {
 #endif
 }
 
+void hdr_allow_sdr_native_for_test(bool allow) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::android_allow_sdr_native_for_test(allow);
+#else
+  static_cast<void>(allow);
+#endif
+}
+
+bool hdr_sdr_native_allowed_for_test() noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return ovt::render::detail::android_sdr_native_allowed_for_test();
+#else
+  return false;
+#endif
+}
+
 void hdr_reset_for_test() noexcept {
   hdr_force_half_planes_for_test(false);
+  hdr_allow_sdr_native_for_test(false);
   State& s = state();
   const std::lock_guard lock(s.mutex);
   hdr_fail_for_test(0, false);

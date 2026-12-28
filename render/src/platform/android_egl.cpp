@@ -65,6 +65,7 @@ namespace {
 
 std::atomic<int> g_hdr_dataspace_fault{0};        // android_fail_hdr_dataspace_for_test
 std::atomic<bool> g_window_surface_fault{false};  // android_fail_window_surface_for_test
+std::atomic<bool> g_allow_sdr_native{false};      // android_allow_sdr_native_for_test
 
 std::string egl_error(const char* what) {
   std::array<char, 16> code{};
@@ -267,6 +268,25 @@ void android_fail_hdr_dataspace_for_test(int rc) {
 
 void android_fail_window_surface_for_test(bool fail) {
   g_window_surface_fault.store(fail);
+}
+
+void android_allow_sdr_native_for_test(bool allow) {
+  if (g_allow_sdr_native.exchange(allow) != allow) {
+    __android_log_write(ANDROID_LOG_WARN, kLogTag,
+                        allow ? "test switch allow_sdr_native=1 (an SDR NATIVE start stays on the window)"
+                              : "test switch allow_sdr_native=0");
+  }
+}
+
+bool android_sdr_native_allowed_for_test() {
+  return g_allow_sdr_native.load();
+}
+
+bool android_native_hdr_off_for_process() {
+  if (!android_hdr_disabled()) {
+    return false;
+  }
+  return !(android_sdr_native_allowed_for_test() && android_hdr_disabled_reason() == kHdrReason10Bit);
 }
 
 std::unique_ptr<GlNativeOutput> create_android_gl_output(ANativeWindow* window) {

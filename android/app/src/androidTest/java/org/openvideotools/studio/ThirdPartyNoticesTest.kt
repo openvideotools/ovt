@@ -52,6 +52,8 @@ class ThirdPartyNoticesTest {
                 "libaom" to { r -> r == "libaom" || r.endsWith("::aom") || "::aom_" in r },
                 "dav1d" to { r -> "dav1d" in r },
                 "qt" to { r -> r == "qt" || Regex("^(qt6?|wrap[a-z0-9]*)::").containsMatchIn(r) },
+                // The NDK's C++ runtime, libc++_shared.so (#1645).
+                "libcxx" to { r -> r == "c++_shared" || r == "libcxx" },
             )
         for ((component, matches) in known) {
             assertTrue("no $component row in THIRD_PARTY_NOTICES.md (rows: $rows)", rows.any(matches))

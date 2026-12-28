@@ -44,6 +44,27 @@ internal class KeyInjector(
     }
 
     /**
+     * Leaves touch mode and waits until a view of [activity] has the key focus. In touch mode (a fresh start of the
+     * test process) ViewRootImpl consumes the first navigation key (DPAD) to leave it, and moves the view focus to
+     * the QtWindow while later keys are on their way: the Mini's run 3 of WI-A.454 b1 lost DPAD_RIGHT's down and the
+     * Ctrl+2 after it (SiblingSurfaceTest AT2, class run alone; inside instrumented.sh an earlier test had left touch
+     * mode already). Waits for the state itself, not for a time.
+     */
+    fun leaveTouchMode(activity: MainActivity) {
+        instrumentation.setInTouchMode(false)
+        val deadline = System.nanoTime() + FOCUS_TIMEOUT_NS
+        while (true) {
+            var ready = false
+            instrumentation.runOnMainSync {
+                ready = !activity.window.decorView.isInTouchMode && activity.currentFocus != null && activity.hasWindowFocus()
+            }
+            if (ready) return
+            check(System.nanoTime() < deadline) { "touch mode was not left, or no view took the key focus (${focusedWindow()})" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    /**
      * Closes Android's "App Compatibility" dialog ("This app isn't 16 KB compatible", #1390), which takes the window
      * focus at every launch of a build with 4 KB-aligned libraries. Only that dialog: the system's window (package
      * "android") with "16 KB" in its text, through its OK button. Logged when it happens.

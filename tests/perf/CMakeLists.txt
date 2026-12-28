@@ -46,6 +46,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/de265/CMakeLists.txt")
   add_subdirectory(de265)
 endif()
 
+# Issue #1822: the aom and ffmpeg analysis benchmarks; each is built only with its plugin.
+add_subdirectory(aom)
+add_subdirectory(ffmpeg)
+
 # WI-1.415: bench_render_video needs libovt_render (OVT_BUILD_RENDER).
 if(TARGET ovt_render)
   add_subdirectory(render)
