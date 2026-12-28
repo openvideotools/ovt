@@ -45,6 +45,7 @@
 #include "platform/shell_bridge_android.h"
 #endif
 #if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+#include "picture_host_android.h"
 #include "picture_selftest.h"
 #endif
 #if defined(OVT_ANDROID_NATIVE_HOST)
@@ -166,6 +167,7 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   static_cast<void>(ovt::app::registerSiblingWindowNatives());
 #endif
 #if defined(OVT_HAVE_PICTURE_HOST)
+  ovt::app::install_strip_fix_for_windows();    // #1784: before QtQuickView creates its window
   ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
 #endif
   return QGuiApplication::exec();
