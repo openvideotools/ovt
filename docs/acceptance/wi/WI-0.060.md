@@ -173,7 +173,9 @@ the Mini's Quick3D-enabled Qt 6.8.3 copy and the default ad-hoc signature. Nothi
 - `PATENT_NOTICE.md` is **not** in the icon2-7525b79-1 bundle's
   `Contents/Resources`; the AOM `PATENTS` text and its `LICENSES` copy
   are. Source: the same file, section 1 (`find` over the bundle: no `PATENT_NOTICE.md` anywhere;
-  `Contents/Resources/PATENTS` begins "Alliance for Open Media Patent License 1.0"). (The notices build writes `PATENT_NOTICE.md` only with `OVT_NOTICES_PATENT=ON`; see #1805.)
+  `Contents/Resources/PATENTS` begins
+  "Alliance for Open Media Patent License 1.0"). The notices build writes `PATENT_NOTICE.md` only with
+  `OVT_NOTICES_PATENT=ON`; see #1805.
 - Determinism: two `bundle.sh` runs from the same build tree gave identical app folders (`diff -rq` empty; 2378 files,
   217 symlinks; the same SHA-256 over all file hashes, ad-hoc signatures included). This compares the script's output,
   not two compiles.
