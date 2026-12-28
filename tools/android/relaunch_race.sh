@@ -52,7 +52,7 @@ mkdir -p "$out"
 # "lost": neither ok nor failed, unless its log shows a crash. It is redone whole with the same delay, and more than 3
 # lost runs fail the script with the #1759 message.
 # shellcheck source=tools/android/adb_link.sh
-. "$(dirname "$0")/adb_link.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
 adb_link_fail() { echo "FAIL: $* (relaunch race)" >&2; exit 1; }
 adb_link_scope="in this script"
 
@@ -130,14 +130,14 @@ frame_lines() {
 # not 16 KB aligned, which is the case on a 16 KB-page phone such as the Pixel Fold; uiautomator then sees only that dialog and
 # never the app's node. Presses its OK button (not "Don't Show Again", which would change the phone's settings), from the
 # dump already taken. It changes nothing in the checks: the "OVT Studio" node and the ready lines are still required.
-dismiss_compat_dialog() {
-  local xml="$1" bounds
+dismiss_compat_dialog() { # <window dump> <the run's lost_links mark>
+  local xml="$1" mark="$2" bounds
   grep -Fq 'text="Android App Compatibility"' "$xml" 2> /dev/null || return 0
   bounds="$(grep -o 'text="OK"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$xml" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -n 1 || true)"
   [ -n "$bounds" ] || return 0
   local x1 y1 x2 y2
   read -r x1 y1 x2 y2 <<< "$(echo "$bounds" | tr -c '0-9' ' ')"
-  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)) || note_link
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)) || window_failed "$mark" "the tap on the compatibility dialog's OK"
   echo "pressed OK on the Android App Compatibility dialog"
 }
 
@@ -166,6 +166,15 @@ failures=0
 n=0
 fix_runs=0
 fired=0
+
+# poll_only <bad>: true when <bad> (verdict's words) holds nothing but what a dropped link can explain.
+poll_only() {
+  local rest="$1"
+  rest="${rest//" qml-root-ready=0(want 1)"/}"
+  rest="${rest//" no-qt-frame(the last Activity logged no \"first Qt frame\")"/}"
+  rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  [ -z "$rest" ]
+}
 
 # run_race <delay ms> <label: fix|nofix> [extra am start args...]
 # A "fix" run counts: any failure fails the script. A "nofix" run (the fix switched off, debuggable builds) only
@@ -198,7 +207,7 @@ run_race() {
     sleep 1
     adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || note_link
     adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || note_link
-    dismiss_compat_dialog "$out/race-$tag.xml"
+    dismiss_compat_dialog "$out/race-$tag.xml" "$mark"
     if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
@@ -212,15 +221,17 @@ run_race() {
   done
   sleep 3 # a second root, if there is one, announces itself in this time
   adb_retry logcat -d > "$log" 2> /dev/null || { echo "FAIL: logcat could not be read (#1759; not a race result)" >&2; exit 1; }
-  if [ "$lost_links" != "$mark" ] && ! grep -Eq "FATAL EXCEPTION|OVT-FATAL|Fatal signal .*$PKG" "$log"; then
+
+  local bad
+  bad="$(verdict "$log" "$found")"
+  # A run that lost its link is redone only when nothing but the poll's findings (no UI node, no root, no frame) is
+  # wrong: a dropped link can delay or hide those, but not a crash, a second root, extra Activities or a recreation.
+  if [ "$lost_links" != "$mark" ] && poll_only "$bad"; then
     lost_start "relaunch race ($label) after $d ms"
     if [ "$label" = fix ]; then fix_runs=$((fix_runs - 1)); fi
     run_lost=1
     return 0
   fi
-
-  local bad
-  bad="$(verdict "$log" "$found")"
   ready="$(ready_lines < "$log")"
   local counts_r
   read -r _ _ counts_r _ _ <<< "$(activity_counts < "$log")"

@@ -63,7 +63,7 @@ mkdir -p "$out"
 # The adb link helpers (#1759): adb_ready, adb_retry, note_link, lost_start. They call adb_link_fail on a link that
 # stays down or a guest that rebooted.
 # shellcheck source=tools/android/adb_link.sh
-. "$(dirname "$0")/adb_link.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
 adb_link_fail() { fail "$@"; }
 
 fail() {

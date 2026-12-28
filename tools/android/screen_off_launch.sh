@@ -44,7 +44,7 @@ mkdir -p "$out"
 # which the link dropped is "lost": neither ok nor failed, unless its log shows a crash. It is redone whole with the
 # same delay, and more than 3 lost runs fail the script with the #1759 message.
 # shellcheck source=tools/android/adb_link.sh
-. "$(dirname "$0")/adb_link.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
 adb_link_fail() { echo "FAIL: $* (screen off)" >&2; exit 1; }
 adb_link_scope="in this script"
 
@@ -129,14 +129,19 @@ run_one() {
     note_link
     [ "$lost_links" != "$mark" ] || { echo "FAIL: run-as failed while listing Qt's cache folder (not a result)" >&2; exit 1; }
   fi
-  if [ "$lost_links" != "$mark" ] && ! grep -Eq 'FATAL EXCEPTION|OVT-FATAL' "$log" && ! grep -Eq "Fatal signal .*$PKG" "$log"; then
+  if [ "$label" = fix ] && [ -n "$cache_files" ]; then
+    bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
+  fi
+  # A run that lost its link is redone only when nothing but the poll's findings (no UI node, no root) is wrong: a
+  # dropped link can delay or hide those, but not a crash, a missing surface view or cache files.
+  local rest="$bad"
+  rest="${rest//" qml-root-ready=0(want 1)"/}"
+  rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  if [ "$lost_links" != "$mark" ] && [ -z "$rest" ]; then
     lost_start "screen off ($label) after $d ms"
     if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs - 1)); else fix_runs=$((fix_runs - 1)); fi
     run_lost=1
     return 0
-  fi
-  if [ "$label" = fix ] && [ -n "$cache_files" ]; then
-    bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
   fi
 
   local stops reexposed would
