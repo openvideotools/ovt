@@ -26,6 +26,7 @@ import platform
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # SPEC-ASSUMPTION(#39): QT_ROOT_DIR is <dest>/6.8.3 (aqt layout), not --dest.
@@ -39,6 +40,26 @@ MODULES = (
 ANDROID_KITS = ("android_arm64_v8a", "android_x86_64")
 DEFAULT_DEST = Path.home() / "Qt" / "ovt"
 MARKER = ".ovt-install-complete"
+GRACE_S = 10.0  # how long aqt's process group gets to end after SIGTERM before SIGKILL
+
+
+def group_alive(pgid: int) -> bool:
+    """True while process group pgid has a member that is not a zombie (a zombie has ended; only its reaper is late)."""
+    proc_dir = Path("/proc")
+    if proc_dir.is_dir():  # Linux: a container's init may never reap orphans, so look past zombies
+        for stat in proc_dir.glob("[0-9]*/stat"):
+            try:
+                fields = stat.read_text().rsplit(")", 1)[1].split()
+            except (OSError, IndexError):
+                continue
+            if int(fields[2]) == pgid and fields[0] != "Z":
+                return True
+        return False
+    try:  # macOS: launchd reaps orphans at once
+        os.killpg(pgid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
 
 
 def run_aqt(cmd: list[str]) -> int:
@@ -47,19 +68,38 @@ def run_aqt(cmd: list[str]) -> int:
     aqt installs through a multiprocessing pool of 4 spawned workers (aqtinstall 3.1, Settings.concurrency). The
     workers ignore SIGINT, and the pool starts a replacement as soon as one dies, so when aqt itself is killed (a
     cancelled CI job), the workers can outlive it: the Mac Mini runners had 12 such orphans on 2026-12-24, 4 per
-    runner, the oldest 33 hours old. On POSIX, aqt runs in its own process group, and the whole group is killed at
+    runner, the oldest 33 hours old. On POSIX, aqt runs in its own process group, and the whole group is ended at
     once (no replacement can start) when this script gets SIGINT, SIGTERM or SIGHUP, and again after aqt exits, for
-    any worker it left.
+    any worker it left: SIGTERM, then SIGKILL for what is still there after GRACE_S (see kill_group).
     """
     if os.name != "posix":
         return subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
     proc = subprocess.Popen(cmd, stdout=sys.stderr, start_new_session=True)
 
     def kill_group() -> None:
+        # SIGTERM first, SIGKILL only for what is left after GRACE_S. multiprocessing's resource tracker, in the same
+        # group, ignores SIGTERM and unlinks the pool's named semaphores once aqt and its workers are gone; killed
+        # with them, it leaked about 6 per install. macOS keeps a leaked semaphore until a reboot and allows 10 000
+        # in all: on 2026-12-28 the Mini's ran out, and every aqt install there failed with ENOSPC in SemLock (#1834).
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            return  # the group is already gone
+        deadline = time.monotonic() + GRACE_S
+        while time.monotonic() < deadline:
+            if proc.returncode is None:
+                try:  # reap aqt itself (Popen.poll may be blocked by the interrupted wait), so it is no zombie
+                    if os.waitpid(proc.pid, os.WNOHANG)[0] == proc.pid:
+                        proc.returncode = -signal.SIGTERM
+                except ChildProcessError:
+                    proc.returncode = -signal.SIGTERM
+            if not group_alive(proc.pid):
+                return
+            time.sleep(0.05)
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
-            pass  # the group is already gone
+            pass
 
     def on_signal(signum: int, _frame: object) -> None:
         kill_group()
@@ -142,6 +182,23 @@ def installed(qt_root: Path, kit_dir: str) -> bool:
     return marker_ok(qt_root, kit_dir) and qmake_ok(qt_root, kit_dir)
 
 
+def semaphores_full() -> bool:
+    """True when no POSIX named semaphore can be created (macOS: kern.posix.sem.max, 10 000 for the whole machine).
+
+    aqt's spawn pool needs about 6. A name leaks when a pool is killed together with multiprocessing's resource tracker,
+    and macOS keeps it until a reboot: on 2026-12-28 the Mini's table was full and aqt failed with "[Errno 28] No space
+    left on device" (#1834).
+    """
+    import errno
+    import multiprocessing
+
+    try:
+        multiprocessing.get_context("spawn").Lock()
+    except OSError as e:
+        return e.errno == errno.ENOSPC
+    return False
+
+
 def aqt_command(dest: Path, host: str, target: str, arch: str) -> list[str]:
     return [
         sys.executable, "-m", "aqt", "install-qt", host, target, QT_VERSION, arch,
@@ -153,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--target", action="append", choices=("desktop", "android"), required=True)
     ap.add_argument("--dest", type=Path, default=None)
+    ap.add_argument("--check-only", action="store_true",
+                    help="never download: exit 1 unless every kit is already installed (a folder others build from)")  # fmt: skip
     args = ap.parse_args(argv)
 
     dest = (args.dest or DEFAULT_DEST).expanduser().resolve()
@@ -170,6 +229,18 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             continue
+        if args.check_only:
+            print(f"install_qt: {qt_root / kit_dir} is not a complete {QT_VERSION} kit (--check-only: not installing)",
+                  file=sys.stderr)  # fmt: skip
+            return 1
+        if semaphores_full():
+            print(
+                "install_qt: no POSIX semaphore can be created on this machine (the system-wide table is full; on macOS"
+                " kern.posix.sem.max), so aqt's worker pool cannot start. Names leaked by killed Python pools stay until"
+                " a reboot: restart the machine or raise the limit (#1834).",
+                file=sys.stderr,
+            )
+            return 3
         if (qt_root / kit_dir).exists():
             print(
                 f"install_qt: {qt_root / kit_dir} has no completion marker ({MARKER}) for this Qt and module set,"

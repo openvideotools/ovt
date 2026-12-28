@@ -199,12 +199,24 @@ def test_no_marker_when_qmake_disagrees_or_marker_is_stale(tmp_path, fake):
 
 # A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. Each worker
 # appends its pid to $FAKE_POOL_PIDS as it starts (the pool starts all four at once), and the installer either sleeps
-# (to be killed) or exits at once and leaves a sleeping child behind. Until 2026-12-28 the pids came from the tasks a
-# worker ran: on a loaded Mac one early worker took all 16 tasks, fewer than 4 pids were written, and the test failed
-# with "the fake pool did not start" (main run 52249940085).
+# (to be killed) or exits at once and leaves a sleeping child behind. (Until 2026-12-28 the pids came from the tasks
+# a worker ran, which on a slow start can be fewer than 4 workers.)
 FAKE_POOL = textwrap.dedent(
     """
     import multiprocessing, os, signal, subprocess, sys, time
+
+    import multiprocessing.synchronize as mps
+
+    _init = mps.SemLock.__init__
+
+    def _record(self, *a, **k):  # every named semaphore this process creates, for the leak check
+        _init(self, *a, **k)
+        name = getattr(self._semlock, "name", None)
+        if name:
+            with open(os.environ["FAKE_POOL_SEMS"], "a") as f:
+                f.write(name + "\\n")
+
+    mps.SemLock.__init__ = _record
 
     def start_worker(out):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -255,8 +267,36 @@ def _run_aqt_driver(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[bytes],
         f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import install_qt; "
         f"sys.exit(install_qt.run_aqt([sys.executable, {str(fake)!r}, {mode!r}]))"
     )
-    env = dict(os.environ, FAKE_POOL_PIDS=str(pids))
+    env = dict(os.environ, FAKE_POOL_PIDS=str(pids), FAKE_POOL_SEMS=str(tmp_path / "sems.txt"))
     return subprocess.Popen([sys.executable, "-c", driver], env=env, stderr=subprocess.DEVNULL), pids
+
+
+def _semaphore_exists(name: str) -> bool:
+    """sem_open(name, 0) through libc: True while the named semaphore exists. Opening it changes nothing."""
+    import ctypes
+    import ctypes.util
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
+    libc.sem_open.restype = ctypes.c_void_p
+    libc.sem_open.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    sem = libc.sem_open(name.encode(), 0)
+    if sem in (None, ctypes.c_void_p(-1).value):  # SEM_FAILED
+        return False
+    libc.sem_close(ctypes.c_void_p(sem))
+    return True
+
+
+def _leaked_semaphores(tmp_path: Path) -> list[str]:
+    """The fake pool's named semaphores that still exist after waiting for the tracker. They are unlinked here, so a
+    failing run leaves nothing behind either."""
+    import _multiprocessing
+
+    names = (tmp_path / "sems.txt").read_text().split() if (tmp_path / "sems.txt").exists() else []
+    _wait_until(lambda: not any(_semaphore_exists(n) for n in names), timeout=10)
+    leaked = [n for n in names if _semaphore_exists(n)]
+    for name in leaked:
+        _multiprocessing.sem_unlink(name)
+    return leaked
 
 
 def _pids(path: Path) -> list[int]:
@@ -275,6 +315,11 @@ def test_a_signal_kills_aqt_and_its_worker_pool(tmp_path: Path, signum: str) -> 
     proc.send_signal(getattr(signal, signum))
     assert proc.wait(timeout=20) == 128 + getattr(signal, signum)
     assert _wait_until(lambda: not any(_alive(p) for p in workers)), f"workers left: {workers}"
+    # The pool's named semaphores are gone too. SIGKILLed together with its workers, multiprocessing's resource
+    # tracker never unlinked them; macOS keeps such a name until a reboot, and the Mini's table filled up (#1834).
+    names = (tmp_path / "sems.txt").read_text().split()
+    assert names, "the fake pool recorded no semaphores"
+    assert _leaked_semaphores(tmp_path) == []
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
@@ -284,3 +329,32 @@ def test_a_process_aqt_leaves_behind_is_killed_when_aqt_exits(tmp_path: Path) ->
     left = _pids(pids_file)
     assert left
     assert _wait_until(lambda: not any(_alive(p) for p in left)), f"left behind: {left}"
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_check_only_never_installs(tmp_path, fake):
+    dest = tmp_path / "Qt"
+    r = run("--target", "desktop", "--dest", str(dest), "--check-only")
+    assert r.returncode == 1
+    assert "--check-only: not installing" in r.stderr
+    assert not fake.exists()  # aqt never ran
+    assert run("--target", "desktop", "--dest", str(dest)).returncode == 0
+    r2 = run("--target", "desktop", "--dest", str(dest), "--check-only")
+    assert r2.returncode == 0 and "skipped" in r2.stderr
+    assert r2.stdout.strip() == f"QT_ROOT_DIR={dest / '6.8.3'}"
+    assert len(fake.read_text().splitlines()) == 1
+
+
+def test_a_full_semaphore_table_is_named(tmp_path, monkeypatch, capsys):
+    import errno
+    import multiprocessing
+
+    class FullContext:
+        def Lock(self):  # multiprocessing's name
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: FullContext())
+    assert install_qt.semaphores_full()
+    if HOST_IS_SUPPORTED:
+        assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt")]) == 3
+        assert "semaphore" in capsys.readouterr().err
