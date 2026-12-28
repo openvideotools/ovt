@@ -43,4 +43,11 @@ test (patch stack 12) on main `d93c224`. `SiblingSurfaceTest` alone passed 3 of 
 Fold: AT1 each time with `hdrOutput=true` and `nativeActive=true`, M1 with `claims=1` and the panel's RND-0001
 ("12-bit planes need a sampleable r16 format"). No Ctrl+H was lost.
 
-Pending: the Mac Mini run of the PR's final head, then the Lenovo Googlebook 15.
+Mac Mini, 2026-12-28 (`/mnt/project-files/wi-A.454-part3-result.md`): PR #1799's head
+`13f25f1db1a930d28f9f869e907c6a66fe3d12d1` on main `7522d00f6` (part 2 merged), debug and androidTest APKs,
+arm64-v8a. `SiblingSurfaceTest` passed 3 of 3 on the emulator (API 36, `-gpu host`, 2560x1600) and 1 of 1 on the
+Galaxy Z Fold (Android 17): AT1 with `nativeActive=true` and the rising PQ patches, M1 with `claims=1` and RND-0001.
+`DisplayCapsProbeTest` (3 tests) and `HdrSurfaceTest` (8 tests) passed on both, with the merged JNI test table; no
+crash on either device.
+
+Pending: the Lenovo Googlebook 15 on a real HDR display.
