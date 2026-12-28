@@ -365,11 +365,15 @@ Fields grid_fields(const fb::FrameAnalysis& fa) {
     const uint32_t id = g.block_id()->Get(static_cast<flatbuffers::uoffset_t>(i));
     const fb::Block* leaf = fa.blocks()->Get(id);
     // #1816: a leaf without an Av1Block once appeared on one run and not the next. Say which cell and block, and
-    // what the plugin itself reported about the frame, so that a rerun on the runner explains itself.
-    INFO("cell " << i << " (x4 " << i % g.cells_w() << ", y4 " << i / g.cells_w() << ") -> block " << id << " kind "
-                 << static_cast<int>(leaf->kind()) << " level " << static_cast<int>(leaf->level()) << " ext_type \""
-                 << (leaf->ext_type() != nullptr ? leaf->ext_type()->str() : std::string()) << "\" of "
-                 << fa.blocks()->size() << " blocks; diagnostics: " << diagnostics_of(fa));
+    // what the plugin itself reported about the frame, so that a rerun on the runner explains itself. Built on
+    // the failure path only: a 1080p frame has 129 600 cells, and av1() fails the test right after.
+    if (leaf->ext() == nullptr) {
+      UNSCOPED_INFO("cell " << i << " (x4 " << i % g.cells_w() << ", y4 " << i / g.cells_w() << ") -> block " << id
+                            << " kind " << static_cast<int>(leaf->kind()) << " level "
+                            << static_cast<int>(leaf->level()) << " ext_type \""
+                            << (leaf->ext_type() != nullptr ? leaf->ext_type()->str() : std::string()) << "\" of "
+                            << fa.blocks()->size() << " blocks; diagnostics: " << diagnostics_of(fa));
+    }
     const fb::Av1Block* b = av1(leaf);
     intra_layers(g, *b, i, &f);
     inter_layers(g, *b, i, &f);
