@@ -169,7 +169,12 @@ if(_ovt_ff_platform STREQUAL "android")
   list(APPEND _ovt_ff_toolchain "--pkg-config=${OVT_PKG_CONFIG}")
   list(JOIN _ovt_ff_pkg_dirs ":" _ovt_ff_pkg_path)
   list(APPEND _ovt_ff_env "PKG_CONFIG_LIBDIR=${_ovt_ff_pkg_path}" "PKG_CONFIG_PATH=")
-  list(APPEND _ovt_ff_platform_libs z m mediandk)
+  # The NDK libraries the MediaCodec code calls: libmediandk (AMediaCodec_*) and libandroid (ANativeWindow_fromSurface,
+  # _acquire, _release in hwcontext_mediacodec.c, mediacodec_surface.c, mediacodec_wrapper.c). The shared core flavour
+  # gets both from FFmpeg's own link; the static plugin flavour needs them on its consumers' link line, after the
+  # archives (#1624: libovt_plugin_ffmpeg*.so failed to link without libandroid). Both are system-image libraries that
+  # the licence manifest skips on Android (cmake/OvtLicenseTags.cmake).
+  list(APPEND _ovt_ff_platform_libs z m mediandk android)
 else()
   set(_ovt_ff_cc "${CMAKE_C_COMPILER}")
   if(CMAKE_C_COMPILER_LAUNCHER)
