@@ -44,6 +44,16 @@ class AndroidGlInterop {
   android_shell::GlShareContext share_;
 };
 
+// Issue #1784: turns GL_PRIMITIVE_RESTART_FIXED_INDEX off on Qt's context (`rhi`, GLES backend only). QRhi's GLES
+// backend turns it on once, when it creates the context, and never touches it again. GL ES 3.0 §2.9 applies primitive
+// restart to DrawElements only, but the x86_64 emulator's GLES translator (SwiftShader, the CI emulator) applies it to
+// DrawArrays too and draws only the first triangle of a 4-vertex strip, such as the scene graph's quad that shows a
+// QQuickRhiItem's texture (#1785: with restart off before the composite the window matches; nothing else helped).
+// Safe: only an index buffer that holds the restart index (0xFFFF) depends on restart. The scene graph never writes
+// that index (qsgbatchrenderer.cpp starts a new set after 65534 vertices for this reason) and Studio's own QRhi draws
+// are not indexed; a new GL ES context has restart off. Call on the render thread; nothing on other backends.
+void keep_strips_whole(QRhi* rhi);
+
 // The shared context current around VideoSurface calls; nothing without an interop.
 class SurfaceGlScope {
  public:
@@ -61,6 +71,8 @@ class AndroidGlInterop {  // never created off Android
  public:
   void wait(QRhi* /*rhi*/, void* /*gl_sync*/) const {}
 };
+
+inline void keep_strips_whole(QRhi* /*rhi*/) {}
 
 class SurfaceGlScope {
  public:

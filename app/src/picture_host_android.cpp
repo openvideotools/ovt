@@ -12,6 +12,7 @@
 #include <QOpenGLContext>
 
 #include <EGL/egl.h>
+#include <GLES3/gl3.h>
 
 #include <memory>
 #include <string>
@@ -54,6 +55,15 @@ void AndroidGlInterop::wait(QRhi* rhi, void* gl_sync) const {
     rhi->makeThreadLocalNativeContextCurrent();
   }
   android_shell::GlShareContext::wait_on_current(gl_sync);
+}
+
+void keep_strips_whole(QRhi* rhi) {
+  if (rhi == nullptr || rhi->backend() != QRhi::OpenGLES2 || !rhi->makeThreadLocalNativeContextCurrent()) {
+    return;
+  }
+  if (glIsEnabled(GL_PRIMITIVE_RESTART_FIXED_INDEX) == GL_TRUE) {
+    glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+  }
 }
 
 }  // namespace ovt::app
