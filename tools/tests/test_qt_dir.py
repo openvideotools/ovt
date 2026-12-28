@@ -193,3 +193,13 @@ def test_a_symlinked_version_or_kit_folder_is_skipped_and_its_target_survives(tm
     assert out["persistent"] == "true"
     assert (target / "bin").is_dir()
     assert "a symlink" in err
+
+
+def test_macos_zero_important_usage_keeps_the_df_figure(tmp_path: Path) -> None:
+    # #1793's first CI run on Mini-2: "df 39 GB, available for important usage 0 GB" (no desktop login).
+    env = fake_mac(tmp_path, "0")
+    rc, out, err = run_env(tmp_path, env, need="0")
+    assert rc == 0
+    assert out["persistent"] == "true"
+    assert "available for important usage 0 GB" in err
+    assert "GB free, df)" in err

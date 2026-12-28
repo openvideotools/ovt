@@ -59,8 +59,11 @@ if [ -z "$free_gb" ]; then
     bytes=$(important_bytes "$base")
     case "${bytes:-}" in
       '' | *[!0-9]*) echo "qt_dir: no important-usage figure from osascript; using df (${free_gb} GB)" >&2 ;;
-      *) echo "qt_dir: df ${free_gb} GB, available for important usage $((bytes / 1073741824)) GB" >&2
-         free_gb=$((bytes / 1073741824)) how="important usage" ;;
+      *) important_gb=$((bytes / 1073741824))
+         echo "qt_dir: df ${free_gb} GB, available for important usage ${important_gb} GB" >&2
+         # df is a lower bound of what can be written. In a CI job (no desktop login) Foundation answered 0 while df
+         # read 39 GB (#1793), so the larger figure counts.
+         if [ "$important_gb" -gt "$free_gb" ]; then free_gb=$important_gb how="important usage"; fi ;;
     esac
   fi
 fi
