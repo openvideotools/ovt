@@ -132,10 +132,12 @@ bool is_empty(const flatbuffers::Vector<T>* v) {
 
 // Replaces vector field `name` by `src` when the plugin left it empty.
 template <class T>
-void fill_vector(flatbuffers::FlatBufferBuilder& fbb, FieldOverrides& ov, const std::string& name,
-                 const flatbuffers::Vector<T>* plugin, const flatbuffers::Vector<T>* src) {
+void fill_vector(FieldOverrides& ov, const std::string& name, const flatbuffers::Vector<T>* plugin,
+                 const flatbuffers::Vector<T>* src) {
   if (is_empty(plugin) && !is_empty(src)) {
-    ov.offsets[name] = fbb.CreateVector(src->data(), src->size()).o;
+    ov.offsets[name] = [src](flatbuffers::FlatBufferBuilder& fbb) {
+      return fbb.CreateVector(src->data(), src->size()).o;
+    };
   }
 }
 
@@ -167,9 +169,9 @@ flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, c
   if (plugin.size_bytes() == 0) {
     ov.scalars["size_bytes"] = static_cast<int64_t>(f.size_bytes());
   }
-  fill_vector(fbb, ov, "units", plugin.units(), f.units());
-  fill_vector(fbb, ov, "declared_refs", plugin.declared_refs(), f.declared_refs());
-  fill_vector(fbb, ov, "dpb_after", plugin.dpb_after(), f.dpb_after());
+  fill_vector(ov, "units", plugin.units(), f.units());
+  fill_vector(ov, "declared_refs", plugin.declared_refs(), f.declared_refs());
+  fill_vector(ov, "dpb_after", plugin.dpb_after(), f.dpb_after());
   return copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&plugin), ov);
 }
 
@@ -479,10 +481,14 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   info.scalars["poc"] = f->poc();
   info.scalars["size_bytes"] = static_cast<int64_t>(f->size_bytes());
   if (f->units() != nullptr) {
-    info.offsets["units"] = fbb.CreateVector(f->units()->data(), f->units()->size()).o;
+    info.offsets["units"] = [units = f->units()](flatbuffers::FlatBufferBuilder& b) {
+      return b.CreateVector(units->data(), units->size()).o;
+    };
   }
   FieldOverrides root;
-  root.offsets["frame"] = copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
+  root.offsets["frame"] = [fa, &info](flatbuffers::FlatBufferBuilder& b) {
+    return copy_table_with(b, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
+  };
   finish_rewrite(fbb, *fa, root, out);
   cache_store(static_cast<uint32_t>(t), out, stage_mask);
   return OVT_OK;
@@ -999,14 +1005,16 @@ void Session::drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>&
     return;
   }
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
-  std::vector<flatbuffers::Offset<flatbuffers::Table>> kept;
-  for (const ovt::fb::PlaneRef* p : *fa->planes()) {
-    if (requested(p)) {
-      kept.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(p), {}));
-    }
-  }
   FieldOverrides root;
-  root.offsets["planes"] = fbb.CreateVector(kept).o;
+  root.offsets["planes"] = [fa, &requested](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> kept;
+    for (const ovt::fb::PlaneRef* p : *fa->planes()) {
+      if (requested(p)) {
+        kept.emplace_back(copy_table_with(b, model_object("ovt.fb.PlaneRef"), as_table(p), {}));
+      }
+    }
+    return kept.empty() ? 0 : b.CreateVector(kept).o;  // canonical form: no empty vector
+  };
   finish_rewrite(fbb, *fa, root, fb);
 }
 
@@ -1083,42 +1091,52 @@ bool Session::is_rasl_of(int d, int rap) const {
 }
 
 // PlaneRef.blob_id in the full §6.6.2 form the planes were stored under (copy_planes).
-void Session::rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
-                             const std::vector<std::string>& blob_ids, FieldOverrides& root) {
+void Session::rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector<std::string>& blob_ids,
+                             FieldOverrides& root) {
   if (fa.planes() == nullptr || blob_ids.empty() || blob_ids.size() != fa.planes()->size()) {
     return;
   }
-  std::vector<flatbuffers::Offset<flatbuffers::Table>> planes;
-  planes.reserve(blob_ids.size());
-  for (uint32_t i = 0; i < fa.planes()->size(); ++i) {
-    FieldOverrides ov;
-    ov.offsets["blob_id"] = fbb.CreateString(blob_ids[i]).o;
-    planes.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(fa.planes()->Get(i)), ov));
-  }
-  root.offsets["planes"] = fbb.CreateVector(planes).o;
+  root.offsets["planes"] = [&fa, &blob_ids](flatbuffers::FlatBufferBuilder& fbb) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> planes;
+    planes.reserve(blob_ids.size());
+    for (uint32_t i = 0; i < fa.planes()->size(); ++i) {
+      FieldOverrides ov;
+      ov.offsets["blob_id"] = [&id = blob_ids[i]](flatbuffers::FlatBufferBuilder& b) { return b.CreateString(id).o; };
+      planes.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(fa.planes()->Get(i)), ov));
+    }
+    return fbb.CreateVector(planes).o;
+  };
 }
 
 // RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6).
-void Session::rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
-                           FieldOverrides& root) const {
+void Session::rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrides& root) const {
   if (fa.refs() == nullptr) {
     return;
   }
-  std::vector<flatbuffers::Offset<flatbuffers::Table>> refs;
-  refs.reserve(fa.refs()->size());
+  // Decided before anything is built: a copy made and then not used would stay in the buffer as dead bytes (#1796).
+  std::vector<std::optional<ovt::fb::FrameId>> ids;
+  ids.reserve(fa.refs()->size());
   bool changed = false;
   for (const ovt::fb::RefSlot* slot : *fa.refs()) {
-    FieldOverrides ov;
     const bool unset = slot->frame() == nullptr || slot->frame()->decode_index() < 0;
-    if (const auto id = unset ? ref_slot_frame(*slot, t) : std::nullopt) {
-      ov.set_struct("frame", *id);
-      changed = true;
+    ids.push_back(unset ? ref_slot_frame(*slot, t) : std::nullopt);
+    changed = changed || ids.back().has_value();
+  }
+  if (!changed) {
+    return;
+  }
+  root.offsets["refs"] = [&fa, ids = std::move(ids)](flatbuffers::FlatBufferBuilder& fbb) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> refs;
+    refs.reserve(ids.size());
+    for (uint32_t i = 0; i < ids.size(); ++i) {
+      FieldOverrides ov;
+      if (ids[i]) {
+        ov.set_struct("frame", *ids[i]);
+      }
+      refs.emplace_back(copy_table_with(fbb, model_object("ovt.fb.RefSlot"), as_table(fa.refs()->Get(i)), ov));
     }
-    refs.emplace_back(copy_table_with(fbb, model_object("ovt.fb.RefSlot"), as_table(slot), ov));
-  }
-  if (changed) {
-    root.offsets["refs"] = fbb.CreateVector(refs).o;
-  }
+    return fbb.CreateVector(refs).o;
+  };
 }
 
 ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
@@ -1156,14 +1174,19 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 1024);
   FieldOverrides root;
-  root.offsets["frame"] = rebuild_frame_info(fbb, *fa->frame(), *index().frames()->Get(static_cast<uint32_t>(t)), t);
-  rewrite_planes(fbb, *fa, blob_ids, root);
-  rewrite_refs(fbb, *fa, t, root);
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  root.offsets["frame"] = [fa, &f, t](flatbuffers::FlatBufferBuilder& b) {
+    return rebuild_frame_info(b, *fa->frame(), f, t);
+  };
+  rewrite_planes(*fa, blob_ids, root);
+  rewrite_refs(*fa, t, root);
+  std::vector<uint32_t> qp_hist;
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
-    root.offsets["qp_hist"] = fbb.CreateVector(qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1)).o;
+    qp_hist = qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1);
+    root.offsets["qp_hist"] = [&qp_hist](flatbuffers::FlatBufferBuilder& b) { return b.CreateVector(qp_hist).o; };
   }
   // ANA-0001 for requested stages the plugin did not deliver (§7.5.3).
-  std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> missing;
+  std::vector<std::string> missing;
   for (unsigned stage = 0; stage < 32; ++stage) {
     const bool delivered = fa->planes() != nullptr &&
                            std::any_of(fa->planes()->begin(), fa->planes()->end(), [stage](const ovt::fb::PlaneRef* p) {
@@ -1172,22 +1195,25 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
     if ((stage_mask & (1U << stage)) == 0 || delivered) {
       continue;
     }
-    std::string message = fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id);
-    missing.push_back(
-        ovt::fb::CreateDiagnostic(fbb, Severity::Info, fbb.CreateString("ANA-0001"), fbb.CreateString(message)));
-    diagnostics_.push_back({Severity::Info, "ANA-0001", std::move(message)});
+    missing.push_back(fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id));
+    diagnostics_.push_back({Severity::Info, "ANA-0001", missing.back()});
   }
   if (!missing.empty()) {
-    std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
-    if (fa->diagnostics() != nullptr) {
-      for (const auto* d : *fa->diagnostics()) {
-        all.emplace_back(copy_table_with(fbb, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+    root.offsets["diagnostics"] = [fa, &missing](flatbuffers::FlatBufferBuilder& b) {
+      std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
+      if (fa->diagnostics() != nullptr) {
+        for (const auto* d : *fa->diagnostics()) {
+          all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+        }
       }
-    }
-    for (const auto& d : missing) {
-      all.emplace_back(d.o);
-    }
-    root.offsets["diagnostics"] = fbb.CreateVector(all).o;
+      for (const auto& message : missing) {
+        // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
+        const auto code = b.CreateString("ANA-0001");
+        const auto text = b.CreateString(message);
+        all.emplace_back(ovt::fb::CreateDiagnostic(b, Severity::Info, code, text).o);
+      }
+      return b.CreateVector(all).o;
+    };
   }
   finish_rewrite(fbb, *fa, root, fb);
 }

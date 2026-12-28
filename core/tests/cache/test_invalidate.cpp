@@ -106,7 +106,7 @@ TEST_CASE("test_invalidate: each check function detects its rule", "[cache][fast
     CHECK(ovt::cache::check_cache_format(as_bytes(good), &parsed) == InvalidationReason::None);
     CHECK(parsed == meta);
     const std::string bad =
-        GENERATE(as<std::string>{}, "", "not json", "[]", R"({"cache_format": 2})", R"({"cache_format": 1})");
+        GENERATE(as<std::string>{}, "", "not json", "[]", R"({"cache_format": 3})", R"({"cache_format": 2})");
     CHECK(ovt::cache::check_cache_format(as_bytes(bad)) == InvalidationReason::CacheFormat);
   }
   SECTION("I3") {
@@ -202,10 +202,10 @@ TEST_CASE("test_invalidate: open_entry deletes and recreates a directory failing
     fs::remove(dir / "meta.json");
     expected = InvalidationReason::CacheFormat;
   }
-  SECTION("I2: cache_format 1 (an entry written before #1298)") {
+  SECTION("I2: cache_format 2 (an entry written before #1796)") {
     std::string text =
         ovt::cache::serialize_meta(ovt::cache::parse_meta(ovt::cache::read_file(dir / "meta.json", kBig)));
-    text.replace(text.find("\"cache_format\": 2"), 17, "\"cache_format\": 1");
+    text.replace(text.find("\"cache_format\": 3"), 17, "\"cache_format\": 2");
     ovt::cache::write_file_atomic(dir / "meta.json", as_bytes(text));
     expected = InvalidationReason::CacheFormat;
   }

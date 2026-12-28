@@ -47,6 +47,7 @@
 #include "ovt/cxx/syntax/h265/vps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -729,7 +730,8 @@ void drain(Instance& in, StreamResult* r) {
       return;
     }
     const ovt::fb::FrameAnalysis* fa = as_fa(fb);
-    for (const auto& v : ovt::model::validate_frame_analysis(std::span<const uint8_t>(fb.data, fb.size))) {
+    const std::vector<uint8_t> delivered = ovt::test::as_delivered(std::span<const uint8_t>(fb.data, fb.size));
+    for (const auto& v : ovt::model::validate_frame_analysis(delivered)) {
       if (!host_fills(v) && r->violations.size() < 8) {
         r->violations.push_back(v.rule + " " + v.path + ": " + v.message);
       }

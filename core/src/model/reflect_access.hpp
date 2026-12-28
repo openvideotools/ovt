@@ -11,7 +11,9 @@
 #include <flatbuffers/reflection_generated.h>
 
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "ovt/cxx/model/schema_id.hpp"
@@ -42,6 +44,18 @@ const reflection::Object* find_table(const reflection::Schema& schema, const ref
 
 /// For a `[ubyte]` field `X` of @p object, its sibling string field `X_type` (§6.3.3); else nullptr.
 const reflection::Field* nested_type_sibling(const reflection::Object& object, const reflection::Field& field);
+
+/// Called by for_each_nested_buffer with the field's path ("blocks[3].ext"), the table the nested buffer holds
+/// ("ovt.fb.HevcCtu") and its bytes.
+using NestedBufferFn =
+    std::function<void(const std::string& path, const reflection::Object& nested, std::span<const std::uint8_t> bytes)>;
+
+/// Visits every non-empty nested buffer (§6.3.3) reachable from @p table of @p object through tables and vectors
+/// of tables, found the way canonicalize() finds them: a `[ubyte]` field with a `_type` sibling that names a known
+/// table, or one that fixed_nested_table() fixes. Nested buffers inside a nested buffer are not visited:
+/// canonicalize() of the outer one re-serialises them. @p table must verify.
+void for_each_nested_buffer(const reflection::Schema& schema, const reflection::Object& object,
+                            const flatbuffers::Table& table, const std::string& path, const NestedBufferFn& fn);
 
 }  // namespace ovt::model::detail
 

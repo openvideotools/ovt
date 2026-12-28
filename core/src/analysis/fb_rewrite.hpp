@@ -4,6 +4,14 @@
 // Copy-with-overrides of FlatBuffers tables through the embedded model schema (reflection), used by the analysis
 // Session to patch a plugin's FrameAnalysis (chapter 7 §7.5.3 A0/A6) without the object API: every field the
 // schema knows, including fields appended later (additive schema rule), is copied unless it is overridden.
+// The copy is laid out as the canonical form of chapter 6 §6.9 rule V-032 (what the flatc object API `Pack` writes,
+// see core/src/model/canonical.cpp): children are created in field-id order, depth first, an empty non-required
+// string or vector is left out, and the table adds its fields in passes of 8, 4, 2 and 1 bytes, each in reverse
+// field-id order, skipping scalars equal to their default. So a copy of a canonical buffer is byte-identical to it,
+// a copy of a copy is byte-identical to the copy, and the Session's delivered bytes are what canonicalize()
+// returns for them (#1796). Struct padding is zeroed. Nested buffers (`[ubyte]` fields with a `_type` sibling, and
+// the fixed palette tables) are copied as they are: SPEC-ASSUMPTION(#1803), their canonical form is the plugin's
+// duty, checked by the conformance suite, and V-032 names the nested buffer when one is not canonical.
 // Internal to libovt-core.
 
 #ifndef OVT_SRC_ANALYSIS_FB_REWRITE_HPP
@@ -23,9 +31,12 @@
 namespace ovt::analysis::detail {
 
 struct FieldOverrides {
-  std::map<std::string, flatbuffers::uoffset_t, std::less<>> offsets;  // strings/vectors/tables built in the builder
-  std::map<std::string, int64_t, std::less<>> scalars;                 // integer and bool fields
-  std::map<std::string, std::vector<uint8_t>, std::less<>> structs;    // inline structs, wire layout
+  // A string, vector or sub-table replacing the named field: built into the builder when the field's turn comes in
+  // the canonical child order (#1796), so it must not be built beforehand. 0 leaves the field out.
+  using Child = std::function<flatbuffers::uoffset_t(flatbuffers::FlatBufferBuilder&)>;
+  std::map<std::string, Child, std::less<>> offsets;
+  std::map<std::string, int64_t, std::less<>> scalars;               // integer and bool fields
+  std::map<std::string, std::vector<uint8_t>, std::less<>> structs;  // inline structs, wire layout
 
   template <class S>
   void set_struct(const std::string& name, const S& value) {
