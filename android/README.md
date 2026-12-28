@@ -27,8 +27,8 @@ The APK carries its notices under `assets/licenses/`:
 - `libaom/` for the AV1 plugin.
 
 The build fails when a licence text is missing. `ovtCheck<Variant>NativeLibs` (run by `assemble<Variant>`) lists every
-`.so` in the APKs and fails on one that is neither OVT's own nor covered by a row of `THIRD_PARTY_NOTICES.md`; the NDK's
-`libc++_shared.so` is a known open item (#1645). `ThirdPartyNoticesTest` checks the files on the emulator.
+`.so` in the APKs and fails on one that is neither OVT's own nor covered by a row of `THIRD_PARTY_NOTICES.md` (the NDK's
+`libc++_shared.so` included, #1645). `ThirdPartyNoticesTest` checks the files on the emulator.
 
 ## Plugins and the codec pack (WI-0.053)
 

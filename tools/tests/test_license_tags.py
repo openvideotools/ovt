@@ -77,7 +77,7 @@ def test_manifest_lists_only_libraries(tmp_path: Path) -> None:
 ANDROID_CORE = """\
 add_library(EGL::EGL INTERFACE IMPORTED)
 add_library(core STATIC "${CMAKE_BINARY_DIR}/a.c")
-target_link_libraries(core PRIVATE log android EGL::EGL GLESv3 nativewindow "/v/lib/libundescribed.a"
+target_link_libraries(core PRIVATE log android EGL::EGL GLESv3 nativewindow c++ c++_shared "/v/lib/libundescribed.a"
   "/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/libvulkan.so")
 ovt_set_license(core "LGPL-2.1-or-later")
 """
@@ -101,6 +101,8 @@ def test_android_platform_libraries_are_not_dependencies(tmp_path: Path, android
     (core,) = manifest["targets"]
     names = {lk["name"] for lk in core["links"]}
     if android:
-        assert names == {"/v/lib/libundescribed.a"}
+        # The C++ runtime the APK packages stays (#1645); the bare `c++` runtime is skipped everywhere.
+        assert names == {"c++_shared", "/v/lib/libundescribed.a"}
     else:  # elsewhere the same names are not system libraries OVT knows about, so the gate still sees them
         assert {"log", "android", "EGL::EGL", "GLESv3", "nativewindow", "/v/lib/libundescribed.a"} <= names
+        assert "c++" not in names
