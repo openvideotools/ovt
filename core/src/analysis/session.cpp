@@ -487,6 +487,24 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   return OVT_OK;
 }
 
+int Session::pair_end(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264 || static_cast<uint32_t>(t) + 1U >= frames->size()) {
+    return t;
+  }
+  const auto* first = frames->Get(static_cast<uint32_t>(t));
+  const auto* second = frames->Get(static_cast<uint32_t>(t) + 1U);
+  const auto is_field = [](ovt::fb::PictureStructure s) {
+    return s == ovt::fb::PictureStructure::TopField || s == ovt::fb::PictureStructure::BottomField;
+  };
+  // Both fields of a complementary pair carry the same display_index; an unpaired field has its own (§7.3.9).
+  const bool paired = is_field(first->structure()) && is_field(second->structure()) &&
+                      first->structure() != second->structure() && first->id() != nullptr && second->id() != nullptr &&
+                      first->id()->display_index() >= 0 &&
+                      first->id()->display_index() == second->id()->display_index();
+  return paired ? t + 1 : t;
+}
+
 bool Session::enhancement_layer(uint32_t d) const {
   return index().codec() == Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
 }
@@ -549,7 +567,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   }
   // A4
   Pulled result;
-  if (const ovt_status st = decode_range(r, t, stage_mask, cancel, result); st != OVT_OK) {
+  if (const ovt_status st = decode_range(r, t, pair_end(t), stage_mask, cancel, result); st != OVT_OK) {
     return st;
   }
   // A5
@@ -574,8 +592,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   return OVT_OK;
 }
 
-ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result) {
-  for (int d = last_decoded_ + 1; d <= t; ++d) {
+// SPEC-ASSUMPTION(#1815): a decoder may hold the first field of a field pair until the second field is decoded, and
+// then return the pair as one picture: libavcodec queues a field picture for output only with its second field
+// (h264_field_start() calls h264_select_output_frame() for a frame or a second field, n7.1.1), so after a lone first
+// field a flush outputs nothing. A4 therefore goes on to the second field while the target has not come out, instead
+// of flushing at T (A5), which would end in ANA-0004 for every first field.
+ovt_status Session::decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                                 Pulled& result) {
+  for (int d = last_decoded_ + 1; d <= through; ++d) {
+    if (d > t && result.have) {
+      break;  // the target came out with its own field: the second field is not needed
+    }
     if (cancel != nullptr && cancel->requested()) {
       return OVT_E_CANCELLED;  // between frames: the decoder stays consistent and is kept for reuse
     }
@@ -592,18 +619,25 @@ ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt:
       last_decoded_ = d;  // never pushed: the plugin would drop its NAL units and output nothing for it
       continue;
     }
-    const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
-    if (fd->units() != nullptr) {
-      for (const uint32_t u : *fd->units()) {
-        if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
-          return st;
-        }
-      }
+    if (const ovt_status st = push_frame(d); st != OVT_OK) {
+      return st;
     }
-    if (const ovt_status st = drain(t, d == t ? stage_mask : 0U, result); st != OVT_OK) {
+    if (const ovt_status st = drain(t, d >= t ? stage_mask : 0U, result); st != OVT_OK) {
       return st;
     }
     last_decoded_ = d;
+  }
+  return OVT_OK;
+}
+
+ovt_status Session::push_frame(int d) {
+  const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
+  if (fd->units() != nullptr) {
+    for (const uint32_t u : *fd->units()) {
+      if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
+        return st;
+      }
+    }
   }
   return OVT_OK;
 }

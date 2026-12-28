@@ -128,7 +128,12 @@ class Session {
                         FrameRequest request);
   ovt_status decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, std::vector<uint8_t>& out,
                            FrameRequest request);
-  ovt_status decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result);
+  // A4 over rap..t, and on to `through` (> t) only while the target has not come out (#1811).
+  ovt_status decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                          Pulled& result);
+  /// #1811: t + 1 when frame t is the first field of an H.264 complementary field pair whose second field is t + 1
+  /// (opposite parity, the same display_index, chapter 7 §7.3.9), else t.
+  [[nodiscard]] int pair_end(int t) const;
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
@@ -138,6 +143,8 @@ class Session {
   ovt_status create_decoder(int rap, uint32_t stage_mask);
   void destroy_decoder() noexcept;
   ovt_status feed_parameter_sets(int rap);
+  // Every unit of frame d, in index order (A4).
+  ovt_status push_frame(int d);
   ovt_status push_unit(uint32_t unit_index, int32_t decode_index, int64_t pts);
   // Hands `bytes` to the plugin's push() with the §7.5.4 handling of a failure; `what` names the unit in diagnostics.
   ovt_status push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts, const std::string& what);

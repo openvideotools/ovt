@@ -60,6 +60,10 @@ struct Spy {
   std::vector<size_t> create_lens;    // the `len` of every create() call
   ovt::jobs::Cancel* cancel_on = nullptr;  // requested when the first unit of `cancel_at` is pushed
   int cancel_at = -1;
+  // #1811: decode indices whose picture the "decoder" holds back while it is the last one pushed, the way libavcodec
+  // holds a first field until its second field; a flush after such a push outputs nothing more.
+  std::vector<int32_t> held;
+  bool flushed_on_held = false;
   void clear_calls() {
     creates = destroys = flushes = 0;
     create_lens.clear();
@@ -79,6 +83,7 @@ ovt_status spy_create(const uint8_t* cp, size_t len, int threads, ovt_AnalysisDe
 }
 void spy_destroy(ovt_AnalysisDecoder* dec) noexcept {
   ++g_spy.destroys;
+  g_spy.flushed_on_held = false;
   g_spy.real->destroy(dec);
 }
 ovt_status spy_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, int32_t hint, int64_t pts) noexcept {
@@ -92,16 +97,25 @@ ovt_status spy_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, i
   }
   return g_spy.real->push(dec, unit, len, hint, pts);
 }
+bool last_push_held() {
+  return !g_spy.pushes.empty() &&
+         std::find(g_spy.held.begin(), g_spy.held.end(), g_spy.pushes.back().hint) != g_spy.held.end();
+}
 ovt_status spy_pull(ovt_AnalysisDecoder* dec, uint32_t mask, ovt_Buffer* out) noexcept {
   try {
     g_spy.pulls.push_back({mask, g_spy.pushes.size()});
   } catch (...) {
     return OVT_E_NOMEM;
   }
+  if (g_spy.flushed_on_held || last_push_held()) {
+    *out = ovt_Buffer{nullptr, 0};  // the mock keeps the picture queued until a later push
+    return OVT_OK;
+  }
   return g_spy.real->pull(dec, mask, out);
 }
 ovt_status spy_flush(ovt_AnalysisDecoder* dec) noexcept {
   ++g_spy.flushes;
+  g_spy.flushed_on_held = g_spy.flushed_on_held || last_push_held();
   return g_spy.real->flush(dec);
 }
 
@@ -144,6 +158,10 @@ struct ScriptFrame {
   // -Wmissing-field-initializers quiet on the designated initialisers above.
   std::vector<int> l0 = {};  // NOLINT(readability-redundant-member-init)
   std::vector<int> l1 = {};  // NOLINT(readability-redundant-member-init)
+  // #1811: a field picture; `pairs_previous` gives it the display_index of the frame before it (the second field of
+  // a complementary pair).
+  ovt::fb::PictureStructure structure = ovt::fb::PictureStructure::Frame;
+  bool pairs_previous = false;
 };
 
 // FrameInfo.ref_state for a frame with the lists `l0`/`l1` (§7.4.4): H.264 lists index dpb_after, H.265 lists carry
@@ -239,7 +257,9 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     }
     const uint32_t u = add_unit(sf.vcl_type, payload, static_cast<int>(d));
     auto f = std::make_unique<ovt::fb::FrameInfoT>();
-    f->id = std::make_unique<ovt::fb::FrameId>(static_cast<int>(d), sf.shown ? display++ : -1);
+    const int shown_display = sf.pairs_previous ? display - 1 : display++;
+    f->id = std::make_unique<ovt::fb::FrameId>(static_cast<int>(d), sf.shown ? shown_display : -1);
+    f->structure = sf.structure;
     f->type = sf.rap ? ovt::fb::FrameType::I : ovt::fb::FrameType::P;
     f->is_rap = sf.rap;
     f->shown = sf.shown;
@@ -565,6 +585,76 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
   CHECK(hints().front() == 0);
   CHECK(hints().back() == 12);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 12);
+}
+
+// #1811: a decoder that outputs a field pair only once its second field is decoded (libavcodec) gives the first field
+// when the host pushes on to the second field; a flush after the first field alone would output nothing (ANA-0004).
+TEST_CASE("#1811: a first field target decodes on to its second field", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  using PS = ovt::fb::PictureStructure;
+  // 0/1 an IDR field pair, 2/3 a P field pair (bottom field first), 4 an unpaired top field, 5 a frame.
+  std::vector<ScriptFrame> frames(6);
+  frames[0] = {.rap = true, .vcl_type = 5, .structure = PS::TopField};
+  frames[1] = {.structure = PS::BottomField, .pairs_previous = true};
+  frames[2] = {.structure = PS::BottomField};
+  frames[3] = {.structure = PS::TopField, .pairs_previous = true};
+  frames[4] = {.structure = PS::TopField};
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  g_spy.held = {0, 2};  // the first fields of the two pairs
+  std::vector<uint8_t> out;
+
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 0);
+  CHECK(hints() == std::vector<int32_t>{0, 1});
+  CHECK(g_spy.flushes == 0);
+  CHECK(session.last_decoded() == 1);
+
+  // The warm decoder goes on from the second field to the next pair's first field and then its second field.
+  g_spy.clear_calls();
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 2);
+  CHECK(g_spy.creates == 0);
+  CHECK(hints() == std::vector<int32_t>{2, 3});
+
+  // A second field target needs no look-ahead; it starts again from the RAP, as frame T-1 after T does.
+  g_spy.clear_calls();
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
+  CHECK(hints() == std::vector<int32_t>{0, 1});
+}
+
+TEST_CASE("#1811: no look-ahead past a field that came out, an unpaired field or a frame",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  using PS = ovt::fb::PictureStructure;
+  std::vector<ScriptFrame> frames(5);
+  frames[0] = {.rap = true, .vcl_type = 5, .structure = PS::TopField};
+  frames[1] = {.structure = PS::BottomField, .pairs_previous = true};
+  frames[2] = {.structure = PS::TopField};  // unpaired: frame 3 has its own display_index
+  frames[3] = {.structure = PS::BottomField};
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  std::vector<uint8_t> out;
+  {
+    Session session(*s->file, s->index, plugin, {});
+    // The mock outputs every field at once: the target is out after its own field, so frame 1 is never pushed.
+    REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+    CHECK(hints() == std::vector<int32_t>{0});
+    CHECK(session.last_decoded() == 0);
+  }
+  for (const int t : {2, 4}) {
+    CAPTURE(t);
+    g_spy.clear_calls();
+    g_spy.held = {t};
+    Session session(*s->file, s->index, plugin, {});
+    // An unpaired field and a frame have no second field to push: the held picture stays out (ANA-0004).
+    CHECK(session.frame(t, 0, nullptr, out) == OVT_E_CORRUPT);
+    CHECK(has_diag(session, "ANA-0004"));
+    CHECK(hints().back() == t);
+    CHECK(g_spy.flushes == 1);
+    g_spy.flushed_on_held = false;
+  }
+  g_spy.held.clear();
 }
 
 TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", "[analysis][session][fast]") {
