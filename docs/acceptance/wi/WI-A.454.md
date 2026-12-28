@@ -31,7 +31,7 @@ arm64-v8a. `SiblingSurfaceTest` alone passed 8 of 8 runs, both cases each time:
   `AT1 PASS … nativeActive=true` with six neutral PQ patches rising from dark to bright in the NATIVE and the
   after-popup screenshots. M1: the host claimed, the 12-bit picture failed about 50 ms later (`failed=1`) and the
   host let the window go.
-- Galaxy Z Fold (Mali-G710, GLES 3.2, `r16 forced`): 3 of 3, the decoded PQ clip shown through the hole in NATIVE.
+- Pixel Fold (Mali-G710, GLES 3.2, `r16 forced`): 3 of 3, the decoded PQ clip shown through the hole in NATIVE.
   This is the first NATIVE hand-over on real hardware.
 
 The full instrumented suite ran twice on the emulator: AT1 failed once at "HDR output is on" (Ctrl+H reached Qt only
@@ -46,8 +46,8 @@ Fold: AT1 each time with `hdrOutput=true` and `nativeActive=true`, M1 with `clai
 Mac Mini, 2026-12-28 (`/mnt/project-files/wi-A.454-part3-result.md`): PR #1799's head
 `13f25f1db1a930d28f9f869e907c6a66fe3d12d1` on main `7522d00f6` (part 2 merged), debug and androidTest APKs,
 arm64-v8a. `SiblingSurfaceTest` passed 3 of 3 on the emulator (API 36, `-gpu host`, 2560x1600) and 1 of 1 on the
-Galaxy Z Fold (Android 17): AT1 with `nativeActive=true` and the rising PQ patches, M1 with `claims=1` and RND-0001.
-`DisplayCapsProbeTest` (3 tests) and `HdrSurfaceTest` (8 tests) passed on both, with the merged JNI test table; no
-crash on either device.
+Pixel Fold (Android 17, API 37): AT1 with `nativeActive=true` and the rising PQ patches, M1 with `claims=1` and
+RND-0001. `DisplayCapsProbeTest` (3 tests) and `HdrSurfaceTest` (8 tests) passed on both, with the merged JNI test
+table; no crash on either device.
 
 Pending: the Lenovo Googlebook 15 on a real HDR display.
