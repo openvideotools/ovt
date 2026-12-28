@@ -214,7 +214,7 @@ def test_an_older_key_unused_for_a_day_is_removed_and_nothing_else(tmp_path: Pat
     make_kit(base / ("c" * 64))  # no stamp at all: unused
     (base / "notes").mkdir()  # not a key: kept
     (base / ("b" * 63)).mkdir()  # 63 digits: kept
-    (base / ("B" * 64)).mkdir()  # upper case: kept
+    (base / ("D" * 64)).mkdir()  # upper case: kept (not "B": macOS file systems ignore case, so that is OLD)
     rc, _, err = run(base, tmp_path / "temp" / "Qt", 40)
     assert rc == 0
     assert not (base / OLD).exists()
@@ -222,7 +222,7 @@ def test_an_older_key_unused_for_a_day_is_removed_and_nothing_else(tmp_path: Pat
     assert not (base / ("c" * 64)).exists()
     assert (base / "notes").is_dir()
     assert (base / ("b" * 63)).is_dir()
-    assert (base / ("B" * 64)).is_dir()
+    assert (base / ("D" * 64)).is_dir()
     assert not list(base.glob(".trash.*"))
     assert "an older Qt key" in err
 
