@@ -92,4 +92,5 @@ jobs:
         with:
           name: goldens-units-syn-streams
           path: ${{ runner.temp }}/corpora/syn_av1_annexb_obu_split
+          include-hidden-files: true # its .ok record names the primary file
           retention-days: 14
