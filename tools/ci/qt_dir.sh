@@ -25,7 +25,8 @@ if [ "$#" -ne 4 ]; then
   exit 2
 fi
 base="$1" key="$2" need_gb="$3" fallback="$4"
-case "$key" in *[!0-9a-f]* | '') echo "::error::qt_dir: key must be lower-case hex, got '$key'" >&2; exit 2 ;; esac
+# Digits spelled out: in a macOS locale the range a-f also matches upper-case letters (#1793 CI).
+case "$key" in *[!0123456789abcdef]* | '') echo "::error::qt_dir: key must be lower-case hex, got '$key'" >&2; exit 2 ;; esac
 if [ "${#key}" -ne 64 ]; then
   echo "::error::qt_dir: key must be 64 hex digits, got ${#key}" >&2
   exit 2
@@ -73,7 +74,7 @@ for d in "$base"/*; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   [ "$name" = "$key" ] && continue
-  case "$name" in *[!0-9a-f]*) continue ;; esac
+  case "$name" in *[!0123456789abcdef]*) continue ;; esac
   [ "${#name}" -eq 64 ] || continue
   echo "qt_dir: removing $d (an older Qt key)" >&2
   rm -rf "$d"
