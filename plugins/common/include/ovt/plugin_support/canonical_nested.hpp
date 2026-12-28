@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
-// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-License-Identifier: BSD-2-Clause
 //
 // Canonical nested buffers for analysis plugins (#1809). A plugin writes Block.ext, FrameInfo.ref_state and
 // FrameAnalysis.filter_params as nested FlatBuffers whose bytes the host copies as they are (chapter 06 §6.3.3,
 // §6.9 V-032; spec-question #1803), so the plugin owes their canonical form: children in field-id order, fields in
 // 8/4/2/1-byte passes in reverse field-id order, no stored defaults, no empty optional vectors, no shared strings.
-// A hand-written Builder sequence rarely meets that; the conformance suite (chapter 14 §14.6.1) rejects the record
-// when it does not. finish_canonical() re-serialises the finished table through the generated object API: Pack()
-// emits exactly the layout ovt::model::canonicalize() reproduces (plugins/common/tests checks that), at about 0.2 µs
-// for a 200-byte AvcMb (GCC 13, -O2), 1.5 ms for the 7 250 macroblocks of a 1080p H.264 frame.
+// A hand-written Builder sequence rarely meets that; the conformance harness (chapter 14 §14.6.1, WI-2.153)
+// rejects the record when it does not. finish_canonical() re-serialises the finished table through the generated
+// object API: Pack() emits exactly the layout ovt::model::canonicalize() reproduces (plugins/common/tests checks
+// that), at about 0.2 µs for a 200-byte AvcMb (GCC 13, -O2), 1.5 ms for the 7 250 macroblocks of a 1080p H.264
+// frame. Written for this project from the FlatBuffers object API alone; it shares no code with canonicalize().
 
 #ifndef OVT_PLUGINS_COMMON_CANONICAL_NESTED_HPP
 #define OVT_PLUGINS_COMMON_CANONICAL_NESTED_HPP

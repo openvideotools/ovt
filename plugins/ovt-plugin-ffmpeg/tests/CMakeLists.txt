@@ -147,7 +147,7 @@ add_test(NAME ffmpeg_plugin_symbol_leak_plugin_hevc COMMAND sh "${CMAKE_CURRENT_
                                                             $<TARGET_FILE:ovt_plugin_ffmpeg_hevc>)
 set_tests_properties(ffmpeg_plugin_symbol_leak_plugin_hevc PROPERTIES LABELS "fast;unit;third_party")
 
-# #1809: the chapter 7 §7.8 conformance harness on the real plugin over the small committed index-builder seeds (12+
+# #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
 # frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
 # writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
 # ffmpeg_hevc is not registered: every H.265 stream fails V-008 there (#1810); register it with that fix.

@@ -9,7 +9,7 @@
 add_library(ovt_plugin_support INTERFACE)
 target_include_directories(ovt_plugin_support INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/common/include")
 target_link_libraries(ovt_plugin_support INTERFACE ovt_schemas)
-ovt_set_license(ovt_plugin_support "LGPL-2.1-or-later")
+ovt_set_license(ovt_plugin_support "BSD-2-Clause")
 if(OVT_BUILD_TESTS)
   add_subdirectory(common/tests)
 endif()

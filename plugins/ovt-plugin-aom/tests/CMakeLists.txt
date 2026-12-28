@@ -111,7 +111,7 @@ add_dependencies(ovt_plugin_aom_map_mi_ext_tests ovt_plugin_aom)
 ovt_set_license(ovt_plugin_aom_map_mi_ext_tests "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_plugin_aom_map_mi_ext_tests)
 
-# #1809: the chapter 7 §7.8 conformance harness on the real plugin over the small committed index-builder seeds (12+
+# #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
 # frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
 # writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
 ovt_add_plugin_conformance(
