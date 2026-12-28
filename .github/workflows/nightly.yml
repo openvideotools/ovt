@@ -112,6 +112,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 90
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -142,6 +145,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 60
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -162,6 +168,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 120
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
       OVT_REQUIRE_CORPORA: "1"
