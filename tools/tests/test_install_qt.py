@@ -376,3 +376,45 @@ def test_a_nearly_full_semaphore_table_counts_as_full(monkeypatch):
 
     monkeypatch.setattr(multiprocessing, "get_context", lambda _method: NearlyFull())
     assert install_qt.semaphores_full()
+
+
+def _table_with_room(monkeypatch, room: int) -> None:
+    import errno
+    import multiprocessing
+
+    class Table:
+        made = 0
+
+        def Lock(self):  # multiprocessing's name
+            Table.made += 1
+            if Table.made > room:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return object()
+
+    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: Table())
+
+
+def test_free_semaphores_counts_up_to_the_limit(monkeypatch):
+    _table_with_room(monkeypatch, 40)
+    assert install_qt.free_semaphores(1000) == 40
+    _table_with_room(monkeypatch, 5000)
+    assert install_qt.free_semaphores(1000) == 1000
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_a_low_semaphore_table_warns_before_anything_else(tmp_path, monkeypatch, capsys):
+    # Also with --check-only, the path a job takes when it reuses the Mini's shared kit: the warning comes every run.
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _table_with_room(monkeypatch, 300)
+    assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt"), "--check-only"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("::warning::install_qt: only 300 POSIX named semaphores")
+    assert "#1834" in err
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_plenty_of_semaphores_print_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _table_with_room(monkeypatch, 1000)
+    assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt"), "--check-only"]) == 1
+    assert "POSIX named semaphores" not in capsys.readouterr().err  # (tmp_path holds the test name)

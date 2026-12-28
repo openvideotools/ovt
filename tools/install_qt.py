@@ -45,6 +45,7 @@ MARKER = ".ovt-install-complete"
 # SIGKILL would reach a worker that is still there (review of #1835).
 GRACE_S = 5.0
 SEMAPHORES_NEEDED = 16  # aqt's spawn pool of 4 creates about 6 named semaphores; leave room
+SEMAPHORES_LOW = 1000  # fewer free than this: warn on every run, long before aqt fails (#1834); probing takes ~50 ms
 
 
 def group_alive(pgid: int) -> bool:
@@ -186,12 +187,15 @@ def installed(qt_root: Path, kit_dir: str) -> bool:
     return marker_ok(qt_root, kit_dir) and qmake_ok(qt_root, kit_dir)
 
 
-def semaphores_full() -> bool:
-    """True when no POSIX named semaphore can be created (macOS: kern.posix.sem.max, 10 000 for the whole machine).
+def free_semaphores(limit: int) -> int:
+    """How many POSIX named semaphores this process can create, counting up to `limit` (macOS: kern.posix.sem.max,
+    one table for the whole machine).
 
     aqt's spawn pool needs about 6. A name leaks when a pool is killed together with multiprocessing's resource tracker,
-    and macOS keeps it until a reboot: on 2026-12-28 the Mini's table was full and aqt failed with "[Errno 28] No space
-    left on device" (#1834).
+    and macOS keeps it until a reboot and cannot list it: on 2026-12-28 the Mini's table was full and aqt failed with
+    "[Errno 28] No space left on device" (#1834). The probe holds them all at once, then releases them: a nearly full
+    table let one Lock through and aqt still failed. Another error than ENOSPC counts as plenty (the install then
+    reports it).
     """
     import errno
     import multiprocessing
@@ -199,13 +203,20 @@ def semaphores_full() -> bool:
     ctx = multiprocessing.get_context("spawn")
     held = []
     try:
-        for _ in range(SEMAPHORES_NEEDED):  # all at once: a nearly full table let one Lock through and aqt still failed
+        while len(held) < limit:
             held.append(ctx.Lock())
     except OSError as e:
-        return e.errno == errno.ENOSPC
+        if e.errno != errno.ENOSPC:
+            return limit
     finally:
+        count = len(held)
         del held
-    return False
+    return count
+
+
+def semaphores_full() -> bool:
+    """True when fewer named semaphores are free than aqt's pool needs (SEMAPHORES_NEEDED)."""
+    return free_semaphores(SEMAPHORES_NEEDED) < SEMAPHORES_NEEDED
 
 
 def aqt_command(dest: Path, host: str, target: str, arch: str) -> list[str]:
@@ -231,6 +242,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"install_qt: {e}", file=sys.stderr)
         return 2
 
+    free = free_semaphores(SEMAPHORES_LOW)  # also on reuse, so a slow leak shows up while kits are still installed
+    if free < SEMAPHORES_LOW:
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
+        print(
+            f"{prefix}install_qt: only {free} POSIX named semaphores can be created on this machine (fewer than"
+            f" {SEMAPHORES_LOW}): leaked names fill the system-wide table and stay until a reboot. Restart the machine"
+            " or raise the limit (macOS: sudo sysctl -w kern.posix.sem.max=<n>) before aqt fails (#1834).",
+            file=sys.stderr,
+        )
+
     for host, target, arch, kit_dir in kits:
         if installed(qt_root, kit_dir):
             print(
@@ -242,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"install_qt: {qt_root / kit_dir} is not a complete {QT_VERSION} kit (--check-only: not installing)",
                   file=sys.stderr)  # fmt: skip
             return 1
-        if semaphores_full():
+        if free < SEMAPHORES_NEEDED:
             print(
                 "install_qt: no POSIX semaphore can be created on this machine (the system-wide table is full; on macOS"
                 " kern.posix.sem.max), so aqt's worker pool cannot start. Names leaked by killed Python pools stay until"
