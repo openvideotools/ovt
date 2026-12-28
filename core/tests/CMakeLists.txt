@@ -20,8 +20,9 @@ if(NOT TARGET Catch2::Catch2)
 endif()
 
 # ---- Test support library: corpus lookup, golden comparison, normalisation -----------------------
-add_library(ovt_test_support STATIC test_support/corpus.cpp test_support/env.cpp test_support/fb_normalize.cpp
-                                    test_support/golden.cpp test_support/golden_compare.cpp)
+add_library(
+  ovt_test_support STATIC test_support/as_delivered.cpp test_support/corpus.cpp test_support/env.cpp
+                          test_support/fb_normalize.cpp test_support/golden.cpp test_support/golden_compare.cpp)
 target_include_directories(ovt_test_support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(ovt_test_support PRIVATE "OVT_TEST_DEFAULT_CORPORA_DIR=\"${OVT_CORPORA_DIR}\"")
 # Catch2::Catch2 (not WithMain): the support code uses SKIP/FAIL/WARN; the executable decides about main.

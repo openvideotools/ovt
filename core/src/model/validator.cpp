@@ -16,15 +16,18 @@
 #include <numeric>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "ovt/cxx/model/canonical.hpp"
 #include "ovt/cxx/model/grid.hpp"
 #include "ovt/cxx/model/tree.hpp"
 #include "ovt_model_generated.h"
+#include "reflect_access.hpp"
 #include "verifier_options.hpp"
 
 namespace ovt::model {
@@ -2010,6 +2013,102 @@ const fb::FrameAnalysis* verify_frame_analysis(std::span<const std::uint8_t> buf
   return nullptr;
 }
 
+// V-032, one nested buffer: `raw` of table `type` ("ovt.fb.HevcCtu") must be canonical on its own. The plugin that
+// wrote it is responsible (chapter 6 line "no ForceDefaults; no shared strings" of the ext rules, #1803): the
+// analysis Session copies a nested buffer as it is, so a finding here names the plugin's buffer, not the host.
+// Returns true when it reported.
+bool v032_nested(Reporter& r, std::span<const std::uint8_t> raw, std::string_view type, const std::string& path) {
+  constexpr std::string_view kNamespace = "ovt.fb.";
+  const std::string name(type.starts_with(kNamespace) ? type.substr(kNamespace.size()) : type);
+  try {
+    const auto canonical = canonicalize(raw, SchemaId::Model, type);
+    if (canonical.size() == raw.size() && std::equal(canonical.begin(), canonical.end(), raw.begin())) {
+      return false;
+    }
+    r.report(32,
+             "nested " + name + " buffer is not in canonical form (" + std::to_string(raw.size()) +
+                 " bytes as written, " + std::to_string(canonical.size()) +
+                 " canonical): the plugin that wrote it must build it canonically "
+                 "(chapter 6 ext rules: no ForceDefaults, no shared strings)",
+             path);
+  } catch (const std::invalid_argument& e) {
+    r.report(32, "nested " + name + " buffer: canonicalize() rejects it: " + e.what(), path);
+  }
+  return true;
+}
+
+// A size-prefixed buffer as FlatBufferBuilder::Finish without the prefix would have written it. Finish aligns the
+// whole buffer to its minalign from the end, so without the 4-byte prefix the zero padding between the identifier
+// and the first object (which starts with a vtable size or a table's soffset, never 0) stays the same for a
+// minalign of 4 or less and moves by 4 bytes for a minalign of 8. Both forms are returned, the unchanged one first;
+// at most one of them verifies.
+std::vector<std::vector<std::uint8_t>> unprefixed(std::span<const std::uint8_t> buffer) {
+  constexpr std::size_t kHeader = 2 * sizeof(flatbuffers::uoffset_t);  // root offset + identifier
+  constexpr flatbuffers::uoffset_t kShift = sizeof(flatbuffers::uoffset_t);
+  std::vector<std::vector<std::uint8_t>> out;
+  out.emplace_back(buffer.begin() + kShift, buffer.end());
+  const auto& plain = out.front();
+  if (plain.size() < kHeader + kShift) {
+    return out;
+  }
+  constexpr std::size_t kMaxZeros = 2 * sizeof(flatbuffers::uoffset_t);  // more would not be header padding
+  std::size_t zeros = 0;
+  while (kHeader + zeros < plain.size() && zeros < kMaxZeros && plain[kHeader + zeros] == 0) {
+    ++zeros;
+  }
+  std::vector<std::uint8_t> moved = plain;
+  const auto root = flatbuffers::ReadScalar<flatbuffers::uoffset_t>(moved.data());
+  if (zeros >= kShift) {
+    moved.erase(moved.begin() + kHeader, moved.begin() + kHeader + kShift);
+    flatbuffers::WriteScalar<flatbuffers::uoffset_t>(moved.data(), root - kShift);
+  } else {
+    moved.insert(moved.begin() + kHeader, kShift, std::uint8_t{0});
+    flatbuffers::WriteScalar<flatbuffers::uoffset_t>(moved.data(), root + kShift);
+  }
+  out.push_back(std::move(moved));
+  return out;
+}
+
+// V-032: the buffer is in canonical form (chapter 6 §6.9; the form core/src/model/canonical.cpp describes).
+// SPEC-ASSUMPTION(#1803): checked for a FrameAnalysis only (a StreamIndex shares strings and carries the OVTI
+// identifier, which canonicalize() does not reproduce); a size-prefixed buffer is compared in its unprefixed() forms.
+// The nested buffers are checked first and named: when one of them is not canonical the whole buffer cannot be either,
+// and the fault is the plugin's; the whole-buffer line is reported only when every nested buffer is canonical. They
+// are found the way canonicalize() finds them (`_type` sibling or fixed palette table, at any depth), so a field the
+// schema gains later is covered without a change here.
+void v032(Reporter& r, const flatbuffers::Table& root, std::span<const std::vector<std::uint8_t>> candidates) {
+  constexpr std::string_view kRoot = "ovt.fb.FrameAnalysis";
+  bool nested = false;
+  const auto resolved = detail::resolve_root(SchemaId::Model, kRoot, "validate_frame_analysis");
+  detail::for_each_nested_buffer(
+      *resolved.schema, *resolved.root, root, "",
+      [&](const std::string& path, const reflection::Object& type, std::span<const std::uint8_t> bytes) {
+        nested = v032_nested(r, bytes, type.name()->string_view(), path) || nested;
+      });
+  if (nested) {
+    return;
+  }
+  std::string rejected;
+  for (const auto& buffer : candidates) {
+    try {
+      const auto canonical = canonicalize(buffer, SchemaId::Model, kRoot);
+      if (canonical == buffer) {
+        return;
+      }
+      const auto mismatch = std::mismatch(canonical.begin(), canonical.end(), buffer.begin(), buffer.end());
+      r.report(32,
+               "re-serialising with canonicalize() changes the bytes: " + std::to_string(buffer.size()) +
+                   " bytes as given, " + std::to_string(canonical.size()) + " canonical, first difference at byte " +
+                   std::to_string(mismatch.second - buffer.begin()),
+               "");
+      return;
+    } catch (const std::invalid_argument& e) {
+      rejected = e.what();
+    }
+  }
+  r.report(32, "canonicalize() rejects the buffer: " + rejected, "");
+}
+
 std::vector<Violation> run_frame_analysis(std::span<const std::uint8_t> buffer,
                                           std::optional<std::span<const std::uint8_t, 32>> hash,
                                           std::optional<Codec> codec_override) {
@@ -2056,6 +2155,14 @@ std::vector<Violation> run_frame_analysis(std::span<const std::uint8_t> buffer,
   v027(c);
   v028(c);
   v029(c);
+  // A size-prefixed buffer (verify_frame_analysis accepts both) is compared without its prefix.
+  const bool prefixed = fa != fb::GetFrameAnalysis(buffer.data());
+  if (prefixed) {
+    v032(c, *flatbuffers::GetSizePrefixedRoot<flatbuffers::Table>(buffer.data()), unprefixed(buffer));
+  } else {
+    const std::vector<std::vector<std::uint8_t>> plain{{buffer.begin(), buffer.end()}};
+    v032(c, *flatbuffers::GetRoot<flatbuffers::Table>(buffer.data()), plain);
+  }
   return c.finish();
 }
 

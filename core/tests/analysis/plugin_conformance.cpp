@@ -266,6 +266,9 @@ std::set<std::string_view> allowed_ext_types(ovt::fb::Codec codec) {
 }
 
 // Steps 3 and 4 of the WI plus the validator: returns a description of every problem, empty when conformant.
+// The validator's V-032 runs on the plugin's raw record here, so it also checks that every nested buffer
+// (Block.ext, FrameInfo.ref_state, filter_params) is canonical on its own: the Session copies those as they are,
+// and a plugin that writes one non-canonically fails conformance at `blocks[i].ext` (#1796, #1803).
 std::vector<std::string> check_frame_analysis(const Bytes& buf, const ovt::fb::StreamIndex& index) {
   std::vector<std::string> problems;
   const auto violations = ovt::model::validate_frame_analysis(

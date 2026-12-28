@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc135 — 2026-12-28
+
+PATCH-level: the analysis cache format value moves from 2 to 3 (#1796, with the fix that makes the analysis Session deliver canonical FrameAnalysis bytes). Entries written before the fix hold records in the A6 rewrite's earlier layout, which is not canonical (V-032), and a cache hit would serve them unchanged; §6.7.3 I2 retires them instead. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 3 }` and the example), §6.7.3 I2 (`meta.cache_format == 3`, why: a format-2 entry holds pre-canonical A6 records, a format-1 entry may hold raw A4 intermediate records; both are retired).
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 2 → 3, titles updated — WI-0.091, WI-0.092.
+- `core/include/ovt/cxx/cache/meta.hpp` `kCacheFormat` 2 → 3 (the reader accepts only this value).
+- `06-data-model.md` §6.8.1 "absent / empty" row: a delivered `FrameAnalysis` is canonical (§6.9), so a vector that is empty (`planes` without `--planes`, `diagnostics`, …) is absent from `-f json` instead of `[]`, as the row already allows; read an absent vector as empty. `schema_version` stays 1.
+
 ## 1.0.0-rc134 — 2026-12-28
 
 PATCH-level: spec-amendment pass 98 folds accepted spec-question answers into the specification: #1769 (WI-A.454's HDR-output user path needs WI-4.458's display probe; dependencies unchanged) and #1774 (Y4M and raw YUV pictures through `ovt_decoder_*` via a host-side `raw` decoder, Fable reviewer; new WI-1.132 and WI-1.132b), and #1770 (the Android display-caps JNI entry stays in `ovt_jni.cpp` and forwards to libovt-render), and #1794 (an A1 cache hit serves only the requested stages' PlaneRefs, D and the coordinator), and #1803 (V-032 covers FrameAnalysis only, the Session delivers canonical records, nested buffers are the plugin's duty), and #1762, #1763 and #1764 (WI-A.454 lifecycle and popup rules).

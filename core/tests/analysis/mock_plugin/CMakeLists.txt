@@ -129,3 +129,6 @@ ovt_add_mock_plugin(
   "OVT_MOCK_ID=\"mockbadblob\""
   OVT_MOCK_PLANES
   OVT_MOCK_BAD_BLOB_ID)
+# #1796: a valid record that is not in canonical form (non-canonical AvcMb ext, struct padding bytes set).
+ovt_add_mock_plugin(ovt_plugin_mock_noncanonical DIR noncanonical ID mocknoncanon DEFINES
+                    "OVT_MOCK_ID=\"mocknoncanon\"" OVT_MOCK_NONCANONICAL)
