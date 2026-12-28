@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "analysis.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 #include "ovt_model_generated.h"
 
 // HM headers (BSD-3-Clause-Clear), outside OVT's warning flags.
@@ -30,13 +31,6 @@ constexpr uint16_t kNoTile = 65535;
 
 uint8_t flag(bool b) {
   return b ? 1 : 0;
-}
-
-template <class Builder>
-std::vector<uint8_t> finish(flatbuffers::FlatBufferBuilder& fbb, Builder& b) {
-  fbb.Finish(b.Finish());
-  const flatbuffers::span<const uint8_t> buf = fbb.GetBufferSpan();
-  return {buf.begin(), buf.end()};
 }
 
 class PicMapper {
@@ -210,7 +204,7 @@ class PicMapper {
     h.add_sample_adaptive_offset_enabled_flag(flag(sps_.getUseSAO()));
     h.add_slice_sao_luma_flag(sao_luma_v);
     h.add_slice_sao_chroma_flag(sao_chroma_v);
-    return finish(fbb, h);
+    return plugin_support::finish_canonical<fb::HevcFilterParams>(fbb, h.Finish());
   }
 
   // The decode index of the reference picture with POC @p poc HM still holds (LSB match for a long-term entry
@@ -323,7 +317,7 @@ class PicMapper {
     h.add_sps_max_dec_pic_buffering_minus1(static_cast<uint8_t>(sps_.getMaxDecPicBuffering(tid) - 1));
     h.add_sps_max_num_reorder_pics(static_cast<uint8_t>(sps_.getNumReorderPics(tid)));
     h.add_sps_max_latency_increase_plus1(sps_.getMaxLatencyIncreasePlus1(tid));
-    return finish(fbb, h);
+    return plugin_support::finish_canonical<fb::HevcRps>(fbb, h.Finish());
   }
 };
 

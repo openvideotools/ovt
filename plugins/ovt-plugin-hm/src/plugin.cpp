@@ -55,7 +55,7 @@ const ovt_AnalysisCaps kCaps = {
     1,                     // bit_exact: the reference decoder
     0,                     // supports_threads: HM decodes on the calling thread
     "hm",
-    "0.1.0+HM-18.0",
+    "0.1.1+HM-18.0",
     "BSD-3-Clause",
     "HEVC oracle: HM-18.0 (JCT-VC reference decoder), base layer of Main, Main 10, RExt and SCC profiles as far as "
     "HM-18.0 decodes them; slow (verify runs, RExt). Pictures come out in decode order.",
