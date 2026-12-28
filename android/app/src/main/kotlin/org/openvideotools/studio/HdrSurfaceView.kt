@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * parent) and the popup rule ([setPictureVisible], R-ARCH-3: GONE under a popup, told to native code). Both take any
  * thread; the latest values apply in the next frame's animation phase. The SurfaceHolder callbacks map onto the
  * `nativeSurface*` JNI entries. GONE until the first report; call [configure] before attaching (format read at create).
+ * WI-A.454: while PictureHost claims the window for NATIVE mode ([SiblingWindow.claimed]), the window goes to
+ * libovt_studio ([SiblingWindow.nativeAttach]) instead of the pattern producer; the producer lets go of it first.
  */
 class HdrSurfaceView
     @JvmOverloads
@@ -50,6 +52,12 @@ class HdrSurfaceView
         /** True once the view is shown over a non-empty picture area (UI thread). */
         var pictureVisible = false
             private set
+
+        /** WI-A.454: the window is with PictureHost, not the pattern producer (UI thread). */
+        var hostHoldsWindow = false
+            private set
+
+        private val onClaim: (Boolean) -> Unit = { claim -> claimChanged(claim) }
 
         init {
             // Below the Qt UI at the default z-order (§13.4.4, FR-AND-002; #436, #849): no setZOrderOnTop.
@@ -139,9 +147,50 @@ class HdrSurfaceView
             }
         }
 
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            SiblingWindow.claimListener = onClaim // the newest view of the process takes the claims (#1464)
+        }
+
+        override fun onDetachedFromWindow() {
+            if (SiblingWindow.claimListener === onClaim) SiblingWindow.claimListener = null
+            super.onDetachedFromWindow()
+        }
+
         override fun surfaceCreated(holder: SurfaceHolder) {
             ownership.created(this, pictureVisible, pushVisible) // a replaced view may have hidden native output
-            attach(holder)
+            if (SiblingWindow.claimed && SiblingWindow.nativesReady) {
+                giveToHost(holder)
+            } else {
+                attach(holder)
+            }
+        }
+
+        /** WI-A.454: PictureHost claimed the window or let it go (UI thread). */
+        private fun claimChanged(claim: Boolean) {
+            if (!ownership.mayRedraw(this)) return // a replaced view's surface is not ours to hand over (#1464)
+            if (claim && !hostHoldsWindow && SiblingWindow.nativesReady) {
+                val surface = holder.surface
+                if (surface != null && surface.isValid) {
+                    OvtNative.nativeSurfaceDestroyed(session) // the pattern producer lets go of the window first
+                    giveToHost(holder)
+                }
+            } else if (!claim && hostHoldsWindow) {
+                // EMBEDDED again: the Qt picture is opaque over the sibling, so nothing needs to draw here until the
+                // next surfaceCreated (a popup or a hidden panel makes the view GONE, which destroys the surface).
+                hostHoldsWindow = false
+                SiblingWindow.nativeDetach()
+                Log.i(TAG, "OVT: sibling window back from PictureHost")
+            }
+        }
+
+        private fun giveToHost(holder: SurfaceHolder) {
+            val surface = holder.surface ?: return
+            if (!surface.isValid) return
+            val frame = holder.surfaceFrame
+            hostHoldsWindow = true
+            SiblingWindow.nativeAttach(surface, frame.width(), frame.height())
+            Log.i(TAG, "OVT: sibling window to PictureHost ${frame.width()}x${frame.height()}")
         }
 
         override fun surfaceChanged(
@@ -150,7 +199,9 @@ class HdrSurfaceView
             width: Int,
             height: Int,
         ) {
-            if (ownership.mayRedraw(this)) {
+            if (ownership.mayRedraw(this) && hostHoldsWindow) {
+                SiblingWindow.nativeResize(width, height) // PictureHost's renderer follows at its next frame
+            } else if (ownership.mayRedraw(this)) {
                 // Same window: native code keeps its EGL surface and redraws at the new size (§11.5.5 item 4).
                 OvtNative.nativeSurfaceChanged(session, width, height)
             } else {
@@ -159,6 +210,9 @@ class HdrSurfaceView
         }
 
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
+            if (hostHoldsWindow) {
+                return // Qt renders the picture into it; the resize above asked for a frame
+            }
             if (ownership.mayRedraw(this)) {
                 attach(holder) // the attached surface again: native code only redraws
             } else {
@@ -168,6 +222,10 @@ class HdrSurfaceView
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             if (ownership.destroyed(this)) {
+                if (hostHoldsWindow) {
+                    hostHoldsWindow = false
+                    SiblingWindow.nativeDetach() // waits only for a frame in flight, at most 250 ms (#1762)
+                }
                 OvtNative.nativeSurfaceDestroyed(session) // releases the window even when the init failed
             } else {
                 Log.i(TAG, "OVT: surfaceDestroyed of a replaced HdrSurfaceView ignored (#1464)")
