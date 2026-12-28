@@ -87,6 +87,8 @@ Item {
             ComboBox {
                 id: type
 
+                popup.palette: OvtStyle.popupPalette
+
                 objectName: "hrdTypeCombo"
                 model: [qsTr("NAL HRD"), qsTr("VCL HRD")]
                 currentIndex: hrd.nalHrd ? 0 : 1

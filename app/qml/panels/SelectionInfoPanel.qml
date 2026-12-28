@@ -103,6 +103,8 @@ Item {
     Menu {
         id: valueMenu
 
+        palette: OvtStyle.popupPalette
+
         property string value: ""
         property string specRef: ""
         property Item anchorItem: null

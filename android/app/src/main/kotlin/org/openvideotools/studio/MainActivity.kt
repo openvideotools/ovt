@@ -656,6 +656,7 @@ class MainActivity : AppCompatActivity() {
                 bindPictureSurface()
                 bindUiState()
                 bindFiles()
+                pushNightMode(resources.configuration)
                 followShellTheme()
                 followDebugHandleLift()
             }
@@ -782,6 +783,18 @@ class MainActivity : AppCompatActivity() {
      * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
      * and followed through `darkThemeReported`.
      */
+    /**
+     * #1872: hands Android's night mode to the shell (`systemNight`), which the "System" theme follows. Qt 6.8.3 reports
+     * the night mode only for a QtActivity, so an embedded QtQuickView's palette stays light. Calling Qt's own native
+     * (QtDisplayManager.handleUiDarkModeChanged) instead also reloads Qt's Android style: on the Pixel Fold the Menu
+     * popups then took the platform's dark palette in the light theme and a font about 2.6 times too large, so Qt's
+     * colour scheme is left alone and only OVT's theme follows.
+     */
+    private fun pushNightMode(config: Configuration) {
+        val night = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        shell.write(SHELL_SYSTEM_NIGHT_PROPERTY, night)
+    }
+
     private fun followShellTheme() {
         qtView.connectSignalListener(
             SHELL_DARK_THEME_SIGNAL,
@@ -1152,6 +1165,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        if (shellReady) pushNightMode(newConfig) // #1872: night mode on or off; uiMode never recreates the Activity
         // WI-0.054: a free-form resize, a split-screen change or a move to another display arrives here, never as a
         // recreation; the Qt view and the HDR surface are MATCH_PARENT children of ovt_host and follow the new size.
         Log.i(
@@ -1633,6 +1647,7 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's theme (#1864): the property, its change signal and the test hook that sets it. */
         const val SHELL_DARK_THEME_PROPERTY = "darkTheme"
         const val SHELL_DARK_THEME_SIGNAL = "darkThemeReported"
+        const val SHELL_SYSTEM_NIGHT_PROPERTY = "systemNight"
         const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
         const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
         const val SHELL_THEME_FOR_TEST = "themeForTest"

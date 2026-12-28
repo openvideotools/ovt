@@ -11,6 +11,8 @@ import OvtStudio
 Menu {
     id: menu
 
+    palette: OvtStyle.popupPalette
+
     required property var actions
     // The component of a menu, handed down from OvtMenuBar: a menu cannot instantiate its own type (QML rejects
     // the recursion), and the Component needs no recursion when it comes from outside.

@@ -13,6 +13,8 @@ import OvtStudio
 Popup {
     id: popup
 
+    palette: OvtStyle.popupPalette
+
     objectName: "jobsPopover"
     width: 480
     height: Math.min(360, header.implicitHeight + Math.max(1, list.contentHeight) + 2 * padding + OvtStyle.spacing)

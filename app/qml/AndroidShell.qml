@@ -160,6 +160,13 @@ Page {
     // #1864: the system bars are drawn over this root's own inset area (OvtStyle.window), so their icons follow the
     // app's theme: MainActivity reads `darkTheme` at READY and follows `darkThemeReported`. `themeForTest` ("light",
     // "dark" or "system"; WindowInsetsTest.systemBarIconsFollowTheAppTheme) runs View ▸ Theme like the menu does.
+    // #1872: Android's night mode (MainActivity writes it at READY and on every change), for the "System" theme.
+    property var systemNight: undefined
+    Binding {
+        target: OvtStyle
+        property: "systemNight"
+        value: root.systemNight
+    }
     readonly property bool darkTheme: OvtStyle.dark
     signal darkThemeReported(bool dark)
     onDarkThemeChanged: darkThemeReported(darkTheme)
@@ -403,6 +410,8 @@ Page {
     Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
     Binding { target: OvtStyle; property: "safeRight"; value: root.insetRight }
     Binding { target: OvtStyle; property: "safeBottom"; value: root.insetBottom }
+    // #1872: the shared ToolTip of `ToolTip.text` is a popup too; it takes the theme's colours like every other one.
+    Binding { target: root.ToolTip.toolTip; property: "palette"; value: OvtStyle.popupPalette }
 
     header: ColumnLayout {
         spacing: 0

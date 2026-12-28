@@ -82,6 +82,8 @@ ApplicationWindow {
         toolTipText: OvtStyle.text
     }
     font.pixelSize: OvtStyle.fontSize
+    // #1872: the shared ToolTip of `ToolTip.text` keeps up with a theme switch like every other popup.
+    Binding { target: root.ToolTip.toolTip; property: "palette"; value: OvtStyle.popupPalette }
 
     Component.onCompleted: {
         RecentFiles.bind(Project)  // File ▸ Open Recent and the Welcome page's list (WI-1.454c)

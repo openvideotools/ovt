@@ -140,6 +140,7 @@ Item {
                 spacing: OvtStyle.spacing
                 Label { text: qsTr("Colour map") }
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "lutCombo"
                     implicitHeight: OvtStyle.minHitTarget
                     model: panel.lutNames
@@ -152,6 +153,7 @@ Item {
                 spacing: OvtStyle.spacing
                 Label { text: qsTr("Range") }
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "rangeCombo"
                     implicitHeight: OvtStyle.minHitTarget
                     model: [qsTr("Auto"), qsTr("Fixed")]

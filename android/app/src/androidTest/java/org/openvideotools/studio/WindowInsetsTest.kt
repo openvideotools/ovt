@@ -4,7 +4,9 @@
 package org.openvideotools.studio
 
 import android.content.Context
+import android.app.UiModeManager
 import android.content.Intent
+import android.os.Build
 import androidx.core.graphics.Insets
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +15,7 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -126,6 +129,46 @@ class WindowInsetsTest {
                 assertFalse("a second tap collapses it", o.expanded || o.buttonsShownForTest)
             }
         } finally {
+            instrumentation.runOnMainSync { a.finish() }
+            waitUntil("the Activity finishes") { a.isDestroyed }
+        }
+    }
+
+    /**
+     * #1872: with the "System" theme the shell follows Android's night mode, at a live switch. Qt 6.8.3 reports the night
+     * mode only for a QtActivity, so MainActivity hands it to the shell (`systemNight`). The switch here is
+     * this app's own night mode (UiModeManager.setApplicationNightMode, API 31), which reaches onConfigurationChanged
+     * like the system-wide one and leaves the device's setting alone.
+     */
+    @Test
+    fun systemThemeFollowsNightMode() {
+        assumeTrue("setApplicationNightMode needs API 31", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val uiModes = context.getSystemService(UiModeManager::class.java)
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        var activity: MainActivity? = null
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_NS) {
+            activity = resumedMainActivity()
+            activity?.isShellReady == true
+        }
+        val a = activity!!
+        try {
+            instrumentation.runOnMainSync { a.setThemeForTest("system") }
+            for ((mode, dark) in listOf(
+                UiModeManager.MODE_NIGHT_NO to false,
+                UiModeManager.MODE_NIGHT_YES to true,
+                UiModeManager.MODE_NIGHT_NO to false,
+            )) {
+                uiModes.setApplicationNightMode(mode)
+                waitUntil("the System theme reads dark = $dark") { a.shellValue("darkTheme") == dark }
+                waitUntil("the system bar icons follow it (dark icons = ${!dark})") {
+                    a.systemBarIconsDarkForTest() == (!dark to !dark)
+                }
+            }
+        } finally {
+            uiModes.setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO) // back to following the device
             instrumentation.runOnMainSync { a.finish() }
             waitUntil("the Activity finishes") { a.isDestroyed }
         }

@@ -82,6 +82,8 @@ ToolBar {
             Menu {
                 id: fileMenu
 
+                palette: OvtStyle.popupPalette
+
                 objectName: "statusFileMenu"
                 y: -height  // above the status bar
 

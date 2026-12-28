@@ -529,6 +529,37 @@ TestCase {
         return item.visible && top >= -0.5 && top + item.height <= banners.height + 0.5
     }
 
+    // #1872: with the "System" theme the shell follows the night mode MainActivity reports (`systemNight`), not
+    // Qt's palette, which stays light in an embedded QtQuickView. The Light and Dark settings win over it, and without
+    // a report the palette decides, as on the desktop.
+    function test_systemThemeFollowsTheReportedNightMode() {
+        const themeWas = Settings.theme
+        const shell = createShell()
+        try {
+            Settings.theme = "system"
+            const paletteDark = OvtStyle.systemPalette.window.hslLightness < 0.5
+            shell.systemNight = true
+            compare(OvtStyle.dark, true)
+            compare(shell.darkTheme, true)
+            // The shared ToolTip of `ToolTip.text` follows too (a popup takes the window's palette otherwise).
+            compare(shell.ToolTip.toolTip.palette.toolTipBase, OvtStyle.panel)
+            compare(shell.ToolTip.toolTip.palette.toolTipText, OvtStyle.text)
+            shell.systemNight = false
+            compare(OvtStyle.dark, false)
+            Settings.theme = "dark"
+            compare(OvtStyle.dark, true)
+            Settings.theme = "light"
+            shell.systemNight = true
+            compare(OvtStyle.dark, false)
+            Settings.theme = "system"
+            shell.systemNight = undefined
+            compare(OvtStyle.dark, paletteDark)
+        } finally {
+            shell.systemNight = undefined
+            Settings.theme = themeWas
+        }
+    }
+
     // #1567: the debug handle (DebugInfoOverlay, debuggable builds) sits `debugHandleLift` dp above the bottom inset:
     // clear of the status bar everywhere, and of the bottom navigation in the single-pane layout, where it covered the
     // More tab on the folded Fold. The bottom inset itself is not part of the lift (MainActivity adds it).

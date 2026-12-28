@@ -336,6 +336,8 @@ Item {
     Menu {
         id: rowMenu
 
+        palette: OvtStyle.popupPalette
+
         property int row: -1
         property string specRef: ""
         property Item anchorCell: null
