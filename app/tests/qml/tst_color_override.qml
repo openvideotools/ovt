@@ -228,6 +228,33 @@ TestCase {
         Settings.setValue("picture", "background", saved)
     }
 
+    // #1771 (D, S1): the empty Picture panel's message order is host error > decode error > unavailable > loading.
+    function test_pictureMessageOrder() {
+        if (!Platform.pictureHostAvailable)
+            skip("PictureHost needs Qt 6.7 and libovt-render")
+        const holder = createTemporaryObject(viewComponent, testCase)
+        tryVerify(() => holder.loader.status === Loader.Ready)
+        const view = holder.loader.item
+        const loading = qsTr("Decoding first frame…")
+        compare(view.pictureMessage("host", "decode", "unavailable"), "host")
+        compare(view.pictureMessage("host", "", "unavailable"), "host")
+        compare(view.pictureMessage("", "decode", "unavailable"), "decode")
+        compare(view.pictureMessage("", "", "unavailable"), "unavailable")
+        compare(view.pictureMessage("", "", ""), loading)
+        // The panel's label uses it: with no file the loading text, and the host's error state replaces it.
+        const empty = findChild(view, "pictureEmptyState")
+        verify(empty !== null)
+        compare(empty.text, loading)
+        const message = "RND-0002 renderer init failed: no surface"
+        view.host.setRendererStateForTest(message, true)
+        tryCompare(view.host, "errorState", message)  // statsChanged is queued
+        compare(empty.text, message)
+        verify(empty.visible)
+        view.host.setRendererStateForTest("", false)
+        tryCompare(empty, "text", loading)
+        DiagnosticsModel.clear()  // the error state's Diagnostics row
+    }
+
     function test_backgroundSettingDrivesTheHost() {
         if (!Platform.pictureHostAvailable)
             skip("PictureHost needs Qt 6.7 and libovt-render")
