@@ -86,6 +86,8 @@ Page {
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
+    // Whether this window is Qt's focus window, which takes hardware keys, for HardwareKeysTest (#1782).
+    readonly property bool windowActive: Window.active
     // SiblingSurfaceTest (WI-A.454; debuggable builds write it, MainActivity.forceHdrDisplayForTest): the app's
     // DisplayCaps as an HDR PQ display, so that View > HDR output (Ctrl+H) is enabled on the SDR emulator, whose
     // display WI-4.458's probe rightly reports as SDR (SPEC-ASSUMPTION(#1769)); false re-probes.
