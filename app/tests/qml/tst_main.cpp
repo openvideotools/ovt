@@ -343,6 +343,20 @@ class Setup : public QObject {
       QMetaObject::invokeMethod(actions, "trigger", Q_ARG(QVariant, QVariant(id)));
     }
   }
+  // #1866: a file the operating system hands to the relaunched shell (what main.cpp's FileOpenRelay does), and whether
+  // that shell shows its "Open as" question.
+  void shellOpenFromSystem(const QString& path) const {
+    if (shell_engine_ != nullptr && !shell_engine_->rootObjects().isEmpty()) {
+      QMetaObject::invokeMethod(shell_engine_->rootObjects().constFirst(), "openFromSystem", Q_ARG(QVariant, path));
+    }
+  }
+  bool shellOpenAsVisible() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return false;
+    }
+    const auto* dialog = shell_engine_->rootObjects().constFirst()->property("openAsDialogItem").value<QObject*>();
+    return dialog != nullptr && dialog->property("visible").toBool();
+  }
   // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
   int shellFileCount() const {
     if (shell_engine_ == nullptr) {

@@ -255,6 +255,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/file_open_relay.h"
+    "${app_dir}/src/file_open_relay.cpp"
     "${app_dir}/src/about_info.h"
     "${app_dir}/src/about_info.cpp"
     "${app_dir}/src/spec_ref.h"
