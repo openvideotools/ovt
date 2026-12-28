@@ -9,17 +9,15 @@
 
 add_library(ovt_jni SHARED ovt_jni.cpp hdr_surface.cpp hdr_pattern.cpp hdr_frame.cpp embedded_upload_timing.cpp)
 # The C API only (ovt/version.h); the NDK's liblog (__android_log_print), libandroid (ANativeWindow_fromSurface),
-# libnativewindow (ANativeWindow_setBuffersDataSpace, API 28), EGL and GLESv3
-# for HdrSurfaceView's PQ test pattern (WI-0.052) and the debug-only WI-A.411 upload timing hook on a context of its
-# own (embedded_upload_timing.cpp). hdr_pattern.cpp is also built on the host by
-# android/app/src/test/cpp for its unit test.
+# libnativewindow (ANativeWindow_release), EGL and GLESv3 for the debug-only WI-A.411 upload timing hook on a context of
+# its own (embedded_upload_timing.cpp). hdr_pattern.cpp and hdr_frame.cpp (the WI-0.052 pattern, a debug Picture
+# source of PictureHost since WI-A.454) are also built on the host by android/app/src/test/cpp for their unit tests.
 # ovt_schemas (build tree only): ovt_model_generated.h, which ovt_jni_analysis_probe reads FrameAnalysis with.
 target_link_libraries(ovt_jni PRIVATE ovt::core "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags log android nativewindow
                                       EGL GLESv3)
 ovt_set_license(ovt_jni "GPL-3.0-or-later")
-# WI-A.401b part 2: on an HDR display the sibling draws through libovt-render's NATIVE GL path (VideoSurface
-# retargeted to the window); its Android EGL entry points and test faults are internal headers (render/src/platform).
-# Without libovt-render the WI-0.052 plain-GLES pattern stays the only producer.
+# libovt-render's Android test switches and HDR-disabled state (internal headers, render/src/platform), and the
+# VideoSurface of the upload timing hook. PictureHost (libovt_studio) is the sibling window's only producer (WI-A.454).
 if(TARGET ovt::render)
   target_link_libraries(ovt_jni PRIVATE ovt::render)
   target_include_directories(ovt_jni PRIVATE "${PROJECT_SOURCE_DIR}/render/src")

@@ -17,13 +17,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The SurfaceView sibling below QtQuickView that carries HDR video (ADR-014, chapter 13 §13.4.4 item 2; never a
- * TextureView). WI-0.052 hands its Surface to native code, which sets the dataspace and draws the PQ test pattern.
+ * TextureView). WI-0.052 hands its Surface to native code (hdr_surface.cpp), which keeps the books of the window.
  * WI-A.400 (§10.11, §11.5.5): it follows the Picture panel's picture area ([onPictureRectChanged], clipped to the
  * parent) and the popup rule ([setPictureVisible], R-ARCH-3: GONE under a popup, told to native code). Both take any
  * thread; the latest values apply in the next frame's animation phase. The SurfaceHolder callbacks map onto the
  * `nativeSurface*` JNI entries. GONE until the first report; call [configure] before attaching (format read at create).
- * WI-A.454: while PictureHost claims the window for NATIVE mode ([SiblingWindow.claimed]), the window goes to
- * libovt_studio ([SiblingWindow.nativeAttach]) instead of the pattern producer; the producer lets go of it first.
+ * WI-A.454: the window's only producer is PictureHost. While it claims the window for NATIVE mode
+ * ([SiblingWindow.claimed]), the window goes to libovt_studio ([SiblingWindow.nativeAttach]), and hdr_surface.cpp lets
+ * go of its reference first, so that one holder at a time has it. Otherwise nothing draws into the window (part b2,
+ * #1763): Qt's EMBEDDED picture is opaque over it.
  */
 class HdrSurfaceView
     @JvmOverloads
@@ -53,7 +55,7 @@ class HdrSurfaceView
         var pictureVisible = false
             private set
 
-        /** WI-A.454: the window is with PictureHost, not the pattern producer (UI thread). */
+        /** WI-A.454: the window is with PictureHost, not with hdr_surface.cpp's bookkeeping (UI thread). */
         var hostHoldsWindow = false
             private set
 
@@ -172,12 +174,13 @@ class HdrSurfaceView
             if (claim && !hostHoldsWindow && SiblingWindow.nativesReady) {
                 val surface = holder.surface
                 if (surface != null && surface.isValid) {
-                    OvtNative.nativeSurfaceDestroyed(session) // the pattern producer lets go of the window first
+                    OvtNative.nativeSurfaceDestroyed(session) // its reference goes first: one holder at a time
                     giveToHost(holder)
                 }
             } else if (!claim && hostHoldsWindow) {
-                // EMBEDDED again: the Qt picture is opaque over the sibling, so nothing needs to draw here until the
-                // next surfaceCreated (a popup or a hidden panel makes the view GONE, which destroys the surface).
+                // EMBEDDED again: the Qt picture is opaque over the sibling, and nothing draws here; the window goes
+                // back to hdr_surface.cpp at the next surfaceCreated (a popup or a hidden panel makes the view GONE,
+                // which destroys the surface).
                 hostHoldsWindow = false
                 SiblingWindow.nativeDetach()
                 Log.i(TAG, "OVT: sibling window back from PictureHost")
@@ -202,7 +205,7 @@ class HdrSurfaceView
             if (ownership.mayRedraw(this) && hostHoldsWindow) {
                 SiblingWindow.nativeResize(width, height) // PictureHost's renderer follows at its next frame
             } else if (ownership.mayRedraw(this)) {
-                // Same window: native code keeps its EGL surface and redraws at the new size (§11.5.5 item 4).
+                // Same window, new size (§11.5.5 item 4): recorded for the WI-A.400 tests.
                 OvtNative.nativeSurfaceChanged(session, width, height)
             } else {
                 Log.i(TAG, "OVT: surfaceChanged of a replaced HdrSurfaceView ignored (#1464)")
@@ -214,7 +217,7 @@ class HdrSurfaceView
                 return // Qt renders the picture into it; the resize above asked for a frame
             }
             if (ownership.mayRedraw(this)) {
-                attach(holder) // the attached surface again: native code only redraws
+                attach(holder) // the attached surface again: native code only drops the extra reference
             } else {
                 Log.i(TAG, "OVT: surfaceRedrawNeeded of a replaced HdrSurfaceView ignored (#1464)")
             }
@@ -225,6 +228,11 @@ class HdrSurfaceView
                 if (hostHoldsWindow) {
                     hostHoldsWindow = false
                     SiblingWindow.nativeDetach() // waits only for a frame in flight, at most 250 ms (#1762)
+                    // The order HdrSurfaceTest's destroy case reads: the renderer has left the window before it goes.
+                    Log.i(
+                        TAG,
+                        "OVT: sibling surfaceDestroyed: back from PictureHost, renderer=${SiblingWindow.nativeRendererHoldsWindow()}",
+                    )
                 }
                 OvtNative.nativeSurfaceDestroyed(session) // releases the window even when the init failed
             } else {
@@ -237,7 +245,7 @@ class HdrSurfaceView
         private fun attach(holder: SurfaceHolder) {
             val surface = holder.surface
             if (surface != null && surface.isValid) {
-                OvtNative.nativeSurfaceCreated(session, surface) // false: logged natively, nothing drawn
+                OvtNative.nativeSurfaceCreated(session, surface) // records the window; nothing is drawn
             }
         }
 

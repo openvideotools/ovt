@@ -331,7 +331,7 @@ static jstring ovt_jni_analysis_probe(JNIEnv* env, jclass /*clazz*/, jlong sessi
 }
 
 // WI-0.052, WI-A.400 (#849): HdrSurfaceView's SurfaceHolder callbacks, OvtNative.nativeSurface* and nativeSetVisible
-// (ovt_jni_surface_attach/_resize/_detach, ovt_jni_set_visible), drawn by hdr_surface.cpp. One surface per process.
+// (ovt_jni_surface_attach/_resize/_detach, ovt_jni_set_visible), kept by hdr_surface.cpp. One surface per process.
 static jboolean ovt_jni_surface_attach(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jobject surface) noexcept {
   if (surface == nullptr) {
     return JNI_FALSE;

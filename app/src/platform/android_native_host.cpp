@@ -7,7 +7,7 @@
 // asks for one explicitly), so the picture area of the Qt window can be a transparent hole over the sibling.
 //
 //   - set_claimed() (GUI thread) tells Kotlin (SiblingWindow.setClaimed) that PictureHost wants the window. On the UI
-//     thread HdrSurfaceView then takes the window from its WI-0.052 pattern producer and hands it here: nativeAttach /
+//     thread HdrSurfaceView then takes the window from its native bookkeeping and hands it here: nativeAttach /
 //     nativeResize / nativeDetach (surfaceCreated / surfaceChanged / surfaceDestroyed, or the claim itself).
 //   - The window reaches PictureHost's renderer through one ExternalWindowHandover (render thread). nativeDetach waits
 //     only for a frame in flight, at most 250 ms (§11.5.5 item 6); the renderer keeps its own ANativeWindow
@@ -262,6 +262,11 @@ jboolean nativeRendererHoldsWindow(JNIEnv* /*env*/, jclass /*clazz*/) {
   return sibling().handover.renderer_holds() ? JNI_TRUE : JNI_FALSE;
 }
 
+// HdrSurfaceTest (C2): the renderer holds no withdrawn window, only none or the one published now.
+jboolean nativeRendererHoldsOnlyPublished(JNIEnv* /*env*/, jclass /*clazz*/) {
+  return sibling().handover.renderer_holds_only_published() ? JNI_TRUE : JNI_FALSE;
+}
+
 // SiblingSurfaceTest (M1): the renderer's last NATIVE render into the window presented without an error, the condition
 // for the hole over the picture.
 jboolean nativeRendererPresented(JNIEnv* /*env*/, jclass /*clazz*/) {
@@ -275,7 +280,7 @@ std::unique_ptr<NativeWindowBackend> make_platform_native_backend() {
 }
 
 bool registerSiblingWindowNatives() {
-  const std::array<JNINativeMethod, 6> methods{{
+  const std::array<JNINativeMethod, 7> methods{{
       {"nativeAttach", "(Landroid/view/Surface;II)V",
        reinterpret_cast<void*>(&nativeAttach)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"nativeResize", "(II)V",
@@ -288,6 +293,9 @@ bool registerSiblingWindowNatives() {
        reinterpret_cast<void*>(&nativeRendererHoldsWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"nativeRendererPresented", "()Z",
        reinterpret_cast<void*>(&nativeRendererPresented)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"nativeRendererHoldsOnlyPublished", "()Z",
+       reinterpret_cast<void*>(
+           &nativeRendererHoldsOnlyPublished)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods(kSiblingClass, methods.data(), static_cast<int>(methods.size()));

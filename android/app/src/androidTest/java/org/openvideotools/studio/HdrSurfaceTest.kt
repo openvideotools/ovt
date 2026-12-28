@@ -31,7 +31,7 @@ import java.io.File
  * docs/acceptance/wi/WI-A.401b.md.
  *
  * Every test that shows a picture runs twice (D's P6): with the WI-0.052 PQ test pattern given to PictureHost as a
- * decoded picture ([Source.PATTERN], the same pattern bytes the sibling's own producer drew), and with the decoded
+ * decoded picture ([Source.PATTERN], the bytes the sibling's own GLES producer drew until WI-A.454 part b2), and with the decoded
  * 10-bit PQ HEVC clip pq_patches_1000.mp4 ([Source.CLIP], libovt-core's built-in decoder). View ▸ HDR output is set
  * through a debug shell property, not Ctrl+H, so that the tests need no key injection.
  *
@@ -42,8 +42,9 @@ import java.io.File
  * (as SiblingSurfaceTest does), so that an SDR emulator exercises the real pl_opengl swapchain, a complete NATIVE
  * failure (C3) and a capability flip.
  *
- * Until WI-A.454 part b2 removes them, the sibling's own producers (the SDR pattern, its own NATIVE VideoSurface) still
- * hold the window while PictureHost does not, so the sibling-side checks of the old tests stay (D, A2 and A5).
+ * Since WI-A.454 part b2 PictureHost is the window's only producer: while it does not claim the window, the sibling is
+ * only attached (hdr_surface.cpp keeps the books, nothing draws), and tools/tests/test_android_sibling_draws_nothing.py
+ * keeps output code out of it. The sibling-side checks of b1 (D's A2 and A5) take that form here.
  */
 @RunWith(AndroidJUnit4::class)
 class HdrSurfaceTest {
@@ -117,8 +118,10 @@ class HdrSurfaceTest {
     }
 
     // AT2 (and C4): on an SDR panel NATIVE is never requested: View ▸ HDR output stays unavailable, PictureHost never
-    // claims the sibling's window and draws EMBEDDED Srgb8 (D's A2), and no RND-0050 is logged. Until b2 the sibling
-    // keeps the WI-0.052 SRGB pattern (no VideoSurface of its own), which the Qt EMBEDDED picture covers.
+    // claims the sibling's window and draws EMBEDDED Srgb8 (D's A2), and no RND-0050 is logged. The sibling's window
+    // is attached and nothing draws into it (b2): the Qt EMBEDDED picture covers it. WI-0.052 AT2 as #1845 rewords it:
+    // the real SDR output, not an `OVT_HDR dataspace=SRGB` line, which nothing logs on an SDR display any more
+    // (SPEC-ASSUMPTION(#1845)).
     @Test
     fun at2SdrDisplayNeverRequestsNative() {
         val types = realHdrTypes()
@@ -134,11 +137,12 @@ class HdrSurfaceTest {
                 val picture = picture(main)
                 assertFalse("AT2 $source: not NATIVE ${state(main)}", picture.nativeActive)
                 assertEquals("AT2 $source: EMBEDDED Srgb8 ${state(main)}", "Srgb8", picture.encoding)
-                val sibling = HdrSurfaceState.read()
-                assertEquals("AT2 $source: the SDR pattern holds the window: $sibling", "sdr-pattern", sibling.producer)
-                assertFalse("AT2 $source: the sibling made no VideoSurface: $sibling", sibling.video)
+                // b2 (row 1 of D's list): the window is attached, only the lifecycle holds it, nothing renders into it.
+                val s = stats()
+                assertTrue("AT2 $source: the sibling's window is attached: $s ${state(main)}", s.ready && s.held == 1L)
+                assertFalse("AT2 $source: the host holds no window ${state(main)}", onMain { main.hdrSurfaceView.hostHoldsWindow })
+                assertFalse("AT2 $source: the renderer holds no window ${state(main)}", SiblingWindow.nativeRendererHoldsWindow())
                 val log = shell("logcat -d -s OVT_HDR:I OVT:I")
-                assertTrue("AT2 $source: OVT_HDR dataspace=SRGB in logcat:\n$log", log.contains("dataspace=SRGB"))
                 assertFalse("AT2 $source: no RND-0050:\n$log", log.contains("RND-0050"))
                 assertFalse("AT2 $source: NATIVE never requested (no NATIVE GL line):\n$log", log.contains("NATIVE GL:"))
                 result(
@@ -164,7 +168,7 @@ class HdrSurfaceTest {
             shell("logcat -c")
             withPicture(source) { main ->
                 requireSdrNativeOff("AT3")
-                // Only now, once the sibling is ready: its own producer (until b2) must not use up the fault first.
+                // Only now, once the sibling is ready (b1 needed that order; it stays, the test reads better so).
                 onMain { OvtNativeTest.failHdr(EINVAL, false) }
                 refusedNativeGoesEmbedded(main, "AT3 $source")
                 val log = shell("logcat -d -s OVT_HDR:I OVT:W")
@@ -333,8 +337,9 @@ class HdrSurfaceTest {
 
     // D's condition 1: a capability flip while NATIVE hands the window over completely, without a new Surface: an SDR
     // display makes the host let go (EMBEDDED, the renderer releases its window reference), HDR again makes it claim
-    // and present again. While both producers of the sibling exist (until b2), never both the sibling's SDR EGL
-    // surface and PictureHost's renderer hold the window (D's A5). Nothing is left after close.
+    // and present again. Never two holders at once (D's A5 as b2 keeps it): the window goes from the lifecycle to the
+    // host at the claim and stays there, so the renderer and the lifecycle never both hold it. Nothing is left after
+    // close.
     @Test
     fun aCapabilityFlipWhileAttachedHandsTheWindowOver() {
         for (source in Source.values()) {
@@ -369,9 +374,91 @@ class HdrSurfaceTest {
             }
             val end = stats()
             assertEquals("flip $source: acquired == released after close: $end", end.acquired, end.released)
-            HdrSurfaceState.read().let { assertFalse("flip $source: nothing left: $it", it.eglSurface || it.video) }
+            assertEquals("flip $source: no window held after close: $end", 0L, end.held)
             assertFalse("flip $source: the renderer holds no window", SiblingWindow.nativeRendererHoldsWindow())
+            assertFalse("flip $source: the host's claim is gone", onMain { SiblingWindow.claimed })
         }
+    }
+
+    // Reviewer D's C2 (WI-A.401b part 2), moved here from HdrSurfaceGeometryTest in b2 because it needs a picture: the
+    // Activity is destroyed (recreated) while PictureHost presents the clip NATIVE on the sibling's window, with frames
+    // still asked for. The host publishes EMBEDDED, the renderer has left the window before the window goes (the
+    // surfaceDestroyed line), no BufferQueue is abandoned under a buffer and no EGL call fails, every window reference
+    // is released, and the new shell comes up. A GPU without a 10-bit window config (the emulators) ends an HDR start
+    // in SRGB, which goes EMBEDDED: then the SDR-native switch keeps NATIVE on the window, and the result line says
+    // allow_sdr_native=1. A device with one (the Fold) runs it with the switch off.
+    @Test
+    fun destroyingTheActivityWhileNativeReleasesEverything() {
+        onMain { OvtNativeTest.resetHdr() }
+        if (!destroyWhileNative(allowSdrNative = false)) {
+            Log.i(AT_TAG, "OVT_HDR_AT: C2 no 10-bit window config here (${HdrSurfaceState.read().hdrReason}); again with the switch")
+            onMain {
+                OvtNativeTest.resetHdr()
+                OvtNativeTest.allowSdrNativeForTest(true)
+            }
+            assertTrue("C2: NATIVE with the SDR-native switch", destroyWhileNative(allowSdrNative = true))
+        }
+    }
+
+    /** C2's run; false when NATIVE never started because the HDR start fell back (no 10-bit window config). */
+    private fun destroyWhileNative(allowSdrNative: Boolean): Boolean {
+        var ran = false
+        withPictureScenario(Source.CLIP) { scenario, main ->
+            forceHdrApp(main, true)
+            val before = onMain { SiblingWindow.claimsForTest }
+            hdrOutput(main, true)
+            waitUntil("C2: the host claims the sibling", SHELL_TIMEOUT_MS, detail = { state(main) }) {
+                onMain { SiblingWindow.claimsForTest } > before
+            }
+            waitUntil("C2: NATIVE presents, or EMBEDDED after an SDR start", detail = { state(main) }) {
+                val p = picture(main)
+                (p.nativeActive && SiblingWindow.nativeRendererPresented()) ||
+                    (!onMain { SiblingWindow.claimed } && !SiblingWindow.nativeRendererHoldsWindow())
+            }
+            if (!picture(main).nativeActive) {
+                assertFalse("C2: the SDR-native switch keeps NATIVE ${state(main)}", allowSdrNative)
+                assertEquals("C2: an SDR start has the 10-bit reason ${state(main)}", HDR_REASON_10_BIT, HdrSurfaceState.read().hdrReason)
+                hdrOutput(main, false)
+                return@withPictureScenario
+            }
+            ran = true
+            checkHeldOnceByTheHost(main, "C2 before the destroy")
+            shell("logcat -c")
+            Log.i(AT_TAG, "OVT_HDR_AT: C2 destroying the Activity")
+            // Frames asked for, one maybe in flight. The test seams have no playback hook, so redraws stand in for play.
+            onMain { repeat(DESTROY_FRAMES) { main.redrawPictureForTest() } }
+            scenario.recreate()
+            val next = activityOf(scenario)
+            waitUntil("C2: the new shell is up", SHELL_TIMEOUT_MS) { onMain { next.qtStarted && next.isShellReady } }
+            // This process only (the instrumentation runs in the app's): other apps' EGL lines are not ours (D's S3).
+            val log = shell("logcat -d --pid=${android.os.Process.myPid()}")
+            val destroyed = log.lineSequence().filter { it.contains("OVT: sibling surfaceDestroyed: back from PictureHost") }.toList()
+            assertTrue("C2: the window came back from PictureHost at surfaceDestroyed:\n$log", destroyed.isNotEmpty())
+            // The handover (§11.5.5 item 6) waits only for a frame in flight, at most 250 ms, and the renderer keeps its own
+            // reference until its next frame leaves the window: renderer=true in that line is allowed (no frame was in
+            // flight, or it ended). What must not happen is a frame that outlived the bound.
+            assertFalse("C2: a frame in flight outlived the 250 ms handover:\n$log", log.contains("did not end within"))
+            assertTrue(
+                "C2: the host published EMBEDDED after the destroy:\n$log",
+                log.lineSequence().any { it.contains("OVT: native host want=") && it.contains(" native=0 ") },
+            )
+            assertFalse("C2: no BufferQueue abandoned under a buffer:\n$log", log.contains("BufferQueue has been abandoned"))
+            assertFalse("C2: no EGL error:\n$log", Regex("""EGL_BAD_\w+|egl\w+ failed""").containsMatchIn(log))
+            // D's A1: the renderer let go of the destroyed Activity's window by itself, before HDR output goes off (which
+            // would release it anyway): it holds none, or only the new view's window, with no old reference left to drop.
+            waitUntil("C2: the renderer left the old window by itself", detail = { state(next) }) {
+                SiblingWindow.nativeRendererHoldsOnlyPublished()
+            }
+            hdrOutput(next, false) // HdrView outlives the Activity: the new one would claim again
+            waitUntil("C2: the renderer holds no window", detail = { state(next) }) { !SiblingWindow.nativeRendererHoldsWindow() }
+            val s = waitForSettledWindow(next)
+            assertEquals("C2: only the new view's own reference is held: $s", 1L, s.held)
+            assertEquals("C2: every other reference released: $s", s.acquired - 1L, s.released)
+            assertTrue("C2: the new shell is still up", next.isShellReady)
+            result("C2", "PASS source=CLIP destroyed while NATIVE, handover within the bound, refs balanced $destroyed ${glLine()}")
+        }
+        stats().let { assertEquals("C2: balanced after close: $it", it.acquired, it.released) }
+        return ran
     }
 
     /** PictureHost's state as AndroidShell.qml's `pictureStateForTest` gives it. */
@@ -480,23 +567,32 @@ class HdrSurfaceTest {
         return claims
     }
 
-    /** D's A5 (b1 only): the sibling's own EGL surface or VideoSurface and PictureHost's renderer never at once. */
+    /**
+     * D's A5 in b2's form, "never two holders": while the renderer holds the window the lifecycle holds none, and
+     * while the lifecycle holds it the host does not. It rests on the hand-off at the claim (HdrSurfaceView.claimChanged:
+     * nativeSurfaceDestroyed, then SiblingWindow.nativeAttach).
+     */
     private fun checkNeverBoth(
         main: MainActivity,
         what: String,
     ) {
-        val sibling = HdrSurfaceState.read()
+        val s = stats()
         val renderer = SiblingWindow.nativeRendererHoldsWindow()
-        assertFalse(
-            "never both, $what: the sibling's own surface ($sibling) and PictureHost's renderer ($renderer) ${state(main)}",
-            renderer && (sibling.eglSurface || sibling.video),
-        )
+        val host = onMain { main.hdrSurfaceView.hostHoldsWindow }
+        assertFalse("never two holders, $what: renderer and lifecycle ($s) ${state(main)}", renderer && s.held > 0)
+        assertFalse("never two holders, $what: lifecycle ($s) and host ${state(main)}", host && s.held > 0)
     }
 
     /** Launches MainActivity, opens [source] in the Picture panel and runs [block] with the Activity. */
     private fun withPicture(
         source: Source,
         block: (MainActivity) -> Unit,
+    ) = withPictureScenario(source) { _, main -> block(main) }
+
+    /** [withPicture], with the scenario too (C2 recreates the Activity). */
+    private fun withPictureScenario(
+        source: Source,
+        block: (ActivityScenario<MainActivity>, MainActivity) -> Unit,
     ) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val main = activityOf(scenario)
@@ -525,7 +621,7 @@ class HdrSurfaceTest {
                 onMain { main.hdrSurfaceView.pictureVisible }
             }
             waitUntil("the sibling is ready", detail = { "${stats()} ${state(main)}" }) { stats().ready }
-            block(main)
+            block(scenario, main)
         }
     }
 
@@ -547,8 +643,8 @@ class HdrSurfaceTest {
      * The display forced to HDR PQ (or SDR, on an HDR panel too) for the app's DisplayCaps and the sibling's host
      * backend, as SiblingSurfaceTest does ([MainActivity.forceHdrDisplayForTest],
      * [MainActivity.forceSdrDisplayForTest]).
-     * Not [OvtNativeTest.forceHdrTypes]: until b2 the sibling's own producer would then start NATIVE first, use up an
-     * injected fault and turn HDR off for the process before PictureHost claims the window (the Mini's b1 run 1).
+     * Not [OvtNativeTest.forceHdrTypes]: that forces libovt-render's display probe, not the app's DisplayCaps
+     * (b1 also needed this because the sibling's own producer then started NATIVE first; b2 removed it).
      */
     private fun forceHdrApp(
         main: MainActivity,
@@ -614,7 +710,7 @@ class HdrSurfaceTest {
                     "presented=${SiblingWindow.nativeRendererPresented()}"
             }
         return "$sibling hdrCapable=${main.shellValueNow("hdrCapable")} hdrOutput=${main.shellValueNow("hdrOutputForTest")} " +
-            "picture={${main.shellValueNow("pictureStateForTest")}} producer={${HdrSurfaceState.read()}}"
+            "picture={${main.shellValueNow("pictureStateForTest")}} sibling={${HdrSurfaceState.read()}}"
     }
 
     /** The test APK's asset [name], copied into the test provider, as a document URI. */
@@ -703,7 +799,7 @@ class HdrSurfaceTest {
         line: String,
     ) = Log.i(AT_TAG, "OVT_HDR_AT: $at $line" + if (OvtNativeTest.sdrNativeAllowedForTest()) " allow_sdr_native=1" else "")
 
-    /** b1's `NATIVE GL: GL_VERSION ..., compute yes|no` line, for the record. */
+    /** PictureHost's `NATIVE GL: GL_VERSION ..., compute yes|no` line, for the record. */
     private fun glLine(): String {
         val line = shell("logcat -d -s OVT:I").lineSequence().lastOrNull { it.contains("NATIVE GL:") } ?: return ""
         return "gl='${line.substringAfter("NATIVE GL:").trim()}'"
@@ -755,6 +851,7 @@ class HdrSurfaceTest {
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
         const val UPLOAD_FRAMES = 20
+        const val DESTROY_FRAMES = 5
         const val PQ_CLIP = "pq_patches_1000.mp4" // 1920x1080 HEVC Main 10, BT.2020 PQ, 3 frames, CC0
         const val Y4M = "pattern.y4m"
     }
