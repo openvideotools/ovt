@@ -5,12 +5,17 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <system_error>
+#include <vector>
 
+#include "sha256.hpp"
 #include "test_support/env.h"
 
 #ifndef OVT_TEST_DEFAULT_CORPORA_DIR
@@ -62,6 +67,41 @@ std::optional<std::filesystem::path> corpus_path(std::string_view id) {
     found = entry.path();
   }
   return found;
+}
+
+std::string corpus_input_report(std::string_view id) {
+  std::string out = "corpus input " + std::string(id) + ": ";
+  const auto path = corpus_path(id);
+  if (!path) {
+    return out + "entry absent or unverified (no .ok record naming an existing primary file)";
+  }
+  std::error_code ec;
+  const auto size = std::filesystem::file_size(*path, ec);
+  const auto mtime = std::filesystem::last_write_time(*path, ec);
+  const auto mtime_s = std::chrono::duration_cast<std::chrono::seconds>(mtime.time_since_epoch()).count();
+  std::ifstream in(*path, std::ios::binary);
+  const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const std::string actual = ovt::golden::sha256_hex(bytes);
+  out += path->string() + ", " + std::to_string(size) + " bytes, mtime " + std::to_string(mtime_s) +
+         " s (file clock), sha256 " + actual;
+  // fetch_corpora.py records the manifest hash of the downloaded file as "sha256" and every file of the entry under
+  // "files" by name (a post-processed primary has its own hash there); the entry by name wins.
+  std::ifstream ok(path->parent_path() / ".ok");
+  const auto record = nlohmann::json::parse(ok, nullptr, false);
+  std::string expected;
+  if (record.is_object()) {
+    const auto name = path->filename().string();
+    if (record.contains("files") && record["files"].is_object() && record["files"].contains(name) &&
+        record["files"][name].is_string()) {
+      expected = record["files"][name].get<std::string>();
+    } else if (record.contains("sha256") && record["sha256"].is_string()) {
+      expected = record["sha256"].get<std::string>();
+    }
+  }
+  if (expected.empty()) {
+    return out + "; the .ok record carries no hash for it";
+  }
+  return out + (actual == expected ? "; equals the .ok record" : "; DIFFERS from the .ok record " + expected);
 }
 
 bool require_corpora() {
