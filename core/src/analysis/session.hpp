@@ -173,10 +173,9 @@ class Session {
   // store). OVT_E_PLUGIN when the plugin's answer does not match the PlaneRef.
   ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
                          std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold);
-  static void rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
-                             const std::vector<std::string>& blob_ids, detail::FieldOverrides& root);
-  void rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
-                    detail::FieldOverrides& root) const;
+  static void rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector<std::string>& blob_ids,
+                             detail::FieldOverrides& root);
+  void rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, detail::FieldOverrides& root) const;
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
   // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.
