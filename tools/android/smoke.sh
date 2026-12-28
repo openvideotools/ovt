@@ -73,6 +73,32 @@ adb_ready() {
   return 1
 }
 
+# adb_retry ARGS... (#1759): runs `adb ARGS`; when that fails, waits for the link with adb_ready and runs it once more.
+# The emulator's link drops out now and then (8 of 238 runs from 12-25 to 12-27, always while logcat was being read),
+# and `set -e` or an empty log file then turned the drop into a verdict on the app. Every command it wraps reads state
+# or is safe to repeat, and the guest's log buffer survives the drop, so a real failure fails again on the second run.
+# The guest must not have rebooted (that would empty the log): a new boot_id fails with its own message. Notes go to
+# fd 3 (the script's stdout), because callers often redirect the command's own output into a file.
+exec 3>&1
+lost_links=0
+boot_id=""
+adb_retry() {
+  if adb "$@"; then return 0; fi
+  if adb shell true > /dev/null 2>&1; then
+    echo "smoke: 'adb $*' failed with the device answering; running it once more" >&3
+  else
+    lost_links=$((lost_links + 1))
+    echo "smoke: the adb link dropped during 'adb $*'; waiting up to 60 s for it (#1759)" >&3
+    if ! adb_ready >&3 2>&1; then
+      { fail "the emulator's adb went offline during 'adb $*' and stayed offline for 60 s (#1759; not an app result)"; } >&3 2>&1
+    fi
+  fi
+  if [ -n "$boot_id" ] && [ "$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" != "$boot_id" ]; then
+    { fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
+  fi
+  adb "$@"
+}
+
 fail() {
   echo "::error::smoke: $*"
   excerpt | tee "$out/excerpt.txt"
@@ -222,17 +248,20 @@ cold_starts() {
   local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
   : > "$out/first-frame-ms.txt"
   echo "== 2b. $n cold starts (#1386)"
-  adb shell setprop debug.ovt.picture_selftest 1
+  adb_retry shell setprop debug.ovt.picture_selftest 1
   adb logcat -G 16M || true
   for i in $(seq 1 "$n"); do
-    adb shell am force-stop "$PKG"
-    adb logcat -c
-    adb shell am start -W -n "$ACTIVITY" > /dev/null || true
+    adb_retry shell am force-stop "$PKG"
+    adb_retry logcat -c
+    adb_retry shell am start -W -n "$ACTIVITY" > /dev/null || true
+    # The grep runs on the device, so the poll moves a status code instead of the whole log once a second (#1759).
     for _ in $(seq 1 30); do
-      if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
+      if adb shell "logcat -d | grep -q \"QML root ready, title '$APP_TEXT'\"" 2> /dev/null; then break; fi
       sleep 1
     done
-    adb logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null || true # events: wm_on_*
+    # events: wm_on_*. A log that can't be read is no verdict on the start.
+    adb_retry logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null ||
+      fail "2b: cold start $i: logcat could not be read (#1759; not a #1386 result)"
     if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"
@@ -260,8 +289,9 @@ cold_starts() {
       fi
     fi
   done
-  adb shell setprop debug.ovt.picture_selftest 0
-  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n"
+  adb_retry shell setprop debug.ovt.picture_selftest 0
+  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n;" \
+    "$lost_links adb link drops so far (#1759)"
   # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
   sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
     if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
@@ -283,6 +313,7 @@ echo "== 1. install and launch"
 adb wait-for-device
 # shellcheck disable=SC2016  # the loop runs on the device
 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+boot_id="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
 adb shell input keyevent 82 || true # dismiss the keyguard
 adb install -r -t "$apk" || fail "adb install failed"
 adb logcat -c
@@ -310,12 +341,15 @@ echo "found \"$APP_TEXT\""
 echo "== 2c. dropped first Qt surface (#1386)"
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
   adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
-  adb shell am force-stop "$PKG"
-  adb logcat -c
+  adb_retry shell am force-stop "$PKG"
+  adb_retry logcat -c
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
-  adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null || fail "am start (2c) failed"
+  adb_retry shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null ||
+    fail "am start (2c) failed"
 }
-dropped_log() { adb logcat -d > "$out/dropped.txt" 2> /dev/null || true; }
+dropped_log() {
+  adb_retry logcat -d > "$out/dropped.txt" 2> /dev/null || fail "2c: logcat could not be read (#1759; not a #1386 result)"
+}
 dropped_start "--ez ovt_no_qt_surface_recovery true"
 seen=0
 for _ in $(seq 1 30); do
@@ -393,7 +427,8 @@ if [ "${OVT_SMOKE_PROBE:-}" = abort ]; then
 fi
 
 echo "== 4. logcat check"
-adb logcat -d > "$out/logcat.txt" 2>&1 || true
+# A log that can't be read must fail here: the checks below would pass on an empty file (#1759, job 160407569276).
+adb_retry logcat -d > "$out/logcat.txt" 2> /dev/null || fail "4: logcat could not be read (#1759)"
 if grep -q 'OVT-FATAL' "$out/logcat.txt"; then fail "logcat contains OVT-FATAL"; fi
 if grep -q 'FATAL EXCEPTION' "$out/logcat.txt"; then fail "logcat contains a FATAL EXCEPTION"; fi
 # The debuggerd banner "Fatal signal 6 (SIGABRT), code -1, fault addr ... in tid T (comm), pid P (comm)" names the
