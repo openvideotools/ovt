@@ -21,6 +21,13 @@ inputs:
       'true' on a self-hosted Mac test job keeps the Qt kit in a per-runner directory between jobs (tools/ci/qt_dir.sh)
       instead of the GitHub cache. Never for a release, signing or publishing job.
     default: "false"
+  save-ccache:
+    description: >-
+      'false' keeps this job from saving the hosted ccache entry (it still restores it). For a job whose objects
+      differ from the preset's main build (gui, built with OVT_ENABLE_TEST_IPC=ON and a subset of targets) or that
+      keeps an entry of its own (fuzz-build's fuzz-ccache): such a save took the 3-hour key first and filled the
+      10 GB cache with a second copy (2026-12-28).
+    default: "true"
   python-version:
     description: Python used by configure-time tools (needs >= 3.11).
     default: "3.12"
@@ -440,7 +447,7 @@ runs:
         restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}
         append-timestamp: false
         restore: ${{ runner.environment != 'self-hosted' }}
-        save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
+        save: ${{ inputs.save-ccache == 'true' && github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
         # 2G on hosted runners: linux-x64-release (GUI, LTO objects) filled 1G on main with 3 cleanups and 28-44 % hits
         # (2026-12-24); asan-ubsan (0.48G) and fuzz (0.34G) stay below 1G anyway, so they do not grow.
         max-size: ${{ runner.environment == 'self-hosted' && '5G' || '2G' }}
