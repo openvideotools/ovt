@@ -8,21 +8,44 @@
 #include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QUrl>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 namespace ovt::app {
 
 namespace {
-QString canonical(const QString& path_or_url) {
+// A local path for a path or a file URL; a URI with another scheme (content://) is returned unchanged and `local` is
+// false.
+QString localPath(const QString& path_or_url, bool* local) {
   const QUrl url(path_or_url);
-  return QDir::cleanPath(QFileInfo(url.isLocalFile() ? url.toLocalFile() : path_or_url).absoluteFilePath());
+  *local = url.isLocalFile() || url.scheme().size() < 2;  // "C:/x" parses as scheme "c"
+  return url.isLocalFile() ? url.toLocalFile() : path_or_url;
 }
 }  // namespace
+
+bool sameFile(const QString& a, const QString& b) {
+  bool a_local = false;
+  bool b_local = false;
+  const QString pa = localPath(a, &a_local);
+  const QString pb = localPath(b, &b_local);
+  if (!a_local || !b_local) {
+    return a == b;
+  }
+  const QString ca = QDir::cleanPath(QFileInfo(pa).absoluteFilePath());
+  const QString cb = QDir::cleanPath(QFileInfo(pb).absoluteFilePath());
+  if (ca == cb) {
+    return true;
+  }
+  std::error_code error;
+  const bool same = std::filesystem::equivalent(ca.toStdString(), cb.toStdString(), error);  // false for a missing file
+  return !error && same;
+}
 
 FileOpenRelay::FileOpenRelay(QObject* parent) : QObject(parent) {}
 
 void FileOpenRelay::setLaunchFile(const QString& path_or_url) {
-  launch_file_ = path_or_url.isEmpty() ? QString() : canonical(path_or_url);
+  launch_file_ = path_or_url;
 }
 
 void FileOpenRelay::setReady() {
@@ -56,8 +79,7 @@ bool FileOpenRelay::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void FileOpenRelay::accept(const QString& path) {
-  const QString key = canonical(path);
-  if (key == launch_file_) {
+  if (!launch_file_.isEmpty() && sameFile(path, launch_file_)) {
     launch_file_.clear();  // the command line's file: opened already, once
     return;
   }

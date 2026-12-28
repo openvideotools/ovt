@@ -7,8 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QFile>
 #include <QFileOpenEvent>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QUrl>
 
 #include "file_open_relay.h"
@@ -98,4 +100,38 @@ TEST_CASE("file open: other events pass through the filter", "[fast][gui][fileop
   FileOpenRelay relay;
   QEvent other(QEvent::User);
   CHECK_FALSE(relay.eventFilter(nullptr, &other));
+}
+
+// std::filesystem::equivalent: a symlinked spelling is the same file (macOS: /tmp is /private/tmp), a missing file is
+// not.
+TEST_CASE("file open: sameFile sees through symlinks; missing files and URIs compare as strings",
+          "[fast][gui][fileopen]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString clip = dir.filePath(QStringLiteral("clip.mp4"));
+  QFile file(clip);
+  REQUIRE(file.open(QIODevice::WriteOnly));
+  file.close();
+  const QString link = dir.filePath(QStringLiteral("link.mp4"));
+  if (!QFile::link(clip, link)) {
+    SKIP("the volume cannot make symlinks");
+  }
+  CHECK(ovt::app::sameFile(clip, link));
+  CHECK(ovt::app::sameFile(QUrl::fromLocalFile(link).toString(), clip));
+  CHECK_FALSE(ovt::app::sameFile(clip, dir.filePath(QStringLiteral("other.mp4"))));
+  CHECK(ovt::app::sameFile(dir.filePath(QStringLiteral("gone.mp4")), dir.filePath(QStringLiteral("gone.mp4"))));
+  CHECK_FALSE(ovt::app::sameFile(dir.filePath(QStringLiteral("gone.mp4")), dir.filePath(QStringLiteral("other.mp4"))));
+  CHECK(ovt::app::sameFile(QStringLiteral("content://media/1"), QStringLiteral("content://media/1")));
+  CHECK_FALSE(ovt::app::sameFile(QStringLiteral("content://media/1"), QStringLiteral("content://media/2")));
+
+  // The command line's file reached through a symlink is the same file: not delivered a second time.
+  ovt::app::FileOpenRelay relay;
+  QStringList seen;
+  QObject::connect(&relay, &ovt::app::FileOpenRelay::fileRequested, &relay,
+                   [&seen](const QString& p) { seen.append(p); });
+  relay.setLaunchFile(clip);
+  relay.setReady();
+  QFileOpenEvent event(link);
+  relay.eventFilter(nullptr, &event);
+  CHECK(seen.isEmpty());
 }

@@ -3,6 +3,8 @@
 
 #include "project.h"
 
+#include "file_open_relay.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -401,8 +403,8 @@ void Project::openFile(const QString& path_or_url) {
 }
 
 bool Project::isOpen(const QString& path_or_url) const {
-  const QString path = normalise(path_or_url);
-  return std::any_of(files_.begin(), files_.end(), [&path](const ProjectFile& f) { return normalise(f.path) == path; });
+  return std::any_of(files_.begin(), files_.end(),
+                     [&path_or_url](const ProjectFile& f) { return sameFile(f.path, path_or_url); });
 }
 
 void Project::openDocument(const QString& uri, const QString& display_name) {

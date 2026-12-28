@@ -27,8 +27,12 @@ ApplicationWindow {
     function drainOpens() {
         while (pendingOpens.length > 0 && !shell.recoveryItem.visible && !shell.openAsDialogItem.visible) {
             const path = pendingOpens.shift()
-            if (!Project.isOpen(path))  // the command line's file, or one opened already
+            if (Project.isOpen(path)) {  // the command line's file, or one opened already: show the window
+                root.raise()
+                root.requestActivate()
+            } else {
                 Project.openFile(path)
+            }
         }
     }
     Connections {

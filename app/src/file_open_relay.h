@@ -16,6 +16,11 @@ class QEvent;
 
 namespace ovt::app {
 
+// Whether two file paths or file URLs name the same file: std::filesystem::equivalent, so /tmp and /private/tmp (a
+// symlink) and case variants on a case-insensitive volume match; a file that is missing, and anything that is not a
+// local file (an Android content:// URI), compares as a cleaned string.
+[[nodiscard]] bool sameFile(const QString& a, const QString& b);
+
 class FileOpenRelay : public QObject {
   Q_OBJECT
 
@@ -40,7 +45,7 @@ class FileOpenRelay : public QObject {
   void accept(const QString& path);
 
   bool ready_ = false;
-  QString launch_file_;
+  QString launch_file_;  // as given; compared with sameFile()
   QStringList waiting_;
 };
 
