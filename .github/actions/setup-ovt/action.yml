@@ -18,7 +18,7 @@ inputs:
     default: "false"
   qt-persistent:
     description: >-
-      'true' on a self-hosted Mac test job keeps the Qt kit in a per-runner directory between jobs (tools/ci/qt_dir.sh)
+      'true' on a self-hosted Mac test job keeps the Qt kit in ~/.ovt-qt, shared by the machine's runners (tools/ci/qt_dir.sh),
       instead of the GitHub cache. Never for a release, signing or publishing job.
     default: "false"
   save-ccache:
@@ -460,11 +460,13 @@ runs:
         ccache --set-config=compiler_check=content
         if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
-    # Self-hosted Mac test jobs (qt-persistent: true) keep the kit beside the runner's workspace, like the ccache and
-    # ThinLTO dirs below: the 1.5 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours
-    # (2026-12-27). The directory is named by the hash of tools/install_qt.py (Qt version, modules, aqtinstall pin);
-    # install_qt.py skips a kit whose completion marker, written last, matches. A complete kit there is always used; with
-    # no kit and under 10 GB free it falls back to ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
+    # Self-hosted Mac test jobs (qt-persistent: true) keep the kit in one folder per machine, ~/.ovt-qt, shared by its
+    # runners: the 1.45 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours (2026-12-27),
+    # and one kit is 5.6 GB on disk, so one copy per runner was too much (2026-12-28). The kit folder is named by the
+    # hash of tools/install_qt.py (Qt version, modules, aqtinstall pin). A new kit is installed into a staging folder
+    # and renamed into place after tools/install_qt.py wrote its completion marker, so no runner sees half a kit
+    # (tools/ci/qt_dir.sh). A complete kit is always used; with none and under 10 GB free the job falls back to
+    # ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
     - name: Qt directory
       id: qtdir
       if: inputs.qt == 'true'
@@ -473,10 +475,16 @@ runs:
         PERSISTENT: ${{ inputs.qt-persistent == 'true' && runner.environment == 'self-hosted' && runner.os == 'macOS' }}
       run: |
         if [ "$PERSISTENT" = "true" ]; then
+          # The per-runner folder of #1793, which CI made; the shared one replaces it.
+          old="$(dirname "$RUNNER_WORKSPACE")/.ovt-qt"
+          if [ -d "$old" ] && [ ! -L "$old" ]; then
+            echo "Removing the per-runner Qt folder $old (now shared in $HOME/.ovt-qt)"
+            rm -rf "$old"
+          fi
           key=$(shasum -a 256 tools/install_qt.py | cut -d' ' -f1)
-          tools/ci/qt_dir.sh "$(dirname "$RUNNER_WORKSPACE")/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
+          tools/ci/qt_dir.sh "$HOME/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
         else
-          { echo "dest=${RUNNER_TEMP}/Qt"; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
+          { echo "dest=${RUNNER_TEMP}/Qt"; echo "final="; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
         fi
 
     - name: Qt cache
@@ -498,6 +506,7 @@ runs:
       shell: bash
       env:
         QT_DEST: ${{ steps.qtdir.outputs.dest }}
+        QT_FINAL: ${{ steps.qtdir.outputs.final }}
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
@@ -520,6 +529,11 @@ runs:
         if [ -z "$root" ] || [ ! -d "$root" ]; then
           echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"
           exit 1
+        fi
+        if [ -n "$QT_FINAL" ]; then
+          # Installed into a staging folder: rename it into the shared place, then point QT_ROOT_DIR there.
+          final="$(tools/ci/qt_dir.sh --publish "$QT_DEST" "$QT_FINAL")"
+          root="$final/${root#"$QT_DEST"/}"
         fi
         echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
