@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc135 — 2026-12-28
+
+PATCH-level: the analysis cache format value moves from 2 to 3 (#1796, with the fix that makes the analysis Session deliver canonical FrameAnalysis bytes). Entries written before the fix hold records in the A6 rewrite's earlier layout, which is not canonical (V-032), and a cache hit would serve them unchanged; §6.7.3 I2 retires them instead. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 3 }` and the example), §6.7.3 I2 (`meta.cache_format == 3`, why: a format-2 entry holds pre-canonical A6 records, a format-1 entry may hold raw A4 intermediate records; both are retired).
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 2 → 3, titles updated — WI-0.091, WI-0.092.
+- `core/include/ovt/cxx/cache/meta.hpp` `kCacheFormat` 2 → 3 (the reader accepts only this value).
+
 ## 1.0.0-rc133 — 2026-12-27
 
 PATCH-level: spec-amendment pass 97 folds accepted spec-question answers into the specification: #1748 (the WI-A.411 AT5 force switch on Android is the debug-only JNI hook, Reviewer D), #1750 (WI-1.230 parity sweep for files ffprobe rejects outside libavformat, Fable reviewer) and #1751 (WI-1.232 pinned `extradata` mismatches, Fable reviewer), and the normalisation budget raised to ≥ 21 pairs/s after the #1737 speed-up (PR #1756).

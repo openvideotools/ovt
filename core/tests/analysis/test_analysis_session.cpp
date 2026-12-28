@@ -11,8 +11,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -28,6 +30,7 @@
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/cxx/model/canonical.hpp"
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt_model_generated.h"
@@ -709,6 +712,120 @@ TEST_CASE("frames are deterministic across sessions", "[analysis][session][fast]
   CHECK(a == b);
 }
 
+TEST_CASE("#1796: the Session delivers canonical bytes (V-032), with and without planes", "[analysis][session][fast]") {
+  const auto s = h264_script(12, 6);
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  ovt::model::PictureStore store{ovt::model::PictureStore::Limits{}};
+  ovt::analysis::SessionOptions options;
+  options.store = &store;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  for (const uint32_t mask : {0U, 1U, 3U}) {  // none, Reconstruction, Reconstruction | Prediction
+    for (const int t : {0, 5, 7}) {
+      std::vector<uint8_t> out;
+      REQUIRE(session.frame(t, mask, nullptr, out) == OVT_OK);
+      const auto canonical = ovt::model::canonicalize(out, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis");
+      INFO("frame " << t << " mask " << mask << ": " << out.size() << " bytes, canonical " << canonical.size());
+      CHECK(out == canonical);
+    }
+  }
+}
+
+namespace {
+
+// `fa` copied through the rewrite with blocks[0].ext replaced by `ext`.
+std::vector<uint8_t> with_canonical_ext(const std::vector<uint8_t>& fa, const std::vector<uint8_t>& ext) {
+  using ovt::analysis::detail::copy_table_with;
+  using ovt::analysis::detail::FieldOverrides;
+  using ovt::analysis::detail::model_object;
+  const auto* src = as_fa(fa);
+  FieldOverrides block;
+  block.offsets["ext"] = [&ext](flatbuffers::FlatBufferBuilder& b) { return b.CreateVector(ext).o; };
+  FieldOverrides root;
+  root.offsets["blocks"] = [src, &block](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> blocks;
+    blocks.reserve(src->blocks()->size());
+    for (flatbuffers::uoffset_t i = 0; i < src->blocks()->size(); ++i) {
+      blocks.emplace_back(copy_table_with(b, model_object("ovt.fb.Block"),
+                                          reinterpret_cast<const flatbuffers::Table*>(  // NOLINT(*-reinterpret-cast)
+                                              src->blocks()->Get(i)),
+                                          i == 0 ? block : FieldOverrides{}));
+    }
+    return b.CreateVector(blocks).o;
+  };
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto off = copy_table_with(fbb, model_object("ovt.fb.FrameAnalysis"),
+                                   reinterpret_cast<const flatbuffers::Table*>(src),  // NOLINT(*-reinterpret-cast)
+                                   root);
+  ovt::fb::FinishFrameAnalysisBuffer(fbb, flatbuffers::Offset<ovt::fb::FrameAnalysis>(off));
+  return {fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize()};
+}
+
+}  // namespace
+
+TEST_CASE("#1796: a plugin's non-canonical ext buffer passes through and its struct padding is zeroed",
+          "[analysis][session][fast]") {
+  const auto s = h264_script(6, 6);
+  const auto plugin = spy_plugin("noncanonical", "mocknoncanon");
+  Session session(*s->file, s->index, plugin, {});
+  for (const int t : {0, 3}) {
+    std::vector<uint8_t> out;
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);
+    const auto* fa = as_fa(out);
+    // The plugin's content is delivered …
+    REQUIRE(fa->blocks()->Get(0)->ext_type()->str() == "AvcMb");
+    const auto* mb = flatbuffers::GetRoot<ovt::fb::AvcMb>(fa->blocks()->Get(0)->ext()->Data());
+    CHECK(mb->mb_addr() == static_cast<uint32_t>(t));
+    CHECK((mb->QPY() == 26 + t % 10 && mb->slice_index() == 1 && mb->bit_position_end() == 4096));
+    CHECK((mb->mvL0_x()->size() == 16 && mb->mvL0_x()->Get(0) == t - 8));
+    CHECK(mb->mb_type_raw() == 255);
+    REQUIRE((fa->diagnostics() != nullptr && fa->diagnostics()->size() == 1));
+    const auto* span = fa->diagnostics()->Get(0)->span();
+    CHECK((span->bit_offset() == 8 && span->bit_length() == 16));
+    // … the struct padding is zeroed …
+    std::array<uint8_t, sizeof(ovt::fb::BitSpan)> raw{};
+    std::memcpy(raw.data(), span, raw.size());
+    CHECK((raw[12] == 0 && raw[15] == 0));
+    // … and the nested buffer passes through as the plugin wrote it (SPEC-ASSUMPTION(#1803): its canonical form is
+    // the plugin's duty), so the record is not canonical, but only there: with the ext replaced by its canonical
+    // form, the Session's bytes are exactly canonicalize()'s.
+    const auto* ext = fa->blocks()->Get(0)->ext();
+    const std::vector<uint8_t> ext_bytes(ext->begin(), ext->end());
+    const auto canonical_ext = ovt::model::canonicalize(ext_bytes, ovt::model::SchemaId::Model, "ovt.fb.AvcMb");
+    CHECK(ext_bytes != canonical_ext);
+    CHECK(ovt::model::structural_diff(ext_bytes, canonical_ext, ovt::model::SchemaId::Model, "ovt.fb.AvcMb").empty());
+    const auto canonical = ovt::model::canonicalize(out, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis");
+    CHECK(out != canonical);
+    CHECK(with_canonical_ext(out, canonical_ext) == canonical);
+  }
+}
+
+TEST_CASE("#1796: the rewrite zeroes the padding of structs in a struct vector", "[analysis][session][fast]") {
+  using ovt::analysis::detail::copy_table_with;
+  using ovt::analysis::detail::model_object;
+  ovt::fb::FrameTypeStat stat(ovt::fb::FrameType::I, 3, 100);
+  std::array<uint8_t, sizeof(ovt::fb::FrameTypeStat)> dirty{};
+  std::memcpy(dirty.data(), &stat, dirty.size());
+  dirty[1] = 0xBE;  // the three padding bytes after `type`
+  dirty[3] = 0xEF;
+  std::memcpy(&stat, dirty.data(), dirty.size());
+  flatbuffers::FlatBufferBuilder src;
+  src.Finish(ovt::fb::CreateIndexSummary(src, 3, 4, 1, 0, 2, src.CreateVectorOfStructs(&stat, 1)));
+  const std::vector<uint8_t> in(src.GetBufferPointer(), src.GetBufferPointer() + src.GetSize());
+
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto off = copy_table_with(fbb, model_object("ovt.fb.IndexSummary"),
+                                   reinterpret_cast<const flatbuffers::Table*>(  // NOLINT(*-reinterpret-cast)
+                                       flatbuffers::GetRoot<ovt::fb::IndexSummary>(in.data())),
+                                   {});
+  fbb.Finish(flatbuffers::Offset<ovt::fb::IndexSummary>(off));
+  const std::vector<uint8_t> out(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+  const auto* copied = flatbuffers::GetRoot<ovt::fb::IndexSummary>(out.data())->stats()->Get(0);
+  CHECK((copied->type() == ovt::fb::FrameType::I && copied->count() == 3 && copied->avg_bytes() == 100));
+  std::memcpy(dirty.data(), copied, dirty.size());
+  CHECK((dirty[1] == 0 && dirty[2] == 0 && dirty[3] == 0));
+  CHECK(out == ovt::model::canonicalize(in, ovt::model::SchemaId::Model, "ovt.fb.IndexSummary"));
+}
+
 TEST_CASE("FrameAnalysis rewrite copies every field and applies overrides", "[analysis][session][fast]") {
   using ovt::analysis::detail::copy_table_with;
   using ovt::analysis::detail::FieldOverrides;
@@ -741,12 +858,15 @@ TEST_CASE("FrameAnalysis rewrite copies every field and applies overrides", "[an
   flatbuffers::FlatBufferBuilder fbb;
   FieldOverrides slot;
   slot.set_struct("frame", ovt::fb::FrameId(5, 2));
-  const auto refs = fbb.CreateVector(std::vector<flatbuffers::Offset<flatbuffers::Table>>{
-      copy_table_with(fbb, model_object("ovt.fb.RefSlot"),
-                      reinterpret_cast<const flatbuffers::Table*>(fa->refs()->Get(0)),  // NOLINT(*-reinterpret-cast)
-                      slot)});
   FieldOverrides root;
-  root.offsets["refs"] = refs.o;
+  root.offsets["refs"] = [fa, &slot](flatbuffers::FlatBufferBuilder& b) {
+    return b
+        .CreateVector(std::vector<flatbuffers::Offset<flatbuffers::Table>>{copy_table_with(
+            b, model_object("ovt.fb.RefSlot"),
+            reinterpret_cast<const flatbuffers::Table*>(fa->refs()->Get(0)),  // NOLINT(*-reinterpret-cast)
+            slot)})
+        .o;
+  };
   root.scalars["schema_version"] = 1;
   const auto off = copy_table_with(fbb, model_object("ovt.fb.FrameAnalysis"),
                                    reinterpret_cast<const flatbuffers::Table*>(fa),  // NOLINT(*-reinterpret-cast)
