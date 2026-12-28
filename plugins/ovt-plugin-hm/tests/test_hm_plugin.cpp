@@ -263,7 +263,8 @@ struct PicOut {
   std::vector<int> filter_disabled, filter_beta, filter_tc, filter_sao_luma, filter_sao_chroma;
   bool has_filter = false;
   std::vector<uint8_t> filter_bytes;  // the whole HevcFilterParams buffer, to compare two decodes
-  int pps_beta = 0, pps_tc = 0, pps_disabled = 0, pps_override = 0;
+  int8_t pps_beta = 0, pps_tc = 0;
+  int pps_disabled = 0, pps_override = 0;
   bool has_rps = false;
   int num_pic_total_curr = 0, sps_flag = 0, sps_idx = 0, col_l0 = 0, col_idx = 0, output_flag = 0;
   int dpb_fullness = 0, max_dec_pic_buffering = 0;  // dpb_fullness_after, sps_max_dec_pic_buffering_minus1 + 1
@@ -327,8 +328,8 @@ std::shared_ptr<const PicOut> pic_of(const ovt::fb::FrameAnalysis& fa) {
   if (const auto* f = ovt::model::nested_as<ovt::fb::HevcFilterParams>(fa.filter_params(), fa.filter_params_type())) {
     out->has_filter = true;
     out->filter_bytes.assign(fa.filter_params()->begin(), fa.filter_params()->end());
-    out->pps_beta = static_cast<int>(f->pps_beta_offset_div2());
-    out->pps_tc = static_cast<int>(f->pps_tc_offset_div2());
+    out->pps_beta = f->pps_beta_offset_div2();
+    out->pps_tc = f->pps_tc_offset_div2();
     out->pps_disabled = f->pps_deblocking_filter_disabled_flag();
     out->pps_override = f->deblocking_filter_override_enabled_flag();
     const auto copy = [](const auto* v, std::vector<int>* dst) {
