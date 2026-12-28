@@ -29,6 +29,19 @@ OVT_RENDER_API void android_fail_hdr_dataspace_for_test(int rc);
 // eglCreateWindowSurface of the real backend fails, SDR included, so GlNativeOutput::configure() fails.
 OVT_RENDER_API void android_fail_window_surface_for_test(bool fail);
 
+// Test switch for the emulator's hand-over tests (WI-A.454 part b1, Reviewer D's conditions): while true, PictureHost
+// keeps a NATIVE start on an Android window that ended in Srgb8 for want of a 10-bit window config (kHdrReason10Bit)
+// on the window, instead of going back to EMBEDDED (SPEC-ASSUMPTION(#1826)). A refused dataspace (RND-0050) still goes
+// EMBEDDED. Off by default; reachable only from the debug-only OvtNativeTest; HdrSurfaceTest's resetHdr clears it.
+// Logs one line under "OVT" when it changes.
+OVT_RENDER_API void android_allow_sdr_native_for_test(bool allow);
+OVT_RENDER_API bool android_sdr_native_allowed_for_test();
+
+// Whether NATIVE output to an Android window is off for the process (§10.4.3, the RND-0050 row): HDR is disabled
+// (android_hdr_disabled()), except for a missing 10-bit config while the test switch above is on. PictureHost goes
+// EMBEDDED on it and NativeSurfaceHost's Android backend reports the display as not HDR-capable (WI-A.454 part b1).
+OVT_RENDER_API bool android_native_hdr_off_for_process();
+
 }  // namespace ovt::render::detail
 
 #endif  // OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_H

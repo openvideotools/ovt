@@ -323,8 +323,8 @@ class DisplayCapsModel : public QAbstractListModel {
   void setProber(Prober prober);
   // Re-probe: `probing` goes true, the probe runs on the next event-loop turn, then the table updates.
   Q_INVOKABLE void reprobe();
-  // Probes now (no spinner).
-  void probeNow();
+  // Probes now (no spinner). QML: AndroidShell.qml's display test request (a later request must not be overwritten).
+  Q_INVOKABLE void probeNow();
   // Shows `caps` as if probed (tests; the §10.4.5 field names, e.g. {"hdr_capable": false, "reason": "…"}).
   Q_INVOKABLE void setCaps(const QVariantMap& caps);
   void setInfo(const DisplayCapsInfo& info);

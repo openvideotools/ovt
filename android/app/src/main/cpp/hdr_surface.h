@@ -72,6 +72,10 @@ void hdr_reset_for_test() noexcept;
 // PictureHost's surface sees it too), as OVT_RENDER_FORCE_NO_R16=1 does: a 12-bit picture is then refused on every
 // GPU (RND-0001). hdr_reset_for_test() clears it.
 void hdr_force_half_planes_for_test(bool force) noexcept;
+// WI-A.454 part b1 (Reviewer D's four conditions): libovt-render's allow_sdr_native test switch, so that the
+// emulator's hand-over tests keep NATIVE on the window without a 10-bit window config. hdr_reset_for_test() clears it.
+void hdr_allow_sdr_native_for_test(bool allow) noexcept;
+bool hdr_sdr_native_allowed_for_test() noexcept;
 // One line of `key=value` fields (producer, encoding, wanted, native_build, hdr_disabled, egl_surface, video,
 // native_failures, presented), then "native_error=<reason>", "render_error=<last set_frame/render error>" and
 // "hdr_reason=<DisplayCaps reason>" lines.
