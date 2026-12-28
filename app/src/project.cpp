@@ -400,6 +400,11 @@ void Project::openFile(const QString& path_or_url) {
   }
 }
 
+bool Project::isOpen(const QString& path_or_url) const {
+  const QString path = normalise(path_or_url);
+  return std::any_of(files_.begin(), files_.end(), [&path](const ProjectFile& f) { return normalise(f.path) == path; });
+}
+
 void Project::openDocument(const QString& uri, const QString& display_name) {
   setUriDisplayName(uri, display_name);
   openFile(uri);

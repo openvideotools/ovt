@@ -27,6 +27,7 @@ add_executable(
   ../src/project.cpp
   models/test_keymap.cpp
   models/test_goto_parser.cpp
+  models/test_file_open_relay.cpp
   models/test_spec_ref.cpp
   models/test_about_info.cpp
   ../src/about_info.cpp
@@ -104,6 +105,7 @@ add_executable(
   ../src/settings.cpp
   ../src/keymap.cpp
   ../src/goto_parser.cpp
+  ../src/file_open_relay.cpp
   ../src/spec_ref.cpp
   ../src/platform/platform.cpp
   ../src/platform/shell_bridge.cpp

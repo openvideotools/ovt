@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMetaObject>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -22,6 +23,7 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <QVariantMap>
 #include <QtGlobal>
 
@@ -32,6 +34,7 @@
 #include <string_view>
 
 #include "about_info.h"
+#include "file_open_relay.h"
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
@@ -172,9 +175,15 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
 #endif
   return QGuiApplication::exec();
 #else
+  // Files the OS hands to the running app (macOS Open With, `open -a`; #1866) wait here until the window is ready.
+  ovt::app::FileOpenRelay file_open_relay;
+  app.installEventFilter(&file_open_relay);
   QQmlApplicationEngine engine;
   engine.addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);  // owned by the engine
   const QStringList positional = parser.positionalArguments();
+  if (!positional.isEmpty()) {
+    file_open_relay.setLaunchFile(positional.constFirst());
+  }
   engine.setInitialProperties(
       {{QStringLiteral("title"), QStringLiteral(OVT_PRODUCT_NAME_VALUE)},
        {QStringLiteral("initialFile"), positional.isEmpty() ? QString() : positional.constFirst()}});
@@ -188,6 +197,10 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
     report(QStringLiteral("the main QML object is not a window"));
     return kExitFailure;
   }
+  QObject::connect(&file_open_relay, &ovt::app::FileOpenRelay::fileRequested, window, [window](const QString& path) {
+    QMetaObject::invokeMethod(window, "openFromSystem", Q_ARG(QVariant, path));
+  });
+  file_open_relay.setReady();  // Main.qml's start-up (the command line's file, the recovery prompt) is done
 
 #ifdef OVT_ENABLE_TEST_IPC
   ovt::app::testipc::TestIpcServer ipc_server(&engine, window);

@@ -16,6 +16,35 @@ ApplicationWindow {
 
     // A file path from the command line (main.cpp): opened once the window exists (FR-GUI-027).
     property string initialFile: ""
+    // Files the operating system hands to the app (macOS Open With, `open -a`; main.cpp, FileOpenRelay): one request per
+    // file, opened in arrival order. One that arrives while the recovery prompt or an "Open as" question is up waits
+    // until it is answered, so the file is not lost to the dialog and the dialog keeps one file to ask about.
+    property var pendingOpens: []
+    function openFromSystem(path) {
+        pendingOpens.push(path)
+        drainOpens()
+    }
+    function drainOpens() {
+        while (pendingOpens.length > 0 && !shell.recoveryItem.visible && !shell.openAsDialogItem.visible) {
+            const path = pendingOpens.shift()
+            if (!Project.isOpen(path))  // the command line's file, or one opened already
+                Project.openFile(path)
+        }
+    }
+    Connections {
+        target: shell.recoveryItem
+
+        function onClosed() {
+            root.drainOpens()
+        }
+    }
+    Connections {
+        target: shell.openAsDialogItem
+
+        function onClosed() {
+            root.drainOpens()
+        }
+    }
     // The Open-as dialog, for tests.
     readonly property var openAsDialogItem: shell.openAsDialogItem
     // The file chooser of File ▸ Open…, for tests.
