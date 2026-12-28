@@ -64,6 +64,9 @@ jobs:
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
+          # fuzz-ccache below is this job's entry; setup-ovt's ccache-...-fuzz copy of the same directory was a second
+          # 1.28 GB save per 3-hour block (2026-12-28).
+          save-ccache: "false"
 
       # The preset names clang-16 / clang++-16 (chapter 13 §13.2.4); jammy has up to clang-15, so take 16 and
       # its libFuzzer runtime from apt.llvm.org.
@@ -237,6 +240,7 @@ jobs:
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
+          save-ccache: "false" # the fallback restores fuzz-ccache, read-only
 
       # setup-ovt's own ccache entry for this preset is never saved (no job builds the whole fuzz tree green), so
       # without this the fallback compiled everything cold. Restore the build job's fuzz-only entry, read-only.
