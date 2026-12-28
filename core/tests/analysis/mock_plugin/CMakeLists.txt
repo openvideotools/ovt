@@ -132,3 +132,27 @@ ovt_add_mock_plugin(
 # #1796: a valid record that is not in canonical form (non-canonical AvcMb ext, struct padding bytes set).
 ovt_add_mock_plugin(ovt_plugin_mock_noncanonical DIR noncanonical ID mocknoncanon DEFINES
                     "OVT_MOCK_ID=\"mocknoncanon\"" OVT_MOCK_NONCANONICAL)
+# #1823: partitions (H.264 / H.265: one Slice per VCL unit; AV1: two parentless Tiles) with unit and bytes left for
+# the host's A6 to fill.
+ovt_add_mock_plugin(ovt_plugin_mock_partitions DIR partitions ID mockparts DEFINES "OVT_MOCK_ID=\"mockparts\""
+                    OVT_MOCK_PARTITIONS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_hevc_partitions
+  DIR
+  hevc_partitions
+  ID
+  mockhevcparts
+  DEFINES
+  "OVT_MOCK_ID=\"mockhevcparts\""
+  OVT_MOCK_CODEC=2
+  OVT_MOCK_PARTITIONS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_av1_partitions
+  DIR
+  av1_partitions
+  ID
+  mockav1parts
+  DEFINES
+  "OVT_MOCK_ID=\"mockav1parts\""
+  OVT_MOCK_CODEC=3
+  OVT_MOCK_PARTITIONS)

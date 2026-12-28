@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc135 (2026-12-28) |
+| **Version** | 1.0-rc136 (2026-12-28) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -189,3 +189,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc133 (2026-12-27) | Spec-amendment pass 97: Spec-question ruling #1748 (WI-A.411 AT5 force switch on Android = the debug-only JNI hook; `OVT_RENDER_FORCE_NO_R16` stays the host switch). Spec-question rulings #1750 (WI-1.230 AT1 `expected.demux_unprobed`, §8.7.1 manifest shapes) and #1751 (WI-1.232 AT1 `expected.cnt_0901`, §8.1.4 step 4(b)). Normalisation budget raised to ≥ 21 pairs/s after the #1737 speed-up; see CHANGELOG.md |
 | 1.0-rc134 (2026-12-28) | Spec-amendment pass 98: Spec-question rulings #1769 (WI-A.454 Notes: the Ctrl+H user path needs WI-4.458; Depends unchanged) and #1774 (raw Y4M/YUV pictures through `ovt_decoder_*`; new WI-1.132 and WI-1.132b; counts 3 → 47, total 539); #1770 (WI-4.458 JNI entry stays in ovt_jni.cpp, forwarding to libovt-render); #1794 (A1 cache hit serves only the requested stages' PlaneRefs); #1803 (V-032 scope: FrameAnalysis only; canonical delivery by the Session; plugin's duty for nested buffers); #1762 #1763 #1764 (WI-A.454: bounded surfaceDestroyed hand-over, tooltip popup rule, pattern as debug Picture source); see CHANGELOG.md |
 | 1.0-rc135 (2026-12-28) | Analysis cache format 2 → 3 (#1796): chapter 06 §6.7.1 `cache.json`, §6.7.2 `cache_format` const and example, §6.7.3 I2; `cache-meta-1.schema.json` and `cache-json-1.schema.json` consts; `kCacheFormat`; entries written before the canonical A6 rewrite are retired instead of served; see CHANGELOG.md |
+| 1.0-rc136 (2026-12-28) | Analysis host A6 fills `partitions[].unit_index` and `file_span` from the frame's carrier units (#1823): chapter 07 §7.5.3 A6, §7.9.5 new `ANA-0014` (count mismatch: nothing filled). Implementation PR of #1823 (also fixes validator #1824, whose rule text was already right). |

@@ -565,9 +565,14 @@ void v006(Ctx& c) {
       c.report(kRule, "rect is missing", path);
       continue;
     }
-    if (r->w() <= 0 || r->h() <= 0 || r->x() < 0 || r->y() < 0 || r->x() % 4 != 0 || r->y() % 4 != 0 ||
-        r->w() % 4 != 0 || r->h() % 4 != 0) {
-      c.report(kRule, "rect " + rect_str(*r) + " must be non-negative, positive-sized and 4-aligned", path);
+    // blocks[0] is exempt from the alignment (#1824): its rect is the coded size (V-004), arbitrary for AV1.
+    const bool aligned = r->x() % 4 == 0 && r->y() % 4 == 0 && r->w() % 4 == 0 && r->h() % 4 == 0;
+    if (r->w() <= 0 || r->h() <= 0 || r->x() < 0 || r->y() < 0 || (i != 0 && !aligned)) {
+      c.report(kRule,
+               "rect " + rect_str(*r) +
+                   (i == 0 ? " must be non-negative and positive-sized"
+                           : " must be non-negative, positive-sized and 4-aligned"),
+               path);
     }
     if (b->level() >= 2) {
       const auto* parent = b->parent() >= 0 ? c.block(static_cast<std::uint64_t>(b->parent())) : nullptr;
@@ -993,7 +998,11 @@ void v017_partition(Ctx& c, std::size_t p, const fb::PartitionInfo& part) {
                  fb::EnumNameCodec(c.codec()),
              at("partitions", p, "kind"));
   }
-  if (units == nullptr || std::find(units->begin(), units->end(), part.unit_index()) == units->end()) {
+  // A show_existing_frame record carries the hidden frame's partitions, which name that frame's units (chapter 07
+  // §7.5.3 A0; #1840): the frame.units clause does not apply to it.
+  const bool show_existing = frame != nullptr && frame->show_existing_of() >= 0;
+  if (!show_existing &&
+      (units == nullptr || std::find(units->begin(), units->end(), part.unit_index()) == units->end())) {
     c.report(kRule, "unit_index " + str(part.unit_index()) + " is not one of frame.units",
              at("partitions", p, "unit_index"));
   }

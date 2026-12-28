@@ -75,7 +75,7 @@ struct FrameOut {
 // test_aom_map_mi.cpp), plus V-023's blob_id grammar: plugins emit the local form without the source hash
 // (chapter 06 §6.6.2), which the host prefixes. Plane geometry (V-023 size, stride) is still checked.
 bool host_fixes(const ovt::model::Violation& v) {
-  if (v.rule == "V-002" || v.rule == "V-017" || v.rule == "V-006") {
+  if (v.rule == "V-002" || v.rule == "V-017") {
     return true;
   }
   return v.rule == "V-023" && v.path.ends_with(".blob_id") && v.message.find("source-hash") != std::string::npos;

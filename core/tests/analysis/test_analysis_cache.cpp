@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -272,6 +273,26 @@ LoadedPlugin plane_plugin() {
   }();
   static PluginRegistry registry(o);
   const LoadedPlugin* real = registry.find("mockplanes");
+  REQUIRE(real != nullptr);
+  static ovt_AnalysisDecoderApi api{};
+  api = *real->api;
+  api.push = spy_push;
+  g_spy = PushSpy{real->api, 0};
+  LoadedPlugin p = *real;
+  p.api = &api;
+  return p;
+}
+
+// #1823: the mock that emits one Slice partition per VCL unit, unit and bytes unset, in the same spy harness.
+LoadedPlugin partitions_plugin() {
+  static PluginRegistry::Options o = [] {
+    PluginRegistry::Options opts;
+    opts.ovt_plugin_path = std::string(OVT_MOCK_PLUGIN_ROOT) + "/partitions";
+    opts.defaults = std::vector<std::string>{};
+    return opts;
+  }();
+  static PluginRegistry registry(o);
+  const LoadedPlugin* real = registry.find("mockparts");
   REQUIRE(real != nullptr);
   static ovt_AnalysisDecoderApi api{};
   api = *real->api;
@@ -681,4 +702,59 @@ TEST_CASE("#1539: a cached record whose frame differs from the index is analysed
   c.out = ovt::test::analysis_frame(*c.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   CHECK(cache2.stats().disk_hits == 1);
+}
+
+// #1823: records cached before the host filled partition units (every cache-format-3 record of an earlier build)
+// are filled on the hit and stored again, so later hits serve the complete record without a rewrite.
+TEST_CASE("#1823: a cached record with unfilled partition units is filled on the hit and stored again",
+          "[analysis][cache][session][fast]") {
+  const TempRoot root("analysis_cache_partitions");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  const LoadedPlugin plugin = partitions_plugin();
+  const auto script = h264_script(30, 30);
+  CacheKey key = session_key("1.0.0");
+  key.plugin_id = "mockparts";  // a record of another plugin is foreign to the lookup
+  std::vector<uint8_t> fresh;
+  {
+    FrameCache cache(disk.get());
+    SessionFrameCache seam(cache, key, /*cache_planes=*/true);
+    Served a(*script, plugin, &seam);
+    fresh = ovt::test::analysis_frame(*a.session, 5, 0);
+    REQUIRE(as_fa(fresh)->partitions() != nullptr);
+    REQUIRE(as_fa(fresh)->partitions()->size() == 1);
+    CHECK(as_fa(fresh)->partitions()->Get(0)->unit_index() == 7);  // SPS, PPS, then one unit per frame
+    CHECK(as_fa(fresh)->partitions()->Get(0)->file_span() != nullptr);
+  }
+  // The same record as an earlier build stored it: unit_index 0, no file_span.
+  const auto entry = disk->entry(key.source_hash);
+  REQUIRE(entry != nullptr);
+  {
+    const auto stored = entry->get_frame(5);
+    REQUIRE(stored.has_value());
+    REQUIRE(*stored == fresh);
+    std::unique_ptr<ovt::fb::FrameAnalysisT> old(ovt::fb::GetFrameAnalysis(stored->data())->UnPack());
+    for (auto& p : old->partitions) {
+      p->unit_index = 0;
+      p->file_span.reset();
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    ovt::fb::FinishFrameAnalysisBuffer(fbb, ovt::fb::FrameAnalysis::Pack(fbb, old.get()));
+    entry->put_frame(5, std::span<const uint8_t>(fbb.GetBufferPointer(), fbb.GetSize()));
+  }
+  REQUIRE(as_fa(*entry->get_frame(5))->partitions()->Get(0)->unit_index() == 0);
+
+  g_spy.pushes = 0;
+  {
+    FrameCache cache(disk.get());
+    SessionFrameCache seam(cache, key, true);
+    Served b(*script, plugin, &seam);
+    b.out = ovt::test::analysis_frame(*b.session, 5, 0);
+    CHECK(g_spy.pushes == 0);  // a hit, not a decode
+    check_same_answer(b.out, fresh);
+    CHECK_FALSE(std::any_of(b.session->diagnostics().begin(), b.session->diagnostics().end(),
+                            [](const auto& d) { return d.code == "ANA-0014"; }));
+  }
+  const auto repaired = entry->get_frame(5);  // the disk record was replaced by the filled one
+  REQUIRE(repaired.has_value());
+  CHECK(*repaired == fresh);
 }

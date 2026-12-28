@@ -46,6 +46,11 @@ constexpr uint8_t kH265RaslN = 8;
 constexpr uint8_t kH265RaslR = 9;
 constexpr uint8_t kH265FirstNonVcl = 32;
 constexpr uint8_t kAv1SequenceHeader = 1;
+constexpr uint8_t kAv1TileGroup = 4;    // OBU_TILE_GROUP
+constexpr uint8_t kAv1Frame = 6;        // OBU_FRAME
+constexpr uint8_t kH264Slice = 1;       // coded slice of a non-IDR picture
+constexpr uint8_t kH264PartitionA = 2;  // data partition A carries the slice (B = 3 and C = 4 belong to it)
+constexpr uint8_t kH264IdrSlice = 5;    // 14 / 20 are enhancement layers the plugins drop
 constexpr uint8_t kObuExtensionFlag = 0x04;
 constexpr uint8_t kObuHasSizeField = 0x02;
 constexpr std::size_t kSourceHashBytes = 32;
@@ -489,6 +494,8 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   root.offsets["frame"] = [fa, &info](flatbuffers::FlatBufferBuilder& b) {
     return copy_table_with(b, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
   };
+  // #1840: partitions[] stay the hidden frame's, unit_index and file_span included (its tiles' bytes); V-017
+  // exempts a show_existing record from the frame.units check.
   finish_rewrite(fbb, *fa, root, out);
   cache_store(static_cast<uint32_t>(t), out, stage_mask);
   return OVT_OK;
@@ -614,6 +621,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
         matches_index(hit->frame_analysis, *index().frames()->Get(static_cast<uint32_t>(t))) &&
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
+      repair_partitions(t, stage_mask, hit->stage_mask, out);
       drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
@@ -1139,6 +1147,251 @@ void Session::rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrid
   };
 }
 
+std::vector<uint32_t> Session::carrier_units(const ovt::fb::FrameInfo& f) const {
+  std::vector<uint32_t> out;
+  const auto* units = index().units();
+  if (f.units() == nullptr || units == nullptr) {
+    return out;
+  }
+  for (const uint32_t u : *f.units()) {
+    if (u >= units->size()) {
+      continue;  // ANA-0010 territory; not a carrier
+    }
+    const ovt::fb::Unit& unit = *units->Get(u);
+    const uint8_t type = unit.type();
+    const bool base_layer = unit.layer_id() == 0;  // SHVC / MV-HEVC layers: the base-layer plugins drop them
+    bool carrier = false;
+    switch (index().codec()) {
+      case Codec::H264:
+        carrier = base_layer && (type == kH264Slice || type == kH264PartitionA || type == kH264IdrSlice);
+        break;
+      case Codec::H265:
+        carrier = base_layer && type < kH265FirstNonVcl;
+        break;
+      case Codec::AV1:
+        carrier = type == kAv1TileGroup || type == kAv1Frame;
+        break;
+      default:
+        break;
+    }
+    if (carrier) {
+      out.push_back(u);
+    }
+  }
+  return out;
+}
+
+namespace {
+
+bool partition_unset(const ovt::fb::PartitionInfo& p) {
+  return p.unit_index() == 0 && (p.file_span() == nullptr || p.file_span()->length() == 0);
+}
+
+// A partition that is a unit of its own: H.264 Slice, H.265 Slice or SliceSegment, AV1 TileGroup.
+bool carrier_partition(bool av1, ovt::fb::PartitionKind k) {
+  using Kind = ovt::fb::PartitionKind;
+  return av1 ? k == Kind::TileGroup : (k == Kind::Slice || k == Kind::SliceSegment);
+}
+
+// A partition the plugin left to the host that is neither a carrier nor a child: a Tile or Substream without a parent.
+bool orphan(bool av1, const ovt::fb::PartitionInfo& p) {
+  using Kind = ovt::fb::PartitionKind;
+  return (p.kind() == Kind::Tile || p.kind() == Kind::Substream) && !carrier_partition(av1, p.kind()) &&
+         p.parent() < 0 && partition_unset(p);
+}
+
+using Partitions = flatbuffers::Vector<flatbuffers::Offset<ovt::fb::PartitionInfo>>;
+
+// The unit of every partition under the A6 rule (resolved for all, so a child of a partition the plugin set itself
+// still inherits): the k-th carrier partition takes the k-th carrier unit, a child its parent's unit, anything else the
+// frame's only carrier unit when there is one. The plugin's own unit_index stands.
+std::vector<std::optional<uint32_t>> resolve_partition_units(const Partitions& parts, bool av1,
+                                                             const std::vector<uint32_t>& carriers) {
+  std::vector<std::optional<uint32_t>> resolved(parts.size());
+  std::size_t k = 0;
+  for (uint32_t p = 0; p < parts.size(); ++p) {
+    const auto* part = parts.Get(p);
+    if (carrier_partition(av1, part->kind())) {
+      resolved[p] = carriers[k++];
+    } else if (part->parent() >= 0 && static_cast<uint32_t>(part->parent()) < p) {
+      resolved[p] = resolved[static_cast<std::size_t>(part->parent())];
+    } else if (carriers.size() == 1) {
+      resolved[p] = carriers[0];
+    }
+    if (part->unit_index() != 0) {
+      resolved[p] = part->unit_index();
+    }
+  }
+  return resolved;
+}
+
+struct BlockRange {
+  uint64_t begin;
+  uint64_t end;
+  uint32_t partition;
+};
+
+struct Placement {
+  bool inconsistent = false;  // the carriers and the orphans do not cover the same number of blocks
+  uint64_t carrier_blocks = 0;
+  uint64_t orphan_blocks = 0;
+};
+
+// Tiles and Substreams without a parent in a frame of several carrier units (#1827): the carrier partitions are
+// contiguous block ranges in decode order and the orphans contiguous block ranges in tile order, and a slice segment
+// either holds whole tiles or lies inside one (H.265 6.3.1), so the running `block_count` sums tell which carrier
+// holds an orphan whole; one made of several segments takes the carrier that holds its first block (#1840, second
+// ruling). Nothing is placed when the two sums disagree (an inconsistent record) or there are no carrier partitions
+// (AV1 tiles over several tile groups: #1827 maps tile k to the OBU_TILE_GROUP whose header has tg_start <= k <=
+// tg_end).
+Placement place_orphans(const Partitions& parts, bool av1, std::vector<std::optional<uint32_t>>& resolved) {
+  std::vector<BlockRange> carriers;
+  std::vector<BlockRange> orphans;
+  Placement out;
+  for (uint32_t p = 0; p < parts.size(); ++p) {
+    const auto* part = parts.Get(p);
+    if (carrier_partition(av1, part->kind())) {
+      carriers.push_back({out.carrier_blocks, out.carrier_blocks + part->block_count(), p});
+      out.carrier_blocks += part->block_count();
+    } else if (orphan(av1, *part)) {
+      orphans.push_back({out.orphan_blocks, out.orphan_blocks + part->block_count(), p});
+      out.orphan_blocks += part->block_count();
+    }
+  }
+  if (carriers.empty()) {
+    return out;
+  }
+  out.inconsistent = out.carrier_blocks != out.orphan_blocks;
+  if (out.inconsistent) {
+    return out;
+  }
+  for (const BlockRange& o : orphans) {
+    auto holder = std::find_if(carriers.begin(), carriers.end(),
+                               [&o](const BlockRange& c) { return c.begin <= o.begin && o.end <= c.end; });
+    if (holder == carriers.end()) {
+      holder = std::find_if(carriers.begin(), carriers.end(),
+                            [&o](const BlockRange& c) { return c.begin <= o.begin && o.begin < c.end; });
+    }
+    if (holder != carriers.end()) {
+      resolved[o.partition] = resolved[holder->partition];
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+// A6 (#1823): the plugin knows a partition's blocks, the host its bytes (§7.6.1). The k-th carrier partition (in
+// `partitions` order) is the frame's k-th carrier unit (a field pair of #1820 is two VCL units with one slice each,
+// mapped in order); a Tile or Substream with a parent takes the parent's unit; one without a parent (the aom plugin
+// writes tiles only, the de265 plugin tiles beside the slice segments) takes the frame's only carrier unit or, in a
+// frame of several, the unit of the carrier partition that holds it whole or, failing that, holds its first block
+// (place_orphans). Only partitions the plugin left unset (unit_index 0, no file_span) are filled. When the record is
+// inconsistent with the index (a lost or repeated unit, a redundant coded slice the decoder dropped, a plugin
+// merging slices: the counts differ; or the block sums of carriers and orphans disagree) nothing is filled and
+// ANA-0014 says so, in the Session's diagnostics and in the record's (`added`): V-017 then reports the unset
+// partitions instead of a wrong mapping being invented.
+// Returns the unit to fill into each partition (nullopt: leave it), or an empty vector when nothing changes.
+std::vector<std::optional<uint32_t>> Session::partition_fill(const ovt::fb::FrameAnalysis& fa, int t,
+                                                             std::vector<HostDiagnostic>& added) {
+  const auto* parts = fa.partitions();
+  const bool av1 = index().codec() == Codec::AV1;
+  const std::vector<uint32_t> carriers = carrier_units(*index().frames()->Get(static_cast<uint32_t>(t)));
+  const auto warn = [this, &added](std::string message) {
+    added.push_back({Severity::Warning, "ANA-0014", message});
+    diag(Severity::Warning, "ANA-0014", std::move(message));
+  };
+  std::size_t carrier_parts = 0;
+  std::size_t orphans = 0;
+  for (const auto* p : *parts) {
+    carrier_parts += carrier_partition(av1, p->kind()) ? 1U : 0U;
+    orphans += orphan(av1, *p) ? 1U : 0U;
+  }
+  if (carrier_parts != 0 && carrier_parts != carriers.size()) {
+    warn(
+        fmt::format("frame {} has {} {} partitions but {} {} units (a lost, repeated or redundant unit, or merged "
+                    "slices); partition units left unfilled",
+                    t, carrier_parts, av1 ? "tile group" : "slice", carriers.size(), av1 ? "tile group" : "VCL"));
+    return {};
+  }
+  std::vector<std::optional<uint32_t>> resolved = resolve_partition_units(*parts, av1, carriers);
+  if (orphans > 0 && carriers.size() != 1) {
+    const Placement placed = place_orphans(*parts, av1, resolved);
+    if (placed.inconsistent) {
+      warn(
+          fmt::format("frame {} has {} tile partitions covering {} blocks but its {} carrier partitions cover {}; "
+                      "partition units left unfilled",
+                      t, orphans, placed.orphan_blocks, carrier_parts, placed.carrier_blocks));
+      return {};
+    }
+  }
+  std::vector<std::optional<uint32_t>> fill(parts->size());
+  bool changed = false;
+  for (uint32_t p = 0; p < parts->size(); ++p) {
+    if (partition_unset(*parts->Get(p)) && resolved[p]) {
+      fill[p] = resolved[p];
+      changed = true;
+    }
+  }
+  return changed ? fill : std::vector<std::optional<uint32_t>>{};
+}
+
+// file_span is the carrier's Unit.file_span (§6.2: "PartitionInfo.file_span for a slice is the slice NAL's
+// Unit.file_span"; #1825); a tile's bytes inside its unit are not known here and stay empty.
+void Session::rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrides& root,
+                                 std::vector<HostDiagnostic>& added) {
+  const auto* parts = fa.partitions();
+  if (is_empty(parts)) {
+    return;
+  }
+  std::vector<std::optional<uint32_t>> fill = partition_fill(fa, t, added);
+  if (fill.empty()) {
+    return;
+  }
+  const bool av1 = index().codec() == Codec::AV1;
+  root.offsets["partitions"] = [this, parts, fill = std::move(fill), av1](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> out;
+    out.reserve(parts->size());
+    for (uint32_t p = 0; p < parts->size(); ++p) {
+      const auto* part = parts->Get(p);
+      FieldOverrides ov;
+      if (fill[p]) {
+        ov.scalars["unit_index"] = *fill[p];
+        const auto* span = carrier_partition(av1, part->kind()) ? index().units()->Get(*fill[p])->file_span() : nullptr;
+        if (span != nullptr) {
+          ov.set_struct("file_span", *span);
+        }
+      }
+      out.emplace_back(copy_table_with(b, model_object("ovt.fb.PartitionInfo"), as_table(part), ov));
+    }
+    return b.CreateVector(out).o;
+  };
+}
+
+void Session::repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->frame() != nullptr && fa->frame()->show_existing_of() >= 0) {
+    return;  // #1840: the hidden frame's partitions, filled when that frame was analysed; nothing to repair
+  }
+  if (is_empty(fa->partitions()) || std::none_of(fa->partitions()->begin(), fa->partitions()->end(),
+                                                 [](const ovt::fb::PartitionInfo* p) { return partition_unset(*p); })) {
+    return;
+  }
+  FieldOverrides root;
+  std::vector<HostDiagnostic> added;  // an ANA-0014 of a record from before the fill: in the Session's list only
+  rewrite_partitions(*fa, t, root, added);
+  if (root.offsets.empty()) {
+    return;  // nothing to fill, or an inconsistent record (ANA-0014 reported)
+  }
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<uint8_t> filled;
+  finish_rewrite(fbb, *fa, root, filled);
+  fb = std::move(filled);
+  if ((stage_mask & stored_mask) == stored_mask) {
+    cache_store(static_cast<uint32_t>(t), fb, stored_mask);  // every stored plane is in the store again
+  }
+}
+
 ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
   std::vector<uint8_t>& fb = result.fb;
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
@@ -1180,13 +1433,14 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
   };
   rewrite_planes(*fa, blob_ids, root);
   rewrite_refs(*fa, t, root);
+  std::vector<HostDiagnostic> added;  // host diagnostics appended to the record's diagnostics[] (ANA-0014, ANA-0001)
+  rewrite_partitions(*fa, t, root, added);
   std::vector<uint32_t> qp_hist;
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     qp_hist = qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1);
     root.offsets["qp_hist"] = [&qp_hist](flatbuffers::FlatBufferBuilder& b) { return b.CreateVector(qp_hist).o; };
   }
   // ANA-0001 for requested stages the plugin did not deliver (§7.5.3).
-  std::vector<std::string> missing;
   for (unsigned stage = 0; stage < 32; ++stage) {
     const bool delivered = fa->planes() != nullptr &&
                            std::any_of(fa->planes()->begin(), fa->planes()->end(), [stage](const ovt::fb::PlaneRef* p) {
@@ -1195,22 +1449,23 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
     if ((stage_mask & (1U << stage)) == 0 || delivered) {
       continue;
     }
-    missing.push_back(fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id));
-    diagnostics_.push_back({Severity::Info, "ANA-0001", missing.back()});
+    added.push_back({Severity::Info, "ANA-0001",
+                     fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id)});
+    diagnostics_.push_back(added.back());
   }
-  if (!missing.empty()) {
-    root.offsets["diagnostics"] = [fa, &missing](flatbuffers::FlatBufferBuilder& b) {
+  if (!added.empty()) {
+    root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
       std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
       if (fa->diagnostics() != nullptr) {
         for (const auto* d : *fa->diagnostics()) {
           all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
         }
       }
-      for (const auto& message : missing) {
+      for (const auto& d : added) {
         // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
-        const auto code = b.CreateString("ANA-0001");
-        const auto text = b.CreateString(message);
-        all.emplace_back(ovt::fb::CreateDiagnostic(b, Severity::Info, code, text).o);
+        const auto code = b.CreateString(d.code);
+        const auto text = b.CreateString(d.message);
+        all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
       }
       return b.CreateVector(all).o;
     };
