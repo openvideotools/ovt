@@ -368,9 +368,35 @@ TEST_CASE("sidecar: the ledger directory and entries refuse symlinks and foreign
   fs::remove_all(scratch);
 }
 
+// #1881: a ledger of this test process alone, removed afterwards. Other test processes sweep the shared per-user
+// ledger at the same time under ctest -j; in a private one only this process's own sweep sees what a test plants.
+class PrivateLedger {
+ public:
+  PrivateLedger() {
+    const auto shared = sc::ledger_dir();
+    REQUIRE(shared);
+    path_ = fs::path(shared.value()) / ("private-" + std::to_string(::getpid()));
+    sc::set_ledger_dir_for_tests(path_.string());
+  }
+  ~PrivateLedger() {
+    sc::set_ledger_dir_for_tests("");
+    std::error_code ec;
+    fs::remove_all(path_, ec);
+  }
+  PrivateLedger(const PrivateLedger&) = delete;
+  PrivateLedger& operator=(const PrivateLedger&) = delete;
+  PrivateLedger(PrivateLedger&&) = delete;
+  PrivateLedger& operator=(PrivateLedger&&) = delete;
+
+ private:
+  fs::path path_;
+};
+
 TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid", "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
   const auto dir = sc::ledger_dir();
   REQUIRE(dir);
+  REQUIRE(fs::is_empty(dir.value()));
   // A dead host: its entry exists but nobody holds its lock (fork a child that exits at once for a dead pid).
   const pid_t dead = ::fork();
   REQUIRE(dead >= 0);
@@ -398,7 +424,7 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   auto mine_obj = sc::ShmObject::create(*mine.value(), "ref", 0, 64);
   REQUIRE(mine_obj);
 
-  CHECK(sc::sweep_stale_shm() >= stale.size());
+  CHECK(sc::sweep_stale_shm() == stale.size());  // exactly the dead host's 3: the ledger is this test's own
   for (const std::string& n : stale) {
     CHECK_FALSE(shm_exists(n));
   }
