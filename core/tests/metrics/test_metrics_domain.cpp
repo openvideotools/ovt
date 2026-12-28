@@ -13,9 +13,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -469,6 +471,133 @@ TEST_CASE("metrics_domain_banding: convert_to_domain in bands of rows equals one
     REQUIRE(convert_to_domain(pic.view, color, OVT_METRIC_DOMAIN_LINEAR_LIGHT, DisplayModel{}, banded).has_value());
     for (size_t p = 0; p < 3; ++p) {
       CHECK(banded.at(p) == whole.at(p));
+    }
+  }
+}
+
+namespace {
+
+// The inputs of the EOTF kernels: 1001 evenly spaced samples (no multiple of any lane count, so the padded tail runs)
+// with the knees of the curves (0.04045 and 0.5) and the end points, then every 8-, 10- and 12-bit code at limited and
+// full range as the pipeline maps a luma code to R' = G' = B' (code_to_rgb_prime: (c - offset) / scale, clamped to
+// [0, 1], as float).
+std::vector<float> eotf_inputs() {
+  std::vector<float> e;
+  for (size_t i = 0; i <= 1000; ++i) {
+    e.push_back(static_cast<float>(i) / 1000.0F);
+  }
+  const std::array<float, 6> knees{0.0F, 0.04045F, 0.5F, 1.0F, 0.5000001F, 0.04044F};
+  std::copy(knees.begin(), knees.end(), e.begin());
+  for (const uint32_t depth : {8U, 10U, 12U}) {
+    const auto s = static_cast<double>(1U << (depth - 8U));
+    const auto peak = static_cast<double>((1U << depth) - 1U);
+    for (const bool full : {false, true}) {
+      for (uint32_t c = 0; c <= (1U << depth) - 1U; ++c) {
+        const double v = full ? static_cast<double>(c) / peak : (static_cast<double>(c) - (16.0 * s)) / (219.0 * s);
+        e.push_back(static_cast<float>(std::clamp(v, 0.0, 1.0)));
+      }
+    }
+  }
+  return e;
+}
+
+// Position of a float on the line of all floats (monotonic in the value), so that the difference of two positions is
+// the number of float steps between them.
+int64_t float_position(float v) {
+  int32_t bits = 0;
+  std::memcpy(&bits, &v, sizeof bits);
+  return bits >= 0 ? int64_t{bits} : -(int64_t{bits} & 0x7FFFFFFF);
+}
+
+// Largest number of float steps between `got` and the float nearest to the double `want` over the samples.
+int64_t eotf_ulps(const std::vector<float>& got, const std::vector<double>& want) {
+  int64_t w = 0;
+  for (size_t i = 0; i < got.size(); ++i) {
+    w = std::max(w, std::abs(float_position(got[i]) - float_position(static_cast<float>(want[i]))));
+  }
+  return w;
+}
+
+// True for the Highway targets with two double lanes or fewer, where the HLG kernel runs the scalar kernels itself
+// (transfer_hwy.cpp HlgEotf: five transcendental calls per sample gain nothing from two lanes) and so equals them
+// exactly. Targets this list does not know keep the one-step bound.
+bool hlg_runs_scalar(int64_t target) {
+  int64_t two_lane = HWY_SSE2 | HWY_SSSE3 | HWY_SSE4 | HWY_NEON | HWY_NEON_WITHOUT_AES | HWY_EMU128;
+#ifdef HWY_NEON_BF16
+  two_lane |= HWY_NEON_BF16;
+#endif
+#ifdef HWY_SVE2_128
+  two_lane |= HWY_SVE2_128;
+#endif
+  return (target & two_lane) != 0;
+}
+
+}  // namespace
+
+TEST_CASE("metrics_domain_eotf_hwy: the BT.1886 and sRGB kernels equal the scalar double ones to one float step",
+          "[metrics][domain][fast]") {
+  const std::vector<float> e = eotf_inputs();
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const auto& [lw, lb] : {std::pair{100.0, 0.1}, std::pair{203.0, 0.0}, std::pair{1000.0, 0.005}}) {
+      std::vector<float> got(e.size());
+      std::vector<double> want(e.size());
+      bt1886_eotf_plane(e.data(), got.data(), e.size(), lw, lb);
+      for (size_t i = 0; i < e.size(); ++i) {
+        want.at(i) = bt1886_eotf(static_cast<double>(e.at(i)), lw, lb);
+      }
+      const int64_t bt1886 = eotf_ulps(got, want);
+      CAPTURE(lw, lb, bt1886);
+      CHECK(bt1886 <= 1);
+      srgb_eotf_plane(e.data(), got.data(), e.size(), lw);
+      for (size_t i = 0; i < e.size(); ++i) {
+        want.at(i) = srgb_eotf(static_cast<double>(e.at(i)), lw);
+      }
+      const int64_t srgb = eotf_ulps(got, want);
+      CAPTURE(srgb);
+      CHECK(srgb <= 1);
+    }
+  }
+}
+
+TEST_CASE("metrics_domain_eotf_hwy: the HLG kernel equals the scalar double one to one float step",
+          "[metrics][domain][fast]") {
+  const std::vector<float> e = eotf_inputs();
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const auto& [lw, lb] : {std::pair{1000.0, 0.0}, std::pair{600.0, 0.05}, std::pair{4000.0, 0.0}}) {
+      const double gamma = hlg_gamma_for_peak(lw);
+      const std::array<size_t, 3> strides{1, 11, 13};  // three different permutations of the inputs per plane
+      for (const size_t stride : strides) {
+        REQUIRE(std::gcd(stride, e.size()) == 1);  // a permutation of the inputs, so every sample reaches every plane
+      }
+      std::array<std::vector<float>, 3> in;
+      for (size_t c = 0; c < 3; ++c) {
+        for (size_t i = 0; i < e.size(); ++i) {
+          in.at(c).push_back(e[(i * strides.at(c)) % e.size()]);
+        }
+      }
+      auto got = in;
+      hlg_eotf_planes(got[0].data(), got[1].data(), got[2].data(), e.size(), lw, lb, gamma);
+      std::array<std::vector<double>, 3> want;
+      for (size_t i = 0; i < e.size(); ++i) {
+        double r = hlg_inverse_oetf(static_cast<double>(in[0][i]));
+        double g = hlg_inverse_oetf(static_cast<double>(in[1][i]));
+        double b = hlg_inverse_oetf(static_cast<double>(in[2][i]));
+        hlg_ootf(r, g, b, lw, lb, gamma);
+        want[0].push_back(r);
+        want[1].push_back(g);
+        want[2].push_back(b);
+      }
+      for (size_t c = 0; c < 3; ++c) {
+        const int64_t hlg = eotf_ulps(got.at(c), want.at(c));
+        CAPTURE(lw, lb, c, hlg);
+        CHECK(hlg <= (hlg_runs_scalar(target) ? 0 : 1));
+      }
     }
   }
 }

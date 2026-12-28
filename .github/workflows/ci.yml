@@ -467,6 +467,7 @@ jobs:
           triplet: arm64-osx-ovt
           corpora: fast # tools/fetch_corpora.py --tags fast, cached by manifest hash (chapter 14 §14.2.4)
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
+          qt-persistent: "true" # a test job: the kit stays in a per-runner directory (tools/ci/qt_dir.sh)
 
       - name: Configure, build, test
         run: cmake --workflow --preset ci-macos-arm64 # JUnit at build/macos-arm64-release/junit.xml

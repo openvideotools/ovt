@@ -10,7 +10,7 @@
  * `message` that begins with `"V-nnn: "` and ends with ` (at <path>)` when the rule names a location, and
  * `spec_ref = "chapter 06 §6.9"`. An empty list means the buffer is valid. A buffer that does not pass the
  * FlatBuffers verifier is reported as `V-001` (`MDL-VAL-0001`), not as a status code: the status only says
- * whether the call itself could run. SPEC-ASSUMPTION(#674): the table, the Diagnostic form and the status.
+ * whether the call itself could run. §12.3.8 (#674, rc72): the table, the Diagnostic form and the status.
  */
 #ifndef OVT_VALIDATE_H
 #define OVT_VALIDATE_H

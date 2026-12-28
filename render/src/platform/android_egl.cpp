@@ -196,6 +196,7 @@ class AndroidEglBackend final : public EglBackend {
   [[nodiscard]] void* egl_context() const override { return context_; }
 
   bool swap_buffers() override { return eglSwapBuffers(display_, surface_) == EGL_TRUE; }
+  bool set_swap_interval(int interval) override { return eglSwapInterval(display_, interval) == EGL_TRUE; }
 
   void log(Level level, const char* tag, const std::string& line) override {
     const int priority = level == Level::Error  ? ANDROID_LOG_ERROR

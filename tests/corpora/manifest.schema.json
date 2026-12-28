@@ -120,6 +120,22 @@
                 "streams": { "type": "integer", "minimum": 1 },
                 "packets_per_stream": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 0 } }
               }
+            },
+            "cnt_0901": {
+              "type": "array",
+              "minItems": 1,
+              "description": "#1751: the exact set of CNT-0901 'extradata differs' findings of section 8.1.4 step 4(b) on this file (libavformat exports other extradata than the avcC/hvcC/av1C payload, e.g. none for resv, 264b, hvc2/hev2 extractor, HEVC tile and L-HEVC entries). WI-1.232 acceptance test 1 requires exactly these, order-free",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["track_ID", "item", "ours", "libavformat"],
+                "properties": {
+                  "track_ID": { "type": "integer", "minimum": 1 },
+                  "item": { "const": "extradata" },
+                  "ours": { "type": "integer", "minimum": 0, "description": "bytes of the configuration box payload" },
+                  "libavformat": { "type": "integer", "minimum": 0, "description": "bytes of codecpar->extradata" }
+                }
+              }
             }
           },
           "not": { "required": ["demux", "demux_unprobed"] }

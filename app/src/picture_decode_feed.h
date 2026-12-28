@@ -136,6 +136,10 @@ class PictureDecodeFeed : public QObject {
   Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
   // §11.3.2 States "error": the last decode failed ("CODE: message"); cleared by the next picture shown.
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+  // §11.3.2 States "error" before any decode (#1771): why the file can give no picture at all
+  // (StreamSessions::pictureUnavailable: its session failed, the file is missing or is raw YUV); empty while it opens
+  // or once it is ready. The panel shows it in place of the loading text.
+  Q_PROPERTY(QString unavailable READ unavailable NOTIFY unavailableChanged)
 
  public:
   using Sink = std::function<void(std::shared_ptr<const PictureFrame>)>;
@@ -171,6 +175,7 @@ class PictureDecodeFeed : public QObject {
 
   [[nodiscard]] bool loading() const { return running_ != 0 || pending_ >= 0; }
   [[nodiscard]] QString error() const { return error_; }
+  [[nodiscard]] QString unavailable() const { return unavailable_; }
 
   // Test hooks (acceptance test 2): decode jobs started, the most that ever ran at once, the last picture shown.
   [[nodiscard]] int jobsStarted() const { return jobs_started_; }
@@ -182,6 +187,7 @@ class PictureDecodeFeed : public QObject {
   void bindingChanged();
   void loadingChanged();
   void errorChanged();
+  void unavailableChanged();
   // A decoded picture went to the host (or the sink).
   void shown(int display_index);
 
@@ -226,6 +232,7 @@ class PictureDecodeFeed : public QObject {
   std::int64_t flow_job_ns_ = 0;
   std::int64_t flow_max_job_ns_ = 0;
   QString error_;
+  QString unavailable_;
   std::shared_ptr<Stats> stats_ = std::make_shared<Stats>();
 };
 

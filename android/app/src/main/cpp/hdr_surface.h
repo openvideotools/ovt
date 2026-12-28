@@ -68,6 +68,10 @@ void hdr_force_hdr_types_for_test(const std::int32_t* types, std::size_t count, 
 void hdr_fail_for_test(int dataspace_rc, bool fail_window_surface) noexcept;
 // Clears the faults, the forced types, the last NATIVE error and the process's HDR-disabled flags.
 void hdr_reset_for_test() noexcept;
+// WI-A.454 (D's F1): the R16F plane fallback forced for the whole process (libovt-render is one shared library, so
+// PictureHost's surface sees it too), as OVT_RENDER_FORCE_NO_R16=1 does: a 12-bit picture is then refused on every
+// GPU (RND-0001). hdr_reset_for_test() clears it.
+void hdr_force_half_planes_for_test(bool force) noexcept;
 // One line of `key=value` fields (producer, encoding, wanted, native_build, hdr_disabled, egl_surface, video,
 // native_failures, presented), then "native_error=<reason>", "render_error=<last set_frame/render error>" and
 // "hdr_reason=<DisplayCaps reason>" lines.

@@ -43,6 +43,7 @@
 #include "overlay_modes.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
+#include "picture_decode_feed.h"
 #include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
@@ -464,6 +465,66 @@ TEST_CASE("StreamSession: an index failure puts the file in the GUI-PROJ-0003 er
   CHECK(fx.core->live() == 0);         // nothing stays open for a failed file
   CHECK(fx.sessions->activeIndex() == nullptr);
   CHECK(fx.host.store() == nullptr);
+}
+
+// #1771: a file that can give no picture (its session failed, it is missing, it is raw YUV) left the Picture panel
+// on "Decoding first frame…" for good, because without a decoder the feed asks nothing and nothing fails. The feed's
+// `unavailable` now says why; it stays empty while the session opens and once it is ready.
+TEST_CASE("PictureDecodeFeed #1771: a file that can give no picture says why instead of loading for good",
+          "[fast][gui][open][picture]") {
+  Fixture fx;
+  ovt::app::PictureDecodeFeed feed;
+  feed.setSink([](const std::shared_ptr<const ovt::app::PictureFrame>& /*frame*/) {});
+  feed.set_jobs(&fx.jobs);
+  feed.set_sessions(fx.sessions.get());
+  CHECK(feed.unavailable().isEmpty());  // no file
+
+  fx.core->index_mode = FakeCore::Mode::HoldUntilCancelled;
+  fx.project.openFile(fx.file("slow.265"));
+  REQUIRE(spin_until([&] { return fx.core->index_started.load(); }, 5s));
+  CHECK(feed.unavailable().isEmpty());  // still indexing: the loading text is right
+  fx.project.closeAll();
+  fx.core->index_mode = FakeCore::Mode::Ok;
+  fx.core->index_started = false;
+
+  fx.core->stream_open_status = OVT_E_UNSUPPORTED;
+  const QSignalSpy changed(&feed, &ovt::app::PictureDecodeFeed::unavailableChanged);
+  CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
+  CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
+  CHECK(feed.unavailable().contains(QStringLiteral("CNT-0003: no unit map")));
+  CHECK(changed.count() == 1);
+  CHECK(feed.error().isEmpty());
+  CHECK(feed.jobsStarted() == 0);
+  fx.project.closeAll();
+  CHECK(feed.unavailable().isEmpty());  // the file went
+  fx.core->stream_open_status = OVT_OK;
+
+  fx.project.openFile(fx.dir.filePath(QStringLiteral("missing.mp4")));
+  const QString missing = fx.project.files().constFirst().error_message;
+  REQUIRE_FALSE(missing.isEmpty());
+  CHECK(feed.unavailable() == QStringLiteral("No picture: ") + missing);
+  fx.project.closeAll();
+
+  fx.project.addRaw(fx.file("frames.yuv"), 16, 16, QStringLiteral("420"), 8, 25.0);
+  CHECK(feed.unavailable() == QStringLiteral("No picture: raw YUV files cannot be shown yet."));
+  fx.project.closeAll();
+
+  REQUIRE(fx.open_ready(fx.file("clip.265")) != nullptr);
+  CHECK(feed.unavailable().isEmpty());  // ready: the decode jobs report their own errors
+  fx.project.closeAll();
+}
+
+// #1771 over the library: a Y4M file has no H.264, H.265 or AV1 track, so its session fails and the panel says so.
+TEST_CASE("PictureDecodeFeed #1771: a Y4M file says it has no decodable video track", "[fast][gui][open][picture]") {
+  Fixture fx(ovt::app::coreStreamApi());
+  ovt::app::PictureDecodeFeed feed;
+  feed.set_jobs(&fx.jobs);
+  feed.set_sessions(fx.sessions.get());
+  CHECK(fx.open_ready(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/fuzz/corpus/y4m/seed_0_420.y4m"), 10s) ==
+        nullptr);
+  CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
+  CHECK(feed.unavailable().contains(QStringLiteral("FR-GEN-005")));
+  fx.project.closeAll();
 }
 
 ovt::app::DiagnosticEntry container_entry(const char* code, const char* path) {
