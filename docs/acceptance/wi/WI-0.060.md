@@ -2,8 +2,8 @@
 
 Spec version: 1.0-rc17. Written 2026-11-09 in a Linux cloud container (no macOS, no `otool`, no Qt), so the
 macOS-only steps are **pending**: they run on the Mac Mini and the output is pasted into this file before the PR is
-approved. Runs 4 to 13 and the icon check below were run on the Mac Mini (dates in Pacific time); the
-clean-macOS-13 launch (AT2) has not been run.
+approved. Runs 1 to 11 and run 13 (run 1 is the first "Mini run" below; there is no run 12 in this record) and the icon
+check below were run on the Mac Mini (dates in Pacific time); the clean-macOS-13 launch (AT2) has not been run.
 
 ## Test 1: only `@rpath`, `@executable_path`, `/usr/lib`, `/System` references (`fix_rpaths.py` exit 0)
 
@@ -168,10 +168,12 @@ the Mini's Quick3D-enabled Qt 6.8.3 copy and the default ad-hoc signature. Nothi
   confirmed hardware decode. The Mini's guess, unverified, is that VideoToolbox refuses a frame as small as 64x48; the
   picture is shown regardless. On the icon2-7525b79-1 bundle (the run-2 icon bundle below), a 1920x1080 H.264 file
   (`syn_h264_gop60_1080p.mp4`) logged `picture decoder opened: ffmpeg:h264_videotoolbox` and no
-  `Failed setup for format videotoolbox_vld`, so the failure was specific to the 64x48 file.
+  `Failed setup for format videotoolbox_vld`, so the failure was specific to the 64x48 file. Source: `/mnt/project-files/wi-0.060-notices-check.md`
+  (Mini, 2026-12-28 00:35 PST = 08:35 UTC): 1080p, 0 `Failed setup` lines; 64x48, 1.
 - `PATENT_NOTICE.md` is **not** in the icon2-7525b79-1 bundle's
   `Contents/Resources`; the AOM `PATENTS` text and its `LICENSES` copy
-  are. (The notices build writes `PATENT_NOTICE.md` only with `OVT_NOTICES_PATENT=ON`; see #1805.)
+  are. Source: the same file, section 1 (`find` over the bundle: no `PATENT_NOTICE.md` anywhere;
+  `Contents/Resources/PATENTS` begins "Alliance for Open Media Patent License 1.0"). (The notices build writes `PATENT_NOTICE.md` only with `OVT_NOTICES_PATENT=ON`; see #1805.)
 - Determinism: two `bundle.sh` runs from the same build tree gave identical app folders (`diff -rq` empty; 2378 files,
   217 symlinks; the same SHA-256 over all file hashes, ad-hoc signatures included). This compares the script's output,
   not two compiles.
@@ -192,7 +194,7 @@ the Mini's Quick3D-enabled Qt 6.8.3 copy and the default ad-hoc signature. Nothi
     up to 38 on partly transparent pixels (iconutil seems to store the two small sizes with a mask).
   - Two bundles from the same build tree are identical (`diff -rq` empty).
 
-The condition "no Mac bundle may be handed out until the Qt notices are in" (runs 2 to 12 above) is met. Handing a
+The condition "no Mac bundle may be handed out until the Qt notices are in" (runs 1 to 11 and 13 above) is met. Handing a
 bundle out still waits for signing and notarisation (WI-0.061), the patent-notice decision (Karl's, issue #1805) and
 AT2 below.
 
