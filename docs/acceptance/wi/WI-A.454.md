@@ -16,12 +16,67 @@ the app's display caps (§11.10 WI-A.454 notes). The Lenovo Googlebook 15 record
 | AT | Test |
 | --- | --- |
 | 1. Given NATIVE HDR mode, a popup over the picture makes the sibling `GONE` and the embedded picture visible; closing it brings the sibling back | `SiblingSurfaceTest.at1PopupHidesTheSiblingAndClosingItBringsNativeBack` (emulator; pixel check of the PQ patches in NATIVE and after the popup) |
-| 2. Rotation keeps `Selection.frame` and zoom and re-attaches the sibling | WI-A.454b |
+| 2. Given NATIVE HDR mode, a rotation keeps `Selection.frame` and zoom and the sibling re-attaches | `SiblingSurfaceTest.at2RotationKeepsFrameAndZoomAndTheSiblingReattaches` (frame 1 at 200 %, rotated and back; claim, present and hole again each time) |
 | D's M1: a NATIVE render error never cuts the hole and goes back to EMBEDDED | `SiblingSurfaceTest.m1ARenderErrorNeverCutsTheHoleAndGoesBackToEmbedded` (12-bit picture, R16F fallback forced) |
 | D's M2: one owner of the sibling with two Picture hosts | `WI-A.454 (D's M2): two hosts on the one sibling: …` (ovt_tests_app_native_host) |
 | P3 / S1: the bounded surfaceDestroyed hand-over, a window at the same address after a withdraw is new | `ovt_tests_app_window_handover` (8 cases) |
 
+## Part b1: the WI-A.401b tests on PictureHost (Reviewer D's P5 table)
+
+`HdrSurfaceTest` now drives PictureHost's one `VideoSurface`, NATIVE on the sibling's window, as WI-A.454 makes it.
+Each test that shows a picture runs twice (D's P6): with the WI-0.052 pattern as a decoded picture
+(`PictureHost::showPatternPictureForTest`, the same `build_pattern_frame` bytes the sibling's producer draws) and with
+the decoded clip `pq_patches_1000.mp4`. View ▸ HDR output is set through a debug shell property, so the tests need no
+key injection. D's early look: `/mnt/project-files/reviews/wi-A.454-b1-p5-early-look.md`.
+
+| Old test | New test | New assertion |
+| --- | --- | --- |
+| AT1 `at1HdrDisplayPresentsThePatternInPq` | `at1HdrDisplayPresentsPqThroughPictureHost` | real HDR display; claim, present, hole cut; active encoding `Pq10` (`Hlg10` on an HLG-only panel, D's A1); `dataspace=BT2020_PQ`, no RND-0050; PASS only with a presented frame (#1736 refusal SKIPPED) |
+| AT2 `at2SdrDisplayNeverRequestsNative` | same | real SDR display; HDR output unavailable, no claim, EMBEDDED `Srgb8` (D's A2); until b2 also the sibling's SDR pattern, no sibling VideoSurface, `dataspace=SRGB`; no RND-0050, no `NATIVE GL:` line |
+| AT3 `at3RefusedDataspaceGivesSrgbWithOneRnd0050` | `at3RefusedDataspaceGivesEmbeddedSrgb8WithOneRnd0050` | real HDR display, dataspace refused (−22): one RND-0050, `dataspace=SRGB`, then EMBEDDED `Srgb8` (§10.4.3, the RND-0050 row): the host lets the window go, hole not cut, item frames drawn (D's A3), HDR output unavailable in libovt-render's probe and in View ▸ HDR output, no new claim, one RND-0050 Diagnostics row and no badge (SPEC-ASSUMPTION(#1844)) |
+| `forcedHdrTypesDrawThroughTheGlSwapchain` | same | forced HDR display (the app's caps and the sibling's host backend; no longer `forceHdrTypes`, which made the sibling's own producer start NATIVE first): claim; `NATIVE GL:` line; NATIVE `Pq10`, or an SDR start (no 10-bit window config) with the renderer's 10-bit reason (word for word; on a real HDR panel also the Display panel's) that goes EMBEDDED `Srgb8` (D's ruling, SPEC-ASSUMPTION(#1826)) |
+| `uploadTimeOfA4k10BitPictureOnBothPlaneFormats` | same, unchanged in b1 | the sibling's own NATIVE producer still holds the window when PictureHost does not; it moves to an EMBEDDED context of its own in b2, with D's three conditions |
+| C3 `aCompleteNativeFailureLeavesTheSiblingUndrawn` | `aCompleteNativeFailureStaysEmbeddedWithTheHoleNotCut` | every window surface fails: claim then release, never presented, RND reason in the panel, hole never cut, item keeps drawing, no window reference left (the producer gave its own up at the claim) and shell up (D's A4), no retry per draw over a hide/show, balanced after close |
+| `aDowngradedNativeProducerGivesTheWindowBackWhenTheDisplayTurnsSdr` | `aDowngradedNativeStaysEmbeddedWhenTheDisplayFlips` | refused dataspace: EMBEDDED as AT3; a flip to SDR and back brings no new claim, no second RND-0050, no new window reference, no reference held anywhere |
+| D's condition 1 `aCapabilityFlipWhileAttachedHandsTheWindowOver` | same | NATIVE; SDR flip: the host lets go, the renderer leaves the window; HDR again: NATIVE again; same window, held once by the host and none by the sibling's lifecycle; never both the sibling's own surface and PictureHost's renderer (D's A5, until b2); nothing left after close |
+
+PictureHost goes back to EMBEDDED `Srgb8` when a NATIVE start on an Android window ends in `Srgb8` (`picture_host.cpp`,
+after the retarget and after each NATIVE frame, for a dataspace refused after the EGL surface exists).
+
+**The SDR NATIVE test switch** (`OvtNativeTest.allowSdrNativeForTest`, Reviewer D's four conditions): the emulators
+have no 10-bit window config, so without it no NATIVE start there would stay on the window, and the hand-over tests
+(`SiblingSurfaceTest` AT1 and AT2, the capability flip) could run only on the Fold. While it is on, a NATIVE start that
+is SDR only for want of a 10-bit config (`kHdrReason10Bit`) stays on the window; a refused dataspace (RND-0050) still
+goes EMBEDDED. It is off by default, `resetHdr` clears it, libovt-render logs `test switch allow_sdr_native=<0|1>`
+when it changes, every `OVT_HDR_AT` line logged with it on ends in `allow_sdr_native=1` (never AT1 evidence), and
+AT1, AT3, C3, the downgrade test and the forced-HDR test assert that it is off. It is reachable only through the
+debug-only `OvtNativeTest` class: libovt_jni.so is one build for debug and release APKs, and its test hooks are
+registered only on that class, which `tools/tests/test_android_test_hooks_guard.py` checks.
+
+After a NATIVE failure on Android the host retries only when HDR output is turned off and on again (or the item moves
+to another window); a re-probe of DisplayCaps (the Picture panel re-probes after a fallback, Android only) never clears
+it (`native_surface_host.cpp`, SPEC-ASSUMPTION(#1844), with a host test case).
+
 ## Device runs
+
+Mac Mini, 2026-12-28, part b1 (records `/mnt/project-files/wi-A.454-b1-run4-result.md` and `-run5-result.md`), each
+patch applied with `git am` on main `b5c0615`; debug and androidTest APKs, arm64-v8a; the b1 commit below as it was at
+each run:
+
+| Part | Commit | Result |
+| --- | --- | --- |
+| macOS `ovt_tests_app_native_host` | e5cb61ddc (and b0652e519) | 14 test cases, 663 assertions, all pass |
+| macOS `ovt_tests_app_picture` | e5cb61ddc | 17 test cases, 2,168 assertions, all pass |
+| macOS QML `tst_picture`, `tst_color_override` | e5cb61ddc | 25 and 10 passed, 0 failed |
+| Emulator, `HdrSurfaceTest` alone, ×3 | b0652e519 | OK (8 tests) each run; AT2 `hdrCapable=false`; C3 RND-0002 |
+| Emulator, `instrumented.sh` | b0652e519 | 43 run, 1 failure: `DisplayCapsProbeTest.forcedHdrTypesReachTheProbeAndTheApp`, which fails on main too |
+| Pixel Fold, `HdrSurfaceTest` alone | b0652e519 | OK (8 tests): AT1 `Pq10` `dataspace=BT2020_PQ` ×2, AT3 one RND-0050 row and no badge ×2 |
+| Emulator, `SiblingSurfaceTest` alone, ×2 | 3e27d5fe5 | OK (3 tests) each run, AT2 included |
+| Pixel Fold, `SiblingSurfaceTest` alone | 723da0333 | OK (3 tests): AT2 `frame=1 zoom=2 reclaims=0` at `Pq10` |
+
+The final commit differs from b0652e519 only by comments and by the Android-only condition on the re-probe in
+`PictureView.qml` (Android behaves the same), and from 723da0333 and 3e27d5fe5 by test code in `HdrSurfaceTest.kt` and
+one product line in `native_surface_host.cpp`, which `ovt_tests_app_native_host` covers.
 
 Mac Mini, 2026-12-27 (run 4b, `/mnt/project-files/wi-A.454-stack-result-4b.md`): this stack (the M1 race fix
 included) on main `d93c224`, local commit `229858817842d9df6603fb26d0a08f639e52e003`, debug and androidTest APKs,

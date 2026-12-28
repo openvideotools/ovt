@@ -5,6 +5,11 @@ Spec: 1.0-rc132. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarge
 **WI-A.401b is not Done until the AT1 and AT3 device rows below (Lenovo Googlebook 15) are filled in**
 (`[needs-android-hdr]` stays on AT1, AT3). AT2 is met by the Mac Mini emulator run below (Reviewer D, 12-27).
 
+Since WI-A.454 part b1 these tests run on PictureHost's one `VideoSurface`, whose NATIVE target is the sibling's
+window, each with the WI-0.052 pattern and with a decoded PQ clip. Reviewer D's old-to-new table is in
+`docs/acceptance/wi/WI-A.454.md`. A refused dataspace (AT3), and an SDR NATIVE start, now go back to EMBEDDED `Srgb8`
+(§10.4.3, the RND-0050 row; SPEC-ASSUMPTION(#1826)). The device rows below that predate it name the old tests.
+
 ## How to run (any device)
 
 With the debug APK and its test APK installed (or passed with `--apk`/`--test-apk`) and adb connected:
@@ -22,7 +27,7 @@ logcat lines and keeps device.txt, instrumentation.txt, logcat.txt and result.tx
 
 ## AT1: Lenovo Googlebook 15 (chromebook-hdr role, §14.9.2), PQ → `Pq10`, rc 0, `OVT_HDR dataspace=BT2020_PQ`
 
-Test: `HdrSurfaceTest.at1HdrDisplayPresentsThePatternInPq`. Host stand-in (part 1):
+Test: `HdrSurfaceTest.at1HdrDisplayPresentsPqThroughPictureHost`. Host stand-in (part 1):
 `render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL path (Pq10 on a 10-bit surface)`.
 
 Device record: _owed_ (device, ChromeOS/ARC build, date, the script's result lines).
@@ -40,7 +45,7 @@ extra.
 
 ## AT3: Lenovo with the dataspace set refused (fault injection, rc −22) → `Srgb8`, RND-0050 once, `dataspace=SRGB`
 
-Test: `HdrSurfaceTest.at3RefusedDataspaceGivesSrgbWithOneRnd0050` (`OvtNativeTest.failHdr(-22, false)`). Host stand-in
+Test: `HdrSurfaceTest.at3RefusedDataspaceGivesEmbeddedSrgb8WithOneRnd0050` (`OvtNativeTest.failHdr(-22, false)`). Host stand-in
 (part 1): `render_android_native_gl: a refused dataspace is SRGB with RND-0050, and DisplayCaps tells why`.
 
 Device record: _owed_.
@@ -67,7 +72,7 @@ WI-A.411's test switch is on).
 - C1 (one owner thread): `check_owner()` in hdr_surface.cpp asserts it in debug builds, and every entry point restores
   the context that was current before it.
 - C2 (surfaceDestroyed): `HdrSurfaceGeometryTest.destroyingTheActivityWithANativeSurfaceReleasesEverything`.
-- C3 (NATIVE fails completely): `HdrSurfaceTest.aCompleteNativeFailureLeavesTheSiblingUndrawn`.
+- C3 (NATIVE fails completely): `HdrSurfaceTest.aCompleteNativeFailureStaysEmbeddedWithTheHoleNotCut`.
 - C4 (SDR): AT2.
 - C5 (frame and seams): `ovt_tests_android_hdr` `hdr_frame:` cases (host), and
   `tools/tests/test_android_test_hooks_guard.py` (CI runs it with `python -m pytest -q tools/tests`, ci.yml). The
