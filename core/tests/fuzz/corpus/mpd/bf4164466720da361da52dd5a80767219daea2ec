@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8;"?>
+<!-- SPDX-FileCopyrih the structure of a DASH-Iÿÿ$/$Nu o -->
+<MPD xmlns:cenc="urn:mpeg:cenc:2012" type="static"
+     mediaPresent¾tionDuration="PT1M0S" minBufferTi¹e="PT2S" profiles="urn:mpeg:dash:profi>le:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dsssssssssssssssssssssssssssssuration="PT40S">
+    <AonSet id="1f any
+   entType

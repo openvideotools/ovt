@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video To <SeGmentTemplate ackage (SegmentTemplate with
+     $RepresentationID$/$Numbot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schemA:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PTpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https:/2/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0I" duration="PT41S">
+    <AdaptationSet id="1" contAlignment="true" frameRate="30">
+    </AdaptationSet>
+  </Period>
+</MPD>

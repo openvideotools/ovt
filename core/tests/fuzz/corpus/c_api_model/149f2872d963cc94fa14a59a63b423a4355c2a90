@@ -1,0 +1,4 @@
+{"mode": "against", "plugin": "de265", "oracle": "hm", "tolerance": 0, "frames": [{"frame": {"decode_index": 3, "display_iÿÿÿh": 3}, "ok": false, "plane_mismatch_maskqqqqqqqqqqqqqqqqqqqqqqq": 1, "max_abs_diff": 16, "first_mismatch_x": 5, "firs_type": 0,
+      "pred": "Intra",
+      "skip": false,
+      "merge_oseverity": "Er3", "mism], "frames_ok": 0, "frames_failed": 1, "checks": [{"name": "hash", "status": "skipped"}, {"name": "levels", "status": "skipped"}, {"name": "against", "status": "fail"}]}

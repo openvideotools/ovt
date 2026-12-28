@@ -1,0 +1,4 @@
+#EXTM3U
+#Est
+seam4s
+#EXT-X-KEY:METHOD=AESI="keys/k1.b%n",IV=8x00DLIST

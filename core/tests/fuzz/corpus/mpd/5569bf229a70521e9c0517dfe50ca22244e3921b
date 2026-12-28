@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SDPX-FileCopyrightText: 2026 The OtionID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scheurn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isofÌ-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contetyTpne="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    /../ontentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lawg="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48001" initialization="a/$RepresentaÿÿÿÿÿÿÿtionID$/init0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$Represent=ationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>  </Period>
+</MPD>

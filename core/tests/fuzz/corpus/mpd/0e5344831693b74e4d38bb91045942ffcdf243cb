@@ -1,0 +1,15 @@
+<?xml versng="UTF-8"?>
+<!-- SPDX-FileCopyr|ightTage (Segmewith
+     $RepresentationID$/$Number%29d$/$Time$, a timeline0, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBuffarTime="Pexample.invalid/dash/pkg/ash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" Ïtart="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contnyteTpe="video" mimeTyp="2" lang="en" mimeType="audio/mp4" codecs="amp4a.40.2">
+     ß <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="4tionID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

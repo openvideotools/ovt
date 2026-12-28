@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDFileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: Cy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" tye="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT.0S">
+    <AdaptationSet id="1" contentType="vimp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="c1080" bandwidth="4500000" width="1920" heitType="video" mis="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" cocs="avc1.64001e"/>sentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
