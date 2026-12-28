@@ -554,6 +554,29 @@ class MainActivity : AppCompatActivity() {
         pushRecentToShell(recentFiles.entries)
     }
 
+    /**
+     * Test hook (SiblingSurfaceTest, WI-A.454): the app's DisplayCaps as an HDR display (true) or probed again (false),
+     * so that View ▸ HDR output is enabled on the SDR emulator. Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun forceHdrDisplayForTest(hdr: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) shell.write(SHELL_HDR_DISPLAY_FOR_TEST, hdr)
+    }
+
+    /**
+     * Test hook (SiblingSurfaceTest): the main Picture panel shows a synthetic 64x36 PQ picture of [bits] bits and luma
+     * [code], for a picture no file gives. Debuggable builds only; a call with other values shows it again.
+     */
+    @VisibleForTesting
+    internal fun showTestPictureForTest(
+        bits: Int,
+        code: Int,
+    ) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code")
+        }
+    }
+
     /** Test hook (FinishingShellStatusTest): how many property writes this Activity has handed to the shell root. */
     @VisibleForTesting
     internal val shellWritesForTest: Int
@@ -1448,6 +1471,8 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
         const val SHELL_BACK_PROPERTY = "backRequests"
+        const val SHELL_HDR_DISPLAY_FOR_TEST = "hdrDisplayForTest"
+        const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"
