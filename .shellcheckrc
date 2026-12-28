@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# pre-commit passes shellcheck only the changed files, so a script that sources a helper by a
+# `# shellcheck source=` line (tools/android/adb_link.sh) must be followed without the helper as input.
+external-sources=true

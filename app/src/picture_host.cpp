@@ -217,6 +217,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (rhi_ == nullptr || color == nullptr) {
       return;
     }
+    keep_strips_whole(rhi_);  // #1784, Android GLES: before the composite of the item (QRhi never turns it back on)
     const QSize size = color->pixelSize();
     if (surface_ == nullptr) {
       if (!init_failed_) {

@@ -17,7 +17,8 @@
 #      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
-#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16), and
+#      for AT2 on the SwiftShader software GLES, where it fails (#1830); AT1 on SwiftShader must pass (#1784).
 #      The same step runs WI-A.408's AT4 (Spec rc126 (#1530)): with the overlays on, a shown frame prints
 #      result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list below: the
 #      measurements (#1534, no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw
@@ -493,8 +494,10 @@ else
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
         ;;
       *'device="'*SwiftShader*'"'*)
-        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
-        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        # AT2 fails on the CI emulator's SwiftShader GLES (150 of 300 frames, up to 20 px; cause not identified,
+        # #1830); its evidence is the real-GPU record. AT1 has no exemption since #1784 (Qt's strips lost their second
+        # triangle there; keep_strips_whole() fixed it). Crashes, a missing result line and a wrong interop still fail.
+        [ "$at" != 1 ] || fail "picture self-check AT1 did not pass on the SwiftShader GLES (#1784): $line"
         case "$line" in
           *interop=gl-texture*) ;;
           *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;
