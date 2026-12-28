@@ -246,6 +246,7 @@ void PictureDecodeFeed::set_sessions(QObject* sessions) {
   if (auto* streams = qobject_cast<StreamSessions*>(sessions); streams != nullptr) {
     connect(streams, &StreamSessions::activeChanged, this, &PictureDecodeFeed::update_source);
     connect(streams, &StreamSessions::indexReady, this, &PictureDecodeFeed::update_source);
+    connect(streams, &StreamSessions::filesStateChanged, this, &PictureDecodeFeed::update_source);
   }
   update_source();
   Q_EMIT bindingChanged();
@@ -306,6 +307,13 @@ void PictureDecodeFeed::update_source() {
     setSource(nullptr, QString());
   } else {
     setSource(second_decoder_ ? session->second_decoder() : session->decoder(), session->owner(), session->index());
+  }
+  // #1771: without a decoder the feed asks for nothing, so no job can fail and say why; the sessions know.
+  const QString unavailable =
+      streams != nullptr && decoder_ == nullptr ? streams->pictureUnavailable(file_id_) : QString();
+  if (unavailable != unavailable_) {
+    unavailable_ = unavailable;
+    Q_EMIT unavailableChanged();
   }
 }
 

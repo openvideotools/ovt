@@ -260,8 +260,11 @@ Item {
         anchors.fill: parent
         // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
         visible: !host.hasPicture || host.errorState !== ""
+        // #1771: a file that can give no picture says why instead of "Decoding first frame…" for good.
         text: host.errorState !== "" ? host.errorState
-                                     : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+                                     : feed.error !== "" ? feed.error
+                                                         : feed.unavailable !== "" ? feed.unavailable
+                                                                                   : emptyState.textFor("picture")
     }
 
     // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
