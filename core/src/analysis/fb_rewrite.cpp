@@ -82,6 +82,8 @@ void mark_struct_fields(const reflection::Schema& schema, const reflection::Obje
     }
     std::size_t size = flatbuffers::GetTypeSize(type.base_type());
     if (type.base_type() == BaseType::Array) {
+      // A fixed array counts as one field, as canonical.cpp copy_struct copies it (the padding inside an array of
+      // structs would stay); the OVT schemas have no fixed arrays.
       const std::size_t elem = type.element() == BaseType::Obj
                                    ? static_cast<std::size_t>(object_of(schema, *field).bytesize())
                                    : flatbuffers::GetTypeSize(type.element());

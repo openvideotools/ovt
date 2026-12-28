@@ -21,7 +21,8 @@
 //  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
 //    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
 //    registry's "table ignored, plugin kept" test.
-//  - OVT_MOCK_NONCANONICAL (#1796): blocks[0] carries an AvcMb `ext` built with ForceDefaults and an unusual add
+//  - OVT_MOCK_NONCANONICAL (#1796): blocks[1] (one MB) carries an AvcMb `ext` built with ForceDefaults and an unusual
+//  add
 //    order, and a Diagnostic whose BitSpan has non-zero padding bytes: a record that is valid but not in the
 //    canonical form of chapter 6 §6.9 V-032, which the Session has to deliver canonically.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
@@ -334,17 +335,34 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
                                                   fbb->CreateString("mock: non-canonical record"), &span);
   const auto diagnostics_off = fbb->CreateVector(&diag_off, 1);
 #endif
+#ifdef OVT_MOCK_NONCANONICAL
+  const uint32_t child_id = 1;
+  const auto children_off = fbb->CreateVector(&child_id, 1);
+#endif
   ovt::fb::BlockBuilder root(*fbb);  // blocks[0], the whole picture (V-004)
   root.add_id(0);
   root.add_parent(-1);
   root.add_kind(ovt::fb::BlockKind::Other);
   root.add_rect(&coded);
 #ifdef OVT_MOCK_NONCANONICAL
-  root.add_ext_type(ext_type_off);
-  root.add_ext(ext_off);
+  root.add_children(children_off);
 #endif
   const auto root_off = root.Finish();
+#ifdef OVT_MOCK_NONCANONICAL
+  const ovt::fb::Rect mb_rect(0, 0, 16, 16);
+  ovt::fb::BlockBuilder mb_block(*fbb);  // blocks[1]: one macroblock with the non-canonical ext
+  mb_block.add_id(child_id);
+  mb_block.add_parent(0);
+  mb_block.add_kind(ovt::fb::BlockKind::MB);
+  mb_block.add_rect(&mb_rect);
+  mb_block.add_ext_type(ext_type_off);
+  mb_block.add_ext(ext_off);
+  const auto mb_off = mb_block.Finish();
+  const std::array<flatbuffers::Offset<ovt::fb::Block>, 2> both{root_off, mb_off};
+  const auto blocks_v = fbb->CreateVector(both.data(), both.size());
+#else
   const auto blocks_v = fbb->CreateVector(&root_off, 1);
+#endif
 
   const auto plugin_id = fbb->CreateString(kCaps.id);
   const auto plugin_version = fbb->CreateString(kCaps.version);

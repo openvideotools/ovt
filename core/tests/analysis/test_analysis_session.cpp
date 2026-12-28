@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis_frame.hpp"
 #include "fb_rewrite.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
@@ -33,6 +34,7 @@
 #include "ovt/cxx/model/canonical.hpp"
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
+#include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
 #include "session.hpp"
 
@@ -249,6 +251,8 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->show_existing_of = sf.show_existing_of;
     f->layer_id = sf.layer_id;
     f->pts = static_cast<int64_t>(d) * 1000;
+    f->timebase_num = 1;  // a record the validator accepts (V-002) through ovt::test::analysis_frame
+    f->timebase_den = 1000;
     f->size_bytes = payload.size();
     f->units = {u};
     f->dpb_after = {0, 0, 0, 0, 0, 0, 0, static_cast<int>(d)};
@@ -308,7 +312,7 @@ TEST_CASE("AT1: frame T then T+1 reuses the warm decoder", "[analysis][session][
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
 
-  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 45, 0);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 45);
   CHECK(g_spy.creates == 1);
   // Cold start at RAP 30: the active SPS and PPS, then frames 30..45.
@@ -319,7 +323,7 @@ TEST_CASE("AT1: frame T then T+1 reuses the warm decoder", "[analysis][session][
   CHECK(g_spy.pushes.back().hint == 45);
 
   g_spy.clear_calls();
-  REQUIRE(session.frame(46, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 46, 0);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 46);
   CHECK(g_spy.creates == 0);
   REQUIRE(g_spy.pushes.size() == 1);
@@ -336,7 +340,7 @@ TEST_CASE("WI-4.215: Annex B extradata sets are pushed first, unless the index p
   options.parameter_sets = {{0x67, 0x42}, {0x68, 0x99}};  // the SPS is also in the index, the PPS is not
   Session session(*s->file, s->index, plugin, std::move(options));
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 45, 0);
   // Cold start at RAP 30: the extradata PPS only (the SPS is a duplicate), then the index's SPS and PPS, then 16
   // frames.
   REQUIRE(g_spy.pushes.size() == 3 + 16);
@@ -360,7 +364,7 @@ TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, ot
   SECTION("OVT_E_CORRUPT: create(nullptr, 0) follows, ANA-0013 names the fourcc, the frame is analysed") {
     g_spy.record_status = OVT_E_CORRUPT;
     Session session(*s->file, s->index, plugin, options());
-    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    out = ovt::test::analysis_frame(session, 45, 0);
     CHECK(g_spy.create_lens == std::vector<size_t>{3, 0});
     REQUIRE(has_diag(session, "ANA-0013"));
     const auto it = std::find_if(session.diagnostics().begin(), session.diagnostics().end(),
@@ -370,7 +374,7 @@ TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, ot
     CHECK(as_fa(out)->frame()->id()->decode_index() == 45);
     // A seek back restarts the decoder: the rejected record is not offered again and ANA-0013 is not raised again.
     g_spy.clear_calls();
-    REQUIRE(session.frame(40, 0, nullptr, out) == OVT_OK);
+    out = ovt::test::analysis_frame(session, 40, 0);
     CHECK(g_spy.create_lens == std::vector<size_t>{0});
     CHECK_FALSE(has_diag(session, "ANA-0013"));
   }
@@ -384,7 +388,7 @@ TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, ot
   SECTION("no record, no retry") {
     g_spy.record_status = OVT_E_CORRUPT;
     Session session(*s->file, s->index, plugin, {});
-    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    out = ovt::test::analysis_frame(session, 45, 0);
     CHECK(g_spy.create_lens == std::vector<size_t>{0});
   }
 }
@@ -396,7 +400,7 @@ TEST_CASE("#449: a planes request primes the decoder with one pull before the fi
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
   constexpr uint32_t kPreDeblock = 1U << 3U;
-  REQUIRE(session.frame(45, kPreDeblock | 1U, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 45, kPreDeblock | 1U);
   REQUIRE(!g_spy.pulls.empty());
   CHECK(g_spy.pulls[0].mask == (kPreDeblock | 1U));
   CHECK(g_spy.pulls[0].pushes_before == 0);  // issued right after create(), before any push
@@ -404,7 +408,7 @@ TEST_CASE("#449: a planes request primes the decoder with one pull before the fi
 
   // A warm decoder already saw the request: no second priming pull.
   g_spy.clear_calls();
-  REQUIRE(session.frame(46, kPreDeblock, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 46, kPreDeblock);
   CHECK(g_spy.creates == 0);
   for (const auto& p : g_spy.pulls) {
     CHECK(p.pushes_before > 0);
@@ -412,7 +416,7 @@ TEST_CASE("#449: a planes request primes the decoder with one pull before the fi
 
   // Recreating the decoder (earlier frame) primes again.
   g_spy.clear_calls();
-  REQUIRE(session.frame(40, kPreDeblock, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 40, kPreDeblock);
   CHECK(g_spy.creates == 1);
   REQUIRE(!g_spy.pulls.empty());
   CHECK(g_spy.pulls[0].pushes_before == 0);
@@ -423,8 +427,8 @@ TEST_CASE("#449: Reconstruction-only or empty masks send no priming pull", "[ana
   auto s = h264_script(60, 30);
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(5, 0, nullptr, out) == OVT_OK);
-  REQUIRE(session.frame(35, 1U, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 5, 0);
+  out = ovt::test::analysis_frame(session, 35, 1U);
   for (const auto& p : g_spy.pulls) {
     CHECK(p.pushes_before > 0);
   }
@@ -435,9 +439,9 @@ TEST_CASE("frame T-1 after T recreates the decoder from the RAP", "[analysis][se
   auto s = h264_script(90, 30);
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(46, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 46, 0);
   g_spy.clear_calls();
-  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 45, 0);
   CHECK(g_spy.creates == 1);
   CHECK(g_spy.destroys == 1);
   CHECK(hints() == std::vector<int32_t>{30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45});
@@ -495,11 +499,11 @@ TEST_CASE("fewer than 32 corrupt pushes do not abort the session", "[analysis][s
   auto s = make_script(ovt::fb::Codec::H264, frames, {});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(32, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 32, 0);
   CHECK(has_diag(session, "ANA-0002"));
   CHECK_FALSE(has_diag(session, "ANA-0003"));
   // Frame 31 produced nothing: asking for it flushes, finds nothing and destroys the decoder.
-  REQUIRE(session.frame(39, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 39, 0);
   CHECK(session.frame(31, 0, nullptr, out) == OVT_E_CORRUPT);
   CHECK(has_diag(session, "ANA-0004"));
   CHECK_FALSE(session.has_decoder());
@@ -519,7 +523,7 @@ TEST_CASE("AT4: an AV1 show_existing_frame target decodes only up to the shown f
   auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00, 0x00}}});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);  // the AV1 mock record does not meet the AV1 rules (V-027)
   const auto* fa = as_fa(out);
   CHECK(fa->frame()->show_existing_of() == 1);
   CHECK(fa->frame()->id()->decode_index() == 3);
@@ -557,7 +561,7 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
   auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(13, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 13, 0);
   CHECK(hints() == std::vector<int32_t>{10, 13});
 
   CHECK(session.frame(12, 0, nullptr, out) == OVT_E_UNSUPPORTED);
@@ -581,7 +585,7 @@ TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", 
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
   // The base picture decodes from the base IDR, and the layer-1 picture between them is never pushed.
-  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 2, 0);
   CHECK(hints() == std::vector<int32_t>{0, 2});
   CHECK(as_fa(out)->frame()->id()->decode_index() == 2);
   g_spy.clear_calls();
@@ -624,13 +628,13 @@ TEST_CASE("#1538: block analysis refuses a stream that uses FMO with DEC-PLAY-00
     auto s = make_script(ovt::fb::Codec::H264, frames, sets);
     const auto mock = spy_plugin("mock", "mock");
     Session session(*s->file, s->index, mock, {});
-    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    out = ovt::test::analysis_frame(session, 2, 0);
     CHECK(refusals(session) == 0);
   }
   SECTION("the FMO PPS is present but unused") {
     auto s = make_script(ovt::fb::Codec::H264, frames, sets);
     Session session(*s->file, s->index, plugin, {});
-    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    out = ovt::test::analysis_frame(session, 2, 0);
     CHECK(refusals(session) == 0);
   }
 }
@@ -722,7 +726,7 @@ TEST_CASE("#1796: the Session delivers canonical bytes (V-032), with and without
   for (const uint32_t mask : {0U, 1U, 3U}) {  // none, Reconstruction, Reconstruction | Prediction
     for (const int t : {0, 5, 7}) {
       std::vector<uint8_t> out;
-      REQUIRE(session.frame(t, mask, nullptr, out) == OVT_OK);
+      out = ovt::test::analysis_frame(session, t, mask);
       const auto canonical = ovt::model::canonicalize(out, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis");
       INFO("frame " << t << " mask " << mask << ": " << out.size() << " bytes, canonical " << canonical.size());
       CHECK(out == canonical);
@@ -732,7 +736,7 @@ TEST_CASE("#1796: the Session delivers canonical bytes (V-032), with and without
 
 namespace {
 
-// `fa` copied through the rewrite with blocks[0].ext replaced by `ext`.
+// `fa` copied through the rewrite with blocks[1].ext replaced by `ext`.
 std::vector<uint8_t> with_canonical_ext(const std::vector<uint8_t>& fa, const std::vector<uint8_t>& ext) {
   using ovt::analysis::detail::copy_table_with;
   using ovt::analysis::detail::FieldOverrides;
@@ -748,7 +752,7 @@ std::vector<uint8_t> with_canonical_ext(const std::vector<uint8_t>& fa, const st
       blocks.emplace_back(copy_table_with(b, model_object("ovt.fb.Block"),
                                           reinterpret_cast<const flatbuffers::Table*>(  // NOLINT(*-reinterpret-cast)
                                               src->blocks()->Get(i)),
-                                          i == 0 ? block : FieldOverrides{}));
+                                          i == 1 ? block : FieldOverrides{}));
     }
     return b.CreateVector(blocks).o;
   };
@@ -769,11 +773,12 @@ TEST_CASE("#1796: a plugin's non-canonical ext buffer passes through and its str
   Session session(*s->file, s->index, plugin, {});
   for (const int t : {0, 3}) {
     std::vector<uint8_t> out;
-    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);  // not analysis_frame(): the record fails V-032 by design
     const auto* fa = as_fa(out);
     // The plugin's content is delivered …
-    REQUIRE(fa->blocks()->Get(0)->ext_type()->str() == "AvcMb");
-    const auto* mb = flatbuffers::GetRoot<ovt::fb::AvcMb>(fa->blocks()->Get(0)->ext()->Data());
+    REQUIRE(fa->blocks()->size() == 2);
+    REQUIRE(fa->blocks()->Get(1)->ext_type()->str() == "AvcMb");
+    const auto* mb = flatbuffers::GetRoot<ovt::fb::AvcMb>(fa->blocks()->Get(1)->ext()->Data());
     CHECK(mb->mb_addr() == static_cast<uint32_t>(t));
     CHECK((mb->QPY() == 26 + t % 10 && mb->slice_index() == 1 && mb->bit_position_end() == 4096));
     CHECK((mb->mvL0_x()->size() == 16 && mb->mvL0_x()->Get(0) == t - 8));
@@ -787,8 +792,8 @@ TEST_CASE("#1796: a plugin's non-canonical ext buffer passes through and its str
     CHECK((raw[12] == 0 && raw[15] == 0));
     // … and the nested buffer passes through as the plugin wrote it (SPEC-ASSUMPTION(#1803): its canonical form is
     // the plugin's duty), so the record is not canonical, but only there: with the ext replaced by its canonical
-    // form, the Session's bytes are exactly canonicalize()'s.
-    const auto* ext = fa->blocks()->Get(0)->ext();
+    // form, the Session's bytes are exactly canonicalize()'s, and the validator names the plugin's buffer.
+    const auto* ext = fa->blocks()->Get(1)->ext();
     const std::vector<uint8_t> ext_bytes(ext->begin(), ext->end());
     const auto canonical_ext = ovt::model::canonicalize(ext_bytes, ovt::model::SchemaId::Model, "ovt.fb.AvcMb");
     CHECK(ext_bytes != canonical_ext);
@@ -796,6 +801,14 @@ TEST_CASE("#1796: a plugin's non-canonical ext buffer passes through and its str
     const auto canonical = ovt::model::canonicalize(out, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis");
     CHECK(out != canonical);
     CHECK(with_canonical_ext(out, canonical_ext) == canonical);
+    // (The mock's synthetic grid and tree break other rules; only V-032 is of interest here.)
+    std::vector<std::string> v032_paths;
+    for (const auto& v : ovt::model::validate_frame_analysis(out, ovt::fb::Codec::H264)) {
+      if (v.rule == "V-032") {
+        v032_paths.push_back(v.path);
+      }
+    }
+    CHECK(v032_paths == std::vector<std::string>{"blocks[1].ext"});
   }
 }
 
@@ -908,7 +921,7 @@ TEST_CASE("plane path: the target's planes are copied into the store under §6.6
   options.store = &store;
   Session session(*s->file, s->index, plugin, std::move(options));
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(5, 0x3U, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 5, 0x3U);
   const auto* fa = as_fa(out);
   REQUIRE(fa->planes() != nullptr);
   REQUIRE(fa->planes()->size() == 6);  // recon and pred × Y, U, V
@@ -941,7 +954,7 @@ TEST_CASE("plane path: without a store the ids are still rewritten and no plane 
   auto s = h264_script(60, 30);
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(2, 1U, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 2, 1U);
   const auto* fa = as_fa(out);
   REQUIRE(fa->planes()->size() == 3);
   CHECK(fa->planes()->Get(2)->blob_id()->str() == std::string(kHashHex) + "/2/recon/v");
@@ -961,7 +974,7 @@ TEST_CASE("plane path: a blob id outside the plugin-local form is ANA-0009 / OVT
   CHECK(has_diag(session, "ANA-0009"));
   CHECK(!session.has_decoder());
   CHECK(store.stats().plane_blobs == 0);
-  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);  // no planes requested: nothing to reject
+  out = ovt::test::analysis_frame(session, 2, 0);  // no planes requested: nothing to reject
 }
 
 TEST_CASE("A6: H.264 RefSlot.frame is filled from RefPicList0/1 of the index", "[analysis][session][fast]") {
@@ -974,7 +987,7 @@ TEST_CASE("A6: H.264 RefSlot.frame is filled from RefPicList0/1 of the index", "
   auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(4, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 4, 0);
   const auto* refs = as_fa(out)->refs();
   REQUIRE((refs != nullptr && refs->size() == 4));
   CHECK((refs->Get(0)->name()->str() == "L0[0]" && refs->Get(0)->frame()->decode_index() == 3));
@@ -983,7 +996,7 @@ TEST_CASE("A6: H.264 RefSlot.frame is filled from RefPicList0/1 of the index", "
   CHECK(refs->Get(2)->frame()->display_index() == 2);
   CHECK(refs->Get(3)->frame()->decode_index() == -1);  // "S1:L0[0]": a later slice's list is not resolved
   // A frame without ref_state keeps the plugin's -1.
-  REQUIRE(session.frame(5, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 5, 0);
   CHECK(as_fa(out)->refs()->Get(0)->frame()->decode_index() == -1);
 }
 
@@ -997,7 +1010,7 @@ TEST_CASE("A6: H.265 RefSlot.frame is filled from the HevcRps lists", "[analysis
   auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  out = ovt::test::analysis_frame(session, 3, 0);
   const auto* refs = as_fa(out)->refs();
   CHECK(refs->Get(0)->frame()->decode_index() == 2);
   CHECK(refs->Get(1)->frame()->decode_index() == -1);  // L0[1] beyond the list
@@ -1014,7 +1027,7 @@ TEST_CASE("A6: AV1 RefSlot.frame comes from the previous frame's dpb_after[slot]
   auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00, 0x00}}});
   Session session(*s->file, s->index, plugin, {});
   std::vector<uint8_t> out;
-  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);  // the AV1 mock record does not meet the AV1 rules (V-027)
   const auto* refs = as_fa(out)->refs();
   REQUIRE((refs != nullptr && refs->size() == 8));
   // The script's dpb_after of frame 2 is {0, 0, 0, 0, 0, 0, 0, 2}: slots 0..6 hold frame 0, slot 7 frame 2.
@@ -1023,6 +1036,6 @@ TEST_CASE("A6: AV1 RefSlot.frame comes from the previous frame's dpb_after[slot]
   CHECK((refs->Get(7)->slot() == 7 && refs->Get(7)->frame()->decode_index() == 2));
   CHECK(refs->Get(7)->frame()->display_index() == 2);
   // Frame 0 has no earlier frame: nothing to fill.
-  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);  // the AV1 mock record does not meet the AV1 rules (V-027)
   CHECK(as_fa(out)->refs()->Get(1)->frame()->decode_index() == -1);
 }

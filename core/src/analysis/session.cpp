@@ -1093,8 +1093,10 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
         }
       }
       for (const auto& message : missing) {
-        all.emplace_back(
-            ovt::fb::CreateDiagnostic(b, Severity::Info, b.CreateString("ANA-0001"), b.CreateString(message)).o);
+        // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
+        const auto code = b.CreateString("ANA-0001");
+        const auto text = b.CreateString(message);
+        all.emplace_back(ovt::fb::CreateDiagnostic(b, Severity::Info, code, text).o);
       }
       return b.CreateVector(all).o;
     };

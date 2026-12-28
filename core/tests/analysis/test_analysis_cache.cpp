@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "analysis/analysis_cache.hpp"
+#include "analysis/analysis_frame.hpp"
 #include "analysis/session.hpp"
 #include "cache/test_helpers.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -335,6 +336,8 @@ std::unique_ptr<Script> h264_script(int count, int gop) {
     f->size_bytes = 3;
     f->units = {u};
     f->dpb_after = {0, 0, 0, 0, 0, 0, 0, d};
+    f->timebase_num = 1;  // V-002, for ovt::test::analysis_frame
+    f->timebase_den = 1000;
     idx.frames.push_back(std::move(f));
   }
   flatbuffers::FlatBufferBuilder fbb;
@@ -412,7 +415,7 @@ TEST_CASE("AT1/AT2: a frame analysed once is answered from the cache without pus
 
   // First analysis: decoded from the RAP (SPS, PPS, frames 0..5 pushed), planes in the store, everything cached.
   Served a(*script, plugin, &seam);
-  REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+  a.out = ovt::test::analysis_frame(*a.session, 5, kRecon);
   CHECK(g_spy.pushes == 2 + 6);
   REQUIRE(as_fa(a.out)->planes() != nullptr);
   REQUIRE(as_fa(a.out)->planes()->size() == 3);
@@ -428,7 +431,7 @@ TEST_CASE("AT1/AT2: a frame analysed once is answered from the cache without pus
   // its planes are restored into its own store.
   g_spy.pushes = 0;
   Served b(*script, plugin, &seam);
-  REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+  b.out = ovt::test::analysis_frame(*b.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   CHECK_FALSE(b.session->has_decoder());
   CHECK(b.out == a.out);
@@ -438,7 +441,7 @@ TEST_CASE("AT1/AT2: a frame analysed once is answered from the cache without pus
   FrameCache cache2(disk.get());
   SessionFrameCache seam2(cache2, session_key("1.0.0"), true);
   Served c(*script, plugin, &seam2);
-  REQUIRE(c.session->frame(5, kRecon, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   CHECK(c.out == a.out);
   CHECK(planes_of(*c.session, c.out) == planes_a);
@@ -446,10 +449,10 @@ TEST_CASE("AT1/AT2: a frame analysed once is answered from the cache without pus
 
   // A stage that was not cached (Prediction) misses and decodes; an intermediate frame (stage mask 0) requested
   // without planes is a hit.
-  REQUIRE(c.session->frame(5, kRecon | kPred, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, kRecon | kPred);
   CHECK(g_spy.pushes == 2 + 6);
   g_spy.pushes = 0;
-  REQUIRE(c.session->frame(3, 0, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 3, 0);
   CHECK(g_spy.pushes == 0);
   CHECK(as_fa(c.out)->frame()->id()->decode_index() == 3);
 
@@ -457,7 +460,7 @@ TEST_CASE("AT1/AT2: a frame analysed once is answered from the cache without pus
   g_spy.pushes = 0;
   SessionFrameCache seam3(cache2, session_key("2.0.0"), true);
   Served d(*script, plugin, &seam3);
-  REQUIRE(d.session->frame(5, kRecon, nullptr, d.out) == OVT_OK);
+  d.out = ovt::test::analysis_frame(*d.session, 5, kRecon);
   CHECK(g_spy.pushes == 2 + 6);
 }
 
@@ -470,7 +473,7 @@ TEST_CASE("Session: cache planes off keeps planes out of the disk cache; a hit w
   FrameCache cache(disk.get());
   SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/false);
   Served a(*script, plugin, &seam);
-  REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+  a.out = ovt::test::analysis_frame(*a.session, 5, kRecon);
   const auto entry = disk->entry(session_key("1.0.0").source_hash);
   CHECK(entry->get_frame(5).has_value());
   CHECK_FALSE(entry->has_plane(5, ovt::fb::PlaneStage::Reconstruction, 0));
@@ -483,18 +486,18 @@ TEST_CASE("Session: cache planes off keeps planes out of the disk cache; a hit w
   // plane stage, so the Session decodes.
   g_spy.pushes = 0;
   Served b(*script, plugin, &seam);
-  REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+  b.out = ovt::test::analysis_frame(*b.session, 5, kRecon);
   CHECK(g_spy.pushes == 2 + 6);
   CHECK(b.out == a.out);
   // A request without planes is served from the cache, as a fresh decode without planes would answer it (#1794):
   // the record's PlaneRefs are not handed on.
   g_spy.pushes = 0;
   Served c(*script, plugin, &seam);
-  REQUIRE(c.session->frame(5, 0, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, 0);
   CHECK(g_spy.pushes == 0);
   CHECK(no_planes(c.out));
   Served fresh(*script, plugin, nullptr);
-  REQUIRE(fresh.session->frame(5, 0, nullptr, fresh.out) == OVT_OK);
+  fresh.out = ovt::test::analysis_frame(*fresh.session, 5, 0);
   check_same_answer(c.out, fresh.out);
 }
 
@@ -507,17 +510,17 @@ TEST_CASE("#1794: a cache hit serves only the plane stages the call asked for", 
   SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
   // A run that asked for the reconstruction stores frame 5 with its three PlaneRefs and plane files.
   Served a(*script, plugin, &seam);
-  REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+  a.out = ovt::test::analysis_frame(*a.session, 5, kRecon);
   REQUIRE(as_fa(a.out)->planes()->size() == 3);
   // What a fresh decode of the same frame without a plane stage answers.
   Served fresh(*script, plugin, nullptr);
-  REQUIRE(fresh.session->frame(5, 0, nullptr, fresh.out) == OVT_OK);
+  fresh.out = ovt::test::analysis_frame(*fresh.session, 5, 0);
   REQUIRE(no_planes(fresh.out));
   // Memory path: the same frame without a plane stage is a hit (no push) that answers as the fresh decode did, in
   // particular with no PlaneRef, and nothing is put into this Session's store.
   g_spy.pushes = 0;
   Served b(*script, plugin, &seam);
-  REQUIRE(b.session->frame(5, 0, nullptr, b.out) == OVT_OK);
+  b.out = ovt::test::analysis_frame(*b.session, 5, 0);
   CHECK(g_spy.pushes == 0);
   CHECK(no_planes(b.out));
   CHECK(b.session->plane(as_fa(a.out)->planes()->Get(0)->blob_id()->string_view()) == nullptr);
@@ -527,12 +530,12 @@ TEST_CASE("#1794: a cache hit serves only the plane stages the call asked for", 
   FrameCache cache2(disk.get());
   SessionFrameCache seam2(cache2, session_key("1.0.0"), true);
   Served c(*script, plugin, &seam2);
-  REQUIRE(c.session->frame(5, 0, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, 0);
   CHECK(g_spy.pushes == 0);
   CHECK(cache2.stats().disk_hits == 1);
   CHECK(no_planes(c.out));
   check_same_answer(c.out, fresh.out);
-  REQUIRE(c.session->frame(5, kRecon, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   CHECK(c.out == a.out);
 }
@@ -547,17 +550,17 @@ TEST_CASE("#1794: a hit for part of the stored stages keeps those PlaneRefs and 
   SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
   // Stored with reconstruction and prediction: six PlaneRefs.
   Served a(*script, plugin, &seam);
-  REQUIRE(a.session->frame(5, kRecon | kPred, nullptr, a.out) == OVT_OK);
+  a.out = ovt::test::analysis_frame(*a.session, 5, kRecon | kPred);
   REQUIRE(as_fa(a.out)->planes()->size() == 6);
   // What a fresh decode with the reconstruction alone answers.
   Served fresh(*script, plugin, nullptr);
-  REQUIRE(fresh.session->frame(5, kRecon, nullptr, fresh.out) == OVT_OK);
+  fresh.out = ovt::test::analysis_frame(*fresh.session, 5, kRecon);
   REQUIRE(as_fa(fresh.out)->planes()->size() == 3);
   // The hit for the reconstruction alone: its three PlaneRefs kept, in order, with their blobs restored; the
   // prediction's dropped and not restored.
   g_spy.pushes = 0;
   Served b(*script, plugin, &seam);
-  REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+  b.out = ovt::test::analysis_frame(*b.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   REQUIRE(as_fa(b.out)->planes()->size() == 3);
   for (const auto* p : *as_fa(b.out)->planes()) {
@@ -588,13 +591,13 @@ TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never re
 
   // Frame 3 as a target, with its planes.
   Served a(*script, plugin, &seam);
-  REQUIRE(a.session->frame(3, kRecon, nullptr, a.out) == OVT_OK);
+  a.out = ovt::test::analysis_frame(*a.session, 3, kRecon);
   REQUIRE(cache.lookup(k3).has_value());
   CHECK(cache.lookup(k3)->stage_mask == kRecon);
 
   // Frame 8 on a new Session decodes 0..7 again: frame 3's record (and its stage mask) stays, frame 6 is cached.
   Served b(*script, plugin, &seam);
-  REQUIRE(b.session->frame(8, kRecon, nullptr, b.out) == OVT_OK);
+  b.out = ovt::test::analysis_frame(*b.session, 8, kRecon);
   REQUIRE(cache.lookup(k3).has_value());
   CHECK(cache.lookup(k3)->stage_mask == kRecon);
   CHECK(cache.lookup(k3)->frame_analysis == a.out);
@@ -603,7 +606,7 @@ TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never re
 
   // Frame 6's record is byte-identical to frame 6 analysed as a target without a cache.
   Served c(*script, plugin, nullptr);
-  REQUIRE(c.session->frame(6, 0, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 6, 0);
   CHECK(cache.lookup(k6)->frame_analysis == c.out);
   const auto* fa = as_fa(c.out);
   CHECK(fa->frame()->id()->display_index() == 6);
@@ -624,7 +627,7 @@ TEST_CASE("#1539: a cached record whose frame differs from the index is analysed
     FrameCache cache(disk.get());
     SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
     Served a(*script, plugin, &seam);
-    REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+    a.out = ovt::test::analysis_frame(*a.session, 5, kRecon);
     CHECK(as_fa(a.out)->frame()->pts() == 5000);
   }
   const auto stored_pts = [&] {
@@ -659,7 +662,7 @@ TEST_CASE("#1539: a cached record whose frame differs from the index is analysed
     FrameCache cache(disk.get());
     SessionFrameCache seam(cache, session_key("1.0.0"), true);
     Served b(*script, plugin, &seam);
-    REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+    b.out = ovt::test::analysis_frame(*b.session, 5, kRecon);
     CHECK(g_spy.pushes > 0);  // analysed again
     const auto* fi = as_fa(b.out)->frame();
     const auto* want = flatbuffers::GetRoot<ovt::fb::StreamIndex>(script->index.data())->frames()->Get(5);
@@ -675,7 +678,7 @@ TEST_CASE("#1539: a cached record whose frame differs from the index is analysed
   FrameCache cache2(disk.get());
   SessionFrameCache seam2(cache2, session_key("1.0.0"), true);
   Served c(*script, plugin, &seam2);
-  REQUIRE(c.session->frame(5, kRecon, nullptr, c.out) == OVT_OK);
+  c.out = ovt::test::analysis_frame(*c.session, 5, kRecon);
   CHECK(g_spy.pushes == 0);
   CHECK(cache2.stats().disk_hits == 1);
 }
