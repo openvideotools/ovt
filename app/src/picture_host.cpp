@@ -7,7 +7,7 @@
 
 #include "picture_host.h"
 #include "platform/external_window_handover.h"
-#if OVT_ANDROID_NATIVE_HOST
+#if defined(OVT_ANDROID_NATIVE_HOST)
 #include "hdr_frame.h"             // android/app/src/main/cpp: the WI-0.052 pattern (showPatternPictureForTest)
 #include "platform/android_egl.h"  // render/src: the SDR NATIVE test switch and the HDR-disabled reason
 #endif
@@ -667,7 +667,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         surface_->active_encoding() != DisplayTarget::OutputEncoding::Srgb8) {
       return false;
     }
-#if OVT_ANDROID_NATIVE_HOST
+#if defined(OVT_ANDROID_NATIVE_HOST)
     // Srgb8 with HDR still on for the process is not expected; it goes EMBEDDED too.
     return !ovt::render::detail::android_hdr_disabled() || ovt::render::detail::android_native_hdr_off_for_process();
 #else
@@ -685,7 +685,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     keep_fallback_error(why);
     stats_.encoding = encoding_name(DisplayTarget::OutputEncoding::Srgb8);
     stats_.native_failed = generation != 0 ? generation : 1;
-#if OVT_ANDROID_NATIVE_HOST
+#if defined(OVT_ANDROID_NATIVE_HOST)
     // SPEC-ASSUMPTION(#1844): RND-0050 is a Warning: libovt-render logs it; the panel adds one Diagnostics row per
     // surface and no badge. SPEC-ASSUMPTION(#1844): the missing 10-bit config has no code until RND-0051, so it gets no
     // row and no badge for now (the Display panel's reason says why).
@@ -1187,7 +1187,7 @@ void PictureHost::showTestPictureForTest(int bitDepth, int code) {
 }
 
 void PictureHost::showPatternPictureForTest(bool hlg) {
-#if OVT_ANDROID_NATIVE_HOST
+#if defined(OVT_ANDROID_NATIVE_HOST)
   namespace shell = ovt::android_shell;
   const shell::HdrFrame pattern =
       shell::build_pattern_frame(hlg ? shell::OutputEncoding::Hlg10 : shell::OutputEncoding::Pq10);
