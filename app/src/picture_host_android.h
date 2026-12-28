@@ -65,7 +65,7 @@ class AndroidGlInterop {  // never created off Android
 class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& /*gl*/) {}
-  [[nodiscard]] bool active() const noexcept { return false; }  // ISSUE-1784 DIAGNOSTICS
+  [[nodiscard]] static bool active() noexcept { return false; }  // ISSUE-1784 DIAGNOSTICS
 };
 
 #endif

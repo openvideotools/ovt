@@ -479,7 +479,8 @@ void reset_gl_state() {
 // (beginExternalCommands: the item's pass has run), log Qt's GL state and end the external section, which makes QRhi
 // forget the state it believes is set. hook 2: as 1, and also set that state back to the GL ES defaults. hook 3: only
 // log the state there, with no flush (QRhi's GLES backend runs its commands at endFrame, so this is the state the
-// previous frame and our own calls on Qt's context left).
+// previous frame and our own calls on Qt's context left). hooks 4 and 5: as 1, and also only disable
+// GL_PRIMITIVE_RESTART_FIXED_INDEX (4) or only vertex attribute array 7, Qt's _qt_order (5).
 void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<std::uint8_t>& expected, bool list,
                   int hook = 0) {
   const int w = static_cast<int>(frame->picture.coded_width);
@@ -512,9 +513,16 @@ void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<
             return;
           }
           win->beginExternalCommands();
-          log_gl_state(hook == 2 ? "before-composite(reset)" : "before-composite");
+          log_gl_state(hook == 2   ? "before-composite(reset)"
+                       : hook == 4 ? "before-composite(no-restart)"
+                       : hook == 5 ? "before-composite(no-attrib7)"
+                                   : "before-composite");
           if (hook == 2) {
             reset_gl_state();
+          } else if (hook == 4) {
+            glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+          } else if (hook == 5) {
+            glDisableVertexAttribArray(7);
           }
           win->endExternalCommands();
         },
@@ -580,6 +588,8 @@ void run_at1() {
     run_at1_diag(frame, expected, false, 3);
     run_at1_diag(frame, expected, false, 1);
     run_at1_diag(frame, expected, false, 2);
+    run_at1_diag(frame, expected, false, 4);
+    run_at1_diag(frame, expected, false, 5);
   }
 }
 
