@@ -19,9 +19,11 @@
 
 namespace ovt::cache {
 
-/// `meta.cache_format`: the only value this reader accepts (§6.7.2 `"const": 2`). 2 since #1298: format-1 entries
-/// may hold A4 intermediate records stored raw, so a format-1 entry is retired (§6.7.3 I2) instead of served.
-inline constexpr std::uint32_t kCacheFormat = 2;
+/// `meta.cache_format`: the only value this reader accepts (§6.7.2 `"const": 3`). 2 since #1298: format-1 entries
+/// may hold A4 intermediate records stored raw. 3 since #1796: format-2 entries hold records in the A6 rewrite's
+/// old, non-canonical layout, which a hit would serve unchanged (§7.5.5 A4, V-032). An entry of an older format is
+/// retired (§6.7.3 I2) instead of served.
+inline constexpr std::uint32_t kCacheFormat = 3;
 
 /// One `schemas.<name>` object: the schema major the writer was built with and the SHA-256 of its .fbs text.
 struct SchemaRev {

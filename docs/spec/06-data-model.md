@@ -1539,7 +1539,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
 
 ```
 <cache_root>/                                   see the cache-root rule below this block
-  cache.json                                    cache-wide: {"cache_format": 2, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
+  cache.json                                    cache-wide: {"cache_format": 3, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
     index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
@@ -1572,7 +1572,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
   "type": "object",
   "required": ["cache_format", "source_hash", "created", "ovt_version", "schemas", "codec", "frame_count", "plugins"],
   "properties": {
-    "cache_format": { "const": 2 },
+    "cache_format": { "const": 3 },
     "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "source_name": { "type": "string", "description": "basename at creation (informational)" },
     "source_size": { "type": "integer", "minimum": 0 },
@@ -1611,7 +1611,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
 Example:
 
 ```json
-{ "cache_format": 2, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
+{ "cache_format": 3, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": "9c…"}, "ovt_container": {"major": 1, "sha256": "7a…"}, "ovt_metrics": {"major": 1, "sha256": "11…"} },
   "codec": "H265", "frame_count": 17982, "index_complete": true,
@@ -1628,7 +1628,7 @@ On `ovt_stream_open` the cache entry `<cache_root>/<source_hash>/` is used only 
 | # | Check | Failure action |
 |---|---|---|
 | I1 | `source_hash` recomputed from the file (first 1 MiB + size + mtime, §6.2.8) equals the directory name and `meta.source_hash` | different hash ⇒ simply a different entry (old one ages out by LRU) |
-| I2 | `meta.cache_format == 2` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 2 since #1298: a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing, so it is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.1). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
+| I2 | `meta.cache_format == 3` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 3 since #1796: a format-2 entry holds records in the A6 rewrite's earlier, non-canonical layout, which a hit would serve unchanged although §7.5.5 A4 and V-032 promise canonical bytes; the format was 2 since #1298, because a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing. An entry of an older format is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.1). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
 | I3 | `meta.schemas.ovt_model.major == ovt::model::kModelSchemaMajor` (compiled-in, = 1) and likewise container/metrics (`reports/` is covered by the same majors as `frames/`) | delete entry |
 | I4 | `index.fb` passes `VerifySizePrefixedStreamIndexBuffer` and its `schema_version` equals the major; `codec` matches `meta.codec` | delete entry |
 | I4b | `meta.index_revision` is present and ≥ the builder's compiled-in `ovt::cache::kIndexRevision` (= 1 since #1539; later changes to the index derivation, such as time-base rules, bump it: the schema major is not bumped for them, because it would discard every cache and is a public schema change) | rebuild `index.fb` and rewrite `meta.index_revision`; keep `frames/` and `planes/`, because frame identities do not change |
@@ -1667,7 +1667,7 @@ Grammar: the output has the layout of `flatbuffers::GenerateText` with the optio
 | floats/doubles | the shortest decimal that reads back to the same value, laid out like ECMAScript `Number.prototype.toString` (plain within 21 digits and down to 1e-6, otherwise `1e+21` / `1e-7`; `30.0` prints as `30`, `-0.0` as `-0`); `NaN`/`±Infinity` are the tokens `nan`/`inf`/`-inf`, quoted as strings with `strict_numbers` (NaN payload and sign are not kept); the CLI always passes `strict_numbers = true` (§12.1.4 wins) (#493) | |
 | 64-bit integers | `long`/`ulong` with \|v\| > 2^53 are decimal strings in every mode (§12.1.4); smaller values are numbers (#493) | |
 | `bool` | a byte that is neither 0 nor 1 prints as its integer, like an unknown enum value, so the round trip keeps it (#493) | |
-| absent / empty | every scalar is written; an absent string, vector, struct or table is left out; a present but empty vector is `[]` (#493) | |
+| absent / empty | every scalar is written; an absent string, vector, struct or table is left out; a present but empty vector is `[]` (#493) (a record the analysis host delivers is canonical, §6.9, so its empty vectors are absent; #1796) | |
 
 Post-processing (the only departures from pure reflection): the fields `Block.ext`, `FrameAnalysis.filter_params`, `FrameInfo.ref_state`, `HevcCu.palette`, `Av1Block.palette` are **replaced** by the JSON of the nested table (same options), and the sibling `*_type` field is kept. When the sibling `*_type` is empty or names no table, the bytes stay an array of numbers; when it names a table and the bytes fail the verifier, the export throws `std::invalid_argument`, as does nesting deeper than 4 levels. `HevcCu.palette` and `Av1Block.palette` have a fixed type (`HevcPalette`, `Av1Palette`) and no `*_type` sibling: bytes that fail the verifier for that type throw. The importer accepts an object (with a valid `*_type` sibling before or after it, where one exists) or an array of numbers; the same rules as `canonicalize` (#271, #493), which learns the fixed-type palette rule in the #493 follow-up; until then `canonicalize()` and `to_json` differ only on a corrupt fixed-type palette. A string that is not UTF-8 makes the export throw `std::invalid_argument` (`allow_non_utf8 = false`; U+FFFD would not round-trip), so producers of container strings (track names, `svalue`) sanitise before they build the record (#493). Byte vectors that are hashes (the `.fbs` field names `source_hash`, `reference_source_hash`, `distorted_source_hash`, `default_kid`, `system_id`, `uuid`, `iv`, `kid`, `kids`, `default_constant_iv`, `bytes`) are emitted as **lowercase hex strings** under the same key (`"source_hash": "3b7f…"`). Field order is schema order. Example fragment (from §6.10):
 

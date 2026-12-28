@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <set>
@@ -26,6 +27,7 @@
 
 #include "mutate.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 
 namespace {
 
@@ -165,11 +167,96 @@ TEST_CASE("validator: size-prefixed buffers and the codec override", "[model][va
   flatbuffers::FlatBufferBuilder builder;
   fb::FinishSizePrefixedFrameAnalysisBuffer(builder, fb::FrameAnalysis::Pack(builder, &native));
   const Bytes prefixed(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
-  CHECK(validate(prefixed).empty());
+  const auto prefixed_violations = validate(prefixed);  // V-032 compares the buffer without its prefix
+  INFO(describe(prefixed_violations));
+  CHECK(prefixed_violations.empty());
 
   // An HEVC tree checked as AV1 breaks the codec-dependent rules.
   const auto as_av1 = ovt::model::validate_frame_analysis(plain, fixture_hash(), fb::Codec::AV1);
   CHECK(rule_ids(as_av1).contains("V-008"));
+}
+
+namespace {
+
+// UnPack @p bytes, apply @p edit, Pack again with ForceDefaults as given and the `OVTA` identifier.
+Bytes repacked(const Bytes& bytes, bool force_defaults, const std::function<void(fb::FrameAnalysisT&)>& edit = {}) {
+  fb::FrameAnalysisT native;
+  fb::GetFrameAnalysis(bytes.data())->UnPackTo(&native);
+  if (edit) {
+    edit(native);
+  }
+  flatbuffers::FlatBufferBuilder builder;
+  builder.ForceDefaults(force_defaults);
+  fb::FinishFrameAnalysisBuffer(builder, fb::FrameAnalysis::Pack(builder, &native));
+  return {builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize()};
+}
+
+}  // namespace
+
+TEST_CASE("validator V-032: a stored default anywhere in the record reports exactly V-032",
+          "[model][validator][fast]") {
+  const Bytes plain = read_fixture(Fixture::Hevc16);
+  REQUIRE(validate(plain).empty());  // the fixture is canonical (V-032 holds)
+  REQUIRE(validate(repacked(plain, false)).empty());
+  const Bytes forced = repacked(plain, true);
+  REQUIRE(forced != plain);
+  const auto violations = validate(forced);
+  INFO(describe(violations));
+  CHECK(rule_ids(violations) == std::set<std::string>{"V-032"});
+  REQUIRE(violations.size() == 1);
+  CHECK(violations.front().path.empty());
+  CHECK(violations.front().message.find("canonicalize()") != std::string::npos);
+}
+
+TEST_CASE("validator V-032: a non-canonical nested ext buffer is attributed to its block", "[model][validator][fast]") {
+  const Bytes plain = read_fixture(Fixture::Hevc16);
+  // blocks[1] is the CTU; its HevcCtu ext re-packed with ForceDefaults is the same table in a non-canonical layout.
+  const Bytes bad = repacked(plain, false, [](fb::FrameAnalysisT& fa) {
+    auto& block = *fa.blocks.at(1);
+    REQUIRE(block.ext_type == "HevcCtu");
+    fb::HevcCtuT ctu;
+    flatbuffers::GetRoot<fb::HevcCtu>(block.ext.data())->UnPackTo(&ctu);
+    flatbuffers::FlatBufferBuilder b;
+    b.ForceDefaults(true);
+    b.Finish(fb::HevcCtu::Pack(b, &ctu));
+    block.ext.assign(b.GetBufferPointer(), b.GetBufferPointer() + b.GetSize());
+  });
+  REQUIRE(bad != plain);
+  const auto violations = validate(bad);
+  INFO(describe(violations));
+  CHECK(rule_ids(violations) == std::set<std::string>{"V-032"});
+  REQUIRE(violations.size() == 1);
+  CHECK(violations.front().path == "blocks[1].ext");
+  CHECK(violations.front().message.find("nested HevcCtu buffer") != std::string::npos);
+}
+
+TEST_CASE("validator V-032: as_delivered() canonicalises the top level and keeps nested findings",
+          "[model][validator][fast]") {
+  // The plugin unit tests validate what the host would deliver (§7.5.3 A6): a canonical top level over the
+  // plugin's own nested buffers. A record with a stored default at the top level passes after the step ...
+  const Bytes plain = read_fixture(Fixture::Hevc16);
+  CHECK(ovt::test::as_delivered(plain) == plain);  // canonical in, identical bytes out
+  const Bytes forced = repacked(plain, true);
+  REQUIRE(!validate(forced).empty());
+  const Bytes delivered = ovt::test::as_delivered(forced);
+  CHECK(delivered == plain);
+  CHECK(validate(delivered).empty());
+  // ... and one whose blocks[1].ext is non-canonical still reports V-032 there: the step never rebuilds a nested
+  // buffer, so a plugin bug (#1809) stays visible.
+  const Bytes bad_nested = repacked(plain, false, [](fb::FrameAnalysisT& fa) {
+    auto& block = *fa.blocks.at(1);
+    fb::HevcCtuT ctu;
+    flatbuffers::GetRoot<fb::HevcCtu>(block.ext.data())->UnPackTo(&ctu);
+    flatbuffers::FlatBufferBuilder b;
+    b.ForceDefaults(true);
+    b.Finish(fb::HevcCtu::Pack(b, &ctu));
+    block.ext.assign(b.GetBufferPointer(), b.GetBufferPointer() + b.GetSize());
+  });
+  const auto violations = validate(ovt::test::as_delivered(bad_nested));
+  INFO(describe(violations));
+  CHECK(rule_ids(violations) == std::set<std::string>{"V-032"});
+  REQUIRE(violations.size() == 1);
+  CHECK(violations.front().path == "blocks[1].ext");
 }
 
 TEST_CASE("validator V-031: a consistent StreamIndex is clean, each mutation fires its rule",

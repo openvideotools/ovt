@@ -170,11 +170,11 @@ TEST_CASE("WI-2.521d AT5: two plugins that agree exit 0 with no VER-* diagnostic
   }
   CHECK(order == std::vector<int>{0, 3, 2, 4, 1, 6});  // --order display holds, frames driven in decode order
   // The verified records equal the unverified ones (a verified frame is a grid-cache hit, nothing else changes).
-  // Only the empty planes[] differs in form: the verified record is repacked, which drops the empty vector.
-  json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
-  for (json& fa : plain) {
-    REQUIRE(fa["planes"].empty());
-    fa.erase("planes");
+  // Neither carries an empty planes[]: the delivered record is in canonical form (#1796), which omits an empty
+  // vector, so the JSON has no "planes" key.
+  const json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
+  for (const json& fa : plain) {
+    CHECK_FALSE(fa.contains("planes"));
   }
   for (const json& fa : result) {
     CHECK_FALSE(fa.contains("planes"));
@@ -260,7 +260,7 @@ TEST_CASE("WI-2.521d: --no-cache neither reads nor writes the analysis cache", "
   REQUIRE(verified.size() == 6);
   REQUIRE(plain.size() == 6);
   for (const json& fa : plain) {
-    CHECK(fa["planes"].empty());
+    CHECK_FALSE(fa.contains("planes"));  // no planes: the canonical record (#1796) omits the empty vector
   }
   // Nothing under the cache root: no entry directory, no cache.json.
   CHECK(fs::is_empty(cache_dir));

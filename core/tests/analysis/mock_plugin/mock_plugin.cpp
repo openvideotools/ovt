@@ -21,6 +21,10 @@
 //  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
 //    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
 //    registry's "table ignored, plugin kept" test.
+//  - OVT_MOCK_NONCANONICAL (#1796): blocks[1] (one MB) carries an AvcMb `ext` built with ForceDefaults and an unusual
+//  add
+//    order, and a Diagnostic whose BitSpan has non-zero padding bytes: a record that is valid but not in the
+//    canonical form of chapter 6 §6.9 V-032, which the Session has to deliver canonically.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
@@ -31,6 +35,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <map>
 #include <memory>
@@ -304,13 +309,60 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   info.add_bit_depth_chroma(8);
   const auto info_off = info.Finish();
 
+#ifdef OVT_MOCK_NONCANONICAL
+  // A valid AvcMb that no object-API Pack would write: stored defaults, fields added smallest first.
+  flatbuffers::FlatBufferBuilder ext_fbb(256);
+  ext_fbb.ForceDefaults(true);
+  const std::vector<int16_t> mv_x(16, static_cast<int16_t>(f.decode_index - 8));
+  const auto mv_x_off = ext_fbb.CreateVector(mv_x);
+  ovt::fb::AvcMbBuilder mb(ext_fbb);
+  mb.add_mb_type_raw(255);  // the default, stored
+  mb.add_QPY(static_cast<int8_t>(26 + f.decode_index % 10));
+  mb.add_slice_index(1);
+  mb.add_mb_addr(static_cast<uint32_t>(f.decode_index));
+  mb.add_mvL0_x(mv_x_off);
+  mb.add_bit_position_end(4096);
+  ext_fbb.Finish(mb.Finish());
+  const auto ext_type_off = fbb->CreateString("AvcMb");
+  const auto ext_off = fbb->CreateVector(ext_fbb.GetBufferPointer(), ext_fbb.GetSize());
+  ovt::fb::BitSpan span(8, 16);
+  std::array<uint8_t, sizeof(ovt::fb::BitSpan)> dirty{};
+  std::memcpy(dirty.data(), &span, dirty.size());
+  dirty[12] = 0xDE;  // the four padding bytes after bit_length
+  dirty[15] = 0xAD;
+  std::memcpy(&span, dirty.data(), dirty.size());
+  const auto diag_off = ovt::fb::CreateDiagnostic(*fbb, ovt::fb::Severity::Info, fbb->CreateString("ANA-MCK-0001"),
+                                                  fbb->CreateString("mock: non-canonical record"), &span);
+  const auto diagnostics_off = fbb->CreateVector(&diag_off, 1);
+#endif
+#ifdef OVT_MOCK_NONCANONICAL
+  const uint32_t child_id = 1;
+  const auto children_off = fbb->CreateVector(&child_id, 1);
+#endif
   ovt::fb::BlockBuilder root(*fbb);  // blocks[0], the whole picture (V-004)
   root.add_id(0);
   root.add_parent(-1);
   root.add_kind(ovt::fb::BlockKind::Other);
   root.add_rect(&coded);
+#ifdef OVT_MOCK_NONCANONICAL
+  root.add_children(children_off);
+#endif
   const auto root_off = root.Finish();
+#ifdef OVT_MOCK_NONCANONICAL
+  const ovt::fb::Rect mb_rect(0, 0, 16, 16);
+  ovt::fb::BlockBuilder mb_block(*fbb);  // blocks[1]: one macroblock with the non-canonical ext
+  mb_block.add_id(child_id);
+  mb_block.add_parent(0);
+  mb_block.add_kind(ovt::fb::BlockKind::MB);
+  mb_block.add_rect(&mb_rect);
+  mb_block.add_ext_type(ext_type_off);
+  mb_block.add_ext(ext_off);
+  const auto mb_off = mb_block.Finish();
+  const std::array<flatbuffers::Offset<ovt::fb::Block>, 2> both{root_off, mb_off};
+  const auto blocks_v = fbb->CreateVector(both.data(), both.size());
+#else
   const auto blocks_v = fbb->CreateVector(&root_off, 1);
+#endif
 
   const auto plugin_id = fbb->CreateString(kCaps.id);
   const auto plugin_version = fbb->CreateString(kCaps.version);
@@ -334,6 +386,9 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
 #endif
 #ifdef OVT_MOCK_REFS
   fa.add_refs(refs_off);
+#endif
+#ifdef OVT_MOCK_NONCANONICAL
+  fa.add_diagnostics(diagnostics_off);
 #endif
   ovt::fb::FinishFrameAnalysisBuffer(*fbb, fa.Finish());
   return fbb;
