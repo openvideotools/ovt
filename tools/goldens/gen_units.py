@@ -169,6 +169,8 @@ def render(doc: dict[str, Any]) -> str:
 
 def classify(entry: dict[str, Any]) -> tuple[str, str] | None:
     """(codec, framing) of a manifest entry that has a unit golden, else None."""
+    if entry.get("id") in SYN_KINDS:
+        return SYN_KINDS[entry["id"]]
     containers = entry.get("containers") or []
     codecs = entry.get("codecs") or []
     if "annexb" in containers and codecs and codecs[0] in ("h264", "h265"):
@@ -238,8 +240,14 @@ def bulk(args: argparse.Namespace) -> int:
     return EXIT_STEP if failed and args.strict else EXIT_OK
 
 
-# Entries outside the `fast` tag that WI-1.570 acceptance test 1 names.
-EXTRA_IDS = {"jvt_CABA3_TOSHIBA_E"}
+# Generated syn_* entries with a unit golden. Their manifest entries list no containers, and listing one would add
+# them to the container sweeps, so the kind is named here. syn_av1_annexb_obu_split (recipe 18) is the only OBU
+# corpus file; its primary is the Annex B stream (`units obu` of test_container_obu.cpp, #1026). goldens-units.yml
+# generates it in the oracle image first.
+SYN_KINDS = {"syn_av1_annexb_obu_split": ("av1", "obu")}
+
+# Entries outside the `fast` tag that WI-1.570 acceptance test 1 names, and the SYN_KINDS entries.
+EXTRA_IDS = {"jvt_CABA3_TOSHIBA_E", *SYN_KINDS}
 
 
 def main(argv: list[str] | None = None) -> int:

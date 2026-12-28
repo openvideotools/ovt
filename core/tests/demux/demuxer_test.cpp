@@ -254,7 +254,6 @@ std::optional<ExpectedDemux> expected_demux(const nlohmann::json& entry) {
 
 // A manifest `expected.demux_unprobed` (#1750): ffprobe fails on this file outside libavformat (a decoder it cannot
 // open, a pixel format it refuses) while the pinned libavformat reads it to the end.
-// SPEC-ASSUMPTION(#1750): WI-1.230 acceptance test 1 then compares the packets with the file's own sample tables.
 struct ExpectedUnprobed {
   std::string reason;                      // in ffprobe's stderr
   size_t streams = 0;                      // the Demuxer's stream count
