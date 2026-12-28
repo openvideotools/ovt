@@ -265,21 +265,150 @@ TestCase {
         }
     }
 
+    Component {
+        id: stripComponent
+
+        // The two-pane strip of the unfolded Pixel Fold (#1702): about 446 dp wide and 120 dp tall.
+        TimelinePanel {
+            width: 446
+            height: 120
+            index: testIndex
+        }
+    }
+
     // Device run of #1527 (3.3): on a phone the Timeline panel is about 246 dp wide, and its one-line controls made
-    // the chart 592 dp wide, clipped by the panel. The controls now wrap and the chart fits the panel; at the desktop
-    // width they stay on one line.
+    // the chart 592 dp wide, clipped by the panel. #1702: on a narrow panel the controls are still one row, Series and
+    // the More button, so the chart fits the panel's width and gets the rest of its height; at the desktop width every
+    // control shows in the row and there is no More button.
     function test_chartFitsANarrowPanel() {
-        const narrow = createTemporaryObject(narrowComponent, testCase)
-        verify(narrow !== null)
-        waitForRendering(narrow.chart)
-        const row = findChild(narrow, "timelineToolRow")
-        verify(narrow.chart.width <= narrow.width, "chart " + narrow.chart.width + " in a panel " + narrow.width)
-        verify(row.width <= narrow.width, "controls " + row.width)
-        verify(row.height > findChild(narrow, "seriesBox").height * 1.5, "controls wrap: height " + row.height)
+        // Also with the device's 48 dp touch targets (§11.5.4): the Fold's run measured 39 dp of bars in the 120 dp
+        // strip while the range status had a line of its own under them.
+        try {
+            for (const touch of [false, true]) {
+                OvtStyle.touch = touch
+                checkNarrowPanels(touch ? " (touch)" : "")
+            }
+        } finally {
+            OvtStyle.touch = Qt.platform.os === "android"
+        }
         const wide = createPanel()
         const wideRow = findChild(wide, "timelineToolRow")
         verify(wide.chart.width <= wide.width)
         verify(wideRow.height < findChild(wide, "seriesBox").height * 1.5, "one line: height " + wideRow.height)
+        verify(!findChild(wide, "timelineMoreButton").visible)
+        for (const name of ["meanLineBox", "refArrowsBox", "orderBox"])
+            verify(findChild(wide, name).visible, name + " in the row at 800")
+    }
+
+    function checkNarrowPanels(mode) {
+        for (const component of [narrowComponent, stripComponent]) {
+            const narrow = createTemporaryObject(component, testCase)
+            verify(narrow !== null)
+            waitForRendering(narrow.chart)
+            const row = findChild(narrow, "timelineToolRow")
+            const series = findChild(narrow, "seriesBox")
+            const more = findChild(narrow, "timelineMoreButton")
+            const at = " at " + narrow.width + "×" + narrow.height + mode
+            verify(narrow.chart.width <= narrow.width, "chart " + narrow.chart.width + at)
+            verify(row.width <= narrow.width, "controls " + row.width + at)
+            verify(row.height < series.height * 1.5, "one row: height " + row.height + at)
+            verify(series.visible && more.visible, "Series and More" + at)
+            verify(more.mapToItem(narrow, 0, 0).x + more.width <= narrow.width + 0.5, "More inside the panel" + at)
+            for (const name of ["meanLineBox", "refArrowsBox", "orderBox"])
+                verify(!findChild(narrow, name).visible, name + " moved into More" + at)
+            // Nothing draws under a control: the chart starts below the row and has room for bars.
+            const chartTop = narrow.chart.mapToItem(narrow, 0, 0).y
+            verify(chartTop >= row.mapToItem(narrow, 0, 0).y + row.height, "chart top " + chartTop + at)
+            // The range status shares the row, before More (on a line of its own it took 20 dp from the bars).
+            const range = findChild(narrow, "rangeLabel")
+            const rangeAt = range.mapToItem(narrow, 0, 0)
+            verify(rangeAt.y >= row.mapToItem(narrow, 0, 0).y && rangeAt.y + range.height <= chartTop + 0.5,
+                   "range status in the row" + at)
+            verify(rangeAt.x + range.width <= more.mapToItem(narrow, 0, 0).x + 0.5, "range status before More" + at)
+            // The strip, all but the row and a spacing, goes to the bars: 60 dp or more of 120 even with touch rows.
+            verify(narrow.chart.height >= (narrow.height <= 120 ? 60 : 40), "chart height " + narrow.chart.height + at)
+        }
+    }
+
+    // #1702: the More menu does what the row's controls do: Mean line and Reference arrows toggle the chart, and the
+    // order items switch the x axis and keep the selected frame, like the Order box.
+    function test_moreMenuDoesWhatTheControlsDo() {
+        testIndex.displayOrder = false
+        const panel = createTemporaryObject(stripComponent, testCase)
+        verify(panel !== null)
+        waitForRendering(panel.chart)
+        const chart = panel.chart
+        const before = {meanLine: chart.meanLine, refArrows: chart.refArrows}
+        const more = findChild(panel, "timelineMoreButton")
+        const menu = findChild(panel, "timelineMoreMenu")
+        function pick(name) {
+            mouseClick(more)
+            tryVerify(function () { return menu.opened })
+            const item = findChild(menu.contentItem, name) ?? findChild(menu, name)
+            verify(item !== null, name)
+            mouseClick(item)  // a tap on the item: toggles `checked`, then triggered() (no click() on Qt 6.4)
+            menu.close()
+            tryVerify(function () { return !menu.visible })
+        }
+        pick("timelineMoreMeanLine")
+        compare(chart.meanLine, !before.meanLine)
+        pick("timelineMoreMeanLine")
+        compare(chart.meanLine, before.meanLine)
+        pick("timelineMoreRefArrows")
+        compare(chart.refArrows, !before.refArrows)
+        pick("timelineMoreRefArrows")
+
+        Selection.selectFrame(7, -1, "test")
+        pick("timelineMoreDisplayOrder")
+        verify(testIndex.displayOrder)
+        compare(chart.selectedFrame, 7)
+        verify(findChild(panel, "timelineMoreDisplayOrder").checked)
+        verify(!findChild(panel, "timelineMoreDecodeOrder").checked)
+        pick("timelineMoreDecodeOrder")
+        verify(!testIndex.displayOrder)
+        compare(chart.selectedFrame, 7)
+        verify(findChild(panel, "timelineMoreDecodeOrder").checked)
+        compare(chart.refArrows, before.refArrows)
+    }
+
+    // Reviewer D on #1702: the row's controls and the More menu write the same state. A control used once in the wide
+    // row must still follow the state after the More menu changed it on a narrow panel.
+    function test_rowControlsFollowTheMoreMenu() {
+        testIndex.displayOrder = false
+        const panel = createPanel()  // 800 wide: every control in the row
+        const chart = panel.chart
+        const meanBox = findChild(panel, "meanLineBox")
+        const arrowsBox = findChild(panel, "refArrowsBox")
+        const orderBox = findChild(panel, "orderBox")
+        const meanStart = chart.meanLine
+        mouseClick(meanBox)
+        compare(chart.meanLine, !meanStart)
+        mouseClick(arrowsBox)
+        const arrowsAfterRow = chart.refArrows
+        orderBox.currentIndex = 1
+        orderBox.activated(1)
+        verify(testIndex.displayOrder)
+
+        panel.width = 446
+        const more = findChild(panel, "timelineMoreButton")
+        tryVerify(function () { return more.visible })
+        const menu = findChild(panel, "timelineMoreMenu")
+        for (const name of ["timelineMoreMeanLine", "timelineMoreRefArrows", "timelineMoreDecodeOrder"]) {
+            mouseClick(more)
+            tryVerify(function () { return menu.opened })
+            mouseClick(findChild(menu.contentItem, name))
+            tryVerify(function () { return !menu.visible })
+        }
+        compare(chart.meanLine, meanStart)
+        compare(chart.refArrows, !arrowsAfterRow)
+        verify(!testIndex.displayOrder)
+
+        panel.width = 800
+        tryVerify(function () { return meanBox.visible })
+        compare(meanBox.checked, chart.meanLine)
+        compare(arrowsBox.checked, chart.refArrows)
+        compare(orderBox.currentIndex, testIndex.displayOrder ? 1 : 0)
+        testIndex.displayOrder = false
     }
 
     // Device run of #1527 (3.3): the first two-finger drag right after a pinch zoomed out on the emulator. Here the
