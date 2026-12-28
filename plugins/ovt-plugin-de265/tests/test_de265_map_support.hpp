@@ -143,8 +143,9 @@ struct Analysis {
 /// map_blocks() of @p p in a verified FrameAnalysis.
 Analysis analyse(const Pic& p);
 
-/// Runs the chapter 06 validator on @p buf; every finding fails except the ones the host fills later.
-void check_valid(std::span<const uint8_t> buf);
+/// Runs the chapter 06 validator on the plugin's record @p raw, as the host delivers it (§7.5.3 A6: canonical top
+/// level); every finding fails except the ones the host fills later.
+void check_valid(std::span<const uint8_t> raw);
 
 template <typename T>
 const T* ext(const fb::Block* b) {
