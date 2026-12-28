@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
@@ -271,14 +272,22 @@ def _run_aqt_driver(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[bytes],
     return subprocess.Popen([sys.executable, "-c", driver], env=env, stderr=subprocess.DEVNULL), pids
 
 
-def _semaphore_exists(name: str) -> bool:
-    """sem_open(name, 0) through libc: True while the named semaphore exists. Opening it changes nothing."""
+@functools.cache
+def _libc():
     import ctypes
     import ctypes.util
 
     libc = ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
     libc.sem_open.restype = ctypes.c_void_p
     libc.sem_open.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    return libc
+
+
+def _semaphore_exists(name: str) -> bool:
+    """sem_open(name, 0) through libc: True while the named semaphore exists. Opening it changes nothing."""
+    import ctypes
+
+    libc = _libc()
     sem = libc.sem_open(name.encode(), 0)
     if sem in (None, ctypes.c_void_p(-1).value):  # SEM_FAILED
         return False
@@ -345,53 +354,47 @@ def test_check_only_never_installs(tmp_path, fake):
     assert len(fake.read_text().splitlines()) == 1
 
 
-def test_a_full_semaphore_table_is_named(tmp_path, monkeypatch, capsys):
+def _table_with_room(monkeypatch, room: int) -> None:
+    """A fake machine table with `room` free places: install_qt creates and unlinks only fake names."""
     import errno
-    import multiprocessing
 
-    class FullContext:
-        def Lock(self):  # multiprocessing's name
+    made: set[str] = set()
+
+    def create(name: str) -> None:
+        if len(made) >= room:
             raise OSError(errno.ENOSPC, "No space left on device")
+        made.add(name)
 
-    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: FullContext())
+    def unlink(name: str) -> bool:
+        if name in made:
+            made.remove(name)
+            return True
+        return False
+
+    monkeypatch.setattr(install_qt, "_create_named", create)
+    monkeypatch.setattr(install_qt, "_unlink_named", unlink)
+
+
+def test_this_runners_leftover_set_does_not_count_against_it(monkeypatch):
+    # A killed probe left its whole set and filled the table: the next probe removes the set first, so it sees room.
+    _table_with_room(monkeypatch, 1000)
+    for name in install_qt._probe_names(1000):
+        install_qt._create_named(name)
+    assert install_qt.free_semaphores(1000) == 1000
+
+
+def test_a_full_semaphore_table_is_named(tmp_path, monkeypatch, capsys):
+    _table_with_room(monkeypatch, 0)
     assert install_qt.semaphores_full()
     if HOST_IS_SUPPORTED:
         assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt")]) == 3
-        assert "semaphore" in capsys.readouterr().err
+        assert "fewer than 16 POSIX named semaphores can be created" in capsys.readouterr().err
 
 
 def test_a_nearly_full_semaphore_table_counts_as_full(monkeypatch):
     # The Mini on 2026-12-28: one process could still create 3 Locks, and aqt's pool then failed (#1834).
-    import errno
-    import multiprocessing
-
-    class NearlyFull:
-        made = 0
-
-        def Lock(self):  # multiprocessing's name
-            NearlyFull.made += 1
-            if NearlyFull.made > 3:
-                raise OSError(errno.ENOSPC, "No space left on device")
-            return object()
-
-    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: NearlyFull())
+    _table_with_room(monkeypatch, 3)
     assert install_qt.semaphores_full()
-
-
-def _table_with_room(monkeypatch, room: int) -> None:
-    import errno
-    import multiprocessing
-
-    class Table:
-        made = 0
-
-        def Lock(self):  # multiprocessing's name
-            Table.made += 1
-            if Table.made > room:
-                raise OSError(errno.ENOSPC, "No space left on device")
-            return object()
-
-    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: Table())
 
 
 def test_free_semaphores_counts_up_to_the_limit(monkeypatch):
@@ -420,35 +423,35 @@ def test_plenty_of_semaphores_print_nothing(tmp_path, monkeypatch, capsys):
     assert "POSIX named semaphores" not in capsys.readouterr().err  # (tmp_path holds the test name)
 
 
-def test_a_kill_during_the_probe_leaks_no_named_semaphore(tmp_path):
-    # The probe holds up to 1,000 Locks: with spawn Locks, a SIGKILL at that moment would leak them all (#1834).
-    sems = tmp_path / "sems.txt"
+def test_the_probe_uses_real_names_and_leaves_none():
+    # Names, not open semaphores, fill macOS's table (xnu psem_cache_add / psem_cache_delete), so the probe must
+    # create real names and unlink them all again.
+    names = install_qt._probe_names(1000)
+    assert len(set(names)) == 1000 and all(len(n) <= 30 for n in names)
+    assert install_qt.free_semaphores(1000) == 1000
+    assert [n for n in names if _semaphore_exists(n)] == []
+
+
+def test_a_killed_probe_leaves_one_set_and_the_next_run_removes_it():
     driver = textwrap.dedent(
         f"""
         import os, signal, sys
         sys.path.insert(0, {str(TOOLS)!r})
-        import multiprocessing.synchronize as mps
         import install_qt
-        _make_name = mps.SemLock._make_name
-        _init = mps.SemLock.__init__
+        _create = install_qt._create_named
         made = []
-        def _name():  # a fork Lock's name is unlinked at once and not kept on the object: record it here
-            name = _make_name()
-            with open({str(sems)!r}, "a") as f:
-                f.write(name + "\\n")
-            return name
-        def _counted(self, *a, **k):
-            _init(self, *a, **k)
-            made.append(1)
+        def create(name):
+            _create(name)
+            made.append(name)
             if len(made) == 50:
                 os.kill(os.getpid(), signal.SIGKILL)
-        mps.SemLock._make_name = staticmethod(_name)
-        mps.SemLock.__init__ = _counted
+        install_qt._create_named = create
         install_qt.free_semaphores(1000)
         """
     )
     proc = subprocess.run([sys.executable, "-c", driver], check=False)
     assert proc.returncode == -9
-    names = sems.read_text().split()
-    assert len(names) == 50
+    names = install_qt._probe_names(1000)
+    assert sum(_semaphore_exists(n) for n in names) == 50  # the kill left its 50 names, all from the fixed set
+    assert install_qt.free_semaphores(1000) == 1000
     assert [n for n in names if _semaphore_exists(n)] == []

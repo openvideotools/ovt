@@ -187,35 +187,71 @@ def installed(qt_root: Path, kit_dir: str) -> bool:
     return marker_ok(qt_root, kit_dir) and qmake_ok(qt_root, kit_dir)
 
 
+def _probe_names(limit: int) -> list[str]:
+    """The fixed probe names of this machine user and runner: at most 30 characters (macOS PSEMNAMLEN 31, with the NUL)."""
+    import hashlib
+
+    who = f"{os.getuid()}:{os.environ.get('RUNNER_NAME', '')}"
+    tag = hashlib.sha256(who.encode()).hexdigest()[:8]
+    return [f"/ovtp-{tag}-{n}" for n in range(limit)]
+
+
+def _create_named(name: str) -> None:
+    """Create the named semaphore `name` and close it at once: the name stays, and so does its place in the table."""
+    import _multiprocessing  # type: ignore[import-not-found]  # CPython's own, no stub
+
+    _multiprocessing.SemLock(1, 1, 1, name, False)  # kind 1 = semaphore; dropping the object only closes it
+
+
+def _unlink_named(name: str) -> bool:
+    import _multiprocessing  # type: ignore[import-not-found]
+
+    try:
+        _multiprocessing.sem_unlink(name)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def free_semaphores(limit: int) -> int:
-    """How many POSIX named semaphores this process can create, counting up to `limit` (macOS: kern.posix.sem.max,
-    one table for the whole machine).
+    """How many POSIX named semaphores can still be created on this machine, counting up to `limit` (macOS:
+    kern.posix.sem.max, one table for the whole machine).
 
     aqt's spawn pool needs about 6. A name leaks when a pool is killed together with multiprocessing's resource tracker,
     and macOS keeps it until a reboot and cannot list it: on 2026-12-28 the Mini's table was full and aqt failed with
-    "[Errno 28] No space left on device" (#1834). The probe holds them all at once, then releases them: a nearly full
-    table let one Lock through and aqt still failed. Another error than ENOSPC counts as plenty (the install then
-    reports it).
+    "[Errno 28] No space left on device" (#1834).
 
-    The probe uses fork-context Locks, whose names are unlinked the moment they are created, so a kill during the probe
-    leaks none of them (a spawn Lock keeps its name until released). An unlinked semaphore still counts against the
-    limit while it is held. So when fewer than `limit` are free, the probe briefly takes all of them, and another
-    runner's job could get ENOSPC for that moment.
+    What counts on macOS is names, not open semaphores. In xnu's bsd/kern/posix_sem.c (main, f6217f8), sem_open
+    adds a name through psem_cache_add():
+        if (posix_sem_num >= posix_sem_max) { return ENOSPC; }
+        posix_sem_num++;
+    and sem_unlink removes it through psem_cache_delete(), even while the semaphore is still open:
+        LIST_REMOVE(pcp, psem_hash); ... posix_sem_num--;
+    so a held but unlinked semaphore no longer counts, and the table can't be measured with those. posix_sem_num has
+    no sysctl. sem_open also takes a file descriptor, and names are at most 30 characters (PSEMNAMLEN 31). So the probe creates real names, from a fixed set per machine user and runner
+    (`/ovtp-<tag>-<n>`), closes each at once (no file descriptor is held) and unlinks the whole set before and after.
+    A kill during the probe leaves at most that one set, which the next run on the same runner removes. A runner's
+    own leftover set never counts against it, and the others' can't trip the warning alone: with 3 runners, 2 sets
+    are 2,000 of the default 10,000. When fewer
+    than `limit` are free, the probe briefly takes all of them, so another runner's job could get ENOSPC for that
+    moment. Another error than ENOSPC counts as plenty (the install then reports it).
     """
     import errno
-    import multiprocessing
 
-    ctx = multiprocessing.get_context("fork")  # creating a Lock forks nothing; only the name handling differs
-    held: list[object] = []
+    names = _probe_names(limit)
+    for name in names:  # what a killed probe left behind
+        _unlink_named(name)
+    count = 0
     try:
-        while len(held) < limit:
-            held.append(ctx.Lock())
+        for name in names:
+            _create_named(name)
+            count += 1
     except OSError as e:
         if e.errno != errno.ENOSPC:
-            return limit
+            count = limit
     finally:
-        count = len(held)
-        del held
+        for name in names[: min(count + 1, limit)]:
+            _unlink_named(name)
     return count
 
 
