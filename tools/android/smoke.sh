@@ -108,8 +108,11 @@ adb_retry() {
 
 # note_link: after an adb call that failed on its own (one that is never repeated, such as `am start`, or a poll),
 # counts a lost link when the adb server no longer has the device online. `adb get-state` asks the host's server only.
+# Its text decides, not its exit status: some adb versions print "offline" and exit 0.
 note_link() {
-  if ! adb get-state > /dev/null 2>&1; then lost_links=$((lost_links + 1)); fi
+  local state
+  state="$(adb get-state 2> /dev/null)" || state=""
+  if [ "$state" != device ]; then lost_links=$((lost_links + 1)); fi
 }
 
 # A start during which the link dropped (any count in lost_links since its `am start`) proves nothing: its process may
