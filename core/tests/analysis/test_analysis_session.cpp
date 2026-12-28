@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -150,6 +151,13 @@ LoadedPlugin spy_plugin(const char* sub, const char* id) {
   return p;
 }
 
+// A further unit of a frame (#1823): its Unit.type, the first byte(s) of its payload and its Unit.layer_id.
+struct ExtraUnit {
+  uint8_t type = 1;
+  std::vector<uint8_t> head = {0x01};  // NOLINT(readability-redundant-member-init)
+  uint8_t layer_id = 0;
+};
+
 struct ScriptFrame {
   bool rap = false;
   uint8_t vcl_type = 1;  // nal_unit_type / obu_type of the frame's unit
@@ -167,6 +175,9 @@ struct ScriptFrame {
   // a complementary pair).
   ovt::fb::PictureStructure structure = ovt::fb::PictureStructure::Frame;
   bool pairs_previous = false;
+  // Further units of the frame after its first (#1823): a second slice {1, {0x01}}, an SEI {6, {0x06}}, an AUD
+  // whose bytes look like a slice {9, {0x01}}, H.264 data partitions, or an H.265 unit of a higher layer.
+  std::vector<ExtraUnit> more_units = {};  // NOLINT(readability-redundant-member-init)
 };
 
 // FrameInfo.ref_state for a frame with the lists `l0`/`l1` (§7.4.4): H.264 lists index dpb_after, H.265 lists carry
@@ -230,11 +241,12 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
   idx.codec = codec;
   idx.schema_version = 1;
   idx.source_hash.assign(32, 0x5A);
-  auto add_unit = [&](uint8_t type, const std::vector<uint8_t>& payload, int frame) {
+  auto add_unit = [&](uint8_t type, const std::vector<uint8_t>& payload, int frame, uint8_t layer_id = 0) {
     auto u = std::make_unique<ovt::fb::UnitT>();
     u->index = static_cast<uint32_t>(idx.units.size());
     u->file_span = std::make_unique<ovt::fb::ByteSpan>(bytes.size(), payload.size());
     u->type = type;
+    u->layer_id = layer_id;
     u->frame = std::make_unique<ovt::fb::FrameId>(frame, -1);
     bytes.insert(bytes.end(), payload.begin(), payload.end());
     const uint32_t index = u->index;
@@ -261,6 +273,14 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
       payload = {static_cast<uint8_t>(sf.vcl_type << 3U), sf.first_byte, static_cast<uint8_t>(d), 0xAB};
     }
     const uint32_t u = add_unit(sf.vcl_type, payload, static_cast<int>(d));
+    std::vector<uint32_t> units{u};
+    std::size_t size_bytes = payload.size();
+    for (const ExtraUnit& x : sf.more_units) {
+      std::vector<uint8_t> more = x.head;
+      more.insert(more.end(), {static_cast<uint8_t>(d), 0xAB});
+      units.push_back(add_unit(x.type, more, static_cast<int>(d), x.layer_id));
+      size_bytes += more.size();
+    }
     auto f = std::make_unique<ovt::fb::FrameInfoT>();
     const int shown_display = sf.pairs_previous ? display - 1 : display++;
     f->id = std::make_unique<ovt::fb::FrameId>(static_cast<int>(d), sf.shown ? shown_display : -1);
@@ -273,8 +293,8 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->pts = static_cast<int64_t>(d) * 1000;
     f->timebase_num = 1;  // a record the validator accepts (V-002) through ovt::test::analysis_frame
     f->timebase_den = 1000;
-    f->size_bytes = payload.size();
-    f->units = {u};
+    f->size_bytes = size_bytes;
+    f->units = std::move(units);
     f->dpb_after = {0, 0, 0, 0, 0, 0, 0, static_cast<int>(d)};
     if (!sf.l0.empty() || !sf.l1.empty()) {
       f->ref_state = ref_state_of(codec, sf.l0, sf.l1);
@@ -1283,4 +1303,299 @@ TEST_CASE("#1815: the kept record serves only the request right after", "[analys
   CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
   CHECK(g_spy.creates == 1);  // decoded again from the RAP, not served from the dropped carry
   g_spy.held.clear();
+}
+
+// #1823: the host, not the plugin, knows which unit carries a slice. The mock emits one Slice per VCL unit it was
+// pushed with unit_index 0 and no file_span; A6 maps the k-th slice to the frame's k-th VCL unit.
+TEST_CASE("A6 (#1823): partitions take unit_index and file_span from the frame's VCL units",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("partitions", "mockparts");
+  std::vector<ScriptFrame> frames(3);
+  frames[0].rap = true;
+  frames[0].vcl_type = 5;
+  frames[1].more_units = {{1, {0x01}}};  // two slices; a field pair (#1820) looks the same: two VCL units in order
+  frames[2].more_units = {{6, {0x06}}};  // an SEI among the frame's units carries no slice
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  for (int t = 0; t < 3; ++t) {
+    INFO("frame " << t);
+    const auto out = ovt::test::analysis_frame(session, t, 0);  // V-017 holds on the delivered record
+    const auto* fa = as_fa(out);
+    const auto* f = idx->frames()->Get(static_cast<uint32_t>(t));
+    REQUIRE(fa->partitions() != nullptr);
+    REQUIRE(fa->partitions()->size() == (t == 1 ? 2U : 1U));
+    for (uint32_t k = 0; k < fa->partitions()->size(); ++k) {
+      const auto* p = fa->partitions()->Get(k);
+      const uint32_t u = f->units()->Get(k);  // the SPS and PPS belong to no frame; the SEI comes after the slice
+      CHECK(p->unit_index() == u);
+      REQUIRE(p->file_span() != nullptr);
+      CHECK(p->file_span()->offset() == idx->units()->Get(u)->file_span()->offset());
+      CHECK(p->file_span()->length() == idx->units()->Get(u)->file_span()->length());
+    }
+  }
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+  // Delivered twice, the same bytes (§0.7.5): the fill is deterministic and leaves no dead bytes.
+  CHECK(ovt::test::analysis_frame(session, 1, 0) == ovt::test::analysis_frame(session, 1, 0));
+}
+
+TEST_CASE("A6 (#1823): a slice count that differs from the frame's VCL units fills nothing and warns",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("partitions", "mockparts");
+  std::vector<ScriptFrame> frames(2);
+  frames[0].rap = true;
+  frames[0].vcl_type = 5;
+  frames[1].more_units = {{9, {0x01}}};  // the index says AUD, the bytes look like a slice: the plugin sees two
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  const auto* fa = as_fa(out);
+  REQUIRE(fa->partitions() != nullptr);
+  REQUIRE(fa->partitions()->size() == 2);
+  for (const auto* p : *fa->partitions()) {
+    CHECK(p->unit_index() == 0);  // not mapped to a unit it might not be
+    CHECK(p->file_span() == nullptr);
+  }
+  REQUIRE(has_diag(session, "ANA-0014"));
+  const auto& d = *std::find_if(session.diagnostics().begin(), session.diagnostics().end(),
+                                [](const auto& x) { return x.code == "ANA-0014"; });
+  CHECK(d.severity == ovt::fb::Severity::Warning);
+  CHECK(d.message ==
+        "frame 1 has 2 slice partitions but 1 VCL units (a lost, repeated or redundant unit, or merged slices); "
+        "partition units left unfilled");
+  // The record carries it too (like ANA-0001), so `ovt analyze -f json` shows it and a cache hit reads the same.
+  REQUIRE(fa->diagnostics() != nullptr);
+  REQUIRE(fa->diagnostics()->size() == 1);
+  CHECK(fa->diagnostics()->Get(0)->code()->str() == "ANA-0014");
+  CHECK(fa->diagnostics()->Get(0)->severity() == ovt::fb::Severity::Warning);
+  CHECK(fa->diagnostics()->Get(0)->message()->str() == d.message);
+  // The validator then says what is unset, instead of a wrong unit passing V-017.
+  std::set<std::string> unset;
+  for (const auto& v : ovt::model::validate_frame_analysis(out, ovt::fb::Codec::H264)) {
+    if (v.rule == "V-017") {
+      unset.insert(v.path);
+    }
+  }
+  CHECK(unset == std::set<std::string>{"partitions[0].unit_index", "partitions[1].unit_index"});
+}
+
+TEST_CASE("A6 (#1823): H.264 data partitions B and C belong to partition A's slice", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("partitions", "mockparts");
+  std::vector<ScriptFrame> frames(2);
+  frames[0].rap = true;
+  frames[0].vcl_type = 5;
+  frames[1].vcl_type = 2;  // slice data partition A (Extended profile) ...
+  frames[1].first_byte = 0x02;
+  frames[1].more_units = {{3, {0x03}}, {4, {0x04}}, {2, {0x02}}, {3, {0x03}}};  // ... B, C; then a second slice A, B
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto out = ovt::test::analysis_frame(session, 1, 0);
+  const auto* fa = as_fa(out);
+  const auto* f = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data())->frames()->Get(1);
+  REQUIRE(fa->partitions() != nullptr);
+  REQUIRE(fa->partitions()->size() == 2);
+  CHECK(fa->partitions()->Get(0)->unit_index() == f->units()->Get(0));  // partition A of slice 0
+  CHECK(fa->partitions()->Get(1)->unit_index() == f->units()->Get(3));  // partition A of slice 1
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+}
+
+TEST_CASE("A6 (#1823): an H.265 slice of a higher layer is not a carrier of the base-layer frame",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("hevc_partitions", "mockhevcparts");
+  std::vector<ScriptFrame> frames(2);
+  frames[0].rap = true;
+  frames[0].vcl_type = 19;  // IDR_W_RADL
+  frames[0].first_byte = 0x26;
+  frames[0].after_first_byte = {0x01};  // nuh_layer_id 0, TemporalId 0
+  frames[1].first_byte = 0x02;          // TRAIL_R
+  frames[1].after_first_byte = {0x01};
+  // The same picture in layer 1 (SHVC): a VCL unit the base-layer plugin drops; Unit.layer_id says so.
+  frames[1].more_units = {{1, {0x02, 0x09}, 1}};
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto out = ovt::test::analysis_frame(session, 1, 0);
+  const auto* fa = as_fa(out);
+  const auto* f = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data())->frames()->Get(1);
+  REQUIRE(fa->partitions() != nullptr);
+  REQUIRE(fa->partitions()->size() == 1);
+  CHECK(fa->partitions()->Get(0)->unit_index() == f->units()->Get(0));
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+}
+
+TEST_CASE("A6 (#1823): an H.265 dependent slice segment is a carrier of its own, under its slice",
+          "[analysis][session][fast]") {
+  // The de265 plugin writes one partition per slice segment: the independent segment as the Slice, a dependent one
+  // as a SliceSegment whose parent is that Slice; each is a VCL NAL unit, so both are mapped in order.
+  const auto plugin = spy_plugin("hevc_partitions", "mockhevcparts");
+  std::vector<ScriptFrame> frames(2);
+  frames[0].rap = true;
+  frames[0].vcl_type = 19;  // IDR_W_RADL
+  frames[0].first_byte = 0x26;
+  frames[0].after_first_byte = {0x01};
+  frames[1].first_byte = 0x02;  // TRAIL_R, the slice's independent segment ...
+  frames[1].after_first_byte = {0x01};
+  frames[1].more_units = {{1, {0x02, 0x01, 0x80}, 0}};  // ... and its dependent segment (mock convention: 0x80)
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto out = ovt::test::analysis_frame(session, 1, 0);
+  const auto* fa = as_fa(out);
+  const auto* f = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data())->frames()->Get(1);
+  REQUIRE(f->units()->size() == 2);
+  REQUIRE(fa->partitions() != nullptr);
+  REQUIRE(fa->partitions()->size() == 2);
+  CHECK(fa->partitions()->Get(0)->kind() == ovt::fb::PartitionKind::Slice);
+  CHECK(fa->partitions()->Get(0)->parent() == -1);
+  CHECK(fa->partitions()->Get(0)->unit_index() == f->units()->Get(0));
+  CHECK(fa->partitions()->Get(1)->kind() == ovt::fb::PartitionKind::SliceSegment);
+  CHECK(fa->partitions()->Get(1)->parent() == 0);
+  CHECK(fa->partitions()->Get(1)->unit_index() == f->units()->Get(1));
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+}
+
+TEST_CASE("A6 (#1827): a parentless H.265 tile takes the unit of the slice segment that holds it whole",
+          "[analysis][session][fast]") {
+  // de265 writes tiles without a parent beside the slice segments. Carrier partitions and tiles are both contiguous
+  // block ranges (decode order / tile order), so running block counts say which segment holds a tile.
+  const auto plugin = spy_plugin("hevc_partitions", "mockhevcparts");
+  std::vector<ScriptFrame> frames(2);
+  frames[0].rap = true;
+  frames[0].vcl_type = 19;
+  frames[0].first_byte = 0x26;
+  frames[0].after_first_byte = {0x01};
+  frames[1].first_byte = 0x02;
+  frames[1].after_first_byte = {0x01, 0x40};  // mock convention: tiled picture, slice 0 of two blocks, two tiles of two
+  SECTION("one slice segment per tile: every tile is placed") {
+    frames[1].more_units = {{1, {0x02, 0x01}, 0}};
+    auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+    Session session(*s->file, s->index, plugin, {});
+    const auto out = ovt::test::analysis_frame(session, 1, 0);  // validates: V-017 is clean
+    const auto* fa = as_fa(out);
+    const auto* f = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data())->frames()->Get(1);
+    REQUIRE(f->units()->size() == 2);
+    REQUIRE(fa->partitions()->size() == 4);
+    CHECK(fa->partitions()->Get(2)->kind() == ovt::fb::PartitionKind::Tile);
+    CHECK(fa->partitions()->Get(2)->unit_index() == f->units()->Get(0));  // slice 0 holds blocks 0-1 = tile 0
+    CHECK(fa->partitions()->Get(2)->file_span() == nullptr);              // a tile's bytes inside its unit: unknown
+    CHECK(fa->partitions()->Get(3)->unit_index() == f->units()->Get(1));  // slice 1 holds block 2 = tile 1
+    CHECK_FALSE(has_diag(session, "ANA-0014"));
+  }
+  SECTION("a tile of two slice segments takes the segment that holds its first block") {
+    frames[1].more_units = {{1, {0x02, 0x01}, 0}, {1, {0x02, 0x01}, 0}};
+    auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+    Session session(*s->file, s->index, plugin, {});
+    const auto out = ovt::test::analysis_frame(session, 1, 0);  // validates: V-017 is clean
+    const auto* fa = as_fa(out);
+    const auto* f = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data())->frames()->Get(1);
+    REQUIRE(f->units()->size() == 3);
+    REQUIRE(fa->partitions()->size() == 5);
+    for (uint32_t k = 0; k < 3; ++k) {
+      CHECK(fa->partitions()->Get(k)->unit_index() == f->units()->Get(k));
+    }
+    CHECK(fa->partitions()->Get(3)->unit_index() == f->units()->Get(0));  // tile 0 = slice 0
+    CHECK(fa->partitions()->Get(4)->unit_index() == f->units()->Get(1));  // tile 1 = slices 1 and 2: the first
+    CHECK(fa->partitions()->Get(4)->file_span() == nullptr);
+    CHECK_FALSE(has_diag(session, "ANA-0014"));
+    CHECK(fa->diagnostics() == nullptr);
+  }
+  SECTION("tiles whose block counts disagree with the slices' are an inconsistent record: nothing filled") {
+    frames[1].after_first_byte = {0x01, 0x60};  // mock convention: the tiles claim one block more
+    frames[1].more_units = {{1, {0x02, 0x01}, 0}};
+    auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+    Session session(*s->file, s->index, plugin, {});
+    std::vector<uint8_t> out;
+    REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);  // the unset partitions fail V-017 by design
+    const auto* fa = as_fa(out);
+    REQUIRE(fa->partitions()->size() == 4);
+    for (const auto* p : *fa->partitions()) {
+      CHECK(p->unit_index() == 0);
+    }
+    REQUIRE(has_diag(session, "ANA-0014"));
+    REQUIRE(fa->diagnostics() != nullptr);
+    REQUIRE(fa->diagnostics()->size() == 1);
+    CHECK(fa->diagnostics()->Get(0)->code()->str() == "ANA-0014");
+    CHECK(fa->diagnostics()->Get(0)->message()->str() ==
+          "frame 1 has 2 tile partitions covering 4 blocks but its 2 carrier partitions cover 3; partition units "
+          "left unfilled");
+  }
+}
+
+TEST_CASE("A6 (#1823): AV1 tiles without a tile group take the frame's only carrier unit, or none of several",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("av1_partitions", "mockav1parts");
+  std::vector<ScriptFrame> frames(3);
+  frames[0].rap = true;
+  frames[0].vcl_type = 6;  // OBU_FRAME: header and tile group in one unit
+  frames[1].vcl_type = 6;
+  frames[1].more_units = {{5, {0x28}}};               // a metadata OBU is no carrier
+  frames[2].vcl_type = 3;                             // OBU_FRAME_HEADER ...
+  frames[2].more_units = {{4, {0x20}}, {4, {0x20}}};  // ... and two OBU_TILE_GROUPs: which holds which tile?
+  auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  std::vector<uint8_t> out;
+  for (int t = 0; t < 2; ++t) {
+    INFO("frame " << t);
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);  // the AV1 mock record fails V-027: no full validation
+    const auto* fa = as_fa(out);
+    REQUIRE(fa->partitions() != nullptr);
+    REQUIRE(fa->partitions()->size() == 2);
+    for (const auto* p : *fa->partitions()) {
+      CHECK(p->kind() == ovt::fb::PartitionKind::Tile);
+      CHECK(p->unit_index() == idx->frames()->Get(static_cast<uint32_t>(t))->units()->Get(0));
+      CHECK(p->file_span() == nullptr);  // a tile's bytes inside the unit are not known to the host
+    }
+  }
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  for (const auto* p : *as_fa(out)->partitions()) {
+    CHECK(p->unit_index() == 0);  // no TileGroup partitions to go by: left for #1827 (tg_start / tg_end), no warning
+  }
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
+  CHECK(as_fa(out)->diagnostics() == nullptr);
+}
+
+TEST_CASE("A0 (#1840): a show_existing_frame record keeps the hidden frame's tiles and their units",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("av1_partitions", "mockav1parts");
+  // 0 KEY, 1 hidden ALTREF, 2 show_existing of 1 (a frame header OBU only). OBU type 6 = OBU_FRAME.
+  std::vector<ScriptFrame> frames(3);
+  frames[0].rap = true;
+  frames[0].vcl_type = 6;
+  frames[1].vcl_type = 6;
+  frames[1].shown = false;
+  frames[2].show_existing_of = 1;
+  frames[2].vcl_type = 3;  // OBU_FRAME_HEADER
+  auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00, 0x00}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  const uint32_t hidden_unit = idx->frames()->Get(1)->units()->Get(0);
+  std::vector<uint8_t> out;
+  // The hidden frame's own record: its tiles sit in its OBU_FRAME unit.
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);  // the AV1 mock record fails V-027: no full validation
+  REQUIRE(as_fa(out)->partitions()->size() == 2);
+  for (const auto* p : *as_fa(out)->partitions()) {
+    CHECK(p->unit_index() == hidden_unit);
+  }
+  // The show_existing entry: the same tiles with the same units (their bytes are there, §7.5.3 A0), although
+  // this entry's own units are the header OBU; V-017 exempts the record from its frame.units clause.
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  const auto* fa = as_fa(out);
+  CHECK(fa->frame()->id()->decode_index() == 2);
+  CHECK(fa->frame()->show_existing_of() == 1);
+  CHECK(fa->frame()->units()->size() == 1);
+  CHECK(fa->frame()->units()->Get(0) != hidden_unit);
+  REQUIRE(fa->partitions()->size() == 2);
+  for (const auto* p : *fa->partitions()) {
+    CHECK(p->kind() == ovt::fb::PartitionKind::Tile);
+    CHECK(p->unit_index() == hidden_unit);
+  }
+  std::vector<std::string> v017;
+  for (const auto& v : ovt::model::validate_frame_analysis(out, ovt::fb::Codec::AV1)) {
+    if (v.rule == "V-017") {
+      v017.push_back(v.path + ": " + v.message);
+    }
+  }
+  CHECK(v017.empty());
+  CHECK_FALSE(has_diag(session, "ANA-0014"));
 }

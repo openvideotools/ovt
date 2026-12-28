@@ -176,6 +176,20 @@ class Session {
   static void rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector<std::string>& blob_ids,
                              detail::FieldOverrides& root);
   void rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, detail::FieldOverrides& root) const;
+  // A6 (#1823): PartitionInfo.unit_index and file_span from the frame's units where the plugin left them unset; a
+  // count mismatch fills nothing and raises ANA-0014.
+  void rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, detail::FieldOverrides& root,
+                          std::vector<HostDiagnostic>& added);
+  // The unit each partition of `fa` (frame `t`, partitions non-empty) receives, nullopt where it keeps its own;
+  // empty when nothing is to be filled (all set, or a count mismatch, which raises ANA-0014).
+  [[nodiscard]] std::vector<std::optional<uint32_t>> partition_fill(const ovt::fb::FrameAnalysis& fa, int t,
+                                                                    std::vector<HostDiagnostic>& added);
+  // The units of frame `f` that carry slice or tile data (H.264 slice NAL units 1, 2 and 5, H.265 VCL NAL units,
+  // both of the base layer only; AV1 OBU_TILE_GROUP and OBU_FRAME), in frame.units order.
+  [[nodiscard]] std::vector<uint32_t> carrier_units(const ovt::fb::FrameInfo& f) const;
+  // A1 (#1823): a cached record whose partitions still lack their units (cached before the host filled them) is
+  // filled in place and, when every stored stage was restored (`stage_mask` covers `stored_mask`), stored again.
+  void repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb);
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
   // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.

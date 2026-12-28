@@ -191,3 +191,21 @@ if(OVT_DE265_ABI_CHECK)
   unset(_var)
   unset(_variant)
 endif()
+
+# #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
+# frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
+# writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
+# Only with the patched libde265: a system libde265 has no block metadata, so the records have no Block tree (V-004).
+if(NOT OVT_SYSTEM_DE265)
+  ovt_add_plugin_conformance(
+    de265
+    PLUGIN_DIR
+    "${PROJECT_BINARY_DIR}/plugins/lib"
+    PLUGIN
+    de265
+    STREAMS
+    "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main_bframes.bin|1|annexb|h265"
+    "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_wpp_slices.bin|1|annexb|h265"
+    "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main10_hdr10.bin|1|annexb|h265"
+    "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_scaling_list_amp.bin|1|annexb|h265")
+endif()

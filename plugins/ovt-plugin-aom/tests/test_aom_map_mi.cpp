@@ -344,7 +344,7 @@ const fb::FrameAnalysis* analysis_of(const BlockData& d, int32_t w, int32_t h,
 // - V-006 on the root rect when the coded size is not a multiple of 4: V-004 wants the root rect to equal
 //   coded_size, V-006 wants every rect 4-aligned (spec question #360).
 // Every other finding of those rules (coded_size, tile rects, partition_id range, ...) still fails the test.
-bool expected_finding(const ovt::model::Violation& v, const fb::FrameAnalysis& fa) {
+bool expected_finding(const ovt::model::Violation& v) {
   static const std::regex kUnitIndex(R"(partitions\[[0-9]+\]\.unit_index)");
   if (v.rule == "V-002") {
     return v.path == "frame.timebase_den";
@@ -352,19 +352,14 @@ bool expected_finding(const ovt::model::Violation& v, const fb::FrameAnalysis& f
   if (v.rule == "V-017") {
     return std::regex_match(v.path, kUnitIndex);
   }
-  if (v.rule == "V-006" && v.path == "blocks[0].rect") {
-    const fb::Rect* cs = fa.frame() != nullptr ? fa.frame()->coded_size() : nullptr;
-    return cs != nullptr && (cs->w() % 4 != 0 || cs->h() % 4 != 0);
-  }
   return false;
 }
 
 void check_valid(std::span<const uint8_t> raw) {
   const std::vector<uint8_t> buf = ovt::test::as_delivered(raw);  // the host's canonical top level (§7.5.3 A6)
-  const fb::FrameAnalysis& fa = *fb::GetFrameAnalysis(buf.data());
   for (const auto& v : ovt::model::validate_frame_analysis(buf, fb::Codec::AV1)) {
     INFO(v.rule << " " << v.path << ": " << v.message);
-    CHECK(expected_finding(v, fa));
+    CHECK(expected_finding(v));
   }
 }
 

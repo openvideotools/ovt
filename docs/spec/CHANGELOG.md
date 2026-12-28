@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc136 — 2026-12-28
+
+PATCH-level: the analysis host fills partition units (#1823). The plugins leave `PartitionInfo.unit_index` and `file_span` to the host (§7.6.1), and the host never filled them, so every delivered record failed V-017 after frame 0.
+
+- `07-bitstream-and-decoders.md` §7.5.3 A6: the fill rule (k-th Slice / SliceSegment / TileGroup ↔ k-th carrier unit of `frame.units`, children inherit their parent's unit, a parentless Tile or Substream takes the frame's only carrier unit or the carrier partition whose block range holds it whole or holds its first block, an inconsistent record fills nothing and carries ANA-0014 in its `diagnostics[]`) — WI-2.151, WI-2.153.
+- `07-bitstream-and-decoders.md` §7.9.5: new `ANA-0014` (Warning) for the count mismatch and for a Tile without a parent in a frame of several carrier units.
+- `06-data-model.md` §6.9 V-017 row, `07-bitstream-and-decoders.md` §7.5.3 A0 and §7.6.1 (aom partitions row): a `show_existing_frame` record keeps the hidden frame's partitions with their `unit_index` and `file_span` (its tiles' bytes), and V-017's `frame.units` clause does not apply to a record whose `frame.show_existing_of >= 0` (accepted `spec-question` #1840, Fable reviewer).
+
 ## 1.0.0-rc135 — 2026-12-28
 
 PATCH-level: the analysis cache format value moves from 2 to 3 (#1796, with the fix that makes the analysis Session deliver canonical FrameAnalysis bytes). Entries written before the fix hold records in the A6 rewrite's earlier layout, which is not canonical (V-032), and a cache hit would serve them unchanged; §6.7.3 I2 retires them instead. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.

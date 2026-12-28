@@ -259,6 +259,50 @@ TEST_CASE("validator V-032: as_delivered() canonicalises the top level and keeps
   CHECK(violations.front().path == "blocks[1].ext");
 }
 
+TEST_CASE("validator V-006 (#1824): blocks[0] may have an unaligned coded size", "[model][validator][fast]") {
+  // A super-resolution AV1 frame can be 853 wide (syn_av1_tools_all): the root rect is the coded size (V-004) and
+  // the rule exempts it from the multiple-of-4 requirement. 61 keeps the fixture's grid (ceil(61/4) = 16 cells);
+  // the planes, sized for 64, are left out, and the tile shrinks with the picture (V-017). Every other block still
+  // needs the alignment: AT2's V-006 row (a TU 6 wide) covers that.
+  const Bytes plain = read_fixture(Fixture::Av1_64);
+  const auto clean = validate(repacked(plain, false, [](fb::FrameAnalysisT& fa) {
+    fa.frame->coded_size = std::make_unique<fb::Rect>(0, 0, 61, 64);
+    fa.frame->crop = std::make_unique<fb::Rect>(0, 0, 61, 64);
+    fa.blocks[0]->rect = std::make_unique<fb::Rect>(0, 0, 61, 64);
+    fa.planes.clear();
+    for (auto& p : fa.partitions) {
+      if (p->kind == fb::PartitionKind::Tile) {
+        p->rect = std::make_unique<fb::Rect>(0, 0, 61, 64);
+      }
+    }
+  }));
+  INFO(describe(clean));
+  CHECK(clean.empty());
+}
+
+TEST_CASE("validator V-017 (#1840): a show_existing_frame record may name the hidden frame's units",
+          "[model][validator][fast]") {
+  // Chapter 07 §7.5.3 A0: such a record is the hidden frame's analysis re-identified, its tiles' bytes are in that
+  // frame's units. The same unit_index in an ordinary record is a V-017 finding.
+  const Bytes plain = read_fixture(Fixture::Av1_64);
+  const auto set_unit = [](fb::FrameAnalysisT& fa, int32_t show_existing_of) {
+    fa.frame->show_existing_of = show_existing_of;
+    for (auto& p : fa.partitions) {
+      p->unit_index = 9999;  // no frame of the fixture has it
+    }
+  };
+  const auto ordinary = validate(repacked(plain, false, [&](fb::FrameAnalysisT& fa) { set_unit(fa, -1); }));
+  INFO(describe(ordinary));
+  REQUIRE_FALSE(ordinary.empty());
+  for (const auto& v : ordinary) {
+    CHECK(v.rule == "V-017");
+    CHECK(v.message.find("is not one of frame.units") != std::string::npos);
+  }
+  const auto shown = validate(repacked(plain, false, [&](fb::FrameAnalysisT& fa) { set_unit(fa, 0); }));
+  INFO(describe(shown));
+  CHECK(shown.empty());
+}
+
 TEST_CASE("validator V-031: a consistent StreamIndex is clean, each mutation fires its rule",
           "[model][validator][fast]") {
   const auto clean = ovt::model::validate_stream_index(ovt::test::pack_index(ovt::test::tiny_stream_index()));
