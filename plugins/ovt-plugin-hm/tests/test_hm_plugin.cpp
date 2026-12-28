@@ -327,8 +327,8 @@ std::shared_ptr<const PicOut> pic_of(const ovt::fb::FrameAnalysis& fa) {
   if (const auto* f = ovt::model::nested_as<ovt::fb::HevcFilterParams>(fa.filter_params(), fa.filter_params_type())) {
     out->has_filter = true;
     out->filter_bytes.assign(fa.filter_params()->begin(), fa.filter_params()->end());
-    out->pps_beta = f->pps_beta_offset_div2();
-    out->pps_tc = f->pps_tc_offset_div2();
+    out->pps_beta = static_cast<int>(f->pps_beta_offset_div2());
+    out->pps_tc = static_cast<int>(f->pps_tc_offset_div2());
     out->pps_disabled = f->pps_deblocking_filter_disabled_flag();
     out->pps_override = f->deblocking_filter_override_enabled_flag();
     const auto copy = [](const auto* v, std::vector<int>* dst) {
