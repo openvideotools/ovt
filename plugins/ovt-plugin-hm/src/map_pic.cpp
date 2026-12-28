@@ -191,10 +191,16 @@ class PicMapper {
     const auto sao_luma_v = fbb.CreateVector(sao_luma);
     const auto sao_chroma_v = fbb.CreateVector(sao_chroma);
     fb::HevcFilterParamsBuilder h(fbb);
-    h.add_pps_deblocking_filter_disabled_flag(flag(pps_.getPPSDeblockingFilterDisabledFlag()));
-    h.add_pps_beta_offset_div2(static_cast<int8_t>(pps_.getDeblockingFilterBetaOffsetDiv2()));
-    h.add_pps_tc_offset_div2(static_cast<int8_t>(pps_.getDeblockingFilterTcOffsetDiv2()));
-    h.add_deblocking_filter_override_enabled_flag(flag(pps_.getDeblockingFilterOverrideEnabledFlag()));
+    // HM's TComPPS constructor leaves the five deblocking members uninitialised and parsePPS sets them only under
+    // deblocking_filter_control_present_flag (beta and tc also only when pps_deblocking_filter_disabled_flag is 0).
+    // H.265 7.4.3.3 infers 0 for each absent one, so read a member only where the parser wrote it (#1842).
+    const bool control = pps_.getDeblockingFilterControlPresentFlag();
+    const bool pps_disabled = control && pps_.getPPSDeblockingFilterDisabledFlag();
+    const bool offsets = control && !pps_disabled;
+    h.add_pps_deblocking_filter_disabled_flag(flag(pps_disabled));
+    h.add_pps_beta_offset_div2(offsets ? static_cast<int8_t>(pps_.getDeblockingFilterBetaOffsetDiv2()) : int8_t{0});
+    h.add_pps_tc_offset_div2(offsets ? static_cast<int8_t>(pps_.getDeblockingFilterTcOffsetDiv2()) : int8_t{0});
+    h.add_deblocking_filter_override_enabled_flag(flag(control && pps_.getDeblockingFilterOverrideEnabledFlag()));
     h.add_slice_deblocking_filter_disabled_flag(disabled_v);
     h.add_slice_beta_offset_div2(beta_v);
     h.add_slice_tc_offset_div2(tc_v);
