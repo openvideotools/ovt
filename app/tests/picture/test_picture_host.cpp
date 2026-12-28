@@ -1546,9 +1546,10 @@ TEST_CASE("#1662: Frame as PNG writes the frame shown at the request, not the on
   }
   CHECK(worst <= 2);
 
-  // Two requests in one frame: the first for the bright frame, the second for the dark one shown after it. Each file
-  // is its own picture, whichever order the renderer swaps slot A in (the second request is for the picture shown now,
-  // after the first export put the bright one into slot A).
+  // Two requests in one frame: the first for the bright frame, which is no longer shown, the second for the dark one
+  // shown at the frame. Each file is its own picture: the first export puts the bright picture into slot A, and the
+  // second request, for the shown picture, must put the dark one back (comparing with the shown picture alone would
+  // skip that and write the bright one twice).
   harness.host().set_picture(bright);
   static_cast<void>(settled_frame(harness));
   const QSignalSpy spy2(&harness.host(), &PictureHost::pngExported);
@@ -1558,7 +1559,6 @@ TEST_CASE("#1662: Frame as PNG writes the frame shown at the request, not the on
   CHECK(harness.host().requestPngExport(first, 1) == 0);  // one pending request per file
   harness.host().set_picture(dark);
   REQUIRE(harness.host().requestPngExport(second, 1) != 0);
-  harness.host().set_picture(bright);  // and the picture shown by the time of the frame is the bright one again
   static_cast<void>(harness.frame());
   REQUIRE(spy2.size() == 2);
   for (const QList<QVariant>& args : spy2) {
