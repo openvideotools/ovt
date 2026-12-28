@@ -206,6 +206,9 @@ class Session {
   [[nodiscard]] std::vector<uint32_t> carrier_units(const ovt::fb::FrameInfo& f) const;
   // A1 (#1823): a cached record whose partitions still lack their units (cached before the host filled them) is
   // filled in place and, when every stored stage was restored (`stage_mask` covers `stored_mask`), stored again.
+  void note_layer_disagreement(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f, int t,
+                               std::vector<HostDiagnostic>& added);
+  void repair_layer_labels(int t, std::vector<uint8_t>& fb);
   void repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb);
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the

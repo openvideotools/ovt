@@ -218,6 +218,7 @@ struct ScriptFrame {
   bool shown = true;
   uint8_t first_byte = 0x01;  // 0xFF makes the mock's push return OVT_E_CORRUPT
   uint8_t layer_id = 0;
+  uint8_t temporal_id = 0;
   // Bytes between first_byte and the decode index, e.g. the start of an H.264 slice header (#1538).
   std::vector<uint8_t> after_first_byte = {};  // NOLINT(readability-redundant-member-init)
   // Decode indices of RefPicList0/1 → FrameInfo.ref_state (AvcRefMarking / HevcRps). The `= {}` keeps GCC's
@@ -343,6 +344,7 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->shown = sf.shown;
     f->show_existing_of = sf.show_existing_of;
     f->layer_id = sf.layer_id;
+    f->temporal_id = sf.temporal_id;
     f->pts = static_cast<int64_t>(d) * 1000;
     f->timebase_num = 1;  // a record the validator accepts (V-002) through ovt::test::analysis_frame
     f->timebase_den = 1000;
@@ -2050,4 +2052,92 @@ TEST_CASE("#1832: a request the queue cannot serve restarts the run of the same 
   CHECK(g_spy.creates == 0);
   CHECK(g_spy.pushes.empty());
   g_spy.flush_only = false;
+}
+
+// ---- #1841: A6 fills FrameInfo.layer_id / temporal_id from the index
+// ---------------------------------------------------
+
+namespace {
+
+std::unique_ptr<Script> labelled_script(uint8_t layer, uint8_t temporal) {
+  std::vector<ScriptFrame> frames(3);
+  frames[0] = {.rap = true, .vcl_type = 19, .layer_id = layer, .temporal_id = temporal};
+  frames[1] = {.vcl_type = 1, .layer_id = layer, .temporal_id = temporal};
+  frames[2] = {.vcl_type = 1, .layer_id = layer, .temporal_id = temporal};
+  return make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+}
+
+struct Labels {
+  int layer = -1;
+  int temporal = -1;
+  bool note = false;
+};
+
+Labels labels_of(const std::vector<uint8_t>& out) {
+  const auto* fa = as_fa(out);
+  Labels l{fa->frame()->layer_id(), fa->frame()->temporal_id(), false};
+  if (fa->diagnostics() != nullptr) {
+    for (const auto* d : *fa->diagnostics()) {
+      l.note = l.note || d->code()->str() == "ANA-0015";
+    }
+  }
+  return l;
+}
+
+// The labels of frame 1 of a script indexed as layer/temporal, from a plugin that writes `plugin` ("" = zeros).
+Labels deliver(uint8_t layer, uint8_t temporal, const char* plugin, ovt::analysis::SessionCache* cache = nullptr,
+               std::vector<uint8_t>* bytes = nullptr) {
+  if (plugin[0] != '\0') {
+    REQUIRE(setenv("OVT_MOCK_LAYERS", plugin, 1) == 0);
+  }
+  const auto mock = spy_plugin("mock", "mock");
+  auto script = labelled_script(layer, temporal);
+  ovt::analysis::SessionOptions options;
+  options.cache = cache;
+  Session session(*script->file, script->index, mock, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  unsetenv("OVT_MOCK_LAYERS");
+  if (bytes != nullptr) {
+    *bytes = out;
+  }
+  return labels_of(out);
+}
+
+}  // namespace
+
+TEST_CASE("A6 (#1841): a plugin that leaves the layer labels 0 gets the index's", "[analysis][session][fast]") {
+  const Labels l = deliver(1, 2, "");
+  CHECK(l.layer == 1);
+  CHECK(l.temporal == 2);
+  CHECK_FALSE(l.note);
+}
+
+TEST_CASE("A6 (#1841): labels equal to the index's stay, with no diagnostic", "[analysis][session][fast]") {
+  const Labels l = deliver(1, 2, "1:2");
+  CHECK(l.layer == 1);
+  CHECK(l.temporal == 2);
+  CHECK_FALSE(l.note);
+}
+
+TEST_CASE("A6 (#1841): a non-zero plugin label that differs from the index's is kept and warned about",
+          "[analysis][session][fast]") {
+  const Labels l = deliver(1, 0, "2:0");
+  CHECK(l.layer == 2);
+  CHECK(l.temporal == 0);
+  CHECK(l.note);
+}
+
+TEST_CASE("A6 (#1841): a cached record with labels 0 is filled on a hit and equals a fresh decode",
+          "[analysis][session][fast]") {
+  FakeCache cache;
+  deliver(0, 0, "", &cache);  // stores frame 1 with the plugin's 0/0
+  REQUIRE(cache.entries.size() >= 1);
+  std::vector<uint8_t> hit;
+  const Labels h = deliver(1, 2, "", &cache, &hit);  // an index of another stream: a hit that must be filled
+  std::vector<uint8_t> fresh;
+  deliver(1, 2, "", nullptr, &fresh);
+  CHECK(h.layer == 1);
+  CHECK(h.temporal == 2);
+  CHECK(hit == fresh);
 }
