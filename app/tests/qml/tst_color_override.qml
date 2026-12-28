@@ -198,6 +198,36 @@ TestCase {
     }
 
     // WI-1.472b (FR-GUI-025): Preferences > Picture > Picture background drives the host's background.
+    // #1784: an opaque backing in the background colour lies under the host, and the NATIVE hole (Android) above it.
+    function test_opaqueBackingUnderTheHost() {
+        if (!Platform.pictureHostAvailable)
+            skip("PictureHost needs Qt 6.7 and libovt-render")
+        const saved = Settings.value("picture", "background", "black")
+        const holder = createTemporaryObject(viewComponent, testCase)
+        tryVerify(() => holder.loader.status === Loader.Ready)
+        const view = holder.loader.item
+        const host = view.host
+        const backing = findChild(view, "pictureBacking")
+        verify(backing !== null)
+        verify(backing.visible)
+        compare(backing.width, host.width)
+        compare(backing.height, host.height)
+        const order = view.children
+        const hole = findChild(view, "nativeHole")
+        verify(order.indexOf(backing) >= 0 && order.indexOf(backing) < order.indexOf(host))
+        verify(hole !== null && order.indexOf(hole) > order.indexOf(host))
+        verify(Settings.setValue("picture", "background", "grey18"))
+        verify(Qt.colorEqual(backing.color, "#767676"))
+        compare(backing.color.a, 1)
+        verify(Settings.setValue("picture", "background", "black"))
+        verify(Qt.colorEqual(backing.color, "#000000"))
+        compare(backing.color.a, 1)
+        verify(Settings.setValue("picture", "background", "checkerboard"))
+        verify(Qt.colorEqual(backing.color, "#000000"))  // the renderer draws the checkerboard; the backing stays black
+        compare(backing.color.a, 1)
+        Settings.setValue("picture", "background", saved)
+    }
+
     function test_backgroundSettingDrivesTheHost() {
         if (!Platform.pictureHostAvailable)
             skip("PictureHost needs Qt 6.7 and libovt-render")

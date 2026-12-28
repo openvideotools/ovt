@@ -49,6 +49,16 @@ Item {
             HdrView.clearColorOverride()
     }
 
+    // #1784: an opaque backing in the picture's background colour under the host. The Qt window has an alpha channel
+    // (Android: the HDR sibling below it shows through alpha 0), so wherever the item draws nothing (before its first
+    // frame, a missed composite, a render error) the area would show what lies below, on an SDR Android display the
+    // sibling's WI-0.052 test pattern. The NATIVE hole (above the host, blending off) still writes alpha 0 over it.
+    Rectangle {
+        objectName: "pictureBacking"
+        anchors.fill: host
+        color: host.backgroundColor
+    }
+
     PictureHost {
         id: host
 
