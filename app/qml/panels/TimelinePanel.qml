@@ -249,6 +249,8 @@ Item {
                 anchors.margins: 1
                 model: panel.index
                 selectedFrame: Selection.frameDecodeIndex
+                // #1873: the theme's text colour shows on the chart in either theme (a fixed white vanished on light).
+                meanColor: OvtStyle.text
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Chart
                 Accessible.name: "Frame timeline"

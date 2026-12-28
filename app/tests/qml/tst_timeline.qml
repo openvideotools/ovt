@@ -330,6 +330,15 @@ TestCase {
         }
     }
 
+    // #1873: the mean line takes the theme's text colour. It was a fixed white, invisible on the light theme's white
+    // chart; its 1.5 dp width is the geometry test's ("thick lines turn each segment into a quad"). The chart's own
+    // geometry draws only with an RHI backend (the offscreen suite uses the software one), so no pixels here.
+    function test_meanLineTakesTheTextColour() {
+        const panel = createPanel()
+        compare(panel.chart.meanColor, OvtStyle.text)
+        verify(!Qt.colorEqual(panel.chart.meanColor, panel.chart.parent.color), "differs from the chart's background")
+    }
+
     // #1702: the More menu does what the row's controls do: Mean line and Reference arrows toggle the chart, and the
     // order items switch the x axis and keep the selected frame, like the Order box.
     function test_moreMenuDoesWhatTheControlsDo() {
