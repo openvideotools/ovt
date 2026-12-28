@@ -110,3 +110,18 @@ target_compile_definitions(
 add_dependencies(ovt_plugin_aom_map_mi_ext_tests ovt_plugin_aom)
 ovt_set_license(ovt_plugin_aom_map_mi_ext_tests "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_plugin_aom_map_mi_ext_tests)
+
+# #1809: the chapter 7 §7.8 conformance harness on the real plugin over the small committed index-builder seeds (12+
+# frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
+# writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
+ovt_add_plugin_conformance(
+  aom
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  aom
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_420.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_444_restoration.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_film_grain.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_lossless.bin|1|obu|av1")

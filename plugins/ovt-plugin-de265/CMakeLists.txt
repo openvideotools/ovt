@@ -11,7 +11,7 @@
 add_library(ovt_plugin_de265 MODULE src/plugin.cpp src/decoder.cpp src/map_blocks.cpp src/map_grid.cpp
                                     src/map_syntax.cpp src/planes.cpp)
 target_include_directories(ovt_plugin_de265 PRIVATE "${PROJECT_SOURCE_DIR}/core/include")
-target_link_libraries(ovt_plugin_de265 PRIVATE tp::de265 ovt_schemas ovt::flags)
+target_link_libraries(ovt_plugin_de265 PRIVATE tp::de265 ovt_schemas ovt_plugin_support ovt::flags)
 if(NOT OVT_SYSTEM_DE265)
   # Patch 0001 (WI-2.162): POC, slice types and slice QP come from the read-only internals API. A system libde265
   # (OVT_SYSTEM_DE265=ON, #114) has no de265_internals.h; the plugin then leaves those FrameInfo fields at their

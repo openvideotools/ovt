@@ -18,6 +18,7 @@
 #include "enums.h"
 #include "map_accounting.hpp"
 #include "map_mi_ext.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 #include "partition_reconstruct.hpp"
 
 namespace ovt::aom {
@@ -201,13 +202,6 @@ struct Mapper {
     return id;
   }
 
-  std::vector<uint8_t> finish_ext() {
-    const std::span<const uint8_t> buf(ext_fbb.GetBufferPointer(), ext_fbb.GetSize());
-    std::vector<uint8_t> out(buf.begin(), buf.end());
-    ext_fbb.Clear();
-    return out;
-  }
-
   // Av1Block of a partition node (a square that was split) or, with @p leaf, of a coded block.
   std::vector<uint8_t> av1_block(const PartNode& n, bool leaf, uint16_t tile) {
     const MiInfo& m = mi(n.mi_row, n.mi_col);
@@ -304,9 +298,9 @@ struct Mapper {
     b.add_is_global(static_cast<uint8_t>(is_global(m, d)));
   }
 
+  // Canonical form (#1809): the host copies the nested buffer as it is (chapter 06 §6.9 V-032, #1803).
   std::vector<uint8_t> finish(fb::Av1BlockBuilder& b) {
-    ext_fbb.Finish(b.Finish());
-    return finish_ext();
+    return ovt::plugin_support::finish_canonical(ext_fbb, b.Finish());
   }
 
   // Luma TXBs of a leaf, in raster order of their origins: the MIs of the block are grouped by the tx_size
@@ -342,7 +336,6 @@ struct Mapper {
         if (d.ext && grid_tx_type(mi(r, c)) != kNotApplicable) {
           t.add_TxType(static_cast<fb::Av1TxType>(grid_tx_type(mi(r, c))));
         }
-        ext_fbb.Finish(t.Finish());
         OutBlock txb;
         txb.parent = static_cast<int32_t>(leaf_id);
         txb.kind = fb::BlockKind::TXB;
@@ -350,7 +343,7 @@ struct Mapper {
         txb.level = static_cast<uint8_t>(blocks[leaf_id].level + 1);
         txb.partition_type = 0;  // plane Y
         txb.ext_type = "Av1Txb";
-        txb.ext = finish_ext();
+        txb.ext = ovt::plugin_support::finish_canonical(ext_fbb, t.Finish());
         add(std::move(txb));
       }
     }
@@ -500,8 +493,7 @@ flatbuffers::Offset<flatbuffers::Vector<uint8_t>> filter_params(flatbuffers::Fla
   if (d.ext) {
     add_filter_ext(p, d, ext);
   }
-  f.Finish(p.Finish());
-  return fbb.CreateVector(f.GetBufferPointer(), f.GetSize());
+  return fbb.CreateVector(ovt::plugin_support::finish_canonical(f, p.Finish()));  // canonical (#1809)
 }
 
 bool block_data_usable(const BlockData& d, uint32_t cells_w, uint32_t cells_h) {
