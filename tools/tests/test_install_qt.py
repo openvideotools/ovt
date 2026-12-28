@@ -358,3 +358,21 @@ def test_a_full_semaphore_table_is_named(tmp_path, monkeypatch, capsys):
     if HOST_IS_SUPPORTED:
         assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt")]) == 3
         assert "semaphore" in capsys.readouterr().err
+
+
+def test_a_nearly_full_semaphore_table_counts_as_full(monkeypatch):
+    # The Mini on 2026-12-28: one process could still create 3 Locks, and aqt's pool then failed (#1834).
+    import errno
+    import multiprocessing
+
+    class NearlyFull:
+        made = 0
+
+        def Lock(self):  # multiprocessing's name
+            NearlyFull.made += 1
+            if NearlyFull.made > 3:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return object()
+
+    monkeypatch.setattr(multiprocessing, "get_context", lambda _method: NearlyFull())
+    assert install_qt.semaphores_full()

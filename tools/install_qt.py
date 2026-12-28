@@ -44,6 +44,7 @@ MARKER = ".ovt-install-complete"
 # runner allows a cancelled step after SIGINT: aqt runs in its own session, so if this script were killed first, no
 # SIGKILL would reach a worker that is still there (review of #1835).
 GRACE_S = 5.0
+SEMAPHORES_NEEDED = 16  # aqt's spawn pool of 4 creates about 6 named semaphores; leave room
 
 
 def group_alive(pgid: int) -> bool:
@@ -195,10 +196,15 @@ def semaphores_full() -> bool:
     import errno
     import multiprocessing
 
+    ctx = multiprocessing.get_context("spawn")
+    held = []
     try:
-        multiprocessing.get_context("spawn").Lock()
+        for _ in range(SEMAPHORES_NEEDED):  # all at once: a nearly full table let one Lock through and aqt still failed
+            held.append(ctx.Lock())
     except OSError as e:
         return e.errno == errno.ENOSPC
+    finally:
+        del held
     return False
 
 
