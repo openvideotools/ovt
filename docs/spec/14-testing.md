@@ -763,7 +763,7 @@ Test `test_decode_md5_corpus` (`[slow][needs-corpus][golden]`): for every manife
 
 Chapter 06 §6.9 is the **only** place where the validation rules `V-001`…`V-032` are stated (D13); this chapter does not restate them. `core/src/model/validator.cpp` (chapter 06 WI-0.086; header `core/include/ovt/model/validator.h`) implements them as `ovt::model::validate_frame_analysis(const fb::FrameAnalysis&, const fb::StreamIndex*, ValidationReport&)` and `validate_stream_index(...)`; the functions are part of the LGPL core (used by the `--validate` flag of `ovt analyze`/`ovt index`, chapter 12) and are called by **every** test that produces a `FrameAnalysis` through `ovt::test::analysis_frame(...)`, which fails the test on any `Error`-severity violation. The minimum rule set the validator MUST implement for this chapter's tests (ids are chapter 06's; the text here is a summary):
 
-The rules exercised by every `FrameAnalysis`/`StreamIndex` test are `V-001` … `V-032` exactly as chapter 06 §6.9 lists them (ids only here, per D1/D13; `V-030` concerns `MetricsResult`, `V-031` `StreamIndex`, `V-032` canonical re-serialisation).
+The rules exercised by every `FrameAnalysis`/`StreamIndex` test are `V-001` … `V-032` exactly as chapter 06 §6.9 lists them (ids only here, per D1/D13; `V-030` concerns `MetricsResult`, `V-031` `StreamIndex`, `V-032` canonical re-serialisation of a `FrameAnalysis` only: a `StreamIndex` may share strings and is held to byte identity by FR-GEN-009's `test:DeterminismCrossPlatform` instead, #1803).
 
 Any rule chapter 06 adds is picked up automatically because the tests iterate the validator's own rule table (`ovt::model::Validator`, chapter 06 WI-0.086) rather than a list of their own.
 
