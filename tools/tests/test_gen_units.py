@@ -42,6 +42,8 @@ def test_render_and_classify() -> None:
     assert json.loads(gen.render(doc))["packets"] == doc["packets"]
     assert gen.classify({"containers": ["ivf"], "codecs": ["av1"]}) == ("av1", "ivf")
     assert gen.classify({"containers": ["isobmff"], "codecs": ["h264"]}) is None
+    assert gen.classify({"id": "syn_av1_annexb_obu_split"}) == ("av1", "obu")
+    assert "syn_av1_annexb_obu_split" in gen.EXTRA_IDS
     with pytest.raises(gen.StepError):
         gen.render({**doc, "packets": [{"pos": i, "size": i} for i in range(120000)]})
 

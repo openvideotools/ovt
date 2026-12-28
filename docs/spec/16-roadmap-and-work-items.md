@@ -142,12 +142,12 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | 5 | 10-bit PQ pair | normalisation report shows the conversion; PSNR uses peak 1023; VMAF equals the recorded `vmaf` CLI run on the same 10-bit Y4M bit-exactly |
 | 6 | `ovt bdrate --anchor a.json --test b.json --interpolator pchip` (and `cubic`, `akima`) on the committed RD sets | `|Δ| ≤ 1e-6` vs the `bjontegaard` package |
 | 7 | `ovt hdr syn_h265_main10_pq_hdr.mp4 --measure --compare-declared` | MaxCLL/MaxFALL within 1 % of `nits_reference.py`; `VQ-HDR-0002` (chapter 9 §9.11.4; D20) when declared ≠ measured |
-| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 12 pairs/s on the Mac mini M4 (stand-in for `m1-air-8gb`; #1670) |
+| 8 | `tools/perf_run.py --only "bench_metrics_*"` | PSNR+SSIM ≥ 200 fps, VMAF ≥ 60 fps (4 threads), normalisation PQ ≥ 21 pairs/s on the Mac mini M4 (stand-in for `m1-air-8gb`; #1670, #1737) |
 | 9 | Android: PSNR/SSIM/VMAF on a 720p pair on the Pixel Tablet | results equal the desktop results bit-exactly |
 
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
-| **M3.1** | Metrics core: normalisation, alignment, kernels | weeks 1–2 | WI-3.300, WI-3.301, WI-3.302, WI-3.303, WI-3.303b, WI-3.303c, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.314, WI-3.322, WI-3.323, WI-1.516b, WI-3.590, WI-3.592 |
+| **M3.1** | Metrics core: normalisation, alignment, kernels | weeks 1–2 | WI-3.300, WI-3.301, WI-3.302, WI-3.303, WI-3.303b, WI-3.303c, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.314, WI-3.322, WI-3.323, WI-1.516b, WI-1.132, WI-1.132b, WI-3.590, WI-3.592 |
 | **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.313, WI-3.315, WI-3.316, WI-3.318, WI-3.530, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
 | **M3.3** | Metrics GUI, documentation, phase-3 gate | weeks 5–6 | WI-3.450, WI-3.451, WI-3.452, WI-3.319, WI-3.320 |
 
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 45, 4 → 96, A → 48 (total 537 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 47, 4 → 96, A → 48 (total 539 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -573,6 +573,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.129 | 7 §7.8 | Fuzz targets for the H.264, H.265 and AV1 header parsers | S | 1 | M1.2 | WI-1.121 | — |
 | WI-1.130 | 7 §7.8 | C API for unit bytes and on-demand syntax; Python/CLI smoke (reduced, §16.3) | S | 1 | M1.3 | WI-1.125 | FR-SYN-014 |
 | WI-1.131 | 7 §7.8 | Container-backed `ovt_Stream`: sample-to-unit mapping for ISOBMFF and Role B formats | M | 1 | M1.3 | WI-1.121, WI-1.217, WI-1.218, WI-1.219, WI-1.231, WI-1.226 | FR-CNT-007, FR-GEN-005 |
+| WI-1.132 | 7 §7.6.3 | Raw YUV and Y4M pictures through `ovt_decoder_*` (host-side raw decoder) (#1774) | M | 3 (numbered 1) | M3.1 | WI-3.322, WI-2.171 | FR-PLN-008 |
+| WI-1.132b | 11 §11.3 | Picture panel and stream session for Y4M and raw input (part b, §16.2.6, #1774) | S | 3 (numbered 1) | M3.1 | WI-1.132, WI-1.229 | FR-PLN-008 |
 | WI-1.200 | 8 §8.10 | Create the container module skeleton and format sniffer | M | 1 | M1.1 | WI-1.100, WI-1.102, WI-0.083, WI-1.512 | FR-GEN-004 |
 | WI-1.201 | 8 §8.10 | Implement the ISOBMFF box header walk with spans and truncation handling | M | 1 | M1.1 | WI-1.200, WI-0.553 | FR-CNT-001, FR-CNT-101 |
 | WI-1.202 | 8 §8.10 | Implement `FieldBuilder`, `BoxContext` propagation and the decoder registration macro | M | 1 | M1.1 | WI-1.201 | — |
@@ -1101,7 +1103,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 2 | libvmaf host **bit-exact** vs `vmaf` CLI JSON on every `netflix` pair × model × feature set, incl. subsample and 10-bit | WI-3.591 | automated |
 | 3 | Normalisation and alignment goldens (`syn_align_drop7`: offset +7, confidence ≥ 0.5 as in chapter 9 `metrics_align_leading_drop` (flagging threshold `min_confidence` 0.05, D9); crop detection) | WI-3.592 | automated |
 | 4 | UVQ parity within 0.01 MOS; BD-rate `|Δ| ≤ 1e-6` vs `bjontegaard` (three interpolators) | WI-3.593 | automated |
-| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 12 pairs/s (#1670) | WI-3.317 | automated (nightly) |
+| 5 | Budgets: `bench_metrics_psnr_ssim_1080p` ≥ 200 fps, `bench_metrics_vmaf_1080p` ≥ 60 fps, `bench_metrics_normalize_1080p_pq` ≥ 21 pairs/s (#1670, #1737) | WI-3.317 | automated (nightly) |
 | 6 | Metrics GUI tests; Android metric parity on a 720p pair: integer/fixed-point results (PSNR, libvmaf integer path) bit-exact, float metrics (SSIM, UVQ) within 1e-4 relative | WI-3.594 | automated (nightly) |
 | 7 | CLI goldens for `metrics`, `bdrate`, `hdr` | WI-3.530–3.532, WI-1.510 | automated |
 | 8 | `ovt hdr --measure` MaxCLL/MaxFALL within 1 % of `nits_reference.py` | WI-3.532b | automated |

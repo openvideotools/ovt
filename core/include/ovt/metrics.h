@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /** One comparison: one reference (nullable for no-reference metrics) × one distorted stream × metrics × models
- *  (SPEC-ASSUMPTION(#1621) 3d: the CLI loops one job per distorted path, WI-3.530). */
+ *  (§12.3.13, #1621 3d, rc127: the CLI loops one job per distorted path, WI-3.530). */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef struct ovt_MetricsJob ovt_MetricsJob;
 
@@ -65,7 +65,7 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
  *  "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
  *  "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0, "group_by": ["type", "tid", "scene"]}
  * @endcode
- * `group_by` (WI-3.312, SPEC-ASSUMPTION(#1621) 3a) selects the §9.8.3 pooled rows of MetricsReport.groups:
+ * `group_by` (WI-3.312, #1621 3a, rc127) selects the §9.8.3 pooled rows of MetricsReport.groups:
  * `scene` rows always, `type` and `tid` rows only when the distorted input has a StreamIndex.
  * Parsed strictly: an unknown key, a wrong type or an invalid NormalizationConfig is OVT_E_INVALID_ARG, and the
  * message naming the offending path is logged (ovt/log.h, module "metrics"). @p on_event (nullable) and
@@ -89,7 +89,7 @@ OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) OVT
 /**
  * The results as a size-prefixed ovt.fb.MetricsReport FlatBuffer with file identifier "OVTR" (§9.9.3), one
  * MetricsResult per requested metric, the `group_by` rows in `groups` and the JobSpec text as given in `spec_json`
- * (WI-3.312, SPEC-ASSUMPTION(#1621) 3a/3b). Valid once the job is Done; OVT_E_INVALID_ARG before. *out_report_fb is
+ * (WI-3.312, #1621 3a/3b, rc127). Valid once the job is Done; OVT_E_INVALID_ARG before. *out_report_fb is
  * caller-owned and released with ovt_buffer_free().
  */
 OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) OVT_NOEXCEPT;

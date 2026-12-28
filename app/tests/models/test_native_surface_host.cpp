@@ -28,9 +28,17 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 
 #include "native_surface_host.h"
+#include "platform/external_window_handover.h"
+
+// Stands in for QtQuick.Controls' ToolTip, which this test does not link: the popup rule tells a tooltip's item by its
+// QObject parent's class name (popup_rule.h), so a QObject of that name is enough.
+class QQuickToolTip : public QObject {  // NOLINT(readability-identifier-naming): the name is the point
+  Q_OBJECT
+};
 
 namespace {
 
@@ -438,3 +446,240 @@ TEST_CASE("WI-4.450b: the Linux backend makes VulkanSurface windows and needs a 
   }
 }
 #endif
+
+// ---- WI-A.454: the Android external backend (the HDR sibling's window) -------------------------------------------
+
+namespace {
+
+void fake_acquire(void* /*window*/) {}
+void fake_release(void* /*window*/) {}
+
+// What platform/android_native_host.cpp does, without JNI: a claim flag, a window that comes and goes, the display.
+struct ExternalBackend final : NativeWindowBackend {
+  ovt::app::ExternalWindowHandover handover_{&fake_acquire, &fake_release};
+  bool claimed = false;
+  int claims = 0;  // set_claimed(true) calls that changed the claim
+  bool ready = false;
+  int width = 0;
+  int height = 0;
+  bool hdr = true;
+  int encoding = 2;  // Hlg10
+  std::function<void()> listener;
+  ovt::app::ExternalWindowHandover* shared = nullptr;  // two hosts on the one sibling: the same handover
+  std::function<void()> on_release;                    // the Android backend tells every host when a claim ends
+  static int window;
+
+  [[nodiscard]] QSurface::SurfaceType surface_type() const override { return QSurface::RasterSurface; }
+  [[nodiscard]] int target_kind() const override { return 2; }  // DisplayTarget::Kind::AndroidWindow
+  [[nodiscard]] void* native_handle(QWindow& /*window*/, QString& error) override {
+    error = QStringLiteral("external");
+    return nullptr;
+  }
+  [[nodiscard]] bool external() const override { return true; }
+  void set_claimed(bool claim) override {
+    if (claim && !claimed) {
+      ++claims;
+    }
+    const bool released = claimed && !claim;
+    claimed = claim;
+    if (released && on_release) {
+      on_release();
+    }
+  }
+  [[nodiscard]] ovt::app::ExternalWindowHandover* handover() override {
+    return shared != nullptr ? shared : &handover_;
+  }
+  [[nodiscard]] bool window_ready() const override { return ready; }
+  [[nodiscard]] int window_width() const override { return width; }
+  [[nodiscard]] int window_height() const override { return height; }
+  [[nodiscard]] bool display_hdr_capable() const override { return hdr; }
+  [[nodiscard]] int display_encoding() const override { return encoding; }
+  void set_listener(std::function<void()> changed) override { listener = std::move(changed); }
+
+  // The UI thread handed the window over (or took it back): the host hears it on the GUI thread.
+  void window_changed(bool now_ready, int w, int h) {
+    ready = now_ready;
+    width = w;
+    height = h;
+    if (now_ready) {
+      handover()->publish(&window, w, h);
+    } else {
+      static_cast<void>(handover()->withdraw());
+    }
+    if (listener) {
+      listener();
+    }
+  }
+};
+int ExternalBackend::window = 0;
+
+}  // namespace
+
+TEST_CASE("WI-A.454: an external backend is claimed while NATIVE is wanted and goes NATIVE once the window is there",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  auto owned = std::make_unique<ExternalBackend>();
+  ExternalBackend* backend = owned.get();
+  NativeSurfaceHost host(std::move(owned), nullptr);
+  host.set_item(scene.picture);
+  host.set_overlay(scene.overlay);
+  CHECK_FALSE(backend->claimed);
+  CHECK(backend->listener != nullptr);
+
+  // The display description comes from the backend (Kotlin DisplayCaps), not from hdrCapable.
+  host.set_requested(true);
+  CHECK(backend->claimed);
+  CHECK_FALSE(host.native());  // no window yet
+  CHECK(host.childWindow() == nullptr);
+
+  backend->window_changed(true, 953, 537);
+  REQUIRE(host.native());
+  CHECK(host.target().kind == 2);
+  CHECK(host.target().handover == backend->handover());
+  CHECK(host.target().width == 953);
+  CHECK(host.target().height == 537);
+  CHECK(host.target().encoding == 2);
+  CHECK(host.childWindow() == nullptr);  // never a child QWindow
+
+  // surfaceChanged: a new size is a new target.
+  const auto before = host.target().generation;
+  backend->window_changed(true, 640, 360);
+  CHECK(host.target().generation > before);
+  CHECK(host.target().width == 640);
+
+  // surfaceDestroyed: EMBEDDED, the claim stays (the window comes back with the next surfaceCreated).
+  backend->window_changed(false, 0, 0);
+  CHECK_FALSE(host.native());
+  CHECK(backend->claimed);
+
+  // An SDR display: no claim, no NATIVE.
+  backend->window_changed(true, 640, 360);
+  REQUIRE(host.native());
+  backend->hdr = false;
+  backend->listener();
+  CHECK_FALSE(host.native());
+  CHECK_FALSE(backend->claimed);
+
+  // The request dropped: the claim goes too.
+  backend->hdr = true;
+  backend->listener();
+  REQUIRE(host.native());
+  host.set_requested(false);
+  CHECK_FALSE(host.native());
+  CHECK_FALSE(backend->claimed);
+}
+
+TEST_CASE("WI-A.454 (§11.5.5 item 3): with an external backend any popup drops NATIVE; a tooltip only over the picture",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  auto owned = std::make_unique<ExternalBackend>();
+  ExternalBackend* backend = owned.get();
+  NativeSurfaceHost host(std::move(owned), nullptr);
+  host.set_item(scene.picture);
+  host.set_overlay(scene.overlay);
+  host.set_requested(true);
+  backend->window_changed(true, 500, 300);
+  REQUIRE(host.native());
+
+  // A menu over the toolbar, away from the picture: the desktop rule ignores it, Android's does not.
+  auto* menu = new QQuickItem(scene.overlay);  // NOLINT(cppcoreguidelines-owning-memory): owned by the overlay
+  menu->setPosition(QPointF(400.0, 0.0));
+  menu->setSize(QSizeF(80.0, 20.0));
+  CHECK(host.popup_open());
+  CHECK_FALSE(host.native());
+  CHECK_FALSE(backend->claimed);
+  menu->setVisible(false);
+  CHECK_FALSE(host.popup_open());
+  CHECK(host.native());
+
+  // §11.5.5 item 3: a tooltip away from the picture keeps NATIVE; over the picture it does not.
+  QQuickToolTip tip_popup;
+  auto* tip = new QQuickItem(scene.overlay);  // NOLINT(cppcoreguidelines-owning-memory)
+  tip->setParent(&tip_popup);                 // as QQuickPopupItem's QObject parent is its popup
+  tip->setPosition(QPointF(400.0, 0.0));
+  tip->setSize(QSizeF(80.0, 20.0));
+  CHECK_FALSE(host.popup_open());
+  CHECK(host.native());
+  tip->setPosition(QPointF(400.0, 200.0));
+  CHECK(host.popup_open());
+  CHECK_FALSE(host.native());
+  tip->setVisible(false);
+  CHECK(host.native());
+  tip->setParent(nullptr);
+  delete tip;  // NOLINT(cppcoreguidelines-owning-memory)
+}
+
+TEST_CASE("WI-A.454 (D's M2): two hosts on the one sibling: the first that wants NATIVE owns it, the other waits",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  ovt::app::ExternalWindowHandover sibling(&fake_acquire, &fake_release);
+  auto owned_a = std::make_unique<ExternalBackend>();
+  auto owned_b = std::make_unique<ExternalBackend>();
+  ExternalBackend* a = owned_a.get();
+  ExternalBackend* b = owned_b.get();
+  a->shared = &sibling;
+  b->shared = &sibling;
+  NativeSurfaceHost host_a(std::move(owned_a), nullptr);
+  NativeSurfaceHost host_b(std::move(owned_b), nullptr);
+  // The window's state is the sibling's: both backends see it, and both hosts hear every change.
+  const auto window_changed = [&](bool ready, int w, int h) {
+    for (ExternalBackend* backend : {a, b}) {
+      backend->ready = ready;
+      backend->width = w;
+      backend->height = h;
+    }
+    if (ready) {
+      sibling.publish(&ExternalBackend::window, w, h);
+    } else {
+      static_cast<void>(sibling.withdraw());
+    }
+    a->listener();
+    b->listener();
+  };
+  a->on_release = [&] {
+    for (ExternalBackend* backend : {a, b}) {
+      if (backend->listener) {  // a host being destroyed has removed its listener
+        backend->listener();
+      }
+    }
+  };
+  b->on_release = a->on_release;
+  host_a.set_item(scene.picture);
+  host_a.set_overlay(scene.overlay);
+  host_b.set_item(scene.picture);
+  host_b.set_overlay(scene.overlay);
+  window_changed(true, 953, 537);
+
+  host_a.set_requested(true);
+  REQUIRE(host_a.native());
+  CHECK(sibling.owner() == &host_a);
+  host_b.set_requested(true);
+  CHECK_FALSE(host_b.native());  // never two renderers on one window
+  CHECK_FALSE(b->claimed);
+  CHECK(a->claimed);
+  CHECK(a->claims == 1);
+
+  // A size change reaches both hosts: the owner keeps the claim (no flap), the other stays EMBEDDED.
+  window_changed(true, 640, 360);
+  CHECK(host_a.native());
+  CHECK(a->claims == 1);
+  CHECK(a->claimed);
+  CHECK_FALSE(host_b.native());
+
+  // The owner lets go: the waiting host takes the window.
+  host_a.set_requested(false);
+  CHECK_FALSE(host_a.native());
+  CHECK_FALSE(a->claimed);
+  CHECK(host_b.native());
+  CHECK(b->claimed);
+  CHECK(sibling.owner() == &host_b);
+  // And the first host asking again waits in turn.
+  host_a.set_requested(true);
+  CHECK_FALSE(host_a.native());
+  CHECK(host_b.native());
+}
+
+#include "test_native_surface_host.moc"

@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "platform/shell_bridge.h"
+#include "popup_rule.h"
 
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
@@ -297,6 +298,10 @@ bool Platform::closeTopmostPopup(QQuickItem* overlay) {
     }
   }
   return top != nullptr && QMetaObject::invokeMethod(top, "close");
+}
+
+bool Platform::popupHidesPicture(QQuickItem* overlay, const QRectF& picture) {
+  return popup_hides_picture(overlay, picture, /*any_popup=*/true);
 }
 
 int Platform::closeOnReleaseOutside(QQuickItem* overlay) {

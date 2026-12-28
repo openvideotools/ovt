@@ -73,6 +73,7 @@ namespace {
 
 using ovt::app::PictureFrame;
 using ovt::app::PictureHost;
+using ovt::app::PictureHostStats;
 
 // Creates the application once, on the platform this test needs. nullptr (the caller skips) when Linux has no display.
 // The application is never destroyed: tearing it down in the static destructors at exit, after Qt's own globals,
@@ -237,6 +238,7 @@ class Harness {
   }
 
   [[nodiscard]] PictureHost& host() const { return *host_; }
+  [[nodiscard]] QQuickRenderControl& control() { return control_; }
 
  private:
   QQuickRenderControl control_;
@@ -380,6 +382,69 @@ TEST_CASE("picture_host_resize_once_per_size_without_flicker", "[fast][gui]") {
     CHECK(harness.host().stats().surface_height == size.height());
   }
   CHECK(harness.host().last_error().isEmpty());
+}
+
+// WI-A.454 (the Mini's run 3): the renderer reports its stats only in synchronize(), so a render() that changes them
+// (NATIVE presented or failed on Android, here the first frame's surface and encoding) asks for one more frame by
+// itself: a picture that stands still brings no other, and Android's hole (nativeActive) was never cut. Counters that
+// change every frame ask for none, or the item would render forever.
+TEST_CASE("WI-A.454: only a change of what the stats show asks for a follow-up frame", "[fast][gui]") {
+  PictureHostStats reported;
+  reported.native = true;
+  reported.encoding = QStringLiteral("Pq10");
+  PictureHostStats rendered = reported;
+  ++rendered.frames_rendered;
+  ++rendered.native_frames;
+  ++rendered.surface_resizes;
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));
+  rendered.native_presented = 1;  // the first NATIVE present: nativeActive becomes true
+  CHECK(stats_need_follow_up_frame(reported, rendered));
+  reported.native_presented = 1;
+  rendered.native_presented = 2;  // later presents change nothing the item shows
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));
+  PictureHostStats failed = reported;  // a NATIVE render error: the host must go EMBEDDED
+  failed.native = false;
+  failed.native_presented = 0;
+  failed.native_failed = 7;
+  failed.error = QStringLiteral("RND-0001 12-bit planes need a sampleable r16 format");
+  CHECK(stats_need_follow_up_frame(reported, failed));
+  PictureHostStats encoding = reported;
+  encoding.encoding = QStringLiteral("Srgb8");
+  CHECK(stats_need_follow_up_frame(reported, encoding));
+}
+
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-A.454: a frame whose render changes the stats brings the next frame, and a still picture then stops",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  Harness harness;
+  REQUIRE(harness.init(QSize(320, 180)).empty());
+  harness.host().set_picture(sdr709_ramp_frame0());
+  for (int i = 0; i < 3; ++i) {  // the surface exists and its first stats are reported, on every backend
+    static_cast<void>(harness.frame());
+  }
+  REQUIRE(harness.host().last_error().isEmpty());
+  // From the next frame on, render() itself sets an error, after synchronize() reported none: as the first NATIVE
+  // present or a NATIVE failure on Android, the item learns it only from a later synchronize().
+  const QString error = QStringLiteral("RND-TEST set by the renderer in render()");
+  harness.host().setRenderErrorForTest(error);
+  QCoreApplication::processEvents();
+  const QSignalSpy scene(&harness.control(), &QQuickRenderControl::sceneChanged);
+  static_cast<void>(harness.frame());
+  CHECK(harness.host().last_error().isEmpty());  // reported only by the next synchronize()
+  CHECK(scene.count() >= 1);                     // ... which the item asked for itself
+  static_cast<void>(harness.frame());
+  CHECK(harness.host().last_error() == error);
+  // Nothing changes now: the item stops asking (no frame loop).
+  static_cast<void>(harness.frame());
+  const QSignalSpy still(&harness.control(), &QQuickRenderControl::sceneChanged);
+  static_cast<void>(harness.frame());
+  static_cast<void>(harness.frame());
+  CHECK(still.count() == 0);
+  harness.host().setRenderErrorForTest(QString());
 }
 
 // WI-1.463b acceptance test 1 (chapter 11 §11.10): the HDR monitor window's PictureHost follows the main window's
@@ -1404,4 +1469,104 @@ TEST_CASE("WI-1.472b AT1: the border around the picture is black, 18 % grey or a
   CHECK(((a == 0x66 && b == 0x99) || (a == 0x99 && b == 0x66)));
   CHECK(rgb_at(px, kW, 5, 40)[0] == b);   // tile (0, 2)
   CHECK(rgb_at(px, kW, 20, 20)[1] == b);  // grey tiles
+}
+
+// #1662: File > Export > Frame as PNG writes the picture that was shown when the request was made. During playback or
+// right after a step the renderer used to write the picture it rendered next, so the file could hold the next frame.
+// The request is made with the bright frame shown, the dark frame is shown before the next render, and the file must
+// still be the bright one, while the window goes on showing the dark one (the export does not flash).
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test's own control flow is a short loop at most.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("#1662: Frame as PNG writes the frame shown at the request, not the one rendered next", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 8;
+  color.chroma_format = 1;
+  color.primaries = 1;  // BT.709
+  color.transfer = 1;
+  color.matrix = 1;
+  color.full_range = 0;
+  color.chroma_siting = 1;
+  const auto make = [&color](std::uint32_t luma) {
+    const std::shared_ptr<PictureFrame> frame = ovt::app::make_picture_frame(64, 32, color);
+    REQUIRE(frame != nullptr);
+    for (std::size_t plane = 0; plane < 3; ++plane) {
+      const ovt::render::PlaneData& p = frame->picture.planes[plane];
+      for (std::uint32_t y = 0; y < p.height; ++y) {
+        for (std::uint32_t x = 0; x < p.width; ++x) {
+          frame->set(plane, x, y, plane == 0 ? luma : 128U);
+        }
+      }
+    }
+    return frame;
+  };
+  const std::shared_ptr<PictureFrame> dark = make(60);
+  const std::shared_ptr<PictureFrame> bright = make(200);
+  Harness harness;
+  REQUIRE(harness.init(QSize(64, 32)).empty());
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+
+  // What each picture alone exports as, with the picture simply shown.
+  harness.host().set_picture(dark);
+  static_cast<void>(settled_frame(harness));
+  const QImage only_dark(export_png(harness, dir, "only_dark.png", 1));
+  harness.host().set_picture(bright);
+  static_cast<void>(settled_frame(harness));
+  const QImage only_bright(export_png(harness, dir, "only_bright.png", 1));
+  REQUIRE_FALSE(only_dark.isNull());
+  REQUIRE_FALSE(only_bright.isNull());
+  REQUIRE(max_rgb_difference(only_dark.convertToFormat(QImage::Format_RGB32),
+                             only_bright.convertToFormat(QImage::Format_RGB32)) > 40);
+
+  // The request is made with the bright frame shown; the dark one replaces it before the renderer's next frame (the
+  // same file: playback and stepping do not change the epoch).
+  const QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+  const QString path = dir.filePath(QStringLiteral("clicked.png"));
+  REQUIRE(harness.host().requestPngExport(path, 1) != 0);
+  harness.host().set_picture(dark);
+  const std::vector<std::uint8_t> during = harness.frame();  // the frame that ran the export
+  REQUIRE(spy.size() == 1);
+  INFO(spy.at(0).at(2).toString().toStdString());
+  REQUIRE(spy.at(0).at(1).toBool());
+  const QImage clicked(path);
+  REQUIRE_FALSE(clicked.isNull());
+  CHECK(max_rgb_difference(clicked.convertToFormat(QImage::Format_RGB32),
+                           only_bright.convertToFormat(QImage::Format_RGB32)) <= 1);
+
+  // The window shows the dark frame in the frame that ran the export and in the next one: no flash of the exported
+  // picture, and the shown picture was put back.
+  const std::vector<std::uint8_t> after = settled_frame(harness);
+  REQUIRE(during.size() == after.size());
+  int worst = 0;
+  for (std::size_t i = 0; i < during.size(); ++i) {
+    worst = std::max(worst, std::abs(static_cast<int>(during[i]) - static_cast<int>(after[i])));
+  }
+  CHECK(worst <= 2);
+
+  // Two requests in one frame: the first for the bright frame, which is no longer shown, the second for the dark one
+  // shown at the frame. Each file is its own picture: the first export puts the bright picture into slot A, and the
+  // second request, for the shown picture, must put the dark one back (comparing with the shown picture alone would
+  // skip that and write the bright one twice).
+  harness.host().set_picture(bright);
+  static_cast<void>(settled_frame(harness));
+  const QSignalSpy spy2(&harness.host(), &PictureHost::pngExported);
+  const QString first = dir.filePath(QStringLiteral("first.png"));
+  const QString second = dir.filePath(QStringLiteral("second.png"));
+  REQUIRE(harness.host().requestPngExport(first, 1) != 0);
+  CHECK(harness.host().requestPngExport(first, 1) == 0);  // one pending request per file
+  harness.host().set_picture(dark);
+  REQUIRE(harness.host().requestPngExport(second, 1) != 0);
+  static_cast<void>(harness.frame());
+  REQUIRE(spy2.size() == 2);
+  for (const QList<QVariant>& args : spy2) {
+    INFO(args.at(2).toString().toStdString());
+    REQUIRE(args.at(1).toBool());
+  }
+  CHECK(max_rgb_difference(QImage(first).convertToFormat(QImage::Format_RGB32),
+                           only_bright.convertToFormat(QImage::Format_RGB32)) <= 1);
+  CHECK(max_rgb_difference(QImage(second).convertToFormat(QImage::Format_RGB32),
+                           only_dark.convertToFormat(QImage::Format_RGB32)) <= 1);
 }

@@ -358,11 +358,18 @@ class StreamSessions : public QObject {
     return active_ != nullptr ? active_->index() : nullptr;
   }
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
+  // #1771: why the Picture panel of `file_id` (empty = the active file) can show no picture, for §11.3.2's error state
+  // in place of the loading text: "No picture: <the session's error>" when its session failed, the file's own error
+  // when it has no session (a missing file), and a sentence for raw YUV, which has no session. Empty while the
+  // session opens or is ready, and without a file.
+  [[nodiscard]] QString pictureUnavailable(const QString& file_id) const;
 
  Q_SIGNALS:
   void activeChanged();
   void indexReady(const QString& id);
   void failed(const QString& id, int code);
+  // A file opened, closed, failed, became ready or active: pictureUnavailable() may have changed (#1771).
+  void filesStateChanged();
 
  private:
   void on_file_opened(const QString& id);

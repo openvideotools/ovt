@@ -39,21 +39,13 @@ void apply_eotf(Eotf eotf, const DisplayModel& m, std::array<float*, 3> rgb, siz
       pq_eotf_plane(plane, plane, n);
     }
   } else if (eotf == Eotf::Hlg) {
-    for (size_t i = 0; i < n; ++i) {
-      double r = hlg_inverse_oetf(static_cast<double>(rgb[0][i]));
-      double g = hlg_inverse_oetf(static_cast<double>(rgb[1][i]));
-      double b = hlg_inverse_oetf(static_cast<double>(rgb[2][i]));
-      hlg_ootf(r, g, b, m.peak_nits, m.black_nits, m.hlg_gamma);
-      rgb[0][i] = static_cast<float>(r);
-      rgb[1][i] = static_cast<float>(g);
-      rgb[2][i] = static_cast<float>(b);
-    }
+    hlg_eotf_planes(rgb[0], rgb[1], rgb[2], n, m.peak_nits, m.black_nits, m.hlg_gamma);
   } else {
     for (float* plane : rgb) {
-      for (size_t i = 0; i < n; ++i) {
-        plane[i] = static_cast<float>(eotf == Eotf::Srgb
-                                          ? srgb_eotf(static_cast<double>(plane[i]), m.peak_nits)
-                                          : bt1886_eotf(static_cast<double>(plane[i]), m.peak_nits, m.black_nits));
+      if (eotf == Eotf::Srgb) {
+        srgb_eotf_plane(plane, plane, n, m.peak_nits);
+      } else {
+        bt1886_eotf_plane(plane, plane, n, m.peak_nits, m.black_nits);
       }
     }
   }

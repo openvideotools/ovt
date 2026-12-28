@@ -214,6 +214,11 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // WI-A.454 (§11.5.5 item 2): the HDR sibling shows through a transparent hole in the Qt picture area only while
+        // Qt draws into a non-opaque TextureView inside this window (Qt 6.8 picks one for an embedded QtQuickView by
+        // a window-count heuristic; a SurfaceView of its own would stack against the sibling in an undefined order).
+        // Asked for explicitly, before Qt reads it once per process. OvtQtSurface (#1386) also relies on it.
+        Os.setenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "1", true)
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
@@ -547,6 +552,29 @@ class MainActivity : AppCompatActivity() {
         pushWindowWidth(resources.configuration)
         applyInsets()
         pushRecentToShell(recentFiles.entries)
+    }
+
+    /**
+     * Test hook (SiblingSurfaceTest, WI-A.454): the app's DisplayCaps as an HDR display (true) or probed again (false),
+     * so that View ▸ HDR output is enabled on the SDR emulator. Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun forceHdrDisplayForTest(hdr: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) shell.write(SHELL_HDR_DISPLAY_FOR_TEST, hdr)
+    }
+
+    /**
+     * Test hook (SiblingSurfaceTest): the main Picture panel shows a synthetic 64x36 PQ picture of [bits] bits and luma
+     * [code], for a picture no file gives. Debuggable builds only; a call with other values shows it again.
+     */
+    @VisibleForTesting
+    internal fun showTestPictureForTest(
+        bits: Int,
+        code: Int,
+    ) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code")
+        }
     }
 
     /** Test hook (FinishingShellStatusTest): how many property writes this Activity has handed to the shell root. */
@@ -1453,6 +1481,8 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
         const val SHELL_BACK_PROPERTY = "backRequests"
+        const val SHELL_HDR_DISPLAY_FOR_TEST = "hdrDisplayForTest"
+        const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

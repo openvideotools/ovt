@@ -2,7 +2,8 @@
 
 Spec version: 1.0-rc17. Written 2026-11-09 in a Linux cloud container (no macOS, no `otool`, no Qt), so the
 macOS-only steps are **pending**: they run on the Mac Mini and the output is pasted into this file before the PR is
-approved. Nothing below has been run on a Mac yet.
+approved. Runs 1 to 11 and run 13 (run 1 is the first "Mini run" below; there is no run 12 in this record) and the icon
+check below were run on the Mac Mini (dates in Pacific time); the clean-macOS-13 launch (AT2) has not been run.
 
 ## Test 1: only `@rpath`, `@executable_path`, `/usr/lib`, `/System` references (`fix_rpaths.py` exit 0)
 
@@ -148,6 +149,57 @@ may be handed out until the Qt-embedded notices of #1644 are in.
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
 
+### Run 13: the bundle from main be9e41f, with the Qt notices (Mac Mini, 2026-12-27, Pacific)
+
+Main be9e41f21 (#1733 merged, so #1648, #1672, #1715 and #1733 are in). `cmake --preset macos-arm64-release`,
+`cmake --build --preset macos-arm64-release` (2082 steps), then `tools/mac/bundle.sh macos-arm64-release` twice, with
+the Mini's Quick3D-enabled Qt 6.8.3 copy and the default ad-hoc signature. Nothing was uploaded. Full result:
+`/mnt/project-files/wi-0.060-bundle-main-result.md`.
+
+- `bundle.sh` rc=0; `fix_rpaths.py`: 139 Mach-O files, 0 problems, twice; the QtGraphs QML check passed;
+  `codesign --verify --deep --strict` rc=0; 256 MB.
+- `ovt doctor` from inside the bundle: rc=0; aom, de265, ffmpeg and ffmpeg_hevc load from `Contents/PlugIns/ovt/`; GPU
+  Apple M4, Vulkan 1.2.296 (MoltenVK); h264 and h265 hardware decoders ok at 1080p and 2160p, av1 has none.
+- `THIRD_PARTY_NOTICES.md` (697 552 bytes): one `| Qt | 6.8.3 | LGPL-3.0-only |` row; 44 `### Qt: ...` sections; dav1d
+  1.5.1 with its BSD-2-Clause text; 0 matches for `/Users/`, `/home/`, `/private/` or the user name.
+- The app opened `core/tests/data/container_stream/h264.mp4` (64x48): status bar, Picture panel, Container tree and
+  Units list filled; log `picture decoder opened: ffmpeg:h264_videotoolbox`, **and** FFmpeg's
+  `Failed setup for format videotoolbox_vld: hwaccel initialisation returned error`. So for this file it is not a
+  confirmed hardware decode. The Mini's guess, unverified, is that VideoToolbox refuses a frame as small as 64x48; the
+  picture is shown regardless. On the icon2-7525b79-1 bundle (the run-2 icon bundle below), a 1920x1080 H.264 file
+  (`syn_h264_gop60_1080p.mp4`) logged `picture decoder opened: ffmpeg:h264_videotoolbox` and no
+  `Failed setup for format videotoolbox_vld`, so the failure was specific to the 64x48 file. Source: `/mnt/project-files/wi-0.060-notices-check.md`
+  (Mini, 2026-12-28 00:35 PST = 08:35 UTC): 1080p, 0 `Failed setup` lines; 64x48, 1.
+- `PATENT_NOTICE.md` is **not** in the icon2-7525b79-1 bundle's
+  `Contents/Resources`; the AOM `PATENTS` text and its `LICENSES` copy
+  are. Source: the same file, section 1 (`find` over the bundle: no `PATENT_NOTICE.md` anywhere;
+  `Contents/Resources/PATENTS` begins
+  "Alliance for Open Media Patent License 1.0"). The notices build writes `PATENT_NOTICE.md` only with
+  `OVT_NOTICES_PATENT=ON`; see #1805.
+- Determinism: two `bundle.sh` runs from the same build tree gave identical app folders (`diff -rq` empty; 2378 files,
+  217 symlinks; the same SHA-256 over all file hashes, ad-hoc signatures included). This compares the script's output,
+  not two compiles.
+- Icon: **none** in this run, because `rsvg-convert` is not installed on the Mini (`iconutil` is). A first try with
+  Quick Look and `sips` was wrong: opaque white corners, the artwork shifted to the top left at about 75 % size, and a
+  yellow strip in the 16 and 32 px sizes. The bundle now takes a committed PNG set (`app/resources/mac/icon/`, drawn
+  from the SVG by `tools/mac/make_icon.py`) and builds the `.icns` with `iconutil` alone. Checked on the Mini on
+  2026-12-27 (Pacific; the result file is stamped 2026-12-28 01:38 UTC) with main be9e41f plus this change, two
+  `bundle.sh` runs (`wi-0.060-icon-result-20261228T013855-c671.md` in the project files, run 2):
+  - `bundle.sh` rc=0 both times; `fix_rpaths.py` 139 files, 0 problems; `codesign --verify --deep --strict` rc=0;
+    256 MB; the app launches, shows as "OVT Studio" and opens the H.264 test MP4.
+  - `ovt-studio.icns` (193 539 bytes) is in `Contents/Resources`, and Info.plist has `CFBundleIconFile` =
+    `ovt-studio`. All ten slots are present. The corners were checked in four slots (512@2x = 1024 px, 16@2x = 32 px,
+    32 px and 16 px) and are (0,0,0,0) in each.
+  - The 1024 px slot is pixel-identical to the committed PNG; the rounded square spans 64 to 959 of 1024; no yellow
+    at the sizes checked (1024, 32 and 16 px). macOS shows this icon for the app (NSWorkspace). The 16 and 32 px
+    slots come back from the `.icns` with the same alpha and the same opaque pixels, but edge colours that differ by
+    up to 38 on partly transparent pixels (iconutil seems to store the two small sizes with a mask).
+  - Two bundles from the same build tree are identical (`diff -rq` empty).
+
+The condition "no Mac bundle may be handed out until the Qt notices are in" (runs 1 to 11 and 13 above) is met. Handing a
+bundle out still waits for signing and notarisation (WI-0.061), the patent-notice decision (Karl's, issue #1805) and
+AT2 below.
+
 ## Test 2: a clean macOS 13 VM launches the bundle (manual)
 
 Pending; needs a macOS 13 VM, which the Mini does not have. Steps for whoever has one: copy
@@ -164,5 +216,4 @@ and VM image. Until then this line stays open.
   lists only `@rpath`/`@executable_path`); an `@loader_path` entry in `LC_RPATH` is allowed.
 - `bundle.sh` ad-hoc signs at the end because an arm64 binary will not run unsigned after `install_name_tool`/`strip`.
   Real signing, entitlements and notarisation stay with WI-0.061.
-- Not done here: the bundle icon is generated only if `rsvg-convert` and `iconutil` exist; the Mini may lack
-  `rsvg-convert`. The Mini record says whether the icon appeared.
+- The bundle icon is built from the committed PNG set with `iconutil`; without `iconutil` the bundle has no icon.

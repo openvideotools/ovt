@@ -140,6 +140,10 @@ class EglBackend {
   virtual bool make_current() = 0;
   virtual void release_current() = 0;
   virtual bool swap_buffers() = 0;
+  // eglSwapInterval on the surface, with the context current (make_current() first). WI-A.454: the NATIVE present runs
+  // inside Qt's render-thread frame, next to Qt's own swap; 0 keeps it from blocking on vsync, so Qt's frame rate
+  // does not halve during playback.
+  virtual bool set_swap_interval(int interval) = 0;
   virtual void log(Level level, const char* tag, const std::string& line) = 0;
   // The EGLDisplay and EGLContext for libplacebo's pl_opengl_params (null in the rules tests' fake).
   [[nodiscard]] virtual void* egl_display() const { return nullptr; }
@@ -210,6 +214,7 @@ class OVT_RENDER_API GlNativeOutput {
   bool create_egl(OutputEncoding encoding, int& bits, std::string& error);
   bool set_dataspace(OutputEncoding encoding);  // false: RND-0050 (HDR now disabled)
   void apply_metadata();
+  void set_non_blocking_present();
   void teardown();
 
   std::unique_ptr<EglBackend> backend_;

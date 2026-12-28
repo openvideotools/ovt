@@ -44,7 +44,7 @@ yes|no|forced, subnormals yes|no'` says which format `force_half=0` used and whe
 
 | Date | Device | GL (from the line, incl. subnormals) | force_half=0 median / max ms | force_half=1 median / max ms |
 | --- | --- | --- | --- | --- |
-| 2026-12-27 | Galaxy Z Fold (Mali-G710), unfolded, on the Mac Mini runner | OpenGL ES 3.2 v1.r54p3, compute no, r16 yes, subnormals yes | 3.19 / 24.28 (R16 UNORM) | 13.05 / 16.89 (R16F) |
+| 2026-12-27 | Pixel Fold (Mali-G710), unfolded, on the Mac Mini runner | OpenGL ES 3.2 v1.r54p3, compute no, r16 yes, subnormals yes | 3.19 / 24.28 (R16 UNORM) | 13.05 / 16.89 (R16F) |
 | 2026-12-27 | Android emulator ovt-api36-arm64 on the Mac Mini (M4) | OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no, subnormals yes | 17.26 / 19.89 (R16F: no R16) | 18.99 / 22.58 (R16F) |
 
 Both runs: the debug APK of 0001+0002, whose native code is built RelWithDebInfo (`ovt.nativeBuildType` default,

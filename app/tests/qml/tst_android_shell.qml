@@ -40,6 +40,17 @@ TestCase {
         }
     }
 
+    // A tooltip (a Popup too) whose position the test sets (WI-A.454, §11.5.5 item 3).
+    Component {
+        id: toolTipComponent
+
+        ToolTip {
+            text: "tip"
+            delay: 0
+            timeout: -1
+        }
+    }
+
     Component {
         id: shellComponent
 
@@ -260,6 +271,48 @@ TestCase {
         compare(reported(shell).slice(0, 4), r.slice(0, 4))  // the rect is kept for when it shows again
         popup.close()
         tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
+    }
+
+    // WI-A.454 (§11.5.5 item 3): on Android any popup hides the sibling, also one away from the picture. This replaces
+    // WI-A.400's desktop overlap rule, which kept the sibling for a popup that did not overlap it.
+    function test_anyPopupHidesTheSibling() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const popup = createTemporaryObject(popupComponent, shell, {"x": 0, "y": 0, "width": 8, "height": 8})
+        popup.open()
+        const corner = popup.contentItem.parent.mapToItem(null, 0, 0)
+        verify(corner.x + 8 < r[0] || corner.y + 8 < r[1], "the popup is away from the picture")
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while a popup elsewhere is open")
+        popup.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
+    }
+
+    // §11.5.5 item 3: a tooltip away from the picture keeps the sibling (no brightness flicker on hover); one
+    // over the picture hides it like any popup.
+    function test_toolTipHidesTheSiblingOnlyOverThePicture() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+        const away = createTemporaryObject(toolTipComponent, shell, {"x": 0, "y": 0})
+        away.open()
+        tryVerify(function () { return away.opened }, 5000, "the tooltip is shown")
+        const tip = away.contentItem.parent.mapToItem(null, 0, 0)
+        verify(tip.y + away.height < r[1] / dpr, "the tooltip is above the picture")
+        wait(100)  // a few frames: the report is checked on every frame
+        compare(reported(shell)[4], 1, "a tooltip away from the picture keeps the sibling")
+        away.close()
+
+        const over = createTemporaryObject(toolTipComponent, shell, {
+            "x": r[0] / dpr + r[2] / dpr / 2, "y": r[1] / dpr + r[3] / dpr / 2
+        })
+        over.open()
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while a tooltip is over the picture")
+        over.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the tooltip closed")
     }
 
     Component {

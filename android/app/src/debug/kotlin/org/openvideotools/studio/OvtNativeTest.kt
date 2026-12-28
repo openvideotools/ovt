@@ -32,9 +32,23 @@ object OvtNativeTest {
     @JvmStatic
     external fun resetHdr()
 
+    /**
+     * WI-4.458: what libovt-render's `display_probe()` answers now (the caps the app's DisplayCaps shows), as one line
+     * of `key=value` fields with quoted strings; parsed by [ProbedDisplayCaps.read]. Null without libovt-render.
+     */
+    @JvmStatic
+    external fun displayCaps(): String?
+
     /** WI-A.401b: `hdr_surface_test_state()`, parsed by [HdrSurfaceState.read]. */
     @JvmStatic
     external fun hdrSurfaceState(): String?
+
+    /**
+     * WI-A.454 (F1): the R16F plane fallback forced for the whole process (OVT_RENDER_FORCE_NO_R16=1), so that a 12-bit
+     * picture is refused (RND-0001) on every GPU, norm16 or not. [resetHdr] clears it.
+     */
+    @JvmStatic
+    external fun forceHalfPlanes(force: Boolean)
 
     /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
@@ -106,5 +120,33 @@ data class SurfaceStats(
         }
 
         private const val FIELDS = 10
+    }
+}
+
+/** libovt-render's Android display probe (`OvtNativeTest.displayCaps`, WI-4.458). */
+data class ProbedDisplayCaps(
+    val fields: Map<String, String>,
+) {
+    val hdrCapable get() = fields["hdr_capable"] == "1"
+    val supportsPq get() = fields["supports_pq"] == "1"
+    val supportsHlg get() = fields["supports_hlg"] == "1"
+    val maxNits get() = fields["max_nits"]?.toFloatOrNull() ?: 0f
+    val source get() = fields["source"].orEmpty()
+    val reason get() = fields["reason"].orEmpty()
+    val detail get() = fields["detail"].orEmpty()
+
+    override fun toString() = fields.toString()
+
+    companion object {
+        private val field = Regex("""(\w+)=("([^"]*)"|\S*)""")
+
+        fun read(): ProbedDisplayCaps? {
+            val line = OvtNativeTest.displayCaps() ?: return null
+            return ProbedDisplayCaps(
+                field.findAll(line).associate { m ->
+                    m.groupValues[1] to (if (m.groupValues[2].startsWith('"')) m.groupValues[3] else m.groupValues[2])
+                },
+            )
+        }
     }
 }

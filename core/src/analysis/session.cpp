@@ -46,6 +46,11 @@ constexpr uint8_t kH265RaslN = 8;
 constexpr uint8_t kH265RaslR = 9;
 constexpr uint8_t kH265FirstNonVcl = 32;
 constexpr uint8_t kAv1SequenceHeader = 1;
+constexpr uint8_t kAv1TileGroup = 4;    // OBU_TILE_GROUP
+constexpr uint8_t kAv1Frame = 6;        // OBU_FRAME
+constexpr uint8_t kH264Slice = 1;       // coded slice of a non-IDR picture
+constexpr uint8_t kH264PartitionA = 2;  // data partition A carries the slice (B = 3 and C = 4 belong to it)
+constexpr uint8_t kH264IdrSlice = 5;    // 14 / 20 are enhancement layers the plugins drop
 constexpr uint8_t kObuExtensionFlag = 0x04;
 constexpr uint8_t kObuHasSizeField = 0x02;
 constexpr std::size_t kSourceHashBytes = 32;
@@ -132,10 +137,12 @@ bool is_empty(const flatbuffers::Vector<T>* v) {
 
 // Replaces vector field `name` by `src` when the plugin left it empty.
 template <class T>
-void fill_vector(flatbuffers::FlatBufferBuilder& fbb, FieldOverrides& ov, const std::string& name,
-                 const flatbuffers::Vector<T>* plugin, const flatbuffers::Vector<T>* src) {
+void fill_vector(FieldOverrides& ov, const std::string& name, const flatbuffers::Vector<T>* plugin,
+                 const flatbuffers::Vector<T>* src) {
   if (is_empty(plugin) && !is_empty(src)) {
-    ov.offsets[name] = fbb.CreateVector(src->data(), src->size()).o;
+    ov.offsets[name] = [src](flatbuffers::FlatBufferBuilder& fbb) {
+      return fbb.CreateVector(src->data(), src->size()).o;
+    };
   }
 }
 
@@ -167,9 +174,9 @@ flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, c
   if (plugin.size_bytes() == 0) {
     ov.scalars["size_bytes"] = static_cast<int64_t>(f.size_bytes());
   }
-  fill_vector(fbb, ov, "units", plugin.units(), f.units());
-  fill_vector(fbb, ov, "declared_refs", plugin.declared_refs(), f.declared_refs());
-  fill_vector(fbb, ov, "dpb_after", plugin.dpb_after(), f.dpb_after());
+  fill_vector(ov, "units", plugin.units(), f.units());
+  fill_vector(ov, "declared_refs", plugin.declared_refs(), f.declared_refs());
+  fill_vector(ov, "dpb_after", plugin.dpb_after(), f.dpb_after());
   return copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&plugin), ov);
 }
 
@@ -403,6 +410,7 @@ void Session::destroy_decoder() noexcept {
   last_decoded_ = -1;
   current_rap_ = -1;
   consecutive_corrupt_ = 0;
+  carry_ = Carry{};
 }
 
 ovt_status Session::frame(int decode_index, uint32_t plane_stage_mask, const ovt::jobs::Cancel* cancel,
@@ -478,13 +486,95 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   info.scalars["poc"] = f->poc();
   info.scalars["size_bytes"] = static_cast<int64_t>(f->size_bytes());
   if (f->units() != nullptr) {
-    info.offsets["units"] = fbb.CreateVector(f->units()->data(), f->units()->size()).o;
+    info.offsets["units"] = [units = f->units()](flatbuffers::FlatBufferBuilder& b) {
+      return b.CreateVector(units->data(), units->size()).o;
+    };
   }
   FieldOverrides root;
-  root.offsets["frame"] = copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
+  root.offsets["frame"] = [fa, &info](flatbuffers::FlatBufferBuilder& b) {
+    return copy_table_with(b, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
+  };
+  // #1840: partitions[] stay the hidden frame's, unit_index and file_span included (its tiles' bytes); V-017
+  // exempts a show_existing record from the frame.units check.
   finish_rewrite(fbb, *fa, root, out);
   cache_store(static_cast<uint32_t>(t), out, stage_mask);
   return OVT_OK;
+}
+
+int Session::pair_end(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264 || static_cast<uint32_t>(t) + 1U >= frames->size()) {
+    return t;
+  }
+  const auto* first = frames->Get(static_cast<uint32_t>(t));
+  const auto* second = frames->Get(static_cast<uint32_t>(t) + 1U);
+  const auto is_field = [](ovt::fb::PictureStructure s) {
+    return s == ovt::fb::PictureStructure::TopField || s == ovt::fb::PictureStructure::BottomField;
+  };
+  // Both fields of a complementary pair carry the same display_index; an unpaired field has its own (§7.3.9).
+  const bool paired = is_field(first->structure()) && is_field(second->structure()) &&
+                      first->structure() != second->structure() && first->id() != nullptr && second->id() != nullptr &&
+                      first->id()->display_index() >= 0 &&
+                      first->id()->display_index() == second->id()->display_index();
+  return paired ? t + 1 : t;
+}
+
+ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
+  if (plugin_.api->flush(dec_) == OVT_OK) {
+    if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
+      return st;
+    }
+  }
+  destroy_decoder();  // after a flush the decoder cannot continue
+  if (!result.have) {
+    // #1815: an unpaired field is not corrupt; libavcodec does not output one that no field follows.
+    diag(Severity::Error, "ANA-0004",
+         unpaired_field(t) ? fmt::format("frame {} is an unpaired field; the decoder does not output it", t)
+                           : fmt::format("plugin produced no analysis for frame {}", t));
+    return OVT_E_CORRUPT;
+  }
+  return OVT_OK;
+}
+
+bool Session::unpaired_field(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264) {
+    return false;
+  }
+  const auto* f = frames->Get(static_cast<uint32_t>(t));
+  const auto s = f->structure();
+  if ((s != ovt::fb::PictureStructure::TopField && s != ovt::fb::PictureStructure::BottomField) || f->id() == nullptr ||
+      f->id()->display_index() < 0) {
+    return false;
+  }
+  const auto shares_slot = [&](int n) {
+    return n >= 0 && static_cast<uint32_t>(n) < frames->size() && frames->Get(static_cast<uint32_t>(n))->id() &&
+           frames->Get(static_cast<uint32_t>(n))->id()->display_index() == f->id()->display_index();
+  };
+  return !shares_slot(t - 1) && !shares_slot(t + 1);
+}
+
+bool Session::take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
+  // S2: a request decoded from another RAP (from_previous_rap) does not take it; nor one wanting more stages.
+  if (carry.index != t || dec_ == nullptr || current_rap_ != r || last_decoded_ != t ||
+      (carry.stage_mask & stage_mask) != stage_mask) {
+    return false;
+  }
+  // The held planes go into the store only now, and only the requested stages (drop_unrequested_planes drops the rest).
+  for (const auto& blob : carry.planes) {
+    if ((stage_mask & ovt::model::stage_bit(static_cast<ovt::fb::PlaneStage>(blob->view().stage))) != 0) {
+      options_.store->put(blob->blob_id(), blob->view());  // copies; NoMemError propagates to frame()
+    }
+  }
+  Pulled result = std::move(carry.pulled);
+  // A6, A7 as for a decoded target; the decoder stays where A4 left it (last_decoded_ = t).
+  *st = post_process(t, stage_mask, result);
+  if (*st == OVT_OK) {
+    out = std::move(result.fb);
+    drop_unrequested_planes(stage_mask, out);
+    cache_store(static_cast<uint32_t>(t), out, stage_mask);
+  }
+  return true;
 }
 
 bool Session::enhancement_layer(uint32_t d) const {
@@ -508,6 +598,8 @@ bool Session::refuses_tool() {
 
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
+  // #1815 (D's N1): the kept record serves only the request right after the one that kept it.
+  Carry carry = std::exchange(carry_, Carry{});
   if (refuses_tool()) {
     return OVT_E_UNSUPPORTED;
   }
@@ -529,6 +621,8 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
         matches_index(hit->frame_analysis, *index().frames()->Get(static_cast<uint32_t>(t))) &&
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
+      repair_partitions(t, stage_mask, hit->stage_mask, out);
+      drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
   }
@@ -537,6 +631,9 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   if (r < 0) {
     diag(Severity::Error, "ANA-0005", fmt::format("no random access point before frame {}", t));
     return OVT_E_UNSUPPORTED;
+  }
+  if (ovt_status st = OVT_OK; take_carry(std::move(carry), t, r, stage_mask, out, &st)) {
+    return st;
   }
   // A3
   const bool continue_ok = dec_ != nullptr && current_rap_ == r && last_decoded_ < t && last_decoded_ >= r - 1;
@@ -548,20 +645,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   }
   // A4
   Pulled result;
-  if (const ovt_status st = decode_range(r, t, stage_mask, cancel, result); st != OVT_OK) {
-    return st;
+  const int through = pair_end(t);
+  lookahead_ = through > t ? through : -1;
+  const ovt_status decoded = decode_range(r, t, through, stage_mask, cancel, result);
+  lookahead_ = -1;
+  if (decoded != OVT_OK) {
+    return decoded;
   }
   // A5
   if (!result.have) {
-    if (plugin_.api->flush(dec_) == OVT_OK) {
-      if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
-        return st;
-      }
-    }
-    destroy_decoder();  // after a flush the decoder cannot continue
-    if (!result.have) {
-      diag(Severity::Error, "ANA-0004", fmt::format("plugin produced no analysis for frame {}", t));
-      return OVT_E_CORRUPT;
+    if (const ovt_status st = flush_for(t, stage_mask, result); st != OVT_OK) {
+      return st;
     }
   }
   // A6, A7
@@ -573,8 +667,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   return OVT_OK;
 }
 
-ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result) {
-  for (int d = last_decoded_ + 1; d <= t; ++d) {
+// SPEC-ASSUMPTION(#1815): a decoder may hold the first field of a field pair until the second field is decoded, and
+// then return the pair as one picture: libavcodec queues a field picture for output only with its second field
+// (h264_field_start() calls h264_select_output_frame() for a frame or a second field, n7.1.1), so after a lone first
+// field a flush outputs nothing. A4 therefore goes on to the second field while the target has not come out, instead
+// of flushing at T (A5), which would end in ANA-0004 for every first field.
+ovt_status Session::decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                                 Pulled& result) {
+  for (int d = last_decoded_ + 1; d <= through; ++d) {
+    if (d > t && result.have) {
+      break;  // the target came out with its own field: the second field is not needed
+    }
     if (cancel != nullptr && cancel->requested()) {
       return OVT_E_CANCELLED;  // between frames: the decoder stays consistent and is kept for reuse
     }
@@ -591,18 +694,25 @@ ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt:
       last_decoded_ = d;  // never pushed: the plugin would drop its NAL units and output nothing for it
       continue;
     }
-    const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
-    if (fd->units() != nullptr) {
-      for (const uint32_t u : *fd->units()) {
-        if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
-          return st;
-        }
-      }
+    if (const ovt_status st = push_frame(d); st != OVT_OK) {
+      return st;
     }
-    if (const ovt_status st = drain(t, d == t ? stage_mask : 0U, result); st != OVT_OK) {
+    if (const ovt_status st = drain(t, d >= t ? stage_mask : 0U, result); st != OVT_OK) {
       return st;
     }
     last_decoded_ = d;
+  }
+  return OVT_OK;
+}
+
+ovt_status Session::push_frame(int d) {
+  const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
+  if (fd->units() != nullptr) {
+    for (const uint32_t u : *fd->units()) {
+      if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
+        return st;
+      }
+    }
   }
   return OVT_OK;
 }
@@ -763,6 +873,19 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         destroy_decoder();
         return cst;
       }
+    } else if (idx == lookahead_ && idx > target) {
+      // #1815: the second field that came out with a first-field target, kept for a request for it right after.
+      Pulled kept;
+      const std::span<const uint8_t> bytes(fb.data, fb.size);
+      kept.fb.assign(bytes.begin(), bytes.end());
+      kept.have = true;
+      std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
+      if (const ovt_status cst = copy_planes(*fa, kept, &planes); cst != OVT_OK) {
+        plugin_.api->release(dec_, fb);
+        destroy_decoder();
+        return cst;
+      }
+      carry_ = Carry{idx, stage_mask, std::move(kept), std::move(planes)};
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
       cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }
@@ -770,7 +893,8 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
   }
 }
 
-ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result) {
+ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   result.blob_ids.clear();
   const std::string hash = source_hash_hex(index());
   if (fa.planes() == nullptr || hash.empty()) {
@@ -783,7 +907,7 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
     ovt::model::BlobIdParts parts;
     const bool well_formed = ovt::model::parse_blob_id(full, parts) && parts.kind == ovt::model::BlobKind::Plane &&
                              parts.stage == p->stage() && parts.plane == p->plane();
-    const ovt_status st = well_formed ? store_plane(*p, full) : OVT_E_PLUGIN;
+    const ovt_status st = well_formed ? store_plane(*p, full, hold) : OVT_E_PLUGIN;
     if (st != OVT_OK) {
       diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned an invalid FrameAnalysis", plugin_.id));
       return st;
@@ -793,7 +917,8 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
   return OVT_OK;
 }
 
-ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id) {
+ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   if (options_.store == nullptr) {
     return OVT_OK;
   }
@@ -820,7 +945,11 @@ ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& f
   view.plane = p.plane();
   view.stage = static_cast<uint8_t>(p.stage());
   try {
-    options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    if (hold != nullptr) {
+      hold->push_back(ovt::model::PlaneBlob::copy_of(full_id, view));  // copies; bad_alloc propagates to frame()
+    } else {
+      options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    }
   } catch (const std::invalid_argument&) {
     return OVT_E_PLUGIN;  // a malformed PlaneRef (check_plane_view)
   }
@@ -864,6 +993,37 @@ bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, u
   return std::ranges::all_of(*fa->planes(), [&](const ovt::fb::PlaneRef* p) {
     return (stage_mask & ovt::model::stage_bit(p->stage())) == 0 || restore_plane(t, *p);
   });
+}
+
+// §7.5.3 A1 (#1794): a cache hit returns the cached buffer with its `planes` reduced to the PlaneRefs of the requested
+// stages, as a fresh decode of the same request would answer, so PlaneRefs of other stages are dropped (their blobs
+// were not restored either, restore_planes); else the answer depended on who stored the record, and `ovt analyze`
+// without a plane stage listed another run's planes. The raw bytes of a hit and a fresh decode still differ (#1796: the
+// A6 rewrite leaves dead bytes and is not laid out canonically); their canonical forms (ovt::model::canonicalize) are
+// identical.
+void Session::drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->planes() == nullptr) {
+    return;
+  }
+  const auto requested = [stage_mask](const ovt::fb::PlaneRef* p) {
+    return (stage_mask & ovt::model::stage_bit(p->stage())) != 0;
+  };
+  if (std::ranges::all_of(*fa->planes(), requested)) {
+    return;
+  }
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  FieldOverrides root;
+  root.offsets["planes"] = [fa, &requested](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> kept;
+    for (const ovt::fb::PlaneRef* p : *fa->planes()) {
+      if (requested(p)) {
+        kept.emplace_back(copy_table_with(b, model_object("ovt.fb.PlaneRef"), as_table(p), {}));
+      }
+    }
+    return kept.empty() ? 0 : b.CreateVector(kept).o;  // canonical form: no empty vector
+  };
+  finish_rewrite(fbb, *fa, root, fb);
 }
 
 void Session::cache_store(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {
@@ -939,41 +1099,296 @@ bool Session::is_rasl_of(int d, int rap) const {
 }
 
 // PlaneRef.blob_id in the full §6.6.2 form the planes were stored under (copy_planes).
-void Session::rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
-                             const std::vector<std::string>& blob_ids, FieldOverrides& root) {
+void Session::rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector<std::string>& blob_ids,
+                             FieldOverrides& root) {
   if (fa.planes() == nullptr || blob_ids.empty() || blob_ids.size() != fa.planes()->size()) {
     return;
   }
-  std::vector<flatbuffers::Offset<flatbuffers::Table>> planes;
-  planes.reserve(blob_ids.size());
-  for (uint32_t i = 0; i < fa.planes()->size(); ++i) {
-    FieldOverrides ov;
-    ov.offsets["blob_id"] = fbb.CreateString(blob_ids[i]).o;
-    planes.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(fa.planes()->Get(i)), ov));
-  }
-  root.offsets["planes"] = fbb.CreateVector(planes).o;
+  root.offsets["planes"] = [&fa, &blob_ids](flatbuffers::FlatBufferBuilder& fbb) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> planes;
+    planes.reserve(blob_ids.size());
+    for (uint32_t i = 0; i < fa.planes()->size(); ++i) {
+      FieldOverrides ov;
+      ov.offsets["blob_id"] = [&id = blob_ids[i]](flatbuffers::FlatBufferBuilder& b) { return b.CreateString(id).o; };
+      planes.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(fa.planes()->Get(i)), ov));
+    }
+    return fbb.CreateVector(planes).o;
+  };
 }
 
 // RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6).
-void Session::rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
-                           FieldOverrides& root) const {
+void Session::rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrides& root) const {
   if (fa.refs() == nullptr) {
     return;
   }
-  std::vector<flatbuffers::Offset<flatbuffers::Table>> refs;
-  refs.reserve(fa.refs()->size());
+  // Decided before anything is built: a copy made and then not used would stay in the buffer as dead bytes (#1796).
+  std::vector<std::optional<ovt::fb::FrameId>> ids;
+  ids.reserve(fa.refs()->size());
   bool changed = false;
   for (const ovt::fb::RefSlot* slot : *fa.refs()) {
-    FieldOverrides ov;
     const bool unset = slot->frame() == nullptr || slot->frame()->decode_index() < 0;
-    if (const auto id = unset ? ref_slot_frame(*slot, t) : std::nullopt) {
-      ov.set_struct("frame", *id);
+    ids.push_back(unset ? ref_slot_frame(*slot, t) : std::nullopt);
+    changed = changed || ids.back().has_value();
+  }
+  if (!changed) {
+    return;
+  }
+  root.offsets["refs"] = [&fa, ids = std::move(ids)](flatbuffers::FlatBufferBuilder& fbb) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> refs;
+    refs.reserve(ids.size());
+    for (uint32_t i = 0; i < ids.size(); ++i) {
+      FieldOverrides ov;
+      if (ids[i]) {
+        ov.set_struct("frame", *ids[i]);
+      }
+      refs.emplace_back(copy_table_with(fbb, model_object("ovt.fb.RefSlot"), as_table(fa.refs()->Get(i)), ov));
+    }
+    return fbb.CreateVector(refs).o;
+  };
+}
+
+std::vector<uint32_t> Session::carrier_units(const ovt::fb::FrameInfo& f) const {
+  std::vector<uint32_t> out;
+  const auto* units = index().units();
+  if (f.units() == nullptr || units == nullptr) {
+    return out;
+  }
+  for (const uint32_t u : *f.units()) {
+    if (u >= units->size()) {
+      continue;  // ANA-0010 territory; not a carrier
+    }
+    const ovt::fb::Unit& unit = *units->Get(u);
+    const uint8_t type = unit.type();
+    const bool base_layer = unit.layer_id() == 0;  // SHVC / MV-HEVC layers: the base-layer plugins drop them
+    bool carrier = false;
+    switch (index().codec()) {
+      case Codec::H264:
+        carrier = base_layer && (type == kH264Slice || type == kH264PartitionA || type == kH264IdrSlice);
+        break;
+      case Codec::H265:
+        carrier = base_layer && type < kH265FirstNonVcl;
+        break;
+      case Codec::AV1:
+        carrier = type == kAv1TileGroup || type == kAv1Frame;
+        break;
+      default:
+        break;
+    }
+    if (carrier) {
+      out.push_back(u);
+    }
+  }
+  return out;
+}
+
+namespace {
+
+bool partition_unset(const ovt::fb::PartitionInfo& p) {
+  return p.unit_index() == 0 && (p.file_span() == nullptr || p.file_span()->length() == 0);
+}
+
+// A partition that is a unit of its own: H.264 Slice, H.265 Slice or SliceSegment, AV1 TileGroup.
+bool carrier_partition(bool av1, ovt::fb::PartitionKind k) {
+  using Kind = ovt::fb::PartitionKind;
+  return av1 ? k == Kind::TileGroup : (k == Kind::Slice || k == Kind::SliceSegment);
+}
+
+// A partition the plugin left to the host that is neither a carrier nor a child: a Tile or Substream without a parent.
+bool orphan(bool av1, const ovt::fb::PartitionInfo& p) {
+  using Kind = ovt::fb::PartitionKind;
+  return (p.kind() == Kind::Tile || p.kind() == Kind::Substream) && !carrier_partition(av1, p.kind()) &&
+         p.parent() < 0 && partition_unset(p);
+}
+
+using Partitions = flatbuffers::Vector<flatbuffers::Offset<ovt::fb::PartitionInfo>>;
+
+// The unit of every partition under the A6 rule (resolved for all, so a child of a partition the plugin set itself
+// still inherits): the k-th carrier partition takes the k-th carrier unit, a child its parent's unit, anything else the
+// frame's only carrier unit when there is one. The plugin's own unit_index stands.
+std::vector<std::optional<uint32_t>> resolve_partition_units(const Partitions& parts, bool av1,
+                                                             const std::vector<uint32_t>& carriers) {
+  std::vector<std::optional<uint32_t>> resolved(parts.size());
+  std::size_t k = 0;
+  for (uint32_t p = 0; p < parts.size(); ++p) {
+    const auto* part = parts.Get(p);
+    if (carrier_partition(av1, part->kind())) {
+      resolved[p] = carriers[k++];
+    } else if (part->parent() >= 0 && static_cast<uint32_t>(part->parent()) < p) {
+      resolved[p] = resolved[static_cast<std::size_t>(part->parent())];
+    } else if (carriers.size() == 1) {
+      resolved[p] = carriers[0];
+    }
+    if (part->unit_index() != 0) {
+      resolved[p] = part->unit_index();
+    }
+  }
+  return resolved;
+}
+
+struct BlockRange {
+  uint64_t begin;
+  uint64_t end;
+  uint32_t partition;
+};
+
+struct Placement {
+  bool inconsistent = false;  // the carriers and the orphans do not cover the same number of blocks
+  uint64_t carrier_blocks = 0;
+  uint64_t orphan_blocks = 0;
+};
+
+// Tiles and Substreams without a parent in a frame of several carrier units (#1827): the carrier partitions are
+// contiguous block ranges in decode order and the orphans contiguous block ranges in tile order, and a slice segment
+// either holds whole tiles or lies inside one (H.265 6.3.1), so the running `block_count` sums tell which carrier
+// holds an orphan whole; one made of several segments takes the carrier that holds its first block (#1840, second
+// ruling). Nothing is placed when the two sums disagree (an inconsistent record) or there are no carrier partitions
+// (AV1 tiles over several tile groups: #1827 maps tile k to the OBU_TILE_GROUP whose header has tg_start <= k <=
+// tg_end).
+Placement place_orphans(const Partitions& parts, bool av1, std::vector<std::optional<uint32_t>>& resolved) {
+  std::vector<BlockRange> carriers;
+  std::vector<BlockRange> orphans;
+  Placement out;
+  for (uint32_t p = 0; p < parts.size(); ++p) {
+    const auto* part = parts.Get(p);
+    if (carrier_partition(av1, part->kind())) {
+      carriers.push_back({out.carrier_blocks, out.carrier_blocks + part->block_count(), p});
+      out.carrier_blocks += part->block_count();
+    } else if (orphan(av1, *part)) {
+      orphans.push_back({out.orphan_blocks, out.orphan_blocks + part->block_count(), p});
+      out.orphan_blocks += part->block_count();
+    }
+  }
+  if (carriers.empty()) {
+    return out;
+  }
+  out.inconsistent = out.carrier_blocks != out.orphan_blocks;
+  if (out.inconsistent) {
+    return out;
+  }
+  for (const BlockRange& o : orphans) {
+    auto holder = std::find_if(carriers.begin(), carriers.end(),
+                               [&o](const BlockRange& c) { return c.begin <= o.begin && o.end <= c.end; });
+    if (holder == carriers.end()) {
+      holder = std::find_if(carriers.begin(), carriers.end(),
+                            [&o](const BlockRange& c) { return c.begin <= o.begin && o.begin < c.end; });
+    }
+    if (holder != carriers.end()) {
+      resolved[o.partition] = resolved[holder->partition];
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+// A6 (#1823): the plugin knows a partition's blocks, the host its bytes (§7.6.1). The k-th carrier partition (in
+// `partitions` order) is the frame's k-th carrier unit (a field pair of #1820 is two VCL units with one slice each,
+// mapped in order); a Tile or Substream with a parent takes the parent's unit; one without a parent (the aom plugin
+// writes tiles only, the de265 plugin tiles beside the slice segments) takes the frame's only carrier unit or, in a
+// frame of several, the unit of the carrier partition that holds it whole or, failing that, holds its first block
+// (place_orphans). Only partitions the plugin left unset (unit_index 0, no file_span) are filled. When the record is
+// inconsistent with the index (a lost or repeated unit, a redundant coded slice the decoder dropped, a plugin
+// merging slices: the counts differ; or the block sums of carriers and orphans disagree) nothing is filled and
+// ANA-0014 says so, in the Session's diagnostics and in the record's (`added`): V-017 then reports the unset
+// partitions instead of a wrong mapping being invented.
+// Returns the unit to fill into each partition (nullopt: leave it), or an empty vector when nothing changes.
+std::vector<std::optional<uint32_t>> Session::partition_fill(const ovt::fb::FrameAnalysis& fa, int t,
+                                                             std::vector<HostDiagnostic>& added) {
+  const auto* parts = fa.partitions();
+  const bool av1 = index().codec() == Codec::AV1;
+  const std::vector<uint32_t> carriers = carrier_units(*index().frames()->Get(static_cast<uint32_t>(t)));
+  const auto warn = [this, &added](std::string message) {
+    added.push_back({Severity::Warning, "ANA-0014", message});
+    diag(Severity::Warning, "ANA-0014", std::move(message));
+  };
+  std::size_t carrier_parts = 0;
+  std::size_t orphans = 0;
+  for (const auto* p : *parts) {
+    carrier_parts += carrier_partition(av1, p->kind()) ? 1U : 0U;
+    orphans += orphan(av1, *p) ? 1U : 0U;
+  }
+  if (carrier_parts != 0 && carrier_parts != carriers.size()) {
+    warn(
+        fmt::format("frame {} has {} {} partitions but {} {} units (a lost, repeated or redundant unit, or merged "
+                    "slices); partition units left unfilled",
+                    t, carrier_parts, av1 ? "tile group" : "slice", carriers.size(), av1 ? "tile group" : "VCL"));
+    return {};
+  }
+  std::vector<std::optional<uint32_t>> resolved = resolve_partition_units(*parts, av1, carriers);
+  if (orphans > 0 && carriers.size() != 1) {
+    const Placement placed = place_orphans(*parts, av1, resolved);
+    if (placed.inconsistent) {
+      warn(
+          fmt::format("frame {} has {} tile partitions covering {} blocks but its {} carrier partitions cover {}; "
+                      "partition units left unfilled",
+                      t, orphans, placed.orphan_blocks, carrier_parts, placed.carrier_blocks));
+      return {};
+    }
+  }
+  std::vector<std::optional<uint32_t>> fill(parts->size());
+  bool changed = false;
+  for (uint32_t p = 0; p < parts->size(); ++p) {
+    if (partition_unset(*parts->Get(p)) && resolved[p]) {
+      fill[p] = resolved[p];
       changed = true;
     }
-    refs.emplace_back(copy_table_with(fbb, model_object("ovt.fb.RefSlot"), as_table(slot), ov));
   }
-  if (changed) {
-    root.offsets["refs"] = fbb.CreateVector(refs).o;
+  return changed ? fill : std::vector<std::optional<uint32_t>>{};
+}
+
+// file_span is the carrier's Unit.file_span (§6.2: "PartitionInfo.file_span for a slice is the slice NAL's
+// Unit.file_span"; #1825); a tile's bytes inside its unit are not known here and stay empty.
+void Session::rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrides& root,
+                                 std::vector<HostDiagnostic>& added) {
+  const auto* parts = fa.partitions();
+  if (is_empty(parts)) {
+    return;
+  }
+  std::vector<std::optional<uint32_t>> fill = partition_fill(fa, t, added);
+  if (fill.empty()) {
+    return;
+  }
+  const bool av1 = index().codec() == Codec::AV1;
+  root.offsets["partitions"] = [this, parts, fill = std::move(fill), av1](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> out;
+    out.reserve(parts->size());
+    for (uint32_t p = 0; p < parts->size(); ++p) {
+      const auto* part = parts->Get(p);
+      FieldOverrides ov;
+      if (fill[p]) {
+        ov.scalars["unit_index"] = *fill[p];
+        const auto* span = carrier_partition(av1, part->kind()) ? index().units()->Get(*fill[p])->file_span() : nullptr;
+        if (span != nullptr) {
+          ov.set_struct("file_span", *span);
+        }
+      }
+      out.emplace_back(copy_table_with(b, model_object("ovt.fb.PartitionInfo"), as_table(part), ov));
+    }
+    return b.CreateVector(out).o;
+  };
+}
+
+void Session::repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->frame() != nullptr && fa->frame()->show_existing_of() >= 0) {
+    return;  // #1840: the hidden frame's partitions, filled when that frame was analysed; nothing to repair
+  }
+  if (is_empty(fa->partitions()) || std::none_of(fa->partitions()->begin(), fa->partitions()->end(),
+                                                 [](const ovt::fb::PartitionInfo* p) { return partition_unset(*p); })) {
+    return;
+  }
+  FieldOverrides root;
+  std::vector<HostDiagnostic> added;  // an ANA-0014 of a record from before the fill: in the Session's list only
+  rewrite_partitions(*fa, t, root, added);
+  if (root.offsets.empty()) {
+    return;  // nothing to fill, or an inconsistent record (ANA-0014 reported)
+  }
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<uint8_t> filled;
+  finish_rewrite(fbb, *fa, root, filled);
+  fb = std::move(filled);
+  if ((stage_mask & stored_mask) == stored_mask) {
+    cache_store(static_cast<uint32_t>(t), fb, stored_mask);  // every stored plane is in the store again
   }
 }
 
@@ -1012,14 +1427,20 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 1024);
   FieldOverrides root;
-  root.offsets["frame"] = rebuild_frame_info(fbb, *fa->frame(), *index().frames()->Get(static_cast<uint32_t>(t)), t);
-  rewrite_planes(fbb, *fa, blob_ids, root);
-  rewrite_refs(fbb, *fa, t, root);
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  root.offsets["frame"] = [fa, &f, t](flatbuffers::FlatBufferBuilder& b) {
+    return rebuild_frame_info(b, *fa->frame(), f, t);
+  };
+  rewrite_planes(*fa, blob_ids, root);
+  rewrite_refs(*fa, t, root);
+  std::vector<HostDiagnostic> added;  // host diagnostics appended to the record's diagnostics[] (ANA-0014, ANA-0001)
+  rewrite_partitions(*fa, t, root, added);
+  std::vector<uint32_t> qp_hist;
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
-    root.offsets["qp_hist"] = fbb.CreateVector(qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1)).o;
+    qp_hist = qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1);
+    root.offsets["qp_hist"] = [&qp_hist](flatbuffers::FlatBufferBuilder& b) { return b.CreateVector(qp_hist).o; };
   }
   // ANA-0001 for requested stages the plugin did not deliver (§7.5.3).
-  std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> missing;
   for (unsigned stage = 0; stage < 32; ++stage) {
     const bool delivered = fa->planes() != nullptr &&
                            std::any_of(fa->planes()->begin(), fa->planes()->end(), [stage](const ovt::fb::PlaneRef* p) {
@@ -1028,22 +1449,26 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
     if ((stage_mask & (1U << stage)) == 0 || delivered) {
       continue;
     }
-    std::string message = fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id);
-    missing.push_back(
-        ovt::fb::CreateDiagnostic(fbb, Severity::Info, fbb.CreateString("ANA-0001"), fbb.CreateString(message)));
-    diagnostics_.push_back({Severity::Info, "ANA-0001", std::move(message)});
+    added.push_back({Severity::Info, "ANA-0001",
+                     fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id)});
+    diagnostics_.push_back(added.back());
   }
-  if (!missing.empty()) {
-    std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
-    if (fa->diagnostics() != nullptr) {
-      for (const auto* d : *fa->diagnostics()) {
-        all.emplace_back(copy_table_with(fbb, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+  if (!added.empty()) {
+    root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
+      std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
+      if (fa->diagnostics() != nullptr) {
+        for (const auto* d : *fa->diagnostics()) {
+          all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+        }
       }
-    }
-    for (const auto& d : missing) {
-      all.emplace_back(d.o);
-    }
-    root.offsets["diagnostics"] = fbb.CreateVector(all).o;
+      for (const auto& d : added) {
+        // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
+        const auto code = b.CreateString(d.code);
+        const auto text = b.CreateString(d.message);
+        all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
+      }
+      return b.CreateVector(all).o;
+    };
   }
   finish_rewrite(fbb, *fa, root, fb);
 }

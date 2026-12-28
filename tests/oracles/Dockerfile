@@ -127,6 +127,15 @@ RUN ldconfig
 COPY lib.sh install_tsduck.sh /src/
 RUN apt-get update && bash /src/install_tsduck.sh && rm -rf /var/lib/apt/lists/*
 
+# hdr10plus_tool (MIT), the upstream static release binary: the HDR10+ inject of the hdr_hdr10plus_dv81 corpus post
+# step (tools/fetch_corpora.py mp4box_dv_remux, #769, #1026). Test-only: nothing shipped runs or links it.
+ARG HDR10PLUS_TOOL_VERSION="1.7.2"
+ARG HDR10PLUS_TOOL_SHA256="06385f37a639d61ba21d4be3150c863846933bc3b58110e094d8fc8f1c2249f2"
+RUN bash -c 'source /src/lib.sh \
+ && ovt_download "https://github.com/quietvoid/hdr10plus_tool/releases/download/${HDR10PLUS_TOOL_VERSION}/hdr10plus_tool-${HDR10PLUS_TOOL_VERSION}-x86_64-unknown-linux-musl.tar.gz" "${HDR10PLUS_TOOL_SHA256}" /tmp/hdr10plus_tool.tar.gz \
+ && tar xzf /tmp/hdr10plus_tool.tar.gz -C /opt/ovt-oracles/bin ./hdr10plus_tool && rm /tmp/hdr10plus_tool.tar.gz \
+ && chmod 0755 /opt/ovt-oracles/bin/hdr10plus_tool'
+
 ARG NODE_VERSION="v20.20.2"
 ARG NODE_SHA256="df770b2a6f130ed8627c9782c988fda9669fa23898329a61a871e32f965e007d"
 RUN bash -c 'source /src/lib.sh \

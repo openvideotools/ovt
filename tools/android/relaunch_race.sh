@@ -48,17 +48,13 @@ done
 [ -n "$out" ] || { echo "usage: relaunch_race.sh --out <dir> [--delays \"ms ms ...\"]" >&2; exit 2; }
 mkdir -p "$out"
 
-# The emulator's adb transport can drop out for a moment ("adb: device offline"; seen once on main, which `set -e`
-# turned into a silent exit 1). Waits up to 60 s for the device to answer before a run starts; the checks are unchanged
-# and a device that stays offline fails with its own message.
-adb_ready() {
-  for _ in $(seq 1 30); do
-    if adb shell true > /dev/null 2>&1; then return 0; fi
-    sleep 2
-  done
-  adb devices || true
-  return 1
-}
+# The adb link helpers (#1759): adb_ready, adb_retry, note_link, lost_start. A run during which the link dropped is
+# "lost": neither ok nor failed, unless its log shows a crash. It is redone whole with the same delay, and more than 3
+# lost runs fail the script with the #1759 message.
+# shellcheck source=tools/android/adb_link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
+adb_link_fail() { echo "FAIL: $* (relaunch race)" >&2; exit 1; }
+adb_link_scope="in this script"
 
 # How many roots this log shows, from a logcat dump on stdin. Every Activity logs `QML root status READY receiver=<id>
 # current=true destroyed=false` once for its root and, after an async read, one `QML root ready` line. A relaunch after
@@ -134,14 +130,14 @@ frame_lines() {
 # not 16 KB aligned, which is the case on a 16 KB-page phone such as the Pixel Fold; uiautomator then sees only that dialog and
 # never the app's node. Presses its OK button (not "Don't Show Again", which would change the phone's settings), from the
 # dump already taken. It changes nothing in the checks: the "OVT Studio" node and the ready lines are still required.
-dismiss_compat_dialog() {
-  local xml="$1" bounds
+dismiss_compat_dialog() { # <window dump> <the run's lost_links mark>
+  local xml="$1" mark="$2" bounds
   grep -Fq 'text="Android App Compatibility"' "$xml" 2> /dev/null || return 0
   bounds="$(grep -o 'text="OK"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$xml" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -n 1 || true)"
   [ -n "$bounds" ] || return 0
   local x1 y1 x2 y2
   read -r x1 y1 x2 y2 <<< "$(echo "$bounds" | tr -c '0-9' ' ')"
-  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)) || window_failed "$mark" "the tap on the compatibility dialog's OK"
   echo "pressed OK on the Android App Compatibility dialog"
 }
 
@@ -171,9 +167,22 @@ n=0
 fix_runs=0
 fired=0
 
+# poll_only <bad> <window: 0|1>: true when <bad> (verdict's words) holds nothing but what a dropped link can explain.
+# A drop in the polls can only hide the UI node; the root and frame counts come from the full log read after the
+# wait, so their absence is waived only when the link was lost inside the timed window (<window> = 1).
+poll_only() {
+  local rest="$1"
+  rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  if [ "$2" = 1 ]; then
+    rest="${rest//" qml-root-ready=0(want 1)"/}"
+    rest="${rest//" no-qt-frame(the last Activity logged no \"first Qt frame\")"/}"
+  fi
+  [ -z "$rest" ]
+}
+
 # run_race <delay ms> <label: fix|nofix> [extra am start args...]
 # A "fix" run counts: any failure fails the script. A "nofix" run (the fix switched off, debuggable builds) only
-# prints what happened, as information.
+# prints what happened, as information. A lost run (see above) sets run_lost=1, and the caller redoes it.
 run_race() {
   local d="$1" label="$2"
   shift 2
@@ -183,27 +192,31 @@ run_race() {
   local log="$out/race-$tag.logcat.txt"
   echo "== relaunch race ($label), second start after $d ms"
   adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a race result)" >&2; exit 1; }
-  adb shell input keyevent KEYCODE_WAKEUP
-  adb shell wm dismiss-keyguard || true
-  adb shell am force-stop "$PKG"
-  adb logcat -c
-  adb shell am start "$@" -n "$ACTIVITY" > /dev/null
+  if [ -z "$boot_id" ]; then boot_id="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"; fi
+  adb_retry shell input keyevent KEYCODE_WAKEUP
+  adb_retry shell wm dismiss-keyguard || true
+  adb_retry shell am force-stop "$PKG"
+  adb_retry logcat -c
+  # From here to the last log read, a failed adb call is never repeated: it counts a lost link, which makes the run
+  # lost, or it fails the run as before when the device still answers. The delay between the starts is unchanged.
+  local mark="$lost_links" wmark="$window_lost"
+  adb shell am start "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "the first am start"
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
-  adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null
+  adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "the second am start"
 
   # Wait up to 40 s for the UI node AND the app's "QML root ready" line (logged after an async read, so it can come
   # after the UI is visible, most of all on a slow emulator): reading the log once was a false alarm (#1525).
   local found=0 ready=0 drawn=0 dump deadline=$((SECONDS + 40))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
-    adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
-    adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || true
-    dismiss_compat_dialog "$out/race-$tag.xml"
+    adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || note_link
+    adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || note_link
+    dismiss_compat_dialog "$out/race-$tag.xml" "$mark"
     if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
     fi
-    dump="$(adb logcat -d 2> /dev/null || true)"
+    dump="$(adb logcat -d 2> /dev/null)" || { dump=""; note_link; }
     ready="$(ready_lines <<< "$dump")"
     drawn="$(frame_lines <<< "$dump")"
     if [ "$found" = 1 ] && [ "$ready" -ge 1 ] && [ "$drawn" -ge 1 ]; then
@@ -211,10 +224,20 @@ run_race() {
     fi
   done
   sleep 3 # a second root, if there is one, announces itself in this time
-  adb logcat -d > "$log" 2>&1 || true
+  adb_retry logcat -d > "$log" 2> /dev/null || { echo "FAIL: logcat could not be read (#1759; not a race result)" >&2; exit 1; }
 
   local bad
   bad="$(verdict "$log" "$found")"
+  # A run that lost its link is redone only when nothing but what the drop can explain is wrong (see poll_only): never
+  # a crash, a second root, extra Activities or a recreation.
+  local in_window=0
+  if [ "$window_lost" != "$wmark" ]; then in_window=1; fi
+  if [ "$lost_links" != "$mark" ] && poll_only "$bad" "$in_window"; then
+    lost_start "relaunch race ($label) after $d ms"
+    if [ "$label" = fix ]; then fix_runs=$((fix_runs - 1)); fi
+    run_lost=1
+    return 0
+  fi
   ready="$(ready_lines < "$log")"
   local counts_r
   read -r _ _ counts_r _ _ <<< "$(activity_counts < "$log")"
@@ -257,9 +280,10 @@ run_race() {
   fi
 }
 
-for d in $delays; do run_race "$d" fix; done
-for d in $nofix_delays; do run_race "$d" nofix --ez ovt_no_race_fix true; done
+for d in $delays; do redo_lost run_race "$d" fix; done
+for d in $nofix_delays; do redo_lost run_race "$d" nofix --ez ovt_no_race_fix true; done
 
+echo "relaunch race: $lost_starts run(s) lost to a dropped adb link and redone, $lost_links adb calls found the link down (#1759)"
 echo "relaunch race: the fix window was reached in $fired of $fix_runs fix runs (a run that did not reach it passes the checks but proves nothing about the race)"
 if [ "$fired" = 0 ]; then
   echo "::warning::relaunch_race.sh: no fix run reached the fix window, so this run says nothing about the relaunch race (slow runner or no second Activity)"

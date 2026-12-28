@@ -307,6 +307,173 @@ TEST_CASE("Display density: an embedded window takes the key focus nobody has", 
   CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // another live window keeps it
 }
 
+// #1782: after a recreation the new Activity's window showed while the old one still had the key focus (its hide is
+// posted without waiting), so takeKeyFocus passed; nothing gave it the focus later, and hardware shortcuts did nothing
+// until the first tap. The two embedded windows: an old one that has the focus, then a new one.
+namespace {
+
+const QWindow* goingAwayInTest = nullptr;
+
+bool goingAwayForTest(const QWindow* window) {
+  return window == goingAwayInTest;
+}
+
+std::array<const QWindow*, 2> shellWindowsInTest{nullptr, nullptr};
+
+// The test's "Activity" windows have plain parents, not the foreign windows of Android views.
+bool shellWindowForTest(const QWindow* window) {
+  return window != nullptr && (window == shellWindowsInTest[0] || window == shellWindowsInTest[1]);
+}
+
+struct TwoActivities {
+  QWindow old_parent;
+  QQuickWindow old_child{&old_parent};
+  QWindow new_parent;
+  QQuickWindow new_child{&new_parent};
+
+  TwoActivities() {
+    shellWindowsInTest[0] = &old_child;
+    shellWindowsInTest[1] = &new_child;
+    ovt::app::setShellWindowCheck(&shellWindowForTest);
+    ovt::app::watchDevicePixelRatio();  // gives a focus that becomes nobody's to a live window
+    for (QWindow* parent : {&old_parent, &new_parent}) {
+      parent->resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+      parent->show();
+    }
+    for (QQuickWindow* child : {&old_child, &new_child}) {
+      child->setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+    }
+    old_child.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&old_child));
+    ovt::app::setFocusWindow(&old_child);
+    REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &old_child; }));
+    new_child.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&new_child));
+    // The offscreen platform activates a shown window; Android's keeps the old one's focus.
+    ovt::app::setFocusWindow(&old_child);
+    REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &old_child; }));
+  }
+  TwoActivities(const TwoActivities&) = delete;
+  TwoActivities& operator=(const TwoActivities&) = delete;
+  TwoActivities(TwoActivities&&) = delete;
+  TwoActivities& operator=(TwoActivities&&) = delete;
+  ~TwoActivities() {
+    ovt::app::setWindowGoingAwayCheck(nullptr);
+    ovt::app::setShellWindowCheck(nullptr);
+    goingAwayInTest = nullptr;
+    shellWindowsInTest[0] = shellWindowsInTest[1] = nullptr;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("Display density: the key focus passes from a deleted window to the live embedded one (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  CHECK_FALSE(ovt::app::takeKeyFocus(&windows.new_child));  // the old window is live and keeps it, as before
+  CHECK(ovt::app::releaseKeyFocus(&windows.old_parent));    // its deleteLater() comes due
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+// The emulator's relaunch (Mini run of 12-27): the new window took the focus from the hidden old one, then the old
+// Activity's destroy deleted its foreign window, and Qt's Android plugin set the focus window to nullptr
+// (~QAndroidPlatformWindow → QAndroidPlatformScreen::removeWindow → topVisibleWindowChanged). Every key was dropped
+// until a tap. Here the test clears the focus as the plugin does, after a foreign window's deleteLater().
+TEST_CASE("Display density: the key focus comes back once after a foreign window goes and Qt clears it (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  windows.old_child.hide();  // the going-away hide
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+  auto* container = new QWindow;  // NOLINT(cppcoreguidelines-owning-memory): deleteLater() owns it
+  container->setFlags(Qt::ForeignWindow);
+  const QPointer<QWindow> gone(container);
+  container->deleteLater();
+  REQUIRE(QTest::qWaitFor([&] { return gone.isNull(); }));
+  ovt::app::setFocusWindow(nullptr, true);
+  REQUIRE(QGuiApplication::focusWindow() == nullptr);
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+  // Once: a later focus loss stays.
+  ovt::app::setFocusWindow(nullptr, true);
+  QTest::qWait(50);
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+}
+
+// Reviewer D, D2: a focus change to a window (Java's late windowFocusChanged(true) for the new window) between the
+// foreign window's deletion and Qt's cleared focus must not use up the repair.
+TEST_CASE("Display density: a focus given after a foreign window goes leaves the repair armed (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  windows.old_child.hide();
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+  ovt::app::setFocusWindow(nullptr, true);  // no foreign window gone yet: stays cleared
+  REQUIRE(QGuiApplication::focusWindow() == nullptr);
+  auto* container = new QWindow;  // NOLINT(cppcoreguidelines-owning-memory): deleteLater() owns it
+  container->setFlags(Qt::ForeignWindow);
+  const QPointer<QWindow> gone(container);
+  container->deleteLater();
+  REQUIRE(QTest::qWaitFor([&] { return gone.isNull(); }));
+  ovt::app::setFocusWindow(&windows.new_child, true);  // the late focus from Java
+  REQUIRE(QGuiApplication::focusWindow() == &windows.new_child);
+  ovt::app::setFocusWindow(nullptr, true);  // then Qt's removeWindow
+  REQUIRE(QGuiApplication::focusWindow() == nullptr);
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+// The app in the background, the notification shade, a file chooser on top: Java clears the focus, and it stays so.
+TEST_CASE("Display density: a focus cleared with no foreign window gone stays cleared (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  windows.old_child.hide();
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+  ovt::app::setFocusWindow(nullptr, true);
+  QTest::qWait(50);
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+}
+
+TEST_CASE("Display density: the focus comes back only for a cleared focus, in time, while Active (#1782)",
+          "[display_density][fast]") {
+  const int active = Qt::ApplicationActive;
+  CHECK(ovt::app::refocusAfterForeignWindowGone(true, true, active));
+  CHECK_FALSE(ovt::app::refocusAfterForeignWindowGone(false, true, active));  // a window took it
+  CHECK_FALSE(ovt::app::refocusAfterForeignWindowGone(true, false, active));  // too late: another cause
+  for (const Qt::ApplicationState state : {Qt::ApplicationSuspended, Qt::ApplicationHidden, Qt::ApplicationInactive}) {
+    CHECK_FALSE(ovt::app::refocusAfterForeignWindowGone(true, true, static_cast<int>(state)));
+  }
+}
+
+TEST_CASE("Display density: the key focus passes to a shell window, not to a newer other child window (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  QWindow other_parent;
+  other_parent.show();
+  QQuickWindow other_child(&other_parent);  // newer than both shell windows, and visible
+  other_child.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&other_child));
+  ovt::app::setFocusWindow(&windows.old_child);
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.old_child; }));
+  CHECK(ovt::app::releaseKeyFocus(&windows.old_parent));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+TEST_CASE("Display density: a window going away neither keeps nor takes the key focus (#1782)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  goingAwayInTest = &windows.old_parent;  // the mark is on an ancestor of the focus window
+  ovt::app::setWindowGoingAwayCheck(&goingAwayForTest);
+  CHECK_FALSE(ovt::app::takeKeyFocus(&windows.old_child));
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));  // still visible, but going away: not a live window
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
 // Qt 6.8.3's Android plugin exposes a window shown while the application is Suspended never, if the window is a child
 // (the screen re-exposes only its top-level windows when the application is Active again), and an unexposed window
 // never renders, so Qt never creates its surface: no Qt UI after the screen went off right after a cold start (#1583).

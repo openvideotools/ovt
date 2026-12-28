@@ -2,7 +2,8 @@
 
 Spec: 1.0-rc132. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarget()` and the host GLES tests. Part 2:
 `HdrSurfaceTest.kt`, the HDR sibling drawing through `VideoSurface` (hdr_surface.cpp), and the device runs below.
-**WI-A.401b is not Done until the AT1–AT3 device rows below are filled in** (`[needs-android-hdr]` stays on AT1, AT3).
+**WI-A.401b is not Done until the AT1 and AT3 device rows below (Lenovo Googlebook 15) are filled in**
+(`[needs-android-hdr]` stays on AT1, AT3). AT2 is met by the Mac Mini emulator run below (Reviewer D, 12-27).
 
 ## How to run (any device)
 
@@ -26,13 +27,16 @@ Test: `HdrSurfaceTest.at1HdrDisplayPresentsThePatternInPq`. Host stand-in (part 
 
 Device record: _owed_ (device, ChromeOS/ARC build, date, the script's result lines).
 
-## AT2: Dell XPS Googlebook (SDR panel), NATIVE never requested, `Srgb8`, no RND-0050
+## AT2: SDR panel or SDR-only emulator, NATIVE never requested, `Srgb8`, no RND-0050
 
 Test: `HdrSurfaceTest.at2SdrDisplayNeverRequestsNative`. It asserts that the SDR pattern producer holds the window and
 that no `VideoSurface` was made. On SDR the sibling keeps the WI-0.052 plain-GLES pattern (temporary, until WI-A.454),
 and the Qt EMBEDDED picture covers it. The emulator is SDR, so CI runs this AT on every PR.
 
-Device record: _owed_.
+Record: **met** by the Mac Mini emulator run of 2026-12-27 ("Emulator runs" below: `AT2 PASS producer=sdr-pattern
+active=SRGB no RND-0050, NATIVE not requested`). Chapter 14 §14.9.2 allows the Dell XPS Googlebook or an SDR-only
+emulator for AT2; Reviewer D ruled that this run meets it (#1747, comment 8125810438). A Dell run is an optional
+extra.
 
 ## AT3: Lenovo with the dataspace set refused (fault injection, rc −22) → `Srgb8`, RND-0050 once, `dataspace=SRGB`
 

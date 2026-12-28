@@ -11,6 +11,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QObject>
 #include <QQuickItem>
+#include <QRectF>
 #include <QSGRendererInterface>
 #include <QString>
 
@@ -87,6 +88,11 @@ class Platform : public QObject {
   // cancelled touch has no release; a tap outside still closes the popup on lifting the finger. AndroidShell calls it
   // whenever a popup shows.
   Q_INVOKABLE static int closeOnReleaseOutside(QQuickItem* overlay);
+
+  // The Android popup rule of the HDR sibling (§11.5.5 item 3, WI-A.454): true while any shown item in `overlay` (a
+  // Popup, Menu, Dialog or a modal dimmer) hides the picture. §11.5.5 item 3: a ToolTip counts only when its
+  // rect overlaps `picture` (both in scene coordinates), so a hover tip never switches the picture's brightness.
+  Q_INVOKABLE static bool popupHidesPicture(QQuickItem* overlay, const QRectF& picture);
 
  Q_SIGNALS:
   void hasHoverChanged();

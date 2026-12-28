@@ -40,17 +40,13 @@ done
 [ -n "$out" ] || { echo "usage: screen_off_launch.sh --out <dir> [--delays \"ms ...\"] [--nofix-delays \"ms ...\"]" >&2; exit 2; }
 mkdir -p "$out"
 
-# The emulator's adb transport can drop out for a moment ("adb: device offline"; seen once on main, which `set -e`
-# turned into a silent exit 1). Waits up to 60 s for the device to answer before a run starts; the checks are unchanged
-# and a device that stays offline fails with its own message.
-adb_ready() {
-  for _ in $(seq 1 30); do
-    if adb shell true > /dev/null 2>&1; then return 0; fi
-    sleep 2
-  done
-  adb devices || true
-  return 1
-}
+# The adb link helpers (#1759): adb_ready, adb_retry, note_link, lost_start, window_failed, redo_lost. A run during
+# which the link dropped is "lost": neither ok nor failed, unless its log shows a crash. It is redone whole with the
+# same delay, and more than 3 lost runs fail the script with the #1759 message.
+# shellcheck source=tools/android/adb_link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
+adb_link_fail() { echo "FAIL: $* (screen off)" >&2; exit 1; }
+adb_link_scope="in this script"
 
 failures=0
 n=0
@@ -76,36 +72,44 @@ run_one() {
   local log="$out/screenoff-$tag.logcat.txt"
   echo "== screen off $d ms after the start ($label)"
   adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
-  adb shell input keyevent KEYCODE_WAKEUP
-  adb shell wm dismiss-keyguard || true
-  adb shell am force-stop "$PKG"
-  adb logcat -c
-  adb shell am start "$@" -n "$ACTIVITY" > /dev/null
+  adb_retry shell input keyevent KEYCODE_WAKEUP
+  adb_retry shell wm dismiss-keyguard || true
+  adb_retry shell am force-stop "$PKG"
+  adb_retry logcat -c
+  # From here to the last read, a failed adb call is never repeated (the delays are what is under test): it counts a
+  # lost link, which makes the run lost, or it fails as before when the device still answers.
+  local mark="$lost_links" wmark="$window_lost"
+  adb shell am start "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "am start"
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
-  adb shell input keyevent KEYCODE_SLEEP
+  adb shell input keyevent KEYCODE_SLEEP || window_failed "$mark" "KEYCODE_SLEEP"
   sleep 8
-  adb shell input keyevent KEYCODE_WAKEUP
-  adb shell wm dismiss-keyguard || true
+  adb shell input keyevent KEYCODE_WAKEUP || window_failed "$mark" "KEYCODE_WAKEUP"
+  adb shell wm dismiss-keyguard || note_link
 
   local found=0 ready=0 deadline=$((SECONDS + 40))
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
-    adb shell uiautomator dump /sdcard/screenoff.xml > /dev/null 2>&1 || true
-    adb pull /sdcard/screenoff.xml "$out/screenoff-$tag.xml" > /dev/null 2>&1 || true
+    adb shell uiautomator dump /sdcard/screenoff.xml > /dev/null 2>&1 || note_link
+    adb pull /sdcard/screenoff.xml "$out/screenoff-$tag.xml" > /dev/null 2>&1 || note_link
     if grep -Fq "text=\"$APP_TEXT\"" "$out/screenoff-$tag.xml" 2> /dev/null ||
        grep -Fq "content-desc=\"$APP_TEXT\"" "$out/screenoff-$tag.xml" 2> /dev/null; then
       found=1
     fi
-    ready="$(adb logcat -d 2> /dev/null | grep -c 'OVT: QML root ready' || true)"
+    # Counted on the device, so the poll moves a number instead of the whole log once a second (#1759). grep -c exits
+    # 1 with a count of 0, so the link is checked on any failure.
+    ready="$(adb shell "logcat -d | grep -c 'OVT: QML root ready'" 2> /dev/null | tr -d '\r')" || note_link
+    case "$ready" in '' | *[!0-9]*) ready=0 ;; esac
     if [ "$found" = 1 ] && [ "$ready" -ge 1 ]; then
       break
     fi
   done
   sleep 2
-  adb logcat -d > "$log" 2>&1 || true
+  adb_retry logcat -d > "$log" 2> /dev/null || adb_link_fail "logcat could not be read (#1759; not a result)"
   # Whether Qt's window ever got its surface view: the bug is a window without one (QtQuickView > QtWindow > QtEditText).
-  local textures
-  textures="$(adb shell dumpsys activity top 2> /dev/null | grep -c 'QtTextureView\|QtSurface' || true)"
+  # An unreadable dumpsys must not read as "no surface view".
+  local textures top="$out/screenoff-$tag.top.txt"
+  adb_retry shell dumpsys activity top > "$top" 2> /dev/null || adb_link_fail "dumpsys activity top could not be read (#1759; not a result)"
+  textures="$(grep -c 'QtTextureView\|QtSurface' "$top" || true)"
 
   local bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
@@ -120,9 +124,25 @@ run_one() {
 
   # Qt's automatic pipeline cache is off (#1386): it must create no lock or cache file. Debuggable builds only (run-as).
   local cache_files
-  cache_files="$(pipeline_cache_files)" || { echo "FAIL: run-as failed while listing Qt's cache folder (not a result)" >&2; exit 1; }
+  if ! cache_files="$(pipeline_cache_files)"; then
+    cache_files=""
+    note_link
+    [ "$lost_links" != "$mark" ] || { echo "FAIL: run-as failed while listing Qt's cache folder (not a result)" >&2; exit 1; }
+  fi
   if [ "$label" = fix ] && [ -n "$cache_files" ]; then
     bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
+  fi
+  # A run that lost its link is redone only when nothing but what the drop can explain is wrong, never a crash, a
+  # missing surface view or cache files. A drop in the polls can only hide the UI node; no root in the full log read
+  # after the wait is waived only when the link was lost inside the timed window (window_failed).
+  local rest="$bad"
+  rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  if [ "$window_lost" != "$wmark" ]; then rest="${rest//" qml-root-ready=0(want 1)"/}"; fi
+  if [ "$lost_links" != "$mark" ] && [ -z "$rest" ]; then
+    lost_start "screen off ($label) after $d ms"
+    if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs - 1)); else fix_runs=$((fix_runs - 1)); fi
+    run_lost=1
+    return 0
   fi
 
   local stops reexposed would
@@ -153,6 +173,7 @@ run_one() {
 
 # run-as must work (debuggable build), or an empty cache listing would mean nothing.
 adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
+boot_id="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
 adb shell "run-as $PKG true" > /dev/null 2>&1 || { echo "FAIL: run-as $PKG does not work (not a debuggable build?)" >&2; exit 1; }
 # Start from empty app data on an emulator: cache files left by an older build on a reused emulator must not fail the
 # cache check. Never on a real phone (its app data is not ours to wipe): there a leftover file fails with a hint.
@@ -166,8 +187,9 @@ else
   echo "app data kept (not an emulator): a leftover Qt cache file will fail the run"
 fi
 
-for d in $delays; do run_one "$d" fix; done
-for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
+for d in $delays; do redo_lost run_one "$d" fix; done
+for d in $nofix_delays; do redo_lost run_one "$d" nofix --ez ovt_no_expose_fix true; done
+echo "screen off: $lost_starts run(s) lost to a dropped adb link and redone, $lost_links adb calls found the link down (#1759)"
 
 echo "screen off: the repair fired $repairs times in $fix_runs runs with it on"
 echo "screen off: with the repair off, the bug's condition (a child window never exposed) occurred in $nofix_condition of $nofix_runs runs, and no Qt surface view showed in $nofix_bugs"

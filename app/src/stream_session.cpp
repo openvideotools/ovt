@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QLatin1Char>
 #include <QMetaObject>
+#include <QScopeGuard>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -991,6 +992,8 @@ void StreamSessions::update_active() {
   if (wanted != nullptr && wanted->state() != StreamSession::State::Ready) {
     wanted = nullptr;
   }
+  // Every caller is a change of some file's state (opened, closed, failed, ready, the active file switched).
+  const QScopeGuard state_changed([this] { Q_EMIT filesStateChanged(); });
   if (wanted == active_) {
     return;
   }
@@ -1009,6 +1012,32 @@ void StreamSessions::update_active() {
     }
   }
   Q_EMIT activeChanged();
+}
+
+QString StreamSessions::pictureUnavailable(const QString& file_id) const {
+  const QString id = file_id.isEmpty() && project_ != nullptr ? project_->activeFile() : file_id;
+  if (id.isEmpty()) {
+    return {};
+  }
+  if (const StreamSession* session = sessions_.value(id); session != nullptr) {
+    if (session->state() != StreamSession::State::Failed) {
+      return {};  // opening (the loading text is right), ready (the decode feed reports its own errors) or closing
+    }
+    const QString error = session->errorMessage();
+    return error.isEmpty() ? tr("No picture: the file could not be opened.") : tr("No picture: %1").arg(error);
+  }
+  const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
+  if (file == nullptr) {
+    return {};
+  }
+  if (!file->error_code.isEmpty()) {
+    return tr("No picture: %1").arg(file->error_message);  // GUI-PROJ-0003: the file is missing
+  }
+  if (file->raw_format.has_value()) {
+    // Placeholder text until the raw-video work item can show raw YUV files (#1771).
+    return tr("No picture: raw YUV files cannot be shown yet.");
+  }
+  return {};  // a session is about to open
 }
 
 std::function<std::vector<std::uint8_t>(int)> StreamSessions::activeSyntaxSource() const {

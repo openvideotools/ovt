@@ -155,18 +155,21 @@ no_assetutils() {
   [ -z "$left" ] || die "AssetUtils or QuickTimeline is still in the bundle ($1): $left"
 }
 
-# Bundle icon: best effort, from app/resources/icons/ovt-studio.svg (a bundle without it shows the generic icon).
-if command -v rsvg-convert >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+# Bundle icon: the committed PNG set app/resources/mac/icon/ (drawn from the SVG by tools/mac/make_icon.py, so it is
+# the same on every machine) turned into an .icns by macOS's own iconutil. Best effort: a bundle without it shows the
+# generic icon.
+icon_png="$repo/app/resources/mac/icon"
+if command -v iconutil >/dev/null 2>&1 && [ -d "$icon_png" ]; then
   iconset="$out/ovt-studio.iconset"
+  rm -rf "$iconset"
   mkdir -p "$iconset"
-  for size in 16 32 128 256 512; do
-    rsvg-convert -w "$size" -h "$size" "$repo/app/resources/icons/ovt-studio.svg" -o "$iconset/icon_${size}x${size}.png"
-    rsvg-convert -w $((size * 2)) -h $((size * 2)) "$repo/app/resources/icons/ovt-studio.svg" -o "$iconset/icon_${size}x${size}@2x.png"
-  done
-  iconutil -c icns "$iconset" -o "$contents/Resources/ovt-studio.icns"
+  cp "$icon_png"/icon_*.png "$iconset/"
+  if iconutil -c icns "$iconset" -o "$contents/Resources/ovt-studio.icns"; then :; else
+    echo "bundle.sh: iconutil failed: no bundle icon" >&2
+  fi
   rm -rf "$iconset"
 else
-  echo "bundle.sh: rsvg-convert or iconutil missing: no bundle icon" >&2
+  echo "bundle.sh: iconutil or $icon_png missing: no bundle icon" >&2
 fi
 
 # ---- (6) rpaths ---------------------------------------------------------------------------------------------------

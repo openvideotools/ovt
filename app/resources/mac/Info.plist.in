@@ -5,9 +5,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Info.plist of OVT Studio.app (chapter 13 §13.5.2; WI-0.019). CMake fills in the values from the
 MACOSX_BUNDLE_<NAME> target properties set in app/CMakeLists.txt. Document types and icon: WI-0.060. The icon
-file ovt-studio.icns is made by tools/mac/bundle.sh when it can (rsvg-convert and iconutil present); a bundle
-without it just shows the generic icon. Write no dollar-brace sequence in this comment: configure_file
-expands it.
+file ovt-studio.icns is made by tools/mac/bundle.sh from the PNG set in app/resources/mac/icon/ (iconutil; the PNGs
+come from tools/mac/make_icon.py); a bundle without it just shows the generic icon. Write no dollar-brace sequence in
+this comment: configure_file expands it.
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
