@@ -168,9 +168,9 @@ QShader load_shader(const char* path) {
 // One render() of an external target (WI-A.454): begin_frame() on construction, end_frame() on destruction.
 class ExternalFrame {
  public:
-  explicit ExternalFrame(ExternalWindowHandover* handover) : handover_(handover) {
+  ExternalFrame(ExternalWindowHandover* handover, const void* renderer) : handover_(handover) {
     if (handover_ != nullptr) {
-      frame = handover_->begin_frame();
+      frame = handover_->begin_frame(renderer);
     }
   }
   ~ExternalFrame() {
@@ -211,6 +211,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     {
       const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
       surface_.reset();
+    }
+    // #1868: an Activity destroyed while NATIVE renders no frame that leaves the sibling's window (Qt hid its window at
+    // pause), so the renderer lets go of its hold here, now that the surface's EGL surface is off the window. Only its
+    // own hold: the new shell's renderer may have taken the new window already.
+    if (handover_in_use_ != nullptr && handover_take_ != 0) {
+      qInfo("OVT: the picture renderer goes and lets the sibling window go");
+      handover_in_use_->release_renderer(handover_take_);
     }
     gl_.reset();
   }
@@ -302,13 +309,14 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   void render(QRhiCommandBuffer* cb) override {
     // WI-A.454: an external window (Android) is taken from its handover for the whole frame, and given back at its end
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
-    const ExternalFrame external(state_.target.handover);
+    const ExternalFrame external(state_.target.handover, this);
     {
       const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
       apply_target(external.frame);
     }
     if (state_.target.handover == nullptr && handover_in_use_ != nullptr && !native_) {
-      handover_in_use_->release_renderer();  // the host went EMBEDDED and the surface has left the window
+      handover_in_use_->release_renderer(handover_take_);  // the host went EMBEDDED, the surface has left the window
+      handover_take_ = 0;
       handover_in_use_ = nullptr;
     }
     QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
@@ -495,6 +503,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       d.native = d.native && frame.window != nullptr;
       d.generation = (d.generation << 32U) ^ frame.generation;
       handover_in_use_ = d.handover;
+      handover_take_ = frame.take;  // 0 when this frame has no window (its end_frame() drops the hold)
     }
     if (d.generation == applied_generation_) {
       return;
@@ -1046,7 +1055,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
   ExternalWindowHandover* handover_in_use_ = nullptr;  // the handover of the last external target (render thread)
-  void* target_window_ = nullptr;  // the window of the last retarget, nullptr = the offscreen texture
+  std::uint64_t handover_take_ = 0;  // this renderer's hold on the handover's window (Frame::take), 0: none
+  void* target_window_ = nullptr;    // the window of the last retarget, nullptr = the offscreen texture
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
