@@ -7,14 +7,17 @@
 //   bench_metrics_psnr_ssim_1080p  psnr + ssim, four threads             counter fps_4_threads         (>= 200 on M1)
 //   bench_metrics_maps             psnr + ssim with 16x16 maps vs none   counter overhead_ms_per_frame (<= 1.5 on M1)
 //   bench_metrics_normalize_1080p_pq  normalisation of a 10-bit PQ pair to LinearLight   counter fps
-//                                     (>= 12 pairs/s on the M4 Mini, set from loaded stand-in runs, #1670)
+//                                     (>= 21 pairs/s on the M4 Mini, #1670, #1737)
+//   bench_metrics_normalize_1080p_hlg, _srgb, _bt1886  the same pair through the HLG, sRGB and BT.1886 EOTFs
+//                                     (no budget, #1767)
 //   bench_metrics_align            temporal alignment search over +-60 frames   real time (<= 500 ms on M1)
 //
-// WI-3.592 adds the last two. Both use the WI's input when the corpus cache has it and say in the label which input
-// ran: bench_metrics_normalize_1080p_pq the first decoded picture of syn_h265_main10_pq_hdr.mp4, bench_metrics_align
-// the signatures of syn_align_drop7 (Y4M reference and the .264). Without the corpus, a deterministic 1080p 10-bit PQ
-// pair and 180 precomputed 1080p luma signatures stand in. The signature computation is set-up, not the measured
-// search: the row is "alignment search over signatures".
+// The normalize_1080p_pq and align rows are WI-3.592's (the hlg, srgb and bt1886 rows are #1767's and use synthetic
+// pictures only). The pq and align rows use the WI's input when the corpus cache has it and say in the label which
+// input ran: bench_metrics_normalize_1080p_pq the first decoded picture of syn_h265_main10_pq_hdr.mp4,
+// bench_metrics_align the signatures of syn_align_drop7 (Y4M reference and the .264). Without the corpus, a
+// deterministic 1080p 10-bit PQ pair and 180 precomputed 1080p luma signatures stand in. The signature computation is
+// set-up, not the measured search: the row is "alignment search over signatures".
 //
 // Input: the first 60 pictures of syn_metrics_1080p_pair (chapter 14 §14.3.3 recipe 25) from the corpus cache
 // ($OVT_CORPORA_DIR, default build/corpora): syn_metrics_1080p_ref.y4m and the decoded distorted stream
@@ -267,16 +270,16 @@ OVT_BENCHMARK(bench_metrics_maps)->UseRealTime();
 struct PqPicture {
   std::array<std::vector<uint16_t>, 3> buf;
   ovt::metrics::PictureView view;
-  explicit PqPicture(uint32_t noise) {
+  explicit PqPicture(uint32_t noise, uint8_t transfer = 16, uint8_t primaries = 9, uint8_t matrix = 9) {
     view.width = kWidth;
     view.height = kHeight;
     view.chroma_format = 1;
     view.bit_depth = 10;
     view.sample_bytes = 2;
     view.color.struct_size = sizeof(ovt_ColorDescription);
-    view.color.primaries = 9;
-    view.color.transfer = 16;
-    view.color.matrix = 9;
+    view.color.primaries = primaries;
+    view.color.transfer = transfer;
+    view.color.matrix = matrix;
     uint64_t s = 0x9E3779B97F4A7C15ULL + noise;
     for (uint8_t p = 0; p < 3; ++p) {
       const uint32_t w = p == 0 ? kWidth : kWidth / 2;
@@ -305,34 +308,45 @@ std::filesystem::path corpus_entry(const char* id) {
   return std::filesystem::path(env != nullptr && *env != '\0' ? env : "build/corpora") / id;
 }
 
-void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
-  // The WI's input: the first decoded picture of syn_h265_main10_pq_hdr (1080p 10-bit PQ), else the stand-in.
-  std::string label = "synthetic 1080p 10-bit PQ (syn_h265_main10_pq_hdr not in the corpus cache)";
+// The stream and display model of one normalisation benchmark; `corpus` is the corpus entry whose first decoded picture
+// replaces the stand-in ("" = none).
+struct NormalizeCase {
+  uint8_t transfer;
+  uint8_t primaries;
+  uint8_t matrix;
+  const char* preset;
+  const char* corpus;
+  const char* stand_in;
+};
+
+void run_normalize_bench(benchmark::State& state, const NormalizeCase& c) {
+  std::string label = c.stand_in;
   std::unique_ptr<ovt::metrics::FrameSource> source;
   ovt::metrics::SourcePicture decoded;
-  const std::filesystem::path file = corpus_entry("syn_h265_main10_pq_hdr") / "syn_h265_main10_pq_hdr.mp4";
-  if (std::filesystem::exists(file)) {
+  const std::filesystem::path file = corpus_entry(c.corpus) / (std::string(c.corpus) + ".mp4");
+  if (*c.corpus != '\0' && std::filesystem::exists(file)) {
     auto opened = ovt::metrics::open_coded_frame_source(file.string(), -1, nullptr);
     if (opened.has_value()) {
       source = std::move(opened.value());
       auto pic = source->picture(0);
       if (pic.has_value()) {
         decoded = std::move(pic.value());
-        label = "syn_h265_main10_pq_hdr";
+        label = c.corpus;
       } else {
         source.reset();
       }
     }
   }
-  const PqPicture stand_in_ref(0);
-  const PqPicture stand_in_dist(12);
+  const PqPicture stand_in_ref(0, c.transfer, c.primaries, c.matrix);
+  const PqPicture stand_in_dist(12, c.transfer, c.primaries, c.matrix);
   const ovt::metrics::PictureView& ref_view = source ? decoded.view : stand_in_ref.view;
   const ovt::metrics::PictureView& dist_view = source ? decoded.view : stand_in_dist.view;
   struct Views {
     const ovt::metrics::PictureView& ref;
     const ovt::metrics::PictureView& dist;
   } const views{ref_view, dist_view};
-  auto resolved = ovt::metrics::resolve_normalization_config(R"({"display_model":{"preset":"pq_1000"}})");
+  auto resolved =
+      ovt::metrics::resolve_normalization_config(std::string(R"({"display_model":{"preset":")") + c.preset + R"("}})");
   auto cfg = ovt::metrics::normalize_config_from_json(resolved.value());
   cfg.value().domains = 1U << OVT_METRIC_DOMAIN_LINEAR_LIGHT;
   auto pipe = ovt::metrics::NormalizationPipeline::create(cfg.value(), views.ref, views.dist);
@@ -358,7 +372,30 @@ void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
   state.counters["fps"] = benchmark::Counter(static_cast<double>(frames), benchmark::Counter::kIsRate);
   state.SetLabel(label);
 }
+
+void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
+  // The WI's input: the first decoded picture of syn_h265_main10_pq_hdr (1080p 10-bit PQ), else the stand-in.
+  run_normalize_bench(state, {16, 9, 9, "pq_1000", "syn_h265_main10_pq_hdr",
+                              "synthetic 1080p 10-bit PQ (syn_h265_main10_pq_hdr not in the corpus cache)"});
+}
 OVT_BENCHMARK(bench_metrics_normalize_1080p_pq)->UseRealTime();
+
+// The same pair through the HLG and the BT.1886 (SDR BT.709) EOTFs; synthetic pictures only, no budget (#1767).
+void bench_metrics_normalize_1080p_hlg(benchmark::State& state) {
+  run_normalize_bench(state, {18, 9, 9, "hlg_1000", "", "synthetic 1080p 10-bit HLG"});
+}
+OVT_BENCHMARK(bench_metrics_normalize_1080p_hlg)->UseRealTime();
+
+// sRGB (transfer 13) takes its peak and black level from the bt1886_100 preset.
+void bench_metrics_normalize_1080p_srgb(benchmark::State& state) {
+  run_normalize_bench(state, {13, 1, 1, "bt1886_100", "", "synthetic 1080p 10-bit sRGB SDR"});
+}
+OVT_BENCHMARK(bench_metrics_normalize_1080p_srgb)->UseRealTime();
+
+void bench_metrics_normalize_1080p_bt1886(benchmark::State& state) {
+  run_normalize_bench(state, {1, 1, 1, "bt1886_100", "", "synthetic 1080p 10-bit BT.709 SDR"});
+}
+OVT_BENCHMARK(bench_metrics_normalize_1080p_bt1886)->UseRealTime();
 
 // Temporal alignment (chapter 9 §9.3.1): 120 reference and 60 distorted 1080p luma signatures, the distorted stream
 // starting 7 frames in, searched over +-60 frames with the 60-frame probe window.

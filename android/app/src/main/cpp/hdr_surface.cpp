@@ -843,7 +843,16 @@ void hdr_fail_for_test(int dataspace_rc, bool fail_window_surface) noexcept {
 #endif
 }
 
+void hdr_force_half_planes_for_test(bool force) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::force_half_planes_for_test(force);
+#else
+  static_cast<void>(force);
+#endif
+}
+
 void hdr_reset_for_test() noexcept {
+  hdr_force_half_planes_for_test(false);
   State& s = state();
   const std::lock_guard lock(s.mutex);
   hdr_fail_for_test(0, false);

@@ -268,6 +268,7 @@ bool GlNativeOutput::build(OutputEncoding encoding, std::string& error) {
       continue;
     }
     apply_metadata();
+    set_non_blocking_present();
     return true;
   }
   error = "android_egl: no surface after the SRGB rebuild";
@@ -305,6 +306,19 @@ void GlNativeOutput::apply_metadata() {
     }
   }
   sent_ = std::move(now);
+}
+
+void GlNativeOutput::set_non_blocking_present() {
+  // WI-A.454 (Reviewer D, P1): the present must not wait for vsync inside Qt's frame. A driver that refuses keeps
+  // interval 1; that is logged, not fatal (the picture is still right, only Qt's frame rate may drop).
+  if (!backend_->make_current()) {
+    backend_->log(EglBackend::Level::Warn, kLogTag, "android_egl: eglMakeCurrent for eglSwapInterval(0) failed");
+    return;
+  }
+  if (!backend_->set_swap_interval(0)) {
+    backend_->log(EglBackend::Level::Warn, kLogTag, "android_egl: eglSwapInterval(0) failed; the present may block");
+  }
+  backend_->release_current();
 }
 
 void GlNativeOutput::teardown() {

@@ -50,7 +50,10 @@ if(APPLE)
 endif()
 function(ovt_studio_add_native_host target)
   set(app_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
-  target_sources(${target} PRIVATE "${app_dir}/src/native_surface_host.h" "${app_dir}/src/native_surface_host.cpp")
+  target_sources(
+    ${target}
+    PRIVATE "${app_dir}/src/native_surface_host.h" "${app_dir}/src/native_surface_host.cpp"
+            "${app_dir}/src/platform/external_window_handover.h" "${app_dir}/src/platform/external_window_handover.cpp")
   if(APPLE)
     set(mm "${app_dir}/src/platform/mac_native_host.mm")
     target_sources(${target} PRIVATE "${mm}")
@@ -80,7 +83,8 @@ function(ovt_studio_add_picture_shaders target)
     "${app_dir}"
     FILES
     "${app_dir}/shaders/picture_quad.vert"
-    "${app_dir}/shaders/picture_quad.frag")
+    "${app_dir}/shaders/picture_quad.frag"
+    "${app_dir}/shaders/alpha_hole.frag")
 endfunction()
 
 # The QML module "OvtStudio": the QML files, the C++ types they use (Platform, Settings) and the settings schema.
@@ -163,7 +167,9 @@ function(ovt_studio_add_qml_module target)
         "${app_dir}/src/picture_overlays.h"
         "${app_dir}/src/picture_overlays.cpp"
         "${app_dir}/src/picture_overlay_feed.h"
-        "${app_dir}/src/picture_overlay_feed.cpp")
+        "${app_dir}/src/picture_overlay_feed.cpp"
+        "${app_dir}/src/platform/external_window_handover.h"
+        "${app_dir}/src/platform/external_window_handover.cpp")
     if(ANDROID)
       # The §10.2.2 Android row (WI-A.403): the shared EGL context lives with the JNI glue's native sources.
       # picture_selftest.cpp: WI-A.403's on-device acceptance check (debuggable APKs, behind a system property).
@@ -429,6 +435,11 @@ function(ovt_studio_add_qml_module target)
       # gl_share.h, and the NDK's EGL and GLES 3.0 for the shared context and its fence (WI-A.403).
       target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp")
       target_link_libraries(${target} PRIVATE EGL GLESv3)
+      # NativeSurfaceHost's external backend: the HDR sibling's ANativeWindow (WI-A.454).
+      target_sources(${target} PRIVATE "${app_dir}/src/platform/android_native_host.h"
+                                       "${app_dir}/src/platform/android_native_host.cpp")
+      target_compile_definitions(${target} PRIVATE OVT_ANDROID_NATIVE_HOST=1)
+      target_link_libraries(${target} PRIVATE android)
     endif()
   endif()
 endfunction()

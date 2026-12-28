@@ -296,6 +296,9 @@ _ovt_studio_describe_qt(ovt_tests_app_pointer_log)
 ovt_catch_discover_tests(ovt_tests_app_pointer_log EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
                          "QT_QPA_PLATFORM=set:offscreen")
 
+# The external window handover test (WI-A.454) needs no Qt: app/tests/platform/, added from tests/CMakeLists.txt so
+# that the Qt-free lanes (ASan+UBSan, nightly TSan) build and run it too.
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
@@ -308,6 +311,7 @@ if(OVT_STUDIO_PICTURE_HOST)
     ../src/picture_host.cpp
     ../src/picture_host.h
     ../src/picture_overlays.cpp
+    ../src/platform/external_window_handover.cpp
     ../src/render_stub.cpp
     ../src/color_override.cpp
     ../src/render_error.cpp

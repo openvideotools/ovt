@@ -86,6 +86,36 @@ Page {
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
+    // Whether this window is Qt's focus window, which takes hardware keys, for HardwareKeysTest (#1782).
+    readonly property bool windowActive: Window.active
+    // SiblingSurfaceTest (WI-A.454; debuggable builds write it, MainActivity.forceHdrDisplayForTest): the app's
+    // DisplayCaps as an HDR PQ display, so that View > HDR output (Ctrl+H) is enabled on the SDR emulator, whose
+    // display WI-4.458's probe rightly reports as SDR (SPEC-ASSUMPTION(#1769)); false re-probes.
+    property bool hdrDisplayForTest: false
+    readonly property bool hdrCapable: DisplayCaps.hdrCapable
+    // SiblingSurfaceTest: the main Picture panel's host (the one File > Export uses) shows a synthetic PQ picture,
+    // "<bits>:<luma code>", for a picture no file gives; and what the test reports when it fails.
+    property string testPictureForTest: ""
+    onTestPictureForTestChanged: {
+        const parts = testPictureForTest.split(":")
+        if (parts.length === 2 && ExportActions.pictureHost !== null)
+            ExportActions.pictureHost.showTestPictureForTest(parseInt(parts[0]), parseInt(parts[1]))
+        console.info("OVT: test picture " + testPictureForTest + " host=" + (ExportActions.pictureHost !== null)
+                     + " " + pictureStateForTest)
+    }
+    readonly property bool hdrOutputForTest: HdrView.hdrOutput
+    readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
+        : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
+          + " error=" + ExportActions.pictureHost.lastError
+    readonly property string diagnosticsForTest: DiagnosticsModel.errorCount + DiagnosticsModel.warningCount >= 0
+        ? DiagnosticsModel.filtered.allText() : ""
+    onHdrDisplayForTestChanged: {
+        if (hdrDisplayForTest)
+            DisplayCaps.setCaps({ "hdr_capable": true, "supports_pq": true, "supports_hlg": true, "max_nits": 1000,
+                                  "source": "SiblingSurfaceTest" })
+        else
+            DisplayCaps.reprobe()
+    }
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return
@@ -140,29 +170,15 @@ Page {
 
     // WI-A.400 (§11.5.5 items 1, 3; #849): the HDR sibling's "x,y,width,height,visible" in window pixels, checked on
     // every rendered frame (afterAnimating) and emitted on change. Visible: the Picture panel is on screen, its area
-    // is not empty and no Overlay.overlay item (popup, menu, dialog) overlaps it (#702: window focus does not count).
+    // is not empty and no popup, menu or dialog is open (#702: window focus does not count). WI-A.454: on Android any
+    // open popup hides the sibling (§11.5.5 item 3), not only one over the picture (WI-A.400 had the desktop overlap
+    // rule); SPEC-ASSUMPTION(#1764): a ToolTip counts only when it overlaps the picture (Platform.popupHidesPicture).
     signal pictureSurfaceChanged(string geometry)
     property string pictureGeometry: ""
 
     function picturePanel() {
         const panel = shell.dockWorkspace ? shell.dockWorkspace.panelItems["picture"] : undefined
         return panel && panel.pictureArea ? panel : null
-    }
-
-    function popupOver(x, y, w, h) {
-        const overlay = root.Overlay.overlay
-        if (!overlay)
-            return false
-        const children = overlay.children
-        for (let i = 0; i < children.length; ++i) {
-            const child = children[i]
-            if (!child.visible || child.width <= 0 || child.height <= 0)
-                continue
-            const p = child.mapToItem(null, 0, 0)
-            if (p.x < x + w && x < p.x + child.width && p.y < y + h && y < p.y + child.height)
-                return true
-        }
-        return false
     }
 
     function updatePictureSurface() {
@@ -176,7 +192,9 @@ Page {
             const y = Math.round(p.y * dpr)
             const w = Math.max(0, Math.round((p.x + area.width) * dpr) - x) // a panel with no room: empty
             const h = Math.max(0, Math.round((p.y + area.height) * dpr) - y)
-            const shown = insetsKnown && panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
+            const picture = Qt.rect(p.x, p.y, area.width, area.height)
+            const shown = insetsKnown && panel.visible && w > 0 && h > 0
+                          && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
         if (geometry !== pictureGeometry) {
