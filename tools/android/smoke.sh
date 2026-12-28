@@ -60,71 +60,11 @@ done
 [ -n "$out" ] || { echo "smoke: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
 
-# The emulator's adb transport can drop out for a moment ("adb: device offline"), seen once on main right after the
-# deliberate hang of step 2c, which `set -e` turned into an exit 1 with no message. Waits up to 60 s for the device
-# to answer; the check itself is unchanged, and a device that stays offline fails with its own message, not as a
-# verdict on #1386.
-adb_ready() {
-  for _ in $(seq 1 30); do
-    if adb shell true > /dev/null 2>&1; then return 0; fi
-    sleep 2
-  done
-  adb devices || true
-  return 1
-}
-
-# adb_retry ARGS... (#1759): runs `adb ARGS`; when that fails, waits for the link with adb_ready and runs it once more.
-# The emulator's link drops out now and then (8 of 238 runs from 12-25 to 12-27, always while logcat was being read),
-# and `set -e` or an empty log file then turned the drop into a verdict on the app. It wraps only reads and commands
-# whose repeat changes nothing (logcat -d / -c, setprop, force-stop), never `am start`: see lost_start. The guest's log
-# buffer survives the drop, so a real failure fails again on the second run.
-# The guest must not have rebooted (that would empty the log): a new boot_id fails with its own message. Notes go to
-# fd 3 (the script's stdout), because callers often redirect the command's own output into a file.
-exec 3>&1
-lost_links=0
-boot_id=""
-adb_retry() {
-  if adb "$@"; then return 0; fi
-  if adb shell true > /dev/null 2>&1; then
-    echo "smoke: 'adb $*' failed with the device answering; running it once more" >&3
-  else
-    lost_links=$((lost_links + 1))
-    echo "smoke: the adb link dropped during 'adb $*'; waiting up to 60 s for it (#1759)" >&3
-    if ! adb_ready >&3 2>&1; then
-      { fail "the emulator's adb went offline during 'adb $*' and stayed offline for 60 s (#1759; not an app result)"; } >&3 2>&1
-    fi
-  fi
-  if [ -n "$boot_id" ]; then
-    local now
-    now="$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" || now=""
-    if [ -z "$now" ]; then
-      { fail "the guest's boot_id could not be read after 'adb $*' failed (#1759; not an app result)"; } >&3 2>&1
-    elif [ "$now" != "$boot_id" ]; then
-      { fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
-    fi
-  fi
-  adb "$@"
-}
-
-# note_link: after an adb call that failed on its own (one that is never repeated, such as `am start`, or a poll),
-# counts a lost link when the adb server no longer has the device online. `adb get-state` asks the host's server only.
-# Its text decides, not its exit status: some adb versions print "offline" and exit 0.
-note_link() {
-  local state
-  state="$(adb get-state 2> /dev/null)" || state=""
-  if [ "$state" != device ]; then lost_links=$((lost_links + 1)); fi
-}
-
-# A start during which the link dropped (any count in lost_links since its `am start`) proves nothing: its process may
-# have died without a banner and the title may have come late. So it is neither ok nor stalled but "lost", unless its
-# log shows a crash, which still fails. The caller then redoes the whole start (force-stop, logcat -c, start), so the
-# full number of clean starts is judged. More than 3 lost starts in a step fail it with the #1759 message.
-lost_starts=0
-lost_start() { # $1: which start
-  lost_starts=$((lost_starts + 1))
-  echo "$1: lost (the adb link dropped during this start; neither ok nor stalled), redoing it (#1759)"
-  [ "$lost_starts" -le 3 ] || fail "$lost_starts starts lost to a dropped adb link in this step (#1759; not an app result)"
-}
+# The adb link helpers (#1759): adb_ready, adb_retry, note_link, lost_start. They call adb_link_fail on a link that
+# stays down or a guest that rebooted.
+# shellcheck source=tools/android/adb_link.sh
+. "$(dirname "$0")/adb_link.sh"
+adb_link_fail() { fail "$@"; }
 
 fail() {
   echo "::error::smoke: $*"
