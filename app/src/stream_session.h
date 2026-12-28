@@ -28,9 +28,11 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "models/analysis_host.h"
@@ -217,6 +219,10 @@ class StreamSession : public QObject {
   [[nodiscard]] const QString& analysisUnavailable() const { return analysis_unavailable_; }
   // The same as the user reads it: "No analysis plugin for H.264 is installed", or the load failure's message.
   [[nodiscard]] QString analysisUnavailableReason() const;
+  // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): the plugin failed a frame with OVT_E_PLUGIN, so block analysis is off
+  // for this stream from now on: analysisUnavailable() becomes `reason` ("GUI-ANA-0001: …") and hasAnalysis() false.
+  // The handles stay open until close(). No-op when analysis is already unavailable.
+  void disableAnalysis(const QString& reason);
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
@@ -363,6 +369,10 @@ class StreamSessions : public QObject {
   // when it has no session (a missing file), and a sentence for raw YUV, which has no session. Empty while the
   // session opens or is ready, and without a file.
   [[nodiscard]] QString pictureUnavailable(const QString& file_id) const;
+  // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): routes the failures of `store`, the analysis of file `id`, to
+  // Diagnostics and the no-plugin state. update_active() calls it for the application's host; DualViewController for
+  // slot B's.
+  QMetaObject::Connection watchAnalysis(FrameAnalysisStore* store, const QString& id);
 
  Q_SIGNALS:
   void activeChanged();
@@ -370,6 +380,8 @@ class StreamSessions : public QObject {
   void failed(const QString& id, int code);
   // A file opened, closed, failed, became ready or active: pictureUnavailable() may have changed (#1771).
   void filesStateChanged();
+  // The active stream's block analysis was turned off after it opened (#1876): analysisUnavailableReason() changed.
+  void analysisAvailabilityChanged();
 
  private:
   void on_file_opened(const QString& id);
@@ -377,6 +389,8 @@ class StreamSessions : public QObject {
   void on_files_closing(const QStringList& ids);
   void on_index_ready(const QString& id);
   void on_failed(const QString& id, int code);
+  // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a frame analysis job of file `id` failed.
+  void on_analysis_failed(const QString& id, int decode_index, int status, const QString& code, const QString& message);
   void update_active();
   void publish_container(const StreamSession* session);
   void connect_project_diagnostics();
@@ -390,6 +404,20 @@ class StreamSessions : public QObject {
   QPointer<SelectionModel> selection_;
   QHash<QString, StreamSession*> sessions_;  // children
   QPointer<StreamSession> active_;
+  // GUI-ANA-0001 rows of each file's "<id>/analysis" source (#1876), one per frame and status.
+  // Per status: the first kAnalysisFailureRows failed frames are a row each, the rest one summary row (#1876, D).
+  static constexpr int kAnalysisFailureRows = 10;
+  struct StatusFailures {
+    std::set<int> frames;  // decode indices that failed with this status
+    int summary_row = -1;  // index in rows of "Analysis of N more frames failed (CODE)", -1 before frame 11
+    QString code;          // the code of the first failure, for the summary
+  };
+  struct AnalysisFailures {
+    std::vector<DiagnosticEntry> rows;
+    std::map<int, StatusFailures> by_status;
+  };
+  QHash<QString, AnalysisFailures> analysis_failures_;
+  QMetaObject::Connection analysis_connection_;  // the application's host store -> on_analysis_failed
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
 };
 
