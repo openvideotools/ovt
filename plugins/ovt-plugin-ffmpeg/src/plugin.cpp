@@ -39,6 +39,7 @@ extern "C" {
 
 #include "h264_analysis.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/plugin_support/canonical_nested.hpp"
 #include "ovt_model_generated.h"
 
 namespace {
@@ -82,7 +83,7 @@ const char* ffmpeg_spdx() {
 
 // Strings and caps are built once from the linked FFmpeg (static locals: thread-safe initialisation).
 struct Info {
-  std::string version = std::string("0.1.0+ffmpeg.") + av_version_info();
+  std::string version = std::string("0.1.1+ffmpeg.") + av_version_info();  // 0.1.1: canonical ext (#1809)
   std::string notes =
       kHevc ? std::string("H.265 motion vectors and per-CU QP via libavcodec ") + av_version_info() +
                   " (needs the OVT patch 0002; no partitions, intra modes, transform tree or ref_idx; optional, never "
@@ -190,7 +191,8 @@ flatbuffers::Offset<flatbuffers::Vector<E>> enum_vector(flatbuffers::FlatBufferB
   return fbb.CreateVector(out);
 }
 
-// The nested AvcMb buffer of one macroblock (chapter 06 §6.4, Block.ext); empty vectors are left out.
+// The nested AvcMb buffer of one macroblock (chapter 06 §6.4, Block.ext) in canonical form (#1809); empty vectors
+// are left out.
 std::vector<uint8_t> avc_mb_ext(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::AvcMbInfo& m) {
   fbb.Clear();
   const auto opt = [&fbb](const auto& v) { return v.empty() ? 0 : fbb.CreateVector(v).o; };
@@ -234,9 +236,7 @@ std::vector<uint8_t> avc_mb_ext(flatbuffers::FlatBufferBuilder& fbb, const ovt::
   b.add_pred_flag(pred_flag);
   b.add_direct_8x8(direct);
   b.add_slice_index(m.slice_index);
-  fbb.Finish(b.Finish());
-  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
-  return {bytes.begin(), bytes.end()};
+  return ovt::plugin_support::finish_canonical(fbb, b.Finish());
 }
 
 // blocks[0] is the virtual root (chapter 06 §6.3.2); blocks[1 + n] is macroblock n in raster order (H.265: coding unit

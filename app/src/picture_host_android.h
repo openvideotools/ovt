@@ -51,15 +51,23 @@ class AndroidGlInterop {
 // QQuickRhiItem's texture (#1785: with restart off before the composite the window matches; nothing else helped).
 // Safe: only an index buffer that holds the restart index (0xFFFF) depends on restart. The scene graph never writes
 // that index (qsgbatchrenderer.cpp starts a new set after 65534 vertices for this reason) and Studio's own QRhi draws
-// are not indexed; a new GL ES context has restart off. Call on the render thread; nothing on other backends.
+// are not indexed; a new GL ES context has restart off. This departs from QRhi's contract: QRhi reports
+// QRhi::PrimitiveRestart and documents restart as always on for indexed strips, so a later user of indexed strips
+// with restart indices (Qt Quick 3D, a custom QRhi draw) does not get it in Studio on Android. Does nothing where QRhi
+// reports no PrimitiveRestart (GL ES 2.0, where glIsEnabled would leave GL_INVALID_ENUM) or on other backends. Call on
+// the render thread.
 void keep_strips_whole(QRhi* rhi);
+
+// keep_strips_whole() for every QQuickWindow's scene graph, each time it is initialized (QtQuickView's window, the HDR
+// monitor window). Call once from main(), before Qt creates a window. PictureHostRenderer calls keep_strips_whole()
+// too, for windows that are never shown (the self-check's QQuickRenderControl).
+void install_strip_fix_for_windows();
 
 // The shared context current around VideoSurface calls; nothing without an interop.
 class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& gl)
       : scope_(gl != nullptr ? gl->share() : nullptr) {}
-  [[nodiscard]] bool active() const noexcept { return scope_.active(); }  // ISSUE-1784 DIAGNOSTICS
 
  private:
   android_shell::GlShareContext::Scope scope_;
@@ -73,11 +81,11 @@ class AndroidGlInterop {  // never created off Android
 };
 
 inline void keep_strips_whole(QRhi* /*rhi*/) {}
+inline void install_strip_fix_for_windows() {}
 
 class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& /*gl*/) {}
-  [[nodiscard]] static bool active() noexcept { return false; }  // ISSUE-1784 DIAGNOSTICS
 };
 
 #endif

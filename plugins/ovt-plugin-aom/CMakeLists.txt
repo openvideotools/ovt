@@ -17,7 +17,7 @@ set(OVT_AOM_PLUGIN_SOURCES src/plugin.cpp src/decoder.cpp src/fb_builder.cpp src
                            src/partition_reconstruct.cpp src/planes.cpp src/map_accounting.cpp)
 add_library(ovt_plugin_aom MODULE ${OVT_AOM_PLUGIN_SOURCES})
 target_include_directories(ovt_plugin_aom PRIVATE "${PROJECT_SOURCE_DIR}/core/include")
-target_link_libraries(ovt_plugin_aom PRIVATE tp::aom_inspection ovt_schemas ovt::flags)
+target_link_libraries(ovt_plugin_aom PRIVATE tp::aom_inspection ovt_schemas ovt_plugin_support ovt::flags)
 set_target_properties(
   ovt_plugin_aom
   PROPERTIES PREFIX "lib"

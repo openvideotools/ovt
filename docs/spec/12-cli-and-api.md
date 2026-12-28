@@ -1154,7 +1154,7 @@ ovt_status ovt_picture_export_plane(const ovt_Picture*, int plane, const char* f
 
 typedef struct ovt_Decoder ovt_Decoder;
 ovt_status ovt_decoder_open(ovt_Stream*, int prefer_hw /*0 software, 1 hw if available, 2 hw required*/, ovt_Decoder** out);
-ovt_status ovt_decoder_open_with(ovt_Stream*, const char* decoder_id /*"ffmpeg:hevc_videotoolbox","dav1d","ffmpeg:hevc"*/, ovt_Decoder** out);
+ovt_status ovt_decoder_open_with(ovt_Stream*, const char* decoder_id /*"ffmpeg:hevc_videotoolbox","dav1d","ffmpeg:hevc"; "raw" for a y4m/raw stream (WI-1.132, #1774): any other id there, or "raw" on a compressed stream, is OVT_E_UNSUPPORTED with DEC-PLAY-0003*/, ovt_Decoder** out);
 #define OVT_FILM_GRAIN_APPLY 0        /* default: synthesise AV1 film grain (libaom test vectors, chapter 14 §14.3) */
 #define OVT_FILM_GRAIN_SKIP  1        /* output the pictures without grain */
 typedef struct ovt_DecoderOptions {   /* WI-1.507d, #1207; rule 7 */
@@ -1165,7 +1165,7 @@ typedef struct ovt_DecoderOptions {   /* WI-1.507d, #1207; rule 7 */
   const char* decoder_id;             /* NULL: chosen as by ovt_decoder_open(); else as ovt_decoder_open_with() (prefer_hw ignored); offset 8 on every ABI */
 } ovt_DecoderOptions;
 ovt_status ovt_decoder_open_ex(ovt_Stream*, const ovt_DecoderOptions* options, ovt_Decoder** out);
-/* ovt_decoder_open_ex (WI-1.507d, #1207): OVT_E_INVALID_ARG for a NULL pointer, an unindexed stream, struct_size below the v1 size, prefer_hw or
+/* ovt_decoder_open_ex (WI-1.507d, #1207): OVT_E_INVALID_ARG for a NULL pointer, an unindexed stream (not for a y4m/raw stream: its SampleTable is the index, WI-1.132, #1774), struct_size below the v1 size, prefer_hw or
    film_grain out of range, or non-zero reserved bytes; a struct_size LARGER than the v1 size is accepted and only the known members are read
    (rule 7). Otherwise the statuses of ovt_decoder_open/_open_with. ovt_decoder_open(s, hw, out) ≡ open_ex with {prefer_hw = hw, film_grain =
    APPLY, decoder_id = NULL}; ovt_decoder_open_with(s, id, out) ≡ open_ex with {decoder_id = id, film_grain = APPLY}; both are implemented
@@ -1173,8 +1173,8 @@ ovt_status ovt_decoder_open_ex(ovt_Stream*, const ovt_DecoderOptions* options, o
    SEI); on an AV1 stream the host requires a table whose caps carry OVT_PLAYBACK_CAP_NO_FILM_GRAIN (chapter 07 §7.6.3), else OVT_E_UNSUPPORTED
    with DEC-PLAY-0003 at open; with prefer_hw = 1 the AV1 path is software only, with prefer_hw = 2 → OVT_E_UNSUPPORTED (DEC-PLAY-0003).
    Exported through core/ovt_core.map and core/ovt_core.exports (tools/check_c_api.py --write), additive, no OVT_API_VERSION major bump. */
-const char* ovt_decoder_id(const ovt_Decoder*);
-ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target; a display index no picture carries positions on the next output picture (§7.6.3 Seeking, #1066) */
+const char* ovt_decoder_id(const ovt_Decoder*);                         /* "raw" for the host raw path of a y4m/raw stream (is_hardware 0; WI-1.132, #1774); else the table's id */
+ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target; a display index no picture carries positions on the next output picture (§7.6.3 Seeking, #1066); y4m/raw: every frame is a RAP, direct lookup, outside 0..frame_count-1 = OVT_E_INVALID_ARG (WI-1.132, #1774) */
 ovt_status ovt_decoder_next(ovt_Decoder*, ovt_Picture** out);          /* backbone §0.6.1 signature; OVT_OK with *out == NULL at end of stream; *out carries one reference owned by the caller (ovt_picture_release) */
 ovt_status ovt_decoder_frame(ovt_Decoder*, int display_index, ovt_Picture** out);  /* seek + decode shortcut; same ownership as ovt_decoder_next */
 void       ovt_decoder_close(ovt_Decoder*);   /* pictures still referenced by the caller remain valid (they own their planes) */

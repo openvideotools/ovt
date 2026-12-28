@@ -123,12 +123,32 @@ class Session {
     std::vector<std::string> blob_ids;  // full §6.6.2 id of planes[i], copied into the store before release()
     bool have = false;
   };
+  // #1815: the second field that came out with a first-field target. Its planes are held here, outside the store, so
+  // the plane LRU can neither evict them before the request for it nor give up another frame's slot for them early.
+  struct Carry {
+    int index = -1;
+    uint32_t stage_mask = 0;
+    Pulled pulled;
+    std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
+  };
 
   ovt_status frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, std::vector<uint8_t>& out,
                         FrameRequest request);
   ovt_status decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, std::vector<uint8_t>& out,
                            FrameRequest request);
-  ovt_status decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result);
+  // A4 over rap..t, and on to `through` (> t) only while the target has not come out (#1811).
+  ovt_status decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                          Pulled& result);
+  /// #1811: t + 1 when frame t is the first field of an H.264 complementary field pair whose second field is t + 1
+  /// (opposite parity, the same display_index, chapter 7 §7.3.9), else t.
+  [[nodiscard]] int pair_end(int t) const;
+  /// #1815: frame t is an H.264 field that pairs with neither neighbour (its own display_index).
+  [[nodiscard]] bool unpaired_field(int t) const;
+  // A3 (#1815): frame t from `carry`, the second-field record the previous request kept, when it is frame t, covers
+  // stage_mask and was decoded from rap r by the live decoder; false otherwise (the carry is dropped either way).
+  bool take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st);
+  // A5: flush, drain again, destroy the decoder; OVT_E_CORRUPT with ANA-0004 when frame t still did not come out.
+  ovt_status flush_for(int t, uint32_t stage_mask, Pulled& result);
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
@@ -138,16 +158,21 @@ class Session {
   ovt_status create_decoder(int rap, uint32_t stage_mask);
   void destroy_decoder() noexcept;
   ovt_status feed_parameter_sets(int rap);
+  // Every unit of frame d, in index order (A4).
+  ovt_status push_frame(int d);
   ovt_status push_unit(uint32_t unit_index, int32_t decode_index, int64_t pts);
   // Hands `bytes` to the plugin's push() with the §7.5.4 handling of a failure; `what` names the unit in diagnostics.
   ovt_status push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts, const std::string& what);
   ovt_status drain(int target, uint32_t stage_mask, Pulled& result);
   // A4: copies the planes of the target's FrameAnalysis `fa` (still owned by the plugin) into the store under
   // their full blob ids, which it appends to `result.blob_ids`. Throws ovt::model::NoMemError.
-  ovt_status copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result);
+  // `hold` != nullptr: the planes are copied into it instead of the store (the #1815 carry).
+  ovt_status copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
+                         std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold = nullptr);
   // One plane of copy_planes: read through api->plane and put into the store under `full_id` (no-op without a
   // store). OVT_E_PLUGIN when the plugin's answer does not match the PlaneRef.
-  ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id);
+  ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
+                         std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold);
   static void rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
                              const std::vector<std::string>& blob_ids, detail::FieldOverrides& root);
   void rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
@@ -188,6 +213,10 @@ class Session {
   int last_decoded_ = -1;               // last decode index whose units were all pushed to dec_
   int current_rap_ = -1;                // RAP the current decoder instance started from
   int consecutive_corrupt_ = 0;
+  // #1815: the second field pushed past a first-field target in A4 (else -1), and its record kept for an immediately
+  // following request for it (A3: served without a restart; cleared with the decoder).
+  int lookahead_ = -1;
+  Carry carry_;
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
   bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)

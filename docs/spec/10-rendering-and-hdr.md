@@ -1418,7 +1418,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Goal:** `DisplayCaps` on Android per §10.4.3/§10.4.5 (native side; Kotlin side in WI-A.404).
 **Overlap:** track-A phase-1 deliverable (milestone MA.1) because WI-A.404 depends on it. See chapter 16 §16.3.
 **Depends on:** WI-A.401b, WI-1.407.
-**Produces:** `render/src/platform/display_caps_android.cpp` (JNI entry `ovt_render_set_display_caps` called by Kotlin).
+**Produces:** `render/src/platform/display_caps_android.cpp`, fed by the JNI entry `ovt_jni_set_display_caps` (`android/app/src/main/cpp/ovt_jni.cpp`, registered with the other `OvtNative` methods, no `Java_*` export) through libovt-render's internal `ovt::render::detail::set_android_display()` (`render/src/platform/display_caps_android_rules.h`), which Android's `display_probe()` reads; libovt-render stays free of JNI and the arrays are marshalled once (accepted `spec-question` #1770, PR #1772). The report store exists once per process because `ovt_render` is a shared library linked by both `libovt_jni` and `libovt_studio`; the header records that.
 **Interface:** `DisplayCaps` (§10.4.5); JNI signature `nativeSetDisplayCaps(int[] hdrTypes, float maxNits, float minNits, float maxFall, float hdrSdrRatio, int apiLevel)`.
 **Steps:** 1. JNI struct marshalling. 2. Re-probe hook → `retarget()`.
 **Acceptance tests:** 1. Given the Pixel Tablet (SDR panel, D12), When probed, Then `hdr_capable == false`, `supports_pq == supports_hlg == false`, `reason == "display has no HDR mode"` and `source == "Display.Mode.supportedHdrTypes"`. 2. Given the HDR-capable Android device `android-hdr` of chapter 14 §14.9.2, When probed, Then `supports_pq == true` and `max_nits > 203`.

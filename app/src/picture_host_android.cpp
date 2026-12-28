@@ -9,7 +9,13 @@
 #include "picture_host_android.h"
 
 #include <rhi/qrhi.h>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QObject>
 #include <QOpenGLContext>
+#include <QQuickWindow>
+#include <QVariant>
+#include <QtGlobal>
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -58,11 +64,50 @@ void AndroidGlInterop::wait(QRhi* rhi, void* gl_sync) const {
 }
 
 void keep_strips_whole(QRhi* rhi) {
-  if (rhi == nullptr || rhi->backend() != QRhi::OpenGLES2 || !rhi->makeThreadLocalNativeContextCurrent()) {
+  if (rhi == nullptr || rhi->backend() != QRhi::OpenGLES2 || !rhi->isFeatureSupported(QRhi::PrimitiveRestart) ||
+      !rhi->makeThreadLocalNativeContextCurrent()) {
     return;
   }
   if (glIsEnabled(GL_PRIMITIVE_RESTART_FIXED_INDEX) == GL_TRUE) {
     glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    // Once per Qt GLES context: CI's logcat shows the fix reached each new context (#1784).
+    qInfo("OVT: GLES primitive restart off on Qt's context %p (#1784)", static_cast<void*>(eglGetCurrentContext()));
+  }
+}
+
+namespace {
+
+// Hooks every QQuickWindow when it is first shown: its sceneGraphInitialized (render thread, Qt's context current)
+// runs keep_strips_whole(), so the fix holds from the first frame of each window and again after each new scene
+// graph (an Activity recreated, a lost surface, the #1720 rebuild), before any item draws.
+class StripFixInstaller final : public QObject {
+ public:
+  using QObject::QObject;
+
+ protected:
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (event->type() == QEvent::Show) {
+      auto* window = qobject_cast<QQuickWindow*>(watched);
+      if (window != nullptr && !window->property(kHooked).toBool()) {
+        window->setProperty(kHooked, true);
+        QObject::connect(
+            window, &QQuickWindow::sceneGraphInitialized, window, [window] { keep_strips_whole(window->rhi()); },
+            Qt::DirectConnection);
+      }
+    }
+    return QObject::eventFilter(watched, event);
+  }
+
+ private:
+  static constexpr const char* kHooked = "_ovt_strip_fix";
+};
+
+}  // namespace
+
+void install_strip_fix_for_windows() {
+  QCoreApplication* app = QCoreApplication::instance();
+  if (app != nullptr) {
+    app->installEventFilter(new StripFixInstaller(app));  // NOLINT(cppcoreguidelines-owning-memory): app owns it
   }
 }
 

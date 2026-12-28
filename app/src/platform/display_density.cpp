@@ -4,13 +4,17 @@
 #include "platform/display_density.h"
 
 #include <algorithm>
+#include <ranges>
 
 // Qt's private API (QHighDpi), tied to Qt's private ABI: on Android it is covered by the Qt pin below.
+#include <private/qguiapplication_p.h>
 #include <private/qhighdpiscaling_p.h>
+#include <qpa/qplatformintegration.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -47,6 +51,33 @@ Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtWarningMsg)
 Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtInfoMsg)
 #endif
 
+// #1782: the one focus loss the watcher repairs, Qt's own after a foreign window goes (watchDevicePixelRatio). Armed
+// by the foreign window's DeferredDelete until the first change to a cleared focus or kFocusRepairMs, whichever comes
+// first: a change to a window (a late focus of the new window, from Java) leaves it armed (Reviewer D, D2). The
+// watcher's own focus changes (releaseKeyFocus, passKeyFocus) neither use nor end it.
+constexpr int kFocusRepairMs = 1000;
+
+struct FocusRepair {
+  bool armed = false;
+  QElapsedTimer since;
+  int own_changes = 0;
+};
+
+FocusRepair& focusRepair() {
+  static FocusRepair repair;
+  return repair;
+}
+
+class OwnFocusChange {
+ public:
+  OwnFocusChange() { ++focusRepair().own_changes; }
+  ~OwnFocusChange() { --focusRepair().own_changes; }
+  OwnFocusChange(const OwnFocusChange&) = delete;
+  OwnFocusChange& operator=(const OwnFocusChange&) = delete;
+  OwnFocusChange(OwnFocusChange&&) = delete;
+  OwnFocusChange& operator=(OwnFocusChange&&) = delete;
+};
+
 // Re-reports a window's native geometry. QWindow::geometry() is derived from the native geometry and the current
 // ratio on every call, so the window "has" its new size in dp at once, but QWindow only sends a QResizeEvent from a
 // geometry report (QGuiApplicationPrivate::processGeometryChange compares it with the last reported size), and a
@@ -70,9 +101,57 @@ void reportGeometry(QWindow* window) {
 // synchronously when its platform window is created (QPlatformSurfaceEvent::SurfaceCreated, sent from inside
 // winId()), between the wrong size and the first layout. This relies on Qt 6.8.3's createQuickView calling winId()
 // after setWidth/setHeight and before setSource: re-check that order on the Qt 6.10 move (#1185/#1390).
+using GoingAwayCheck = bool (*)(const QWindow*);
+
+GoingAwayCheck& goingAwayCheck() {
+  static GoingAwayCheck check = nullptr;
+  return check;
+}
+
+using ShellWindowCheck = bool (*)(const QWindow*);
+
+ShellWindowCheck& shellWindowCheck() {
+  static ShellWindowCheck check = nullptr;
+  return check;
+}
+
+// The window, or one of its ancestors, is going away (setWindowGoingAwayCheck).
+bool isGoingAway(const QWindow* window) {
+  const GoingAwayCheck check = goingAwayCheck();
+  for (const QWindow* w = window; check != nullptr && w != nullptr; w = w->parent()) {
+    if (check(w)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool isEmbeddedChild(const QWindow* window) {
   const QWindow* parent = window->parent();
   return parent != nullptr && parent->type() == Qt::ForeignWindow;
+}
+
+// One of the shell's own Activity windows: the QtQuickView window in an Android view's foreign window, the rule the
+// watcher uses before takeKeyFocus (tests: setShellWindowCheck).
+bool isShellWindow(const QWindow* window) {
+  const ShellWindowCheck check = shellWindowCheck();
+  return check != nullptr ? check(window) : isEmbeddedChild(window);
+}
+
+// Logs a key press with the focus state (ovt.keys). Split out of eventFilter to keep its cognitive complexity under
+// the clang-tidy limit.
+void logKeyPress(const QWindow* window, const QEvent* event) {
+  const auto* key = static_cast<const QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+  const QObject* focus = window->focusObject();
+  // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
+  const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
+                              ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
+                                    QByteArray::number(key->modifiers().toInt(), 16)
+                              : QByteArray("printable key");
+  qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
+         window->metaObject()->className(),
+         QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className() : "none",
+         focus != nullptr ? focus->metaObject()->className() : "none");
 }
 
 class RatioWatcher final : public QObject {
@@ -86,18 +165,7 @@ class RatioWatcher final : public QObject {
     }
     auto* window = static_cast<QWindow*>(watched);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
     if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
-      const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-      const QObject* focus = window->focusObject();
-      // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
-      const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
-                                  ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
-                                        QByteArray::number(key->modifiers().toInt(), 16)
-                                  : QByteArray("printable key");
-      qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
-             window->metaObject()->className(),
-             QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
-                                                       : "none",
-             focus != nullptr ? focus->metaObject()->className() : "none");
+      logKeyPress(window, event);
     }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     // QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed,
@@ -109,6 +177,11 @@ class RatioWatcher final : public QObject {
     }
 #endif
     if (event->type() == QEvent::DeferredDelete) {
+      if (window->type() == Qt::ForeignWindow) {
+        // QtView's deleteWindow: an Android view's foreign window goes, and Qt 6.8.3 then clears the focus (#1782).
+        focusRepair().armed = true;
+        focusRepair().since.start();
+      }
       releaseKeyFocus(window);
     }
     if (event->type() == QEvent::PlatformSurface && isEmbeddedChild(window)) {
@@ -169,6 +242,10 @@ bool reexposeChildWindow(QWindow* window) {
   return true;
 }
 
+bool refocusAfterForeignWindowGone(bool focus_cleared, bool in_time, int app_state) {
+  return focus_cleared && in_time && app_state == Qt::ApplicationActive;
+}
+
 bool keyCodeIsLoggable(int key, const QString& text) {
   // A dead key types the accent of the next character, as a printable key does (Android's getUnicodeChar says so too).
   if (key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Longsolidusoverlay) {
@@ -204,7 +281,45 @@ bool releaseKeyFocus(QWindow* window) {
     return false;
   }
   qInfo("OVT: a window that is being deleted gives up the key focus");
+  const OwnFocusChange own;
   setFocusWindow(nullptr, true);
+  passKeyFocus(window);  // now, not from the watcher's queued pass: `window` is still visible until it is deleted
+  return true;
+}
+
+void setWindowGoingAwayCheck(bool (*going_away)(const QWindow* window)) {
+  goingAwayCheck() = going_away;
+}
+
+void setShellWindowCheck(bool (*is_shell_window)(const QWindow* window)) {
+  shellWindowCheck() = is_shell_window;
+}
+
+bool passKeyFocus(const QWindow* leaving) {
+  const QWindow* focus = QGuiApplication::focusWindow();
+  const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) ||
+                            (leaving != nullptr && (focus == leaving || leaving->isAncestorOf(focus)));
+  if (!focus_leaves) {
+    return false;
+  }
+  // The newest shell window: MainActivity is singleTask, so besides a going-away one there is only one Activity
+  // window at a time, and it is the one Android focuses.
+  const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
+  const auto is_heir = [&](const QWindow* w) {
+    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) &&
+           (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
+  };
+  const auto heirs = std::views::reverse(windows);
+  const auto it = std::ranges::find_if(heirs, is_heir);
+  if (it == heirs.end()) {
+    return false;
+  }
+  QWindow* heir = *it;
+  qInfo("OVT: the key focus passes to the newest live shell window (#1782)");
+  // At once: a pass queued from the watcher's focus hook must find the focus window already given, not run a second
+  // time on a stale nobody's focus and pick the window that is being deleted.
+  const OwnFocusChange own;
+  setFocusWindow(heir, true);
   return true;
 }
 
@@ -218,6 +333,40 @@ void watchDevicePixelRatio() {
   // that exists only later and of a ratio that changes again (a fold, a display-size setting).
   auto* watcher = new RatioWatcher(QCoreApplication::instance());  // NOLINT(cppcoreguidelines-owning-memory)
   QCoreApplication::instance()->installEventFilter(watcher);
+  // #1782: Qt 6.8.3's Android plugin clears the focus window when the foreign window of a destroyed Activity's
+  // QtQuickView goes: ~QAndroidPlatformWindow calls QAndroidPlatformScreen::removeWindow for every top-level window,
+  // without the isEmbeddingContainer() guard that initialize() has, and its topVisibleWindowChanged() then finds no
+  // visible Qt::Window in the screen's stack (an embedding container is never added; embedded windows are children)
+  // and sets the focus window to nullptr. In a CLEAR_TASK relaunch or a recreation whose old Activity is destroyed
+  // after the new one's window showed, nothing gave the focus back until a tap (QtWindow.onTouchEvent), and every
+  // hardware key was dropped (processKeyEvent: no focus window). Only that loss is repaired, once: a focus Java clears
+  // (the app in the background, the notification shade, a file chooser on top) stays cleared. Queued, so that it runs
+  // after Qt's own focus change.
+  QObject::connect(qGuiApp, &QGuiApplication::focusWindowChanged, watcher, [watcher](QWindow* focus) {
+    FocusRepair& repair = focusRepair();
+    if (repair.own_changes > 0 || !repair.armed) {
+      return;
+    }
+    const qint64 ms = repair.since.elapsed();
+    const bool in_time = ms <= kFocusRepairMs;
+    if (focus != nullptr && in_time) {
+      return;  // a window took the focus: the loss that Qt's removeWindow posts may still follow
+    }
+    repair.armed = false;
+    // A platform without application states (offscreen, in the tests) derives the state from the focus window, so it
+    // reads Inactive right after any focus loss; there the state says nothing.
+    const bool has_states =
+        QGuiApplicationPrivate::platformIntegration()->hasCapability(QPlatformIntegration::ApplicationState);
+    const int state = has_states ? static_cast<int>(QGuiApplication::applicationState()) : Qt::ApplicationActive;
+    const bool refocus = refocusAfterForeignWindowGone(focus == nullptr, in_time, state);
+    // The margin and the state, for the device runs (Reviewer D, D1 and D3).
+    qCInfo(lcKeys, "OVT: focus %s %lld ms after a foreign window went, app state %d: %s (#1782)",
+           focus == nullptr ? "cleared" : "given", static_cast<long long>(ms), state,
+           refocus ? "giving it back" : "left as it is");
+    if (refocus) {
+      QTimer::singleShot(0, watcher, [] { passKeyFocus(nullptr); });
+    }
+  });
   // Queued, so that Qt's own handling of the new state (the screen's re-exposure of its top-level windows, the event
   // dispatcher restart) has run first.
   QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, watcher, [](Qt::ApplicationState state) {
@@ -260,14 +409,16 @@ bool fitToParent(QWindow* window) {
 }
 
 bool takeKeyFocus(QWindow* window) {
-  if (window == nullptr || !window->isVisible()) {
+  if (window == nullptr || !window->isVisible() || isGoingAway(window)) {
     return false;
   }
   const QWindow* focus = QGuiApplication::focusWindow();
-  if (focus == window || (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow)) {
+  if (focus == window ||
+      (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow && !isGoingAway(focus))) {
     return false;
   }
-  qInfo("OVT: embedded window takes the key focus (it was %s)", focus == nullptr ? "nobody's" : "a hidden window's");
+  qInfo("OVT: embedded window takes the key focus (it was %s)",
+        focus == nullptr ? "nobody's" : (focus->isVisible() ? "a going-away window's" : "a hidden window's"));
   setFocusWindow(window);
   return true;
 }

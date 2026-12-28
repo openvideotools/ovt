@@ -58,7 +58,7 @@ const ovt_AnalysisCaps kCaps = {
     1,  // bit_exact: conformance-exact for Main / Main 10
     1,  // supports_threads: libde265 worker threads
     "de265",
-    "0.1.0+libde265." LIBDE265_VERSION,
+    "0.1.1+libde265." LIBDE265_VERSION,  // 0.1.1: canonical ext (#1809)
     "LGPL-3.0-or-later",
     "HEVC Main / Main 10 / Main Still Picture via libde265 " LIBDE265_VERSION
     " (OVT patches 0001 to 0003); RExt, SCC and multi-layer streams: use ovt-plugin-hm",

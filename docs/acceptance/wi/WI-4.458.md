@@ -56,7 +56,20 @@ unavailable on this GPU; SDR output", left over from the forced HDR attempt, ins
 disabled state now overrides only the caps of a display that is HDR itself (`apply_hdr_disabled_to_android_caps`, host
 test `WI-4.458: HDR output disabled by the NATIVE path overrides only an HDR display's caps`).
 
-The emulator rerun on the fixed head is _owed_. CI's emulator job also runs the test.
+Rerun on the fixed head, 2026-12-27, Mac Mini, same AVD (`-gpu host`, API 36), #1772 head `35c37d3`
+(`tools/android/instrumented.sh … --classes DisplayCapsProbeTest`, rc=0, 3 tests passed):
+
+```text
+OVT_CAPS: display caps: hdr_capable=0 hdr_active=0 supports_pq=0 supports_hlg=0 max_nits=500.0 min_nits=0.0000 max_fall_nits=500.0 headroom=1.000 potential_headroom=1.000 source="Display.Mode.supportedHdrTypes" reason="display has no HDR mode"
+OVT_CAPS_AT: AT1 PASS hdr_capable=0 pq=0 hlg=0 reason='display has no HDR mode' source=Display.Mode.supportedHdrTypes app=n/a
+OVT_CAPS_AT: AT2 SKIPPED the display reports no HDR10 or HDR10+ (types [])
+OVT_CAPS: display caps: hdr_capable=1 hdr_active=0 supports_pq=1 supports_hlg=0 max_nits=500.0 potential_headroom=2.463 source="Display.Mode.supportedHdrTypes" reason=""
+OVT_CAPS: display caps: hdr_capable=0 hdr_active=0 supports_pq=0 supports_hlg=0 max_nits=500.0 potential_headroom=1.000 source="Display.Mode.supportedHdrTypes" reason="display has no HDR mode"
+OVT_CAPS_AT: FORCED PASS real hdr_capable=false forced hdr_capable=1 app=n/a
+```
+
+**AT1 PASS, FORCED PASS** (the forced report has an empty reason; the real caps and their reason are back 0.27 s
+later). By eye, View ▸ HDR output is greyed out. CI's emulator job also runs the test.
 
 ## AT2: `android-hdr` (§14.9.2) → `supports_pq == true`, `max_nits > 203`
 

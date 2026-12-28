@@ -38,6 +38,7 @@
 #include <mutex>
 #include <thread>
 
+#include "platform/display_density.h"
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
 
@@ -514,6 +515,8 @@ void holdExposesIfAsked(QWindow* window) {
 }
 
 bool registerShellBridgeNatives() {
+  // #1782: a window marked going away (#1650) neither keeps nor takes the key focus.
+  setWindowGoingAwayCheck([](const QWindow* window) { return windowGoingAway(window); });
   const std::array<JNINativeMethod, 9> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)

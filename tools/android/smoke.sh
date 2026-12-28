@@ -17,7 +17,8 @@
 #      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
-#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16), and
+#      for AT2 on the SwiftShader software GLES, where it fails (#1830); AT1 on SwiftShader must pass (#1784).
 #      The same step runs WI-A.408's AT4 (Spec rc126 (#1530)): with the overlays on, a shown frame prints
 #      result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list below: the
 #      measurements (#1534, no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw
@@ -71,6 +72,59 @@ adb_ready() {
   done
   adb devices || true
   return 1
+}
+
+# adb_retry ARGS... (#1759): runs `adb ARGS`; when that fails, waits for the link with adb_ready and runs it once more.
+# The emulator's link drops out now and then (8 of 238 runs from 12-25 to 12-27, always while logcat was being read),
+# and `set -e` or an empty log file then turned the drop into a verdict on the app. It wraps only reads and commands
+# whose repeat changes nothing (logcat -d / -c, setprop, force-stop), never `am start`: see lost_start. The guest's log
+# buffer survives the drop, so a real failure fails again on the second run.
+# The guest must not have rebooted (that would empty the log): a new boot_id fails with its own message. Notes go to
+# fd 3 (the script's stdout), because callers often redirect the command's own output into a file.
+exec 3>&1
+lost_links=0
+boot_id=""
+adb_retry() {
+  if adb "$@"; then return 0; fi
+  if adb shell true > /dev/null 2>&1; then
+    echo "smoke: 'adb $*' failed with the device answering; running it once more" >&3
+  else
+    lost_links=$((lost_links + 1))
+    echo "smoke: the adb link dropped during 'adb $*'; waiting up to 60 s for it (#1759)" >&3
+    if ! adb_ready >&3 2>&1; then
+      { fail "the emulator's adb went offline during 'adb $*' and stayed offline for 60 s (#1759; not an app result)"; } >&3 2>&1
+    fi
+  fi
+  if [ -n "$boot_id" ]; then
+    local now
+    now="$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" || now=""
+    if [ -z "$now" ]; then
+      { fail "the guest's boot_id could not be read after 'adb $*' failed (#1759; not an app result)"; } >&3 2>&1
+    elif [ "$now" != "$boot_id" ]; then
+      { fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
+    fi
+  fi
+  adb "$@"
+}
+
+# note_link: after an adb call that failed on its own (one that is never repeated, such as `am start`, or a poll),
+# counts a lost link when the adb server no longer has the device online. `adb get-state` asks the host's server only.
+# Its text decides, not its exit status: some adb versions print "offline" and exit 0.
+note_link() {
+  local state
+  state="$(adb get-state 2> /dev/null)" || state=""
+  if [ "$state" != device ]; then lost_links=$((lost_links + 1)); fi
+}
+
+# A start during which the link dropped (any count in lost_links since its `am start`) proves nothing: its process may
+# have died without a banner and the title may have come late. So it is neither ok nor stalled but "lost", unless its
+# log shows a crash, which still fails. The caller then redoes the whole start (force-stop, logcat -c, start), so the
+# full number of clean starts is judged. More than 3 lost starts in a step fail it with the #1759 message.
+lost_starts=0
+lost_start() { # $1: which start
+  lost_starts=$((lost_starts + 1))
+  echo "$1: lost (the adb link dropped during this start; neither ok nor stalled), redoing it (#1759)"
+  [ "$lost_starts" -le 3 ] || fail "$lost_starts starts lost to a dropped adb link in this step (#1759; not an app result)"
 }
 
 fail() {
@@ -219,24 +273,34 @@ dump_threads() {
 # thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
 # stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
 cold_starts() {
-  local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
+  local n="$1" i=0 ok=0 stalled=0 crashed=0 handed=0 pid mark
+  lost_starts=0
   : > "$out/first-frame-ms.txt"
   echo "== 2b. $n cold starts (#1386)"
-  adb shell setprop debug.ovt.picture_selftest 1
+  adb_retry shell setprop debug.ovt.picture_selftest 1
   adb logcat -G 16M || true
-  for i in $(seq 1 "$n"); do
-    adb shell am force-stop "$PKG"
-    adb logcat -c
-    adb shell am start -W -n "$ACTIVITY" > /dev/null || true
+  while [ "$i" -lt "$n" ]; do
+    i=$((i + 1))
+    adb_retry shell am force-stop "$PKG"
+    adb_retry logcat -c
+    mark="$lost_links"
+    adb shell am start -W -n "$ACTIVITY" > /dev/null || note_link
+    # The grep runs on the device, so the poll moves a status code instead of the whole log once a second (#1759).
     for _ in $(seq 1 30); do
-      if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
+      if adb shell "logcat -d | grep -q \"QML root ready, title '$APP_TEXT'\"" 2> /dev/null; then break; fi
+      note_link
       sleep 1
     done
-    adb logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null || true # events: wm_on_*
+    # events: wm_on_*. A log that can't be read is no verdict on the start.
+    adb_retry logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null ||
+      fail "2b: cold start $i: logcat could not be read (#1759; not a #1386 result)"
     if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"
       cp "$out/cold-start.txt" "$out/crash-logcat.txt"
+    elif [ "$lost_links" != "$mark" ]; then
+      lost_start "cold start $i"
+      i=$((i - 1))
     elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
       ok=$((ok + 1))
       # OvtQtSurface's timing: how long after its surface Qt drew, and whether the hand-over was needed.
@@ -260,8 +324,9 @@ cold_starts() {
       fi
     fi
   done
-  adb shell setprop debug.ovt.picture_selftest 0
-  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n"
+  adb_retry shell setprop debug.ovt.picture_selftest 0
+  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n;" \
+    "$lost_starts more lost to a dropped adb link and redone, $lost_links adb calls found the link down so far (#1759)"
   # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
   sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
     if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
@@ -283,6 +348,7 @@ echo "== 1. install and launch"
 adb wait-for-device
 # shellcheck disable=SC2016  # the loop runs on the device
 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+boot_id="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
 adb shell input keyevent 82 || true # dismiss the keyguard
 adb install -r -t "$apk" || fail "adb install failed"
 adb logcat -c
@@ -308,34 +374,55 @@ echo "found \"$APP_TEXT\""
 # again. The debuggable APK's intent extras withhold the first surface on purpose: without the hand-over the start must
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
+lost_starts=0
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
   adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
-  adb shell am force-stop "$PKG"
-  adb logcat -c
+  adb_retry shell am force-stop "$PKG"
+  adb_retry logcat -c
+  dropped_mark="$lost_links"
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
-  adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null || fail "am start (2c) failed"
+  if ! adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null; then
+    note_link
+    [ "$lost_links" != "$dropped_mark" ] || fail "am start (2c) failed"
+  fi
 }
-dropped_log() { adb logcat -d > "$out/dropped.txt" 2> /dev/null || true; }
-dropped_start "--ez ovt_no_qt_surface_recovery true"
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+dropped_log() {
+  adb_retry logcat -d > "$out/dropped.txt" 2> /dev/null || fail "2c: logcat could not be read (#1759; not a #1386 result)"
+}
+# True when this start lost its link (see lost_start) and logged no crash, so the caller redoes it.
+dropped_lost() { # $1: which start
+  [ "$lost_links" != "$dropped_mark" ] || return 1
+  if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/dropped.txt"; then fail "2c: the app crashed ($1)"; fi
+  lost_start "2c, $1"
+}
+while :; do
+  dropped_start "--ez ovt_no_qt_surface_recovery true"
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  if [ "$seen" = 1 ]; then
+    sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
+    dropped_log
+  fi
+  dropped_lost "start without the hand-over" || break
 done
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
-sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
-dropped_log
 if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
   fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
 fi
 echo "without the hand-over: no frame (the #1386 hang)"
-dropped_start ""
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+while :; do
+  dropped_start ""
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  dropped_lost "start with the hand-over" || break
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
@@ -393,7 +480,8 @@ if [ "${OVT_SMOKE_PROBE:-}" = abort ]; then
 fi
 
 echo "== 4. logcat check"
-adb logcat -d > "$out/logcat.txt" 2>&1 || true
+# A log that can't be read must fail here: the checks below would pass on an empty file (#1759, job 160407569276).
+adb_retry logcat -d > "$out/logcat.txt" 2> /dev/null || fail "4: logcat could not be read (#1759)"
 if grep -q 'OVT-FATAL' "$out/logcat.txt"; then fail "logcat contains OVT-FATAL"; fi
 if grep -q 'FATAL EXCEPTION' "$out/logcat.txt"; then fail "logcat contains a FATAL EXCEPTION"; fi
 # The debuggerd banner "Fatal signal 6 (SIGABRT), code -1, fault addr ... in tid T (comm), pid P (comm)" names the
@@ -466,8 +554,10 @@ else
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
         ;;
       *'device="'*SwiftShader*'"'*)
-        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
-        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        # AT2 fails on the CI emulator's SwiftShader GLES (150 of 300 frames, up to 20 px; cause not identified,
+        # #1830); its evidence is the real-GPU record. AT1 has no exemption since #1784 (Qt's strips lost their second
+        # triangle there; keep_strips_whole() fixed it). Crashes, a missing result line and a wrong interop still fail.
+        [ "$at" != 1 ] || fail "picture self-check AT1 did not pass on the SwiftShader GLES (#1784): $line"
         case "$line" in
           *interop=gl-texture*) ;;
           *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;

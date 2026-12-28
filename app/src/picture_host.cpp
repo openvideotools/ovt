@@ -58,15 +58,6 @@
 
 namespace ovt::app {
 
-// ISSUE-1784 DIAGNOSTICS (patch for the Mini only, never merged): set by the picture self-check before it renders.
-namespace diag1784 {
-bool g_triangle_list = false;  // draw the item's quad as a 6-vertex triangle list, not a 4-vertex strip
-QRhiReadbackResult* g_item_readback = nullptr;  // the item's own colour buffer after its pass
-QRhiReadbackResult* g_src_readback = nullptr;   // the surface's output texture (what libplacebo wrote)
-QRhi* g_rhi = nullptr;                          // only the renderer on this QRhi (the self-check's) takes the readbacks
-bool g_log_contexts = false;                    // log, once, which EGL context is current inside the surface's scope
-}  // namespace diag1784
-
 namespace {
 
 using ovt::render::DisplayTarget;
@@ -340,23 +331,10 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       cb->setShaderResources(bindings_.get());
       const QRhiCommandBuffer::VertexInput input(vbuf_.get(), 0);
       cb->setVertexInput(0, 1, &input);
-      cb->draw(tri_list_ ? 6 : 4);
+      cb->draw(4);
       ++stats_.frames_rendered;
     }
     cb->endPass();
-    if (rhi_ == diag1784::g_rhi &&
-        (diag1784::g_item_readback != nullptr || (diag1784::g_src_readback != nullptr && src != nullptr))) {
-      QRhiResourceUpdateBatch* rb = rhi_->nextResourceUpdateBatch();
-      if (diag1784::g_item_readback != nullptr) {
-        rb->readBackTexture(QRhiReadbackDescription(colorTexture()), diag1784::g_item_readback);
-        diag1784::g_item_readback = nullptr;
-      }
-      if (diag1784::g_src_readback != nullptr && src != nullptr) {
-        rb->readBackTexture(QRhiReadbackDescription(src), diag1784::g_src_readback);
-        diag1784::g_src_readback = nullptr;
-      }
-      cb->resourceUpdate(rb);
-    }
     if (!state_.render_error_for_test.isEmpty()) {
       stats_.error = state_.render_error_for_test;
     }
@@ -369,13 +347,18 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
-  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
-  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
-  // not bring another synchronize().
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png of the picture each request was made for (#1662; kinds
+  // HdrPng16 and SdrPng8 render slot A alone, with no overlays and no compare view, §10.8, so only slot A matters and
+  // the view is the last render's, view_or_null == nullptr). The results are queued to the item at once: update() here
+  // only re-renders and would not bring another synchronize().
   void run_png_exports() {
     if (todo_exports_.empty()) {
       return;
     }
+    // The generation slot A holds as the loop goes on: the picture this frame rendered (uploaded_generation_), then
+    // whatever the last export put there. 0 = unknown, so the next request uploads its picture.
+    std::uint64_t slot_a = uploaded_generation_;
+    bool slot_a_moved = false;
     for (PngExportRequest& r : todo_exports_) {
       // Held for the whole write, so a cancel on the GUI thread either comes first (nothing is written) or finds the
       // file written.
@@ -389,29 +372,47 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
                       ? QStringLiteral("Compare ▸ Swap A/B changed the picture before the frame was exported")
                       : QStringLiteral("another file was shown before the frame was exported");
       } else {
-        r.error = write_png(r);
+        r.error = write_png(r, slot_a, slot_a_moved);
         r.ok = r.error.isEmpty();
         r.ticket->written = r.ok;
       }
+    }
+    if (slot_a_moved) {
+      // The shown picture goes back into slot A, and slot B is applied again, in the next render.
+      uploaded_generation_ = 0;
+      a_changed_ = true;
     }
     PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
   }
 
   // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
   // existing file as it was. "" or the error.
-  QString write_png(const PngExportRequest& r) {
+  QString write_png(const PngExportRequest& r, std::uint64_t& slot_a, bool& slot_a_moved) {
     QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
     if (!part.open()) {
       return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
     }
     part.close();
+    // #1662: the export renders slot A. When slot A holds another picture than the one the request was made for
+    // (playback or a step moved on, or the request before this one swapped), slot A takes the request's picture for the
+    // export; run_png_exports() puts the shown one back. The export renders into a texture of its own, so the frame
+    // just drawn is not touched. A request whose file was closed (state_.frame null) never gets here.
+    const bool swap = r.frame != nullptr && r.frame->picture.generation != slot_a;
+    bool exported = false;
+    std::string_view err;
     {
       const SurfaceGlScope scope(gl_);
-      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
-                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
-        const std::string_view err = surface_->last_error();
-        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      if (swap) {
+        surface_->set_frame(r.frame->picture);
+        slot_a = r.frame->picture.generation;
+        slot_a_moved = true;
       }
+      exported = surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                      static_cast<ovt::render::ExportKind>(r.kind), nullptr);
+      err = surface_->last_error();
+    }
+    if (!exported) {
+      return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     }
     // QTemporaryFile creates 0600; an exported picture gets the usual mode.
     part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
@@ -789,16 +790,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
       read_caps();
       ext = surface_->output_texture();
-#if defined(__ANDROID__)
-      if (diag1784::g_log_contexts && rhi_ == diag1784::g_rhi) {
-        diag1784::g_log_contexts = false;
-        const auto* share = gl_ != nullptr ? gl_->share() : nullptr;
-        qInfo("OVT: picture-selftest diag1784 contexts scope_active=%d current=%p share=%p qt=%p",
-              scope.active() ? 1 : 0, static_cast<void*>(eglGetCurrentContext()),
-              share != nullptr ? static_cast<void*>(share->context()) : nullptr,
-              share != nullptr ? static_cast<void*>(share->share_parent()) : nullptr);
-      }
-#endif
     }
     if (ext.width <= 0 || ext.height <= 0) {
       return nullptr;
@@ -879,17 +870,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       // A triangle strip covering the viewport; uv (0, 0) is the texture's first row, which is the top of the picture.
       // In normalised device coordinates the top is y = +1 where Y points up (OpenGL, Metal) and -1 on Vulkan.
       const float top = rhi_->isYUpInNDC() ? 1.0F : -1.0F;
-      tri_list_ = diag1784::g_triangle_list;  // latched with the buffer: the draw and pipeline follow it
-      if (tri_list_) {
-        // TL, BL, TR, then TR, BL, BR: the strip's two triangles as a list.
-        quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top,  1.0F, 0.0F,
-                 1.0F,  top, 1.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, -top, 1.0F, 1.0F};
-      } else {
-        quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top, 1.0F, 0.0F, 1.0F, -top, 1.0F, 1.0F};
-        std::fill(quad_.begin() + 16, quad_.end(), 0.0F);
-      }
+      quad_ = {-1.0F, top, 0.0F, 0.0F, -1.0F, -top, 0.0F, 1.0F, 1.0F, top, 1.0F, 0.0F, 1.0F, -top, 1.0F, 1.0F};
       vbuf_.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
-                                  static_cast<quint32>(sizeof(float) * (tri_list_ ? 24U : 16U))));
+                                  static_cast<quint32>(sizeof(float) * quad_.size())));
       if (!vbuf_->create()) {
         vbuf_.reset();
         return;
@@ -916,7 +899,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       return;
     }
     pipeline_.reset(rhi_->newGraphicsPipeline());
-    pipeline_->setTopology(tri_list_ ? QRhiGraphicsPipeline::Triangles : QRhiGraphicsPipeline::TriangleStrip);
+    pipeline_->setTopology(QRhiGraphicsPipeline::TriangleStrip);
     pipeline_->setShaderStages({{QRhiShaderStage::Vertex, vs}, {QRhiShaderStage::Fragment, fs}});
     QRhiVertexInputLayout layout;
     layout.setBindings({{4 * sizeof(float)}});
@@ -1004,8 +987,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   QRhiTexture* src_texture_ = nullptr;  // what bindings_ samples
   std::unique_ptr<QRhiSampler> sampler_;
   std::unique_ptr<QRhiBuffer> vbuf_;
-  std::array<float, 24> quad_{};  // ISSUE-1784: room for the 6-vertex list
-  bool tri_list_ = false;         // ISSUE-1784: this renderer's vbuf_ holds the 6-vertex list
+  std::array<float, 16> quad_{};
   bool vertices_uploaded_ = false;
   std::unique_ptr<QRhiShaderResourceBindings> bindings_;
   std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
@@ -1545,11 +1527,17 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
        kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
     return 0;
   }
+  // Each queued request pins its picture (about 24 MB at 4K 10-bit) and a hidden item does not render, so clicks made
+  // while it is hidden would pin one picture each: one pending request per file.
+  if (std::ranges::any_of(png_exports_, [&path](const PngExportRequest& q) { return q.path == path; })) {
+    return 0;
+  }
   PngExportRequest r;
   r.id = ++next_png_export_;
   r.path = path;
   r.kind = kind;
   r.epoch = picture_epoch_;
+  r.frame = frame_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;
