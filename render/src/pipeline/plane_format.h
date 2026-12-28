@@ -54,6 +54,10 @@ bool r16_unorm_available(pl_gpu gpu);
 // not covered, and a GPU could still flush inside its filter unit.
 int half_subnormals_sampled(pl_gpu gpu, std::string& err);
 
+// The capability words of the `NATIVE GL:` line (and of WI-A.411's `EMBEDDED GL:` record line): "compute yes|no,
+// r16 yes|no|forced, subnormals yes|no|n/a" for `gpu`.
+std::string gl_caps_words(pl_gpu gpu);
+
 // Converts a `width` x `height` plane of little-endian 16-bit codes (row pitch `stride_bytes`) to tightly packed half
 // floats in `out` (width * height values).
 void convert_unorm16_to_half(const void* data, std::size_t stride_bytes, std::uint32_t width, std::uint32_t height,

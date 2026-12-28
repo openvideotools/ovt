@@ -65,7 +65,8 @@ object OvtNativeTest {
 
     /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
-     * through the NATIVE VideoSurface, with the R16F fallback forced when [forceHalf]. Call on the main thread.
+     * through a VideoSurface of the hook's own, EMBEDDED on a GLES context of its own (WI-A.454 part b2: the sibling
+     * loses its own), with the R16F fallback forced when [forceHalf]. Call on the main thread.
      */
     @JvmStatic
     external fun timeHdrUpload(

@@ -7,6 +7,14 @@
 
 #include "overlay/pass_dialect.h"
 
+#if defined(OVT_RENDER_HAVE_GLES) && defined(PL_HAVE_OPENGL) && PL_HAVE_OPENGL
+#define OVT_RENDER_PLANE_FORMAT_GL 1
+#include <EGL/egl.h>
+#include <libplacebo/opengl.h>
+#else
+#define OVT_RENDER_PLANE_FORMAT_GL 0
+#endif
+
 #include <array>
 #include <atomic>
 #include <bit>
@@ -253,6 +261,47 @@ void main() {
 
 void force_half_planes_for_test(bool force) {
   g_force_half.store(force);
+}
+
+std::string gl_caps_words(pl_gpu gpu) {
+  pl_fmt r16 = pl_find_named_fmt(gpu, "r16");
+  const bool r16_ok = r16 != nullptr && (r16->caps & PL_FMT_CAP_SAMPLEABLE) != 0;
+  // "forced": R16 exists but 2-byte planes take R16F (OVT_RENDER_FORCE_NO_R16=1 or the test hook; Reviewer D, R1).
+  const char* r16_word = "no";
+  if (r16_ok) {
+    r16_word = half_planes_forced() ? "forced" : "yes";
+  }
+  // Reviewer D's condition on WI-A.411: whether R16F's subnormal codes 1-3 survive sampling on this GPU.
+  std::string subnormal_err;
+  const int subnormals = half_subnormals_sampled(gpu, subnormal_err);
+  const char* subnormals_word = "n/a";
+  if (subnormals >= 0) {
+    subnormals_word = subnormals > 0 ? "yes" : "no";
+  }
+  return std::string("compute ") + (gpu->glsl.compute ? "yes" : "no") + ", r16 " + r16_word + ", subnormals " +
+         subnormals_word;
+}
+
+std::string gl_caps_on_current_context_for_test() {
+#if OVT_RENDER_PLANE_FORMAT_GL
+  if (eglGetCurrentContext() == EGL_NO_CONTEXT) {
+    return {};
+  }
+  struct pl_opengl_params params = pl_opengl_default_params;
+  params.get_proc_addr = eglGetProcAddress;
+  params.egl_display = eglGetCurrentDisplay();
+  params.egl_context = eglGetCurrentContext();
+  params.allow_software = true;
+  pl_opengl gl = pl_opengl_create(nullptr, &params);
+  if (gl == nullptr) {
+    return {};
+  }
+  std::string words = gl_caps_words(gl->gpu);
+  pl_opengl_destroy(&gl);
+  return words;
+#else
+  return {};
+#endif
 }
 
 }  // namespace ovt::render::detail

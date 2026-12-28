@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "embedded_upload_timing.h"
 #include "hdr_surface.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
