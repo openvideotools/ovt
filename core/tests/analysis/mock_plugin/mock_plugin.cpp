@@ -77,6 +77,8 @@ struct ovt_AnalysisDecoder {
     std::vector<bool> dependent;  // OVT_MOCK_PARTITIONS, H.265: per slice unit, whether it is a dependent segment
     bool tiled = false;  // OVT_MOCK_PARTITIONS, H.265: the frame has two tiles beside its slice segments (see below)
     bool tiles_off = false;  // OVT_MOCK_PARTITIONS, H.265: the tiles' block counts disagree with the slices' (0x60)
+    uint8_t tile_cols = 2;   // OVT_MOCK_PARTITIONS, AV1: the tile grid (frame header payload byte, see mock_push)
+    uint8_t tile_rows = 1;
   };
   struct Out {
     std::unique_ptr<flatbuffers::FlatBufferBuilder> fbb;
@@ -169,6 +171,24 @@ ovt_status mock_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, 
     }
     dec->pending.back().unit_sizes.push_back(len);
 #ifdef OVT_MOCK_PARTITIONS
+#if OVT_MOCK_CODEC == 3
+    // Test convention (AV1): the first payload byte of the frame header (OBU_FRAME_HEADER or OBU_FRAME) gives the tile
+    // grid, columns in the high nibble and rows in the low one; 0x0? keeps the default 2x1. The host pushes OBUs with
+    // obu_has_size_field set, so the payload follows the header byte, the extension byte and the leb128 size.
+    if (len >= 2 && (((unit[0] >> 3U) & 0x0FU) == 3 || ((unit[0] >> 3U) & 0x0FU) == 6)) {
+      size_t pos = 1 + (((unit[0] & 0x04U) != 0) ? 1U : 0U);
+      if ((unit[0] & 0x02U) != 0) {
+        while (pos < len && (unit[pos] & 0x80U) != 0) {
+          ++pos;
+        }
+        ++pos;
+      }
+      if (pos < len && (unit[pos] >> 4U) != 0) {
+        dec->pending.back().tile_cols = static_cast<uint8_t>(unit[pos] >> 4U);
+        dec->pending.back().tile_rows = static_cast<uint8_t>(unit[pos] & 0x0FU);
+      }
+    }
+#endif
     if (slice_unit(unit, len)) {
       ++dec->pending.back().slices;
       // Test convention (H.265 only): a third byte 0x80 marks a dependent slice segment, the de265 plugin's
@@ -419,17 +439,24 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
 #ifdef OVT_MOCK_PARTITIONS
   std::vector<flatbuffers::Offset<ovt::fb::PartitionInfo>> parts;
 #if OVT_MOCK_CODEC == 3
-  // Two tiles side by side, no TileGroup partition and no parent (aom plugin, map_mi.cpp).
-  const auto half = static_cast<int32_t>(cells_w / 2 * 4);
-  const std::array<ovt::fb::Rect, 2> tile_rects{ovt::fb::Rect(0, 0, half, coded.h()),
-                                                ovt::fb::Rect(half, 0, coded.w() - half, coded.h())};
-  for (std::size_t k = 0; k < tile_rects.size(); ++k) {
-    ovt::fb::PartitionInfoBuilder p(*fbb);
-    p.add_kind(ovt::fb::PartitionKind::Tile);
-    p.add_index(static_cast<uint16_t>(k));
-    p.add_rect(&tile_rects[k]);
-    p.add_tile_col(static_cast<uint16_t>(k));
-    parts.push_back(p.Finish());
+  // A grid of tiles (2x1 unless the frame header byte says otherwise), no TileGroup partition and no parent (aom
+  // plugin, map_mi.cpp), in tile order with tile_row / tile_col.
+  const int32_t tile_w = std::max<int32_t>(1, coded.w() / f.tile_cols);
+  const int32_t tile_h = std::max<int32_t>(1, coded.h() / f.tile_rows);
+  for (uint8_t tr = 0; tr < f.tile_rows; ++tr) {
+    for (uint8_t tc = 0; tc < f.tile_cols; ++tc) {
+      const bool last_c = tc + 1 == f.tile_cols;
+      const bool last_r = tr + 1 == f.tile_rows;
+      const ovt::fb::Rect rect(tc * tile_w, tr * tile_h, last_c ? coded.w() - tc * tile_w : tile_w,
+                               last_r ? coded.h() - tr * tile_h : tile_h);
+      ovt::fb::PartitionInfoBuilder p(*fbb);
+      p.add_kind(ovt::fb::PartitionKind::Tile);
+      p.add_index(static_cast<uint16_t>(tr * f.tile_cols + tc));
+      p.add_rect(&rect);
+      p.add_tile_row(tr);
+      p.add_tile_col(tc);
+      parts.push_back(p.Finish());
+    }
   }
 #else
   // One partition per slice unit, as the de265 plugin writes them: the independent segment is the Slice, a

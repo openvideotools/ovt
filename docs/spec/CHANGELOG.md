@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc138 — 2026-12-28
+
+PATCH-level: the analysis host places AV1 tiles over several tile groups (#1827). A frame of `OBU_FRAME_HEADER` plus several `OBU_TILE_GROUP` units (libaom's SVC and `--num-tile-groups` output, e.g. the `svc_L1T2`, `svc_L2T1`, `svc_L2T2` seeds) had every tile's `unit_index` unset after #1823, because the aom plugin writes no `TileGroup` partitions. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.
+
+- `07-bitstream-and-decoders.md` §7.5.3 A6: tile `k` belongs to the OBU_TILE_GROUP whose tile group header has `tg_start <= k <= tg_end` (AV1 5.11.1), read with `tileBits` from the record's tile grid; an OBU_FRAME holds the tiles before the first OBU_TILE_GROUP's `tg_start`; headers that do not cover the tiles in order make the record inconsistent. §7.9.5 `ANA-0014`: the third message text — WI-2.151, WI-2.153.
+
 ## 1.0.0-rc137 — 2026-12-28
 
 PATCH-level: spec-amendment pass 99 folds the accepted spec-question answers #1832 with #1815 (analysis Session look-ahead and early-picture queue for decoders with output delay, including H.264 first-field targets) and #1826 (Android NATIVE start ending in Srgb8 falls back to EMBEDDED) and #1841 (layer and temporal ids filled from the index, new ANA-0015) into the specification, and rewords two schema comments.
