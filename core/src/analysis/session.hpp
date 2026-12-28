@@ -158,6 +158,9 @@ class Session {
   [[nodiscard]] bool restore_planes(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   // One plane of restore_planes(): true when it is resident or was copied from the cache into the store.
   [[nodiscard]] bool restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const;
+  // A1 on a cache hit (#1792, SPEC-ASSUMPTION(#1794)): `fb` loses the PlaneRefs of stages `stage_mask` did not ask
+  // for, so that a record is served as a fresh decode would deliver it, whatever stages the run that stored it asked.
+  static void drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>& fb);
   // A4/A6: `fa` (the finished buffer of frame `t`) and, when the store holds them, the planes it names go to the
   // cache. A no-op without a cache.
   void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;

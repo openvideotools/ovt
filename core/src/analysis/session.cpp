@@ -529,6 +529,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
         matches_index(hit->frame_analysis, *index().frames()->Get(static_cast<uint32_t>(t))) &&
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
+      drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
   }
@@ -864,6 +865,35 @@ bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, u
   return std::ranges::all_of(*fa->planes(), [&](const ovt::fb::PlaneRef* p) {
     return (stage_mask & ovt::model::stage_bit(p->stage())) == 0 || restore_plane(t, *p);
   });
+}
+
+// SPEC-ASSUMPTION(#1794): §7.5.3 A1 says "return cached buffer" and nothing about the PlaneRefs of stages the present
+// call did not ask for. Ruling on #1792: a hit answers as a fresh decode of the same request would, so PlaneRefs of
+// other stages are dropped (their blobs were not restored either, restore_planes); else the answer depended on who
+// stored the record, and `ovt analyze` without a plane stage listed another run's planes. The raw bytes of a hit and
+// a fresh decode still differ (#1796: the A6 rewrite leaves dead bytes and is not laid out canonically); their
+// canonical forms (ovt::model::canonicalize) are identical.
+void Session::drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->planes() == nullptr) {
+    return;
+  }
+  const auto requested = [stage_mask](const ovt::fb::PlaneRef* p) {
+    return (stage_mask & ovt::model::stage_bit(p->stage())) != 0;
+  };
+  if (std::ranges::all_of(*fa->planes(), requested)) {
+    return;
+  }
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<flatbuffers::Offset<flatbuffers::Table>> kept;
+  for (const ovt::fb::PlaneRef* p : *fa->planes()) {
+    if (requested(p)) {
+      kept.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(p), {}));
+    }
+  }
+  FieldOverrides root;
+  root.offsets["planes"] = fbb.CreateVector(kept).o;
+  finish_rewrite(fbb, *fa, root, fb);
 }
 
 void Session::cache_store(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {

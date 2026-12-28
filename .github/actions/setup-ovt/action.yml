@@ -16,6 +16,11 @@ inputs:
   qt:
     description: "'true' installs Qt with tools/install_qt.py and sets QT_ROOT_DIR, so the GUI (ovt_studio) builds."
     default: "false"
+  qt-persistent:
+    description: >-
+      'true' on a self-hosted Mac test job keeps the Qt kit in a per-runner directory between jobs (tools/ci/qt_dir.sh)
+      instead of the GitHub cache. Never for a release, signing or publishing job.
+    default: "false"
   python-version:
     description: Python used by configure-time tools (needs >= 3.11).
     default: "3.12"
@@ -434,15 +439,34 @@ runs:
         ccache --set-config=compiler_check=content
         if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
+    # Self-hosted Mac test jobs (qt-persistent: true) keep the kit beside the runner's workspace, like the ccache and
+    # ThinLTO dirs below: the 1.5 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours
+    # (2026-12-27). The directory is named by the hash of tools/install_qt.py (Qt version, modules, aqtinstall pin);
+    # install_qt.py skips a kit whose completion marker, written last, matches. A complete kit there is always used; with
+    # no kit and under 10 GB free it falls back to ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
+    - name: Qt directory
+      id: qtdir
+      if: inputs.qt == 'true'
+      shell: bash
+      env:
+        PERSISTENT: ${{ inputs.qt-persistent == 'true' && runner.environment == 'self-hosted' && runner.os == 'macOS' }}
+      run: |
+        if [ "$PERSISTENT" = "true" ]; then
+          key=$(shasum -a 256 tools/install_qt.py | cut -d' ' -f1)
+          tools/ci/qt_dir.sh "$(dirname "$RUNNER_WORKSPACE")/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
+        else
+          { echo "dest=${RUNNER_TEMP}/Qt"; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Qt cache
-      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt == 'true'
+      if: inputs.qt == 'true' && steps.qtdir.outputs.persistent != 'true' && steps.savepolicy.outputs.qt == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/Qt
         key: qt-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
 
     - name: Qt cache (restore only)
-      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt != 'true'
+      if: inputs.qt == 'true' && steps.qtdir.outputs.persistent != 'true' && steps.savepolicy.outputs.qt != 'true'
       uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/Qt
@@ -451,13 +475,15 @@ runs:
     - name: Qt
       if: inputs.qt == 'true'
       shell: bash
+      env:
+        QT_DEST: ${{ steps.qtdir.outputs.dest }}
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
         # A cancelled job signals only this shell, not its children, so run the installer in the background and
         # pass INT/TERM on: tools/install_qt.py then kills aqt and its worker pool, which would otherwise outlive the
         # job on a self-hosted runner.
-        python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt" > "${RUNNER_TEMP}/install-qt.out" &
+        python -I tools/install_qt.py --target desktop --dest "$QT_DEST" > "${RUNNER_TEMP}/install-qt.out" &
         qt_pid=$!
         trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; exit 130' INT TERM
         rc=0

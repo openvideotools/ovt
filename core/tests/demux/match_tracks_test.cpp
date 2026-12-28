@@ -423,7 +423,6 @@ namespace {
 using ExtradataFinding = std::tuple<int64_t, uint64_t, uint64_t>;
 
 // The findings of one entry's manifest `expected.cnt_0901` (#1751); empty when it has none.
-// SPEC-ASSUMPTION(#1751): WI-1.232 acceptance test 1 accepts the extradata mismatches the manifest lists, exactly.
 std::multiset<ExtradataFinding> expected_extradata_findings(const nlohmann::json& entry) {
   std::multiset<ExtradataFinding> out;
   if (!entry.contains("expected") || !entry.at("expected").contains("cnt_0901")) {

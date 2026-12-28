@@ -341,6 +341,10 @@ class PictureHost : public QQuickRhiItem {
   // 16 x 16 all-zero picture when it has none, so a QML test can drive the panel's error display without a failing GPU.
   // An empty `error` with `noPicture` false ends the override.
   Q_INVOKABLE void setRendererStateForTest(const QString& error, bool noPicture);
+  // Test seam (WI-A.454, SiblingSurfaceTest): a 64 x 36 BT.2020 PQ 4:2:0 picture of `bitDepth` (8 to 16) bits,
+  // limited range, luma `code` everywhere and neutral chroma, as if decoded, for a picture no file gives (a 12-bit one
+  // on a Y4M stream, which has no playback decoder: Codec::Unknown). The next decoded picture replaces it.
+  Q_INVOKABLE void showTestPictureForTest(int bitDepth, int code);
   [[nodiscard]] quint32 renderer_unavailable_passes() const noexcept { return stats_.unavailable_passes; }
   [[nodiscard]] bool measurements_available() const noexcept { return stats_.measurements_available; }
   [[nodiscard]] QString measurements_message() const;
