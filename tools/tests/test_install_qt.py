@@ -418,3 +418,37 @@ def test_plenty_of_semaphores_print_nothing(tmp_path, monkeypatch, capsys):
     _table_with_room(monkeypatch, 1000)
     assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt"), "--check-only"]) == 1
     assert "POSIX named semaphores" not in capsys.readouterr().err  # (tmp_path holds the test name)
+
+
+def test_a_kill_during_the_probe_leaks_no_named_semaphore(tmp_path):
+    # The probe holds up to 1,000 Locks: with spawn Locks, a SIGKILL at that moment would leak them all (#1834).
+    sems = tmp_path / "sems.txt"
+    driver = textwrap.dedent(
+        f"""
+        import os, signal, sys
+        sys.path.insert(0, {str(TOOLS)!r})
+        import multiprocessing.synchronize as mps
+        import install_qt
+        _make_name = mps.SemLock._make_name
+        _init = mps.SemLock.__init__
+        made = []
+        def _name():  # a fork Lock's name is unlinked at once and not kept on the object: record it here
+            name = _make_name()
+            with open({str(sems)!r}, "a") as f:
+                f.write(name + "\\n")
+            return name
+        def _counted(self, *a, **k):
+            _init(self, *a, **k)
+            made.append(1)
+            if len(made) == 50:
+                os.kill(os.getpid(), signal.SIGKILL)
+        mps.SemLock._make_name = staticmethod(_name)
+        mps.SemLock.__init__ = _counted
+        install_qt.free_semaphores(1000)
+        """
+    )
+    proc = subprocess.run([sys.executable, "-c", driver], check=False)
+    assert proc.returncode == -9
+    names = sems.read_text().split()
+    assert len(names) == 50
+    assert [n for n in names if _semaphore_exists(n)] == []

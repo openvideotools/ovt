@@ -196,12 +196,17 @@ def free_semaphores(limit: int) -> int:
     "[Errno 28] No space left on device" (#1834). The probe holds them all at once, then releases them: a nearly full
     table let one Lock through and aqt still failed. Another error than ENOSPC counts as plenty (the install then
     reports it).
+
+    The probe uses fork-context Locks, whose names are unlinked the moment they are created, so a kill during the probe
+    leaks none of them (a spawn Lock keeps its name until released). An unlinked semaphore still counts against the
+    limit while it is held. So when fewer than `limit` are free, the probe briefly takes all of them, and another
+    runner's job could get ENOSPC for that moment.
     """
     import errno
     import multiprocessing
 
-    ctx = multiprocessing.get_context("spawn")
-    held = []
+    ctx = multiprocessing.get_context("fork")  # creating a Lock forks nothing; only the name handling differs
+    held: list[object] = []
     try:
         while len(held) < limit:
             held.append(ctx.Lock())
@@ -265,9 +270,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if free < SEMAPHORES_NEEDED:
             print(
-                "install_qt: no POSIX semaphore can be created on this machine (the system-wide table is full; on macOS"
-                " kern.posix.sem.max), so aqt's worker pool cannot start. Names leaked by killed Python pools stay until"
-                " a reboot: restart the machine or raise the limit (#1834).",
+                f"install_qt: fewer than {SEMAPHORES_NEEDED} POSIX named semaphores can be created on this machine"
+                f" ({free}; the system-wide table is full, on macOS kern.posix.sem.max), so aqt's worker pool cannot"
+                " start. Names leaked by killed Python pools stay until a reboot: restart the machine or raise the limit"
+                " (#1834).",
                 file=sys.stderr,
             )
             return 3
