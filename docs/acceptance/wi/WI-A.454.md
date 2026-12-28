@@ -50,4 +50,11 @@ Pixel Fold (Android 17, API 37): AT1 with `nativeActive=true` and the rising PQ 
 RND-0001. `DisplayCapsProbeTest` (3 tests) and `HdrSurfaceTest` (8 tests) passed on both, with the merged JNI test
 table; no crash on either device.
 
+Mac Mini, 2026-12-27 (`/mnt/project-files/wi-A.454-backing-result.md`), the opaque picture backing (#1784): patch
+stack 12 plus the backing commit on main `d93c224` (`062e1f696`), before D's two test and comment fixes to it.
+`SiblingSurfaceTest` passed 2 of 2 on the emulator (`-gpu host`) and 1 of 1 on the Pixel Fold: AT1 with
+`nativeActive=true` and the rising PQ patches, so the backing does not cover the hole, and M1 with `claims=1`. An SDR
+launch with no file showed the Welcome page and no part of the WI-0.052 test pattern. The SwiftShader half picture
+of #1784 does not occur on that emulator, so the run could not show the fix of it.
+
 Pending: the Lenovo Googlebook 15 on a real HDR display.
