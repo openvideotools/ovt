@@ -77,7 +77,8 @@ TestCase {
         const button = findChild(window, "statusFile")
         verify(button !== null)
         verify(button.enabled)
-        compare(button.text, "hevc.mp4 ▾")
+        compare(button.text, "hevc.mp4")
+        verify(findChild(window, "statusFileCaret").visible)  // the menu caret is drawn (#1863)
         tryVerify(function () { return activeTrackIs("H.265") }, 5000, StreamSessions.trackText)
 
         button.clicked()
@@ -92,7 +93,7 @@ TestCase {
         menu.close()
 
         compare(Project.activeFile, Project.files[1].id)
-        compare(button.text, "h264.mp4 ▾")
+        compare(button.text, "h264.mp4")
         tryVerify(function () { return activeTrackIs("H.264") }, 5000, StreamSessions.trackText)
         verify(menu.itemAt(1).checked)
         verify(!menu.itemAt(0).checked)
@@ -137,6 +138,7 @@ TestCase {
         compare(actions.switchFileItems().length, 1)
         verify(!findChild(window, "statusFile").enabled)
         compare(findChild(window, "statusFile").text, "hevc.mp4")
+        verify(!findChild(window, "statusFileCaret").visible)
         Project.closeAll()
         compare(actions.switchFileItems()[0].text, "No file open")
         verify(!actions.isEnabled("file.switch.none"))

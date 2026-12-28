@@ -16,7 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumentation test of the WI-A.451 tap fix: the Qt view covers the whole window from its origin and the QML root,
+ * Instrumentation test of the WI-A.451 tap fix, and of the system bar icons over the root's inset area (#1864): the Qt view covers the whole window from its origin and the QML root,
  * not the view's parent, pads the UI by the system-bar insets.
  *
  * Qt 6.8.3 maps a touch point with `QWindow::mapToGlobal(QPointF(x, y))` (androidjniinput.cpp touchAdd), adding the
@@ -62,6 +62,37 @@ class WindowInsetsTest {
                 instrumentation.runOnMainSync { a.finish() }
                 waitUntil("the Activity finishes") { a.isDestroyed }
             }
+        }
+    }
+
+    /**
+     * #1864: the system bars are drawn over the QML root's inset area, which is light grey in the light theme, so their
+     * icons follow the app's theme: dark icons in the light theme, light icons in the dark theme, also after a switch.
+     */
+    @Test
+    fun systemBarIconsFollowTheAppTheme() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        var activity: MainActivity? = null
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_NS) {
+            activity = resumedMainActivity()
+            activity?.isShellReady == true
+        }
+        val a = activity!!
+        try {
+            for ((theme, dark) in listOf("light" to false, "dark" to true, "light" to false)) {
+                instrumentation.runOnMainSync { a.setThemeForTest(theme) }
+                waitUntil("the root reads the $theme theme") { a.shellValue("darkTheme") == dark }
+                waitUntil("the system bar icons follow the $theme theme (dark icons = ${!dark})") {
+                    a.systemBarIconsDarkForTest() == (!dark to !dark)
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { a.setThemeForTest("system") } // the default (Settings "theme")
+            instrumentation.runOnMainSync { a.finish() }
+            waitUntil("the Activity finishes") { a.isDestroyed }
         }
     }
 
