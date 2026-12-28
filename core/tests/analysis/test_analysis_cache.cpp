@@ -537,6 +537,42 @@ TEST_CASE("#1794: a cache hit serves only the plane stages the call asked for", 
   CHECK(c.out == a.out);
 }
 
+TEST_CASE("#1794: a hit for part of the stored stages keeps those PlaneRefs and drops the rest",
+          "[analysis][cache][session][fast]") {
+  const TempRoot root("analysis_cache_1794_partial");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  const LoadedPlugin plugin = plane_plugin();
+  const auto script = h264_script(30, 30);
+  FrameCache cache(disk.get());
+  SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
+  // Stored with reconstruction and prediction: six PlaneRefs.
+  Served a(*script, plugin, &seam);
+  REQUIRE(a.session->frame(5, kRecon | kPred, nullptr, a.out) == OVT_OK);
+  REQUIRE(as_fa(a.out)->planes()->size() == 6);
+  // What a fresh decode with the reconstruction alone answers.
+  Served fresh(*script, plugin, nullptr);
+  REQUIRE(fresh.session->frame(5, kRecon, nullptr, fresh.out) == OVT_OK);
+  REQUIRE(as_fa(fresh.out)->planes()->size() == 3);
+  // The hit for the reconstruction alone: its three PlaneRefs kept, in order, with their blobs restored; the
+  // prediction's dropped and not restored.
+  g_spy.pushes = 0;
+  Served b(*script, plugin, &seam);
+  REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
+  CHECK(g_spy.pushes == 0);
+  REQUIRE(as_fa(b.out)->planes()->size() == 3);
+  for (const auto* p : *as_fa(b.out)->planes()) {
+    CHECK(p->stage() == ovt::fb::PlaneStage::Reconstruction);
+    CHECK(b.session->plane(p->blob_id()->string_view()) != nullptr);
+  }
+  for (const auto* p : *as_fa(a.out)->planes()) {
+    if (p->stage() == ovt::fb::PlaneStage::Prediction) {
+      CHECK(b.session->plane(p->blob_id()->string_view()) == nullptr);
+    }
+  }
+  CHECK(planes_of(*b.session, b.out) == planes_of(*fresh.session, fresh.out));
+  check_same_answer(b.out, fresh.out);
+}
+
 TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never replaces a target's record",
           "[analysis][cache][session][fast]") {
   const TempRoot root("analysis_cache_1298");
