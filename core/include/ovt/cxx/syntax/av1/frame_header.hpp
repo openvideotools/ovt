@@ -511,6 +511,18 @@ struct TileGroup {
 /// frame never reaches tg_end == NumTiles - 1 and the index reports it truncated (SYN-AV1-0101).
 [[nodiscard]] TileGroup parse_tile_group_obu(BitReader& br, SyntaxBuilder& b, const TileInfo& ti, uint32_t sz);
 
+/// The tile range at the start of tile_group_obu() (AV1 §5.11.1): tile_start_and_end_present_flag (read only when
+/// NumTiles > 1), then tg_start / tg_end of TileColsLog2 + TileRowsLog2 bits each; no flag, or one tile, means every
+/// tile. The reader is left before byte_alignment(). `ti` needs only NumTiles, TileColsLog2 and TileRowsLog2, so a
+/// caller that knows the tile grid but not the frame header (the analysis host, §7.5.3 A6, #1827) can build it. A
+/// range outside 0 .. NumTiles - 1 is ParseError SYN-GEN-0003.
+struct TileRange {
+  uint32_t tg_start = 0;
+  uint32_t tg_end = 0;
+  bool tile_start_and_end_present_flag = false;
+};
+[[nodiscard]] TileRange parse_tile_group_range(BitReader& br, SyntaxBuilder& b, const TileInfo& ti);
+
 /// buffer_removal_time[opNum] (AV1 §5.9.2), one entry per operating point whose decoder model applies to the
 /// OBU's temporal_id / spatial_id.
 struct BufferRemovalTime {

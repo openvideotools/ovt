@@ -23,6 +23,7 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "decode/unsupported_tools.hpp"
@@ -31,6 +32,9 @@
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/cxx/model/units.hpp"
 #include "ovt/cxx/model/verifier_options.hpp"
+#include "ovt/cxx/syntax/av1/frame_header.hpp"
+#include "ovt/cxx/syntax/av1/obu_header.hpp"
+#include "ovt/cxx/syntax/syntax_builder.hpp"
 
 namespace ovt::analysis {
 namespace {
@@ -667,7 +671,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   return OVT_OK;
 }
 
-// SPEC-ASSUMPTION(#1815): a decoder may hold the first field of a field pair until the second field is decoded, and
+// §7.5.3 A4 (#1815, rc137): a decoder may hold the first field of a field pair until the second field is decoded, and
 // then return the pair as one picture: libavcodec queues a field picture for output only with its second field
 // (h264_field_start() calls h264_select_output_frame() for a frame or a second field, n7.1.1), so after a lone first
 // field a flush outputs nothing. A4 therefore goes on to the second field while the target has not come out, instead
@@ -1242,8 +1246,7 @@ struct Placement {
 // either holds whole tiles or lies inside one (H.265 6.3.1), so the running `block_count` sums tell which carrier
 // holds an orphan whole; one made of several segments takes the carrier that holds its first block (#1840, second
 // ruling). Nothing is placed when the two sums disagree (an inconsistent record) or there are no carrier partitions
-// (AV1 tiles over several tile groups: #1827 maps tile k to the OBU_TILE_GROUP whose header has tg_start <= k <=
-// tg_end).
+// (AV1 tiles over several tile groups go through place_av1_tiles instead, #1827).
 Placement place_orphans(const Partitions& parts, bool av1, std::vector<std::optional<uint32_t>>& resolved) {
   std::vector<BlockRange> carriers;
   std::vector<BlockRange> orphans;
@@ -1279,6 +1282,137 @@ Placement place_orphans(const Partitions& parts, bool av1, std::vector<std::opti
   return out;
 }
 
+constexpr uint16_t kTileUnset = 65535;  // PartitionInfo.tile_row / tile_col default
+
+// ceil(log2(n)) for n >= 1. AV1 5.9.15 makes TileColsLog2 exactly this of TileCols (and TileRowsLog2 of TileRows), in
+// both spacings: with uniform_tile_spacing_flag = 0, TileColsLog2 = tile_log2(1, TileCols), which is ceil(log2) by
+// definition; with the flag set, TileColsLog2 = L <= maxLog2TileCols = ceil(log2(min(sbCols, 64))), so 2^(L-1) <
+// sbCols, and sizeSb = ceil(sbCols / 2^L) gives TileCols = ceil(sbCols / sizeSb) in (2^(L-1), 2^L], whence
+// ceil(log2(TileCols)) = L. So the record's tile grid yields tileBits without the frame header. This relies on the
+// plugin writing tile_row / tile_col for every parentless tile (the aom plugin does, map_mi.cpp); one that leaves them
+// unset collapses the grid to 1x1, which "do not form their grid" (ANA-0014) reports.
+unsigned ceil_log2(uint32_t n) {
+  unsigned bits = 0;
+  while ((1U << bits) < n) {
+    ++bits;
+  }
+  return bits;
+}
+
+// AV1 5.11.1: [tg_start, tg_end] of an OBU_TILE_GROUP unit, from the unit's first bytes (the OBU header with its
+// extension byte and obu_size when flagged, then the tile group header), parsed by the syntax library
+// (parse_obu_header, parse_tile_group_range: the syntax_av1* fuzz targets cover them). nullopt when the unit cannot be
+// read or the header is out of range. 24 bytes hold the longest header: 1 + 1 + 8 (leb128) + 1 + 2 * 12 bits.
+// SPEC-ASSUMPTION(#1827): the bytes are read here, not taken from Unit.header, because §7.4.5 keeps VCL headers for
+// the first 10 000 frames only; the §7.5.3 A6 text of rc137 (this PR) says so.
+std::optional<std::pair<uint32_t, uint32_t>> tile_group_range(const ovt::io::RandomAccessFile& file,
+                                                              const ovt::fb::Unit& unit, uint32_t cols, uint32_t rows) {
+  std::array<uint8_t, 24> buf{};
+  const auto* span = unit.file_span();
+  if (span == nullptr) {
+    return std::nullopt;
+  }
+  const std::size_t n = file.read(span->offset(), std::min<std::size_t>(buf.size(), span->length()), buf.data());
+  if (n == 0) {
+    return std::nullopt;
+  }
+  ovt::syntax::av1::TileInfo ti;
+  ti.TileCols = cols;
+  ti.TileRows = rows;
+  ti.NumTiles = cols * rows;
+  ti.TileColsLog2 = static_cast<uint8_t>(ceil_log2(cols));
+  ti.TileRowsLog2 = static_cast<uint8_t>(ceil_log2(rows));
+  try {
+    ovt::BitReader br(buf.data(), n);
+    ovt::syntax::SyntaxBuilder b(br);
+    (void)ovt::syntax::av1::parse_obu_header(br, b);
+    const auto range = ovt::syntax::av1::parse_tile_group_range(br, b, ti);
+    return std::make_pair(range.tg_start, range.tg_end);
+  } catch (const std::exception&) {
+    return std::nullopt;  // truncated unit (BR-0001) or a range outside the frame's tiles (SYN-GEN-0003)
+  }
+}
+
+// AV1 (#1827): tile k of a frame whose plugin wrote no TileGroup partitions (the aom plugin) is in the OBU_TILE_GROUP
+// unit whose header has tg_start <= k <= tg_end; an OBU_FRAME (its tile group follows the frame header, which is not
+// parsed here) holds the tiles before the first OBU_TILE_GROUP's tg_start. The tile count and grid come from the
+// record's Tile partitions, in tile order. Returns why nothing was placed when the headers and the record disagree.
+using TileRanges = std::vector<std::pair<uint32_t, uint32_t>>;
+
+// The tile range of every carrier unit of an AV1 frame, from the tile group headers; an OBU_FRAME (first only) holds
+// the tiles before the next group's tg_start. Returns why when a header cannot be read or the units are out of order.
+std::variant<TileRanges, std::string> tile_group_ranges(const ovt::io::RandomAccessFile& file,
+                                                        const ovt::fb::StreamIndex& index,
+                                                        const std::vector<uint32_t>& carriers, uint32_t num,
+                                                        uint32_t cols, uint32_t rows) {
+  TileRanges ranges(carriers.size());
+  for (std::size_t c = 0; c < carriers.size(); ++c) {
+    const auto* unit = index.units()->Get(carriers[c]);
+    if (unit->type() == kAv1Frame) {
+      if (c != 0) {
+        return fmt::format("unit {} is an OBU_FRAME after a tile group", carriers[c]);
+      }
+      continue;  // its range follows from the next tile group's tg_start
+    }
+    const auto range = tile_group_range(file, *unit, cols, rows);
+    if (!range) {
+      return fmt::format("the tile group header of unit {} cannot be read", carriers[c]);
+    }
+    ranges[c] = *range;
+  }
+  if (index.units()->Get(carriers[0])->type() == kAv1Frame) {
+    if (carriers.size() > 1 && ranges[1].first == 0) {
+      return fmt::format("unit {} leaves no tile to the OBU_FRAME before it", carriers[1]);
+    }
+    ranges[0] = {0U, carriers.size() > 1 ? ranges[1].first - 1 : num - 1};
+  }
+  uint32_t next = 0;
+  for (std::size_t c = 0; c < carriers.size(); ++c) {
+    if (ranges[c].first != next) {
+      return fmt::format("the tile group header of unit {} starts at tile {}, not {}", carriers[c], ranges[c].first,
+                         next);
+    }
+    next = ranges[c].second + 1;
+  }
+  if (next != num) {
+    return fmt::format("its tile group headers cover {} tiles", next);
+  }
+  return ranges;
+}
+
+std::optional<std::string> place_av1_tiles(const ovt::io::RandomAccessFile& file, const ovt::fb::StreamIndex& index,
+                                           const Partitions& parts, const std::vector<uint32_t>& carriers,
+                                           std::vector<std::optional<uint32_t>>& resolved) {
+  std::vector<uint32_t> tiles;
+  uint32_t cols = 1;
+  uint32_t rows = 1;
+  for (uint32_t p = 0; p < parts.size(); ++p) {
+    const auto* part = parts.Get(p);
+    if (part->kind() == ovt::fb::PartitionKind::Tile && orphan(true, *part)) {
+      tiles.push_back(p);
+      cols = std::max<uint32_t>(cols, part->tile_col() == kTileUnset ? 1U : part->tile_col() + 1U);
+      rows = std::max<uint32_t>(rows, part->tile_row() == kTileUnset ? 1U : part->tile_row() + 1U);
+    }
+  }
+  const auto num = static_cast<uint32_t>(tiles.size());
+  if (cols * rows != num) {
+    return fmt::format("its {} tile partitions do not form their {}x{} tile grid", num, cols, rows);
+  }
+  auto ranges = tile_group_ranges(file, index, carriers, num, cols, rows);
+  if (const auto* why = std::get_if<std::string>(&ranges)) {
+    return *why;
+  }
+  for (uint32_t k = 0; k < num; ++k) {
+    for (std::size_t c = 0; c < carriers.size(); ++c) {
+      const auto& range = std::get<TileRanges>(ranges)[c];
+      if (range.first <= k && k <= range.second) {
+        resolved[tiles[k]] = carriers[c];
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 // A6 (#1823): the plugin knows a partition's blocks, the host its bytes (§7.6.1). The k-th carrier partition (in
@@ -1286,8 +1420,9 @@ Placement place_orphans(const Partitions& parts, bool av1, std::vector<std::opti
 // mapped in order); a Tile or Substream with a parent takes the parent's unit; one without a parent (the aom plugin
 // writes tiles only, the de265 plugin tiles beside the slice segments) takes the frame's only carrier unit or, in a
 // frame of several, the unit of the carrier partition that holds it whole or, failing that, holds its first block
-// (place_orphans). Only partitions the plugin left unset (unit_index 0, no file_span) are filled. When the record is
-// inconsistent with the index (a lost or repeated unit, a redundant coded slice the decoder dropped, a plugin
+// (place_orphans); an AV1 tile of a frame without TileGroup partitions the OBU_TILE_GROUP unit whose header names it
+// (place_av1_tiles, #1827). Only partitions the plugin left unset (unit_index 0, no file_span) are filled. When the
+// record is inconsistent with the index (a lost or repeated unit, a redundant coded slice the decoder dropped, a plugin
 // merging slices: the counts differ; or the block sums of carriers and orphans disagree) nothing is filled and
 // ANA-0014 says so, in the Session's diagnostics and in the record's (`added`): V-017 then reports the unset
 // partitions instead of a wrong mapping being invented.
@@ -1315,7 +1450,13 @@ std::vector<std::optional<uint32_t>> Session::partition_fill(const ovt::fb::Fram
     return {};
   }
   std::vector<std::optional<uint32_t>> resolved = resolve_partition_units(*parts, av1, carriers);
-  if (orphans > 0 && carriers.size() != 1) {
+  if (av1 && carrier_parts == 0 && orphans > 0 && carriers.size() > 1) {
+    // #1827: tiles over several tile groups, placed from the tile group headers (no TileGroup partitions to go by).
+    if (const auto why = place_av1_tiles(file_, index(), *parts, carriers, resolved)) {
+      warn(fmt::format("frame {} has {} tile partitions but {}; partition units left unfilled", t, orphans, *why));
+      return {};
+    }
+  } else if (orphans > 0 && carriers.size() != 1) {
     const Placement placed = place_orphans(*parts, av1, resolved);
     if (placed.inconsistent) {
       warn(
