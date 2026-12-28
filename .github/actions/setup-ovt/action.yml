@@ -442,8 +442,8 @@ runs:
     # Self-hosted Mac test jobs (qt-persistent: true) keep the kit beside the runner's workspace, like the ccache and
     # ThinLTO dirs below: the 1.5 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours
     # (2026-12-27). The directory is named by the hash of tools/install_qt.py (Qt version, modules, aqtinstall pin);
-    # install_qt.py skips a kit whose completion marker, written last, matches. Below 25 GB free it falls back to
-    # ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
+    # install_qt.py skips a kit whose completion marker, written last, matches. A complete kit there is always used; with
+    # no kit and under 10 GB free it falls back to ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
     - name: Qt directory
       id: qtdir
       if: inputs.qt == 'true'
@@ -453,7 +453,7 @@ runs:
       run: |
         if [ "$PERSISTENT" = "true" ]; then
           key=$(shasum -a 256 tools/install_qt.py | cut -d' ' -f1)
-          tools/ci/qt_dir.sh "$(dirname "$RUNNER_WORKSPACE")/.ovt-qt" "$key" 25 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
+          tools/ci/qt_dir.sh "$(dirname "$RUNNER_WORKSPACE")/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
         else
           { echo "dest=${RUNNER_TEMP}/Qt"; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
         fi

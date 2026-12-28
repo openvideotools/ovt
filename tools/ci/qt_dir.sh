@@ -10,8 +10,9 @@
 #   key       64 hex digits naming the Qt version, modules and installer pin (sha256 of tools/install_qt.py)
 #   need-gb   free GB required on base's disk to keep a kit there
 #   fallback  the directory to use otherwise (today's ${RUNNER_TEMP}/Qt, restored from the GitHub cache)
-# Prints `dest=<dir>` and `persistent=true|false` (for $GITHUB_OUTPUT). With too little free space it prints the
-# fallback and persistent=false, so the job behaves as before instead of failing. tools/install_qt.py skips a kit
+# Prints `dest=<dir>` and `persistent=true|false` (for $GITHUB_OUTPUT). A complete kit already in <base>/<key> is
+# always used, since it needs no new space. Otherwise, with too little free space, it prints the fallback and
+# persistent=false, so the job behaves as before instead of failing. tools/install_qt.py skips a kit
 # whose completion marker (written last) matches, and installs again a kit without one.
 #
 # Cleanup deletes only inside <base>, and only sibling directories whose names are 64 hex digits (older keys). A
@@ -89,6 +90,7 @@ if [ -L "$base/$key" ]; then
   echo "::error::qt_dir: $base/$key is a symlink; remove it by hand" >&2
   exit 2
 fi
+complete=0
 if [ -d "$base/$key" ]; then
   for kit in "$base/$key"/*/*; do
     [ -d "$kit" ] || continue
@@ -107,11 +109,15 @@ if [ -d "$base/$key" ]; then
     if [ -n "$reason" ]; then
       echo "qt_dir: removing $kit ($reason: a stopped install)" >&2
       rm -rf "$kit"
+    else
+      complete=1
     fi
   done
 fi
 
-if [ -d "$base/$key" ] || [ "$free_gb" -ge "$need_gb" ]; then
+# The fallback puts the same kit on the same disk, so the only extra space is the kept kit between jobs (about
+# 1.5 GB). An empty key folder (say, after a stopped install was removed) still needs the space.
+if [ "$complete" = 1 ] || [ "$free_gb" -ge "$need_gb" ]; then
   mkdir -p "$base/$key"
   echo "qt_dir: $base/$key (${free_gb} GB free, ${how})" >&2
   echo "dest=$base/$key"

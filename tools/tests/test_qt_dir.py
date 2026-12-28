@@ -19,7 +19,7 @@ OLD = "b" * 64
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 
-def run(base: Path, fallback: Path, free_gb: int | None, key: str = KEY, need: str = "25") -> tuple[int, dict, str]:
+def run(base: Path, fallback: Path, free_gb: int | None, key: str = KEY, need: str = "10") -> tuple[int, dict, str]:
     env = dict(os.environ)
     env.pop("OVT_QT_DIR_FREE_GB", None)
     if free_gb is not None:
@@ -38,20 +38,36 @@ def test_enough_space_gives_the_keyed_directory(tmp_path: Path) -> None:
 
 
 def test_too_little_space_falls_back_to_the_cache_path(tmp_path: Path) -> None:
-    rc, out, err = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 10)
+    rc, out, err = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 9)
     assert rc == 0  # the job goes on as before, it does not fail
     assert out == {"dest": str(tmp_path / "temp" / "Qt"), "persistent": "false"}
     assert not (tmp_path / ".ovt-qt" / KEY).exists()
     assert "::notice::" in err
 
 
-def test_an_existing_kit_is_used_even_when_space_is_short(tmp_path: Path) -> None:
-    kit = tmp_path / ".ovt-qt" / KEY / "6.8.3"
-    kit.mkdir(parents=True)
-    rc, out, _ = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 1)
+def test_a_complete_kit_is_used_even_when_space_is_short(tmp_path: Path) -> None:
+    kit = tmp_path / ".ovt-qt" / KEY / "6.8.3" / "macos"
+    (kit / "mkspecs").mkdir(parents=True)
+    (kit / "lib" / "QtCore.framework").mkdir(parents=True)
+    (kit / ".ovt-install-complete").write_text("x")
+    rc, out, _ = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 0)
+    assert rc == 0
+    assert out == {"dest": str(tmp_path / ".ovt-qt" / KEY), "persistent": "true"}
+    assert (kit / ".ovt-install-complete").is_file()
+
+
+def test_an_empty_key_folder_still_needs_the_space(tmp_path: Path) -> None:
+    (tmp_path / ".ovt-qt" / KEY / "6.8.3").mkdir(parents=True)
+    rc, out, _ = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 9)
+    assert rc == 0
+    assert out == {"dest": str(tmp_path / "temp" / "Qt"), "persistent": "false"}
+
+
+def test_ten_gb_free_is_enough(tmp_path: Path) -> None:
+    # Coordinator, #1793: the fallback uses the same disk, so 10 GB (setup-ovt's argument) is the line, not 25.
+    rc, out, _ = run(tmp_path / ".ovt-qt", tmp_path / "temp" / "Qt", 10)
     assert rc == 0
     assert out["persistent"] == "true"
-    assert kit.is_dir()
 
 
 def test_older_keys_are_removed_and_nothing_else(tmp_path: Path) -> None:
