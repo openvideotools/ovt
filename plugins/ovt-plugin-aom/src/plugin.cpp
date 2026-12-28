@@ -50,7 +50,7 @@ namespace {
 
 // Strings and caps are built once from the linked libaom (static locals: thread-safe initialisation).
 struct Info {
-  std::string version = std::string("0.1.0+libaom.") + aom_codec_version_str();
+  std::string version = std::string("0.1.1+libaom.") + aom_codec_version_str();  // 0.1.1: canonical ext (#1809)
   std::string notes =
       std::string("AV1 analysis via libaom ") + aom_codec_version_str() +
       " inspection (blocks, motion vectors, reference slots, tiles, reconstruction and symbol accounting)";

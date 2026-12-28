@@ -428,8 +428,9 @@ bool ExportActions::run_png(const QString& path, const QString& option) {
       request == 0) {
     return false;
   }
-  // The frame is the one the Picture shows when it next renders: if another file becomes the active one first (Switch
-  // File, Close File, Close All Files; WI-1.454e), that would be another file's frame, so the request fails then.
+  // The frame is the one the Picture shows now (#1662; the host keeps it for the request): if another file becomes the
+  // active one first (Switch File, Close File, Close All Files; WI-1.454e), that would be another file's frame, so the
+  // request fails then.
   StreamSession* s = session();
   if (s != nullptr) {
     connect(s, &StreamSession::closed, this, &ExportActions::on_session_closed, Qt::UniqueConnection);
