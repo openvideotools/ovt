@@ -477,9 +477,8 @@ static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*sess
 
 // SPEC-ASSUMPTION(#436): the JNI block of §13.4.4 has no way to tell native code which HDR types the display has,
 // which the §10.4.3 encoding rule needs. This entry takes the arguments of WI-4.458's nativeSetDisplayCaps.
-// SPEC-ASSUMPTION(#1770): WI-4.458 puts the JNI entry in libovt-render (ovt_render_set_display_caps); it stays here,
-// registered with the other OvtNative methods, and forwards the report to libovt-render's display probe
-// (set_android_display(), display_caps_android_rules.h), so libovt-render has no JNI.
+// The entry is here, registered with the other OvtNative methods (WI-4.458, #1770), and forwards the report to
+// libovt-render's display probe (set_android_display(), display_caps_android_rules.h), so libovt-render has no JNI.
 static void ovt_jni_set_display_caps(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jintArray hdr_types,
                                      jfloat max_nits, jfloat min_nits, jfloat max_fall_nits, jfloat hdr_sdr_ratio,
                                      jint api_level) noexcept {

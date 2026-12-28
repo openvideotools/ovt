@@ -12,9 +12,8 @@
 // and libovt_studio (display_probe() through DisplayCapsModel) link: a static link into either would split it, and the
 // app would then always read an empty copy.
 //
-// SPEC-ASSUMPTION(#1770): WI-4.458 names a JNI entry ovt_render_set_display_caps inside libovt-render. The JNI
-// registration stays in the shell (ovt_jni.cpp registers OvtNative's methods once and marshals the arrays), which
-// forwards to set_android_display() here, so libovt-render itself has no JNI.
+// The JNI registration is in the shell (WI-4.458, #1770): ovt_jni.cpp registers OvtNative's methods once and marshals
+// the arrays, then forwards to set_android_display() here, so libovt-render itself has no JNI.
 
 #ifndef OVT_RENDER_SRC_PLATFORM_DISPLAY_CAPS_ANDROID_RULES_H
 #define OVT_RENDER_SRC_PLATFORM_DISPLAY_CAPS_ANDROID_RULES_H
