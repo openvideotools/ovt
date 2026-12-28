@@ -27,6 +27,7 @@
 
 #include "mutate.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 
 namespace {
 
@@ -227,6 +228,35 @@ TEST_CASE("validator V-032: a non-canonical nested ext buffer is attributed to i
   REQUIRE(violations.size() == 1);
   CHECK(violations.front().path == "blocks[1].ext");
   CHECK(violations.front().message.find("nested HevcCtu buffer") != std::string::npos);
+}
+
+TEST_CASE("validator V-032: as_delivered() canonicalises the top level and keeps nested findings",
+          "[model][validator][fast]") {
+  // The plugin unit tests validate what the host would deliver (§7.5.3 A6): a canonical top level over the
+  // plugin's own nested buffers. A record with a stored default at the top level passes after the step ...
+  const Bytes plain = read_fixture(Fixture::Hevc16);
+  CHECK(ovt::test::as_delivered(plain) == plain);  // canonical in, identical bytes out
+  const Bytes forced = repacked(plain, true);
+  REQUIRE(!validate(forced).empty());
+  const Bytes delivered = ovt::test::as_delivered(forced);
+  CHECK(delivered == plain);
+  CHECK(validate(delivered).empty());
+  // ... and one whose blocks[1].ext is non-canonical still reports V-032 there: the step never rebuilds a nested
+  // buffer, so a plugin bug (#1809) stays visible.
+  const Bytes bad_nested = repacked(plain, false, [](fb::FrameAnalysisT& fa) {
+    auto& block = *fa.blocks.at(1);
+    fb::HevcCtuT ctu;
+    flatbuffers::GetRoot<fb::HevcCtu>(block.ext.data())->UnPackTo(&ctu);
+    flatbuffers::FlatBufferBuilder b;
+    b.ForceDefaults(true);
+    b.Finish(fb::HevcCtu::Pack(b, &ctu));
+    block.ext.assign(b.GetBufferPointer(), b.GetBufferPointer() + b.GetSize());
+  });
+  const auto violations = validate(ovt::test::as_delivered(bad_nested));
+  INFO(describe(violations));
+  CHECK(rule_ids(violations) == std::set<std::string>{"V-032"});
+  REQUIRE(violations.size() == 1);
+  CHECK(violations.front().path == "blocks[1].ext");
 }
 
 TEST_CASE("validator V-031: a consistent StreamIndex is clean, each mutation fires its rule",
