@@ -4,6 +4,7 @@
 package org.openvideotools.studio
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,7 +23,8 @@ import java.io.File
  * #1624 part b: with the H.264/H.265 codec pack installed (android/codecpackfoss, built in the same run as the app so
  * that the signatures match; NOT FOR DISTRIBUTION), the app loads `ffmpeg`, `ffmpeg_hevc` and `de265` from the pack's
  * nativeLibraryDir, and analysing `h264.mp4` and `hevc.mp4` (core/tests/data/container_stream, 64x48) gives block data.
- * Without the pack (`-e ovt.expect absent`) H.264 analysis fails and the app's own directory holds no such plugin.
+ * Without the pack (`-e ovt.expect absent`, which first checks that the pack package is not installed) H.264 analysis
+ * fails and the app's own directory holds no such plugin.
  *
  * Not in the CI emulator job (it needs the pack, which public CI never builds; tools/android/instrumented_excluded.txt).
  * Run on a device or emulator with both installed:
@@ -98,6 +100,17 @@ class CodecPackFossTest {
             assertBlockData("hevc.mp4", "de265", 2) // ovt.fb.Codec.H265; ffmpeg_hevc is never the default
         } else {
             assertEquals("ovt.expect must be present or absent", "absent", expect)
+            // An old pack left on the device would make this pass for the wrong reason, or fail it (mini run 1).
+            val pack = context.packageName + PluginStore.CODEC_PACK_SUFFIX
+            val installed =
+                try {
+                    context.packageManager.getApplicationInfo(pack, 0)
+                    true
+                } catch (_: PackageManager.NameNotFoundException) {
+                    false
+                }
+            assertFalse("$pack is installed: uninstall it before the absent run", installed)
+            assertTrue("a codec pack directory is on the search path: ${scan.dirs}", scan.dirs.none { pack in it })
             session = open("h264.mp4")
             assertNotEquals(0L, session)
             val result = probe(0)

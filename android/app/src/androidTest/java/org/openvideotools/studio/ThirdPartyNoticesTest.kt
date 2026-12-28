@@ -45,7 +45,7 @@ class ThirdPartyNoticesTest {
                         .trim()
                         .lowercase()
                 }.toList()
-        // A row keeps the manifest's spelling of the component (Qt6::Core, tp::ffmpeg_core_avcodec, tp::aom, ...).
+        // A row keeps the manifest's spelling of the component (Qt6::Core, FFmpeg (plugin flavour), tp::aom, ...).
         val known: Map<String, (String) -> Boolean> =
             mapOf(
                 "ffmpeg" to { r -> "ffmpeg" in r },

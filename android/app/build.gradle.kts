@@ -628,7 +628,7 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
 
     /**
      * The component key of a THIRD_PARTY_NOTICES.md summary row, as tools/gen_notices.py key_of() derives it for the
-     * components named here: a row keeps the manifest's spelling (Qt6::Core, tp::ffmpeg_core_avcodec, ...).
+     * components named here: a row keeps the manifest's spelling (Qt6::Core, FFmpeg (core flavour), ...).
      */
     private fun key(row: String): String {
         val n = row.trim().lowercase()
