@@ -10,8 +10,15 @@
 # (core/src/decode/CMakeLists.txt includes the same file).
 include(playback_sources.cmake)
 set(OVT_FFMPEG_PLUGIN_SOURCES
-    src/plugin.cpp src/h264_analysis.cpp src/h264_picture_structure.cpp src/map_h264_blockparams.cpp
-    src/map_h264_fields.cpp src/map_h264_sidedata.cpp src/map_hevc_sidedata.cpp ${OVT_FFMPEG_PLAYBACK_SOURCES})
+    src/plugin.cpp
+    src/h264_analysis.cpp
+    src/h264_picture_structure.cpp
+    src/hevc_ctb_layout.cpp
+    src/map_h264_blockparams.cpp
+    src/map_h264_fields.cpp
+    src/map_h264_sidedata.cpp
+    src/map_hevc_sidedata.cpp
+    ${OVT_FFMPEG_PLAYBACK_SOURCES})
 # Patch 0002 (WI-4.107) adds AV_VIDEO_ENC_PARAMS_HEVC to the plugin flavour; a system FFmpeg has no patches.
 if(OVT_SYSTEM_FFMPEG)
   set(OVT_FFMPEG_HEVC_ENC_PARAMS 0)

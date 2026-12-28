@@ -6,79 +6,16 @@
 #include <iterator>
 #include <vector>
 
+#include "rbsp_bits.hpp"
+
 namespace ovt::ffmpeg {
 
 namespace {
 
-constexpr size_t kMaxRbspBytes =
-    1024;  // an SPS with scaling lists stays far below it; a slice header needs a few bytes
 constexpr uint8_t kNalSlice = 1;
 constexpr uint8_t kNalIdrSlice = 5;
 constexpr uint8_t kNalSps = 7;
 constexpr uint8_t kNalPps = 8;
-
-// The RBSP of @p nal after its one-byte header, emulation prevention bytes (00 00 03) removed, at most kMaxRbspBytes.
-std::vector<uint8_t> rbsp_of(std::span<const uint8_t> nal) {
-  std::vector<uint8_t> out;
-  out.reserve(std::min(nal.size(), kMaxRbspBytes));
-  int zeros = 0;
-  for (size_t i = 1; i < nal.size() && out.size() < kMaxRbspBytes; ++i) {
-    if (zeros >= 2 && nal[i] == 3) {
-      zeros = 0;
-      continue;
-    }
-    zeros = nal[i] == 0 ? zeros + 1 : 0;
-    out.push_back(nal[i]);
-  }
-  return out;
-}
-
-// A bit reader that fails soft: past the end it reads zeros and sets `bad`.
-class Bits {
- public:
-  explicit Bits(std::span<const uint8_t> data) : data_(data) {}
-
-  [[nodiscard]] bool bad() const { return bad_; }
-
-  uint32_t u(unsigned n) {
-    uint32_t v = 0;
-    for (unsigned i = 0; i < n; ++i) {
-      v = (v << 1U) | bit();
-    }
-    return v;
-  }
-
-  uint32_t ue() {
-    unsigned zeros = 0;
-    while (bit() == 0 && !bad_) {
-      if (++zeros > 31) {
-        bad_ = true;
-        return 0;
-      }
-    }
-    return zeros == 0 ? 0 : ((1U << zeros) - 1U) + u(zeros);
-  }
-
-  int32_t se() {
-    const uint32_t k = ue();
-    return (k & 1U) != 0 ? static_cast<int32_t>((k + 1U) / 2U) : -static_cast<int32_t>(k / 2U);
-  }
-
- private:
-  uint32_t bit() {
-    if (pos_ >= data_.size() * 8) {
-      bad_ = true;
-      return 0;
-    }
-    const uint32_t b = (data_[pos_ / 8] >> (7U - (pos_ % 8))) & 1U;
-    ++pos_;
-    return b;
-  }
-
-  std::span<const uint8_t> data_;
-  size_t pos_ = 0;
-  bool bad_ = false;
-};
 
 // scaling_list() (§7.3.2.1.1.1): read and dropped.
 void skip_scaling_list(Bits* b, int size) {

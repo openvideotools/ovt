@@ -25,8 +25,10 @@ add_executable(
   test_ffmpeg_hevc_internals.cpp
   test_ffmpeg_blockparams_internals.cpp
   test_ffmpeg_h264_fields.cpp
+  test_ffmpeg_hevc_ctb_layout.cpp
   ../src/h264_analysis.cpp
   ../src/h264_picture_structure.cpp
+  ../src/hevc_ctb_layout.cpp
   ../src/map_h264_blockparams.cpp
   ../src/map_h264_fields.cpp
   ../src/map_h264_sidedata.cpp
