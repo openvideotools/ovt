@@ -152,7 +152,6 @@ set_tests_properties(ffmpeg_plugin_symbol_leak_plugin_hevc PROPERTIES LABELS "fa
 # #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
 # frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
 # writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
-# ffmpeg_hevc is not registered: every H.265 stream fails V-008 there (#1810); register it with that fix.
 ovt_add_plugin_conformance(
   ffmpeg
   PLUGIN_DIR
@@ -164,3 +163,16 @@ ovt_add_plugin_conformance(
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h264_high_bpyramid.bin|1|annexb|h264"
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h264_cavlc_open_gop.bin|1|annexb|h264"
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_2_h264_bframes.bin|1|annexb|h264")
+
+# ffmpeg_hevc on the H.265 seeds the de265 run uses, now that its coding units sit under CTU blocks (#1810, V-008).
+ovt_add_plugin_conformance(
+  ffmpeg_hevc
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  ffmpeg_hevc
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main_bframes.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_wpp_slices.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main10_hdr10.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_scaling_list_amp.bin|1|annexb|h265")
