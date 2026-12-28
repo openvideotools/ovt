@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -675,6 +676,12 @@ void serialise_blocks(flatbuffers::FlatBufferBuilder& fbb, const Mapper& mp, con
   blocks.reserve(mp.blocks.size());
   for (size_t id = 0; id < mp.blocks.size(); ++id) {
     const OutBlock& b = mp.blocks[id];
+    if (b.ext.empty() && b.ext_type[0] != '\0') {
+      // #1816: a Block that announces an extension must carry it; a silent drop would leave the consumer with a
+      // record that looks complete. av1_block() always finishes a table, so this is a plugin bug if it fires.
+      throw std::logic_error("aom plugin: block " + std::to_string(id) + " has ext_type " + b.ext_type +
+                             " and no ext (#1816)");
+    }
     blocks.push_back(fb::CreateBlockDirect(fbb, static_cast<uint32_t>(id), b.parent, &b.children, b.kind, &b.rect,
                                            b.level, b.partition_type, static_cast<fb::PredKind>(b.pred), b.skip,
                                            b.merge, b.qp, bits[id], b.ext_type, b.ext.empty() ? nullptr : &b.ext));
@@ -735,17 +742,28 @@ MappedBlocks map_blocks(flatbuffers::FlatBufferBuilder& fbb, const BlockData& d,
 
   Cells cells(n_cells);
   uint32_t uncovered = 0;
+  std::string first_uncovered;
   for (uint32_t y = 0; y < cells_h; ++y) {
     for (uint32_t x = 0; x < cells_w; ++x) {
       const size_t i = size_t{y} * cells_w + x;
       const auto r = static_cast<int32_t>(y);
       const auto c = static_cast<int32_t>(x);
-      uncovered += mp.block_id[i] == 0 ? 1U : 0U;
+      if (mp.block_id[i] == 0 && uncovered++ == 0) {
+        first_uncovered = "MI (" + std::to_string(r) + ", " + std::to_string(c) + "), bsize " +
+                          std::to_string(mp.mi(r, c).bsize) + ", " + std::to_string(mp.blocks.size()) + " blocks, " +
+                          std::to_string(d.tile_row_starts.size() - 1) + "x" +
+                          std::to_string(d.tile_col_starts.size() - 1) + " tiles, sb_mi " + std::to_string(d.sb_mi);
+      }
       cells.set(i, mp.mi(r, c), d.monochrome, mp.cdef_at(r, c), d.ext);
     }
   }
   if (uncovered > 0) {
-    out.warnings.push_back(std::to_string(uncovered) + " cells are not covered by the reconstructed partition tree");
+    // #1816: such a cell points at the root block (no ext, no mode info), so the record misdescribes the frame.
+    // An Error, not a Warning: `ovt analyze --validate`, the conformance harness and the plugin tests must see it.
+    out.errors.push_back(std::to_string(uncovered) +
+                         " cells are not covered by the reconstructed partition tree (grid.block_id points at the "
+                         "root block there); first at " +
+                         first_uncovered);
   }
   if (mp.partition_mismatch > 0) {
     out.warnings.push_back(std::to_string(mp.partition_mismatch) +

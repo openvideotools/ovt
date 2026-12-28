@@ -173,9 +173,34 @@ std::vector<std::vector<uint8_t>> analyse(const std::vector<ovt::aom::test::Temp
 // ---- FrameAnalysis -> the golden's frame object
 // -------------------------------------------------------------------------
 
+// The corpus id whose record the comparison walks, for the failure path of av1().
+std::string& current_input() {
+  static std::string id;
+  return id;
+}
+
 const fb::Av1Block* av1(const fb::Block* b) {
+  if (b->ext() == nullptr) {
+    // #1816: an ext-less leaf appeared once on the Mac Mini runner and never again. Hash the input as it is on disk
+    // at this moment and compare it with the fetcher's record, so that the next occurrence says whether the file
+    // the test read is still the file the manifest names.
+    UNSCOPED_INFO(ovt::test::corpus_input_report(current_input()));
+  }
   REQUIRE(b->ext() != nullptr);
   return flatbuffers::GetRoot<fb::Av1Block>(b->ext()->data());
+}
+
+// "severity code: message; ..." of the frame's Diagnostics (empty when there are none).
+std::string diagnostics_of(const fb::FrameAnalysis& fa) {
+  std::string out;
+  if (fa.diagnostics() == nullptr) {
+    return out;
+  }
+  for (const fb::Diagnostic* d : *fa.diagnostics()) {
+    out += std::to_string(static_cast<int>(d->severity())) + " " + (d->code() != nullptr ? d->code()->str() : "") +
+           ": " + (d->message() != nullptr ? d->message()->str() : "") + "; ";
+  }
+  return out;
 }
 
 // TX_SIZE of a w x h transform given as log2 sizes (CellGrid.tx_log2_w/h).
@@ -337,7 +362,14 @@ Fields grid_fields(const fb::FrameAnalysis& fa) {
     fp = flatbuffers::GetRoot<fb::Av1FilterParams>(fa.filter_params()->data());
   }
   for (size_t i = 0; i < n; ++i) {
-    const fb::Block* leaf = fa.blocks()->Get(g.block_id()->Get(static_cast<flatbuffers::uoffset_t>(i)));
+    const uint32_t id = g.block_id()->Get(static_cast<flatbuffers::uoffset_t>(i));
+    const fb::Block* leaf = fa.blocks()->Get(id);
+    // #1816: a leaf without an Av1Block once appeared on one run and not the next. Say which cell and block, and
+    // what the plugin itself reported about the frame, so that a rerun on the runner explains itself.
+    INFO("cell " << i << " (x4 " << i % g.cells_w() << ", y4 " << i / g.cells_w() << ") -> block " << id << " kind "
+                 << static_cast<int>(leaf->kind()) << " level " << static_cast<int>(leaf->level()) << " ext_type \""
+                 << (leaf->ext_type() != nullptr ? leaf->ext_type()->str() : std::string()) << "\" of "
+                 << fa.blocks()->size() << " blocks; diagnostics: " << diagnostics_of(fa));
     const fb::Av1Block* b = av1(leaf);
     intra_layers(g, *b, i, &f);
     inter_layers(g, *b, i, &f);
@@ -605,6 +637,7 @@ void compare_group(size_t group) {
   for (size_t k = group; k < ids.size(); k += kGroups) {
     const std::string& id = ids[k];
     INFO(id);
+    current_input() = id;
     const auto path = ovt::test::corpus_path(id);
     if (!path) {
       REQUIRE_FALSE(ovt::test::require_corpora());  // OVT_REQUIRE_CORPORA=1: a missing corpus file fails
