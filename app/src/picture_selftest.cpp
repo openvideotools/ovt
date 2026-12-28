@@ -18,6 +18,7 @@
 #include <QLatin1String>
 #include <QObject>
 #include <QPoint>
+#include <QQuickGraphicsConfiguration>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
@@ -210,9 +211,14 @@ class Harness {
     tex_.reset();
   }
 
-  bool init(QSize size, std::string& why) {
+  bool init(QSize size, std::string& why, bool no_depth_2d = false) {
     window_ = std::make_unique<QQuickWindow>(&control_);
     window_->setColor(QColor(0x00, 0xFF, 0x00));
+    if (no_depth_2d) {  // ISSUE-1784 DIAGNOSTICS: no depth buffer for 2D, so no _qt_order attribute
+      QQuickGraphicsConfiguration config = window_->graphicsConfiguration();
+      config.setDepthBufferFor2D(false);
+      window_->setGraphicsConfiguration(config);
+    }
     if (!control_.initialize()) {
       why = "QQuickRenderControl::initialize failed";
       return false;
@@ -480,7 +486,8 @@ void reset_gl_state() {
 // forget the state it believes is set. hook 2: as 1, and also set that state back to the GL ES defaults. hook 3: only
 // log the state there, with no flush (QRhi's GLES backend runs its commands at endFrame, so this is the state the
 // previous frame and our own calls on Qt's context left). hooks 4 and 5: as 1, and also only disable
-// GL_PRIMITIVE_RESTART_FIXED_INDEX (4) or only vertex attribute array 7, Qt's _qt_order (5).
+// GL_PRIMITIVE_RESTART_FIXED_INDEX (4) or only vertex attribute array 7, Qt's _qt_order (5). hook 6: no hook, but a
+// window without the 2D depth buffer (QQuickGraphicsConfiguration::setDepthBufferFor2D(false)): no _qt_order at all.
 void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<std::uint8_t>& expected, bool list,
                   int hook = 0) {
   const int w = static_cast<int>(frame->picture.coded_width);
@@ -488,7 +495,7 @@ void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<
   diag1784::g_triangle_list = list;  // latched when the renderer creates its vertex buffer
   Harness harness;
   std::string why;
-  if (!harness.init(QSize(w, h), why)) {
+  if (!harness.init(QSize(w, h), why, hook == 6)) {
     qInfo("OVT: picture-selftest diag1784 list=%d harness failed: %s", list ? 1 : 0, why.c_str());
     diag1784::g_triangle_list = false;
     return;
@@ -503,7 +510,7 @@ void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<
   diag1784::g_src_readback = &src_rb;
   diag1784::g_log_contexts = true;
   QMetaObject::Connection hooked;
-  if (hook != 0) {
+  if (hook != 0 && hook != 6) {
     QQuickWindow* win = harness.window();
     hooked = QObject::connect(
         win, &QQuickWindow::beforeRenderPassRecording, win,
@@ -529,7 +536,7 @@ void run_at1_diag(const std::shared_ptr<PictureFrame>& frame, const std::vector<
         Qt::DirectConnection);
   }
   const std::vector<std::uint8_t> shown = harness.frame();
-  if (hook != 0) {
+  if (hooked) {
     QObject::disconnect(hooked);
   }
   diag1784::g_log_contexts = false;
@@ -590,6 +597,7 @@ void run_at1() {
     run_at1_diag(frame, expected, false, 2);
     run_at1_diag(frame, expected, false, 4);
     run_at1_diag(frame, expected, false, 5);
+    run_at1_diag(frame, expected, false, 6);
   }
 }
 
