@@ -23,6 +23,8 @@
 #include <QPlatformSurfaceEvent>
 #include <QPoint>
 #include <QPointer>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QRect>
 #include <QScreen>
 #include <QString>
@@ -148,10 +150,23 @@ void logKeyPress(const QWindow* window, const QEvent* event) {
                               ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
                                     QByteArray::number(key->modifiers().toInt(), 16)
                               : QByteArray("printable key");
-  qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
-         window->metaObject()->className(),
-         QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className() : "none",
-         focus != nullptr ? focus->metaObject()->className() : "none");
+  const QWindow* focus_window = QGuiApplication::focusWindow();
+  // #1869: the window's own root and its hdrCapable (the Ctrl+H Shortcut is off while it is false). The addresses tell
+  // one Activity's shell from another's, whose classes are all the same; "OVT: shell root %p" names the live one.
+  const auto* view = qobject_cast<const QQuickView*>(window);
+  const QQuickItem* root = view != nullptr ? view->rootObject() : nullptr;
+  const QVariant capable = root != nullptr ? root->property("hdrCapable") : QVariant();
+  // HdrView.hdrOutput as the Android shell reports it: with hdrCapable=false and hdrOutput=true a Ctrl+H is a press
+  // after a NATIVE fallback, which is disabled by design (#1880), not a lost key.
+  const QVariant output = root != nullptr ? root->property("hdrOutputForTest") : QVariant();
+  const auto shown = [](const QVariant& value) {
+    return value.isValid() ? (value.toBool() ? "true" : "false") : "n/a";
+  };
+  qCInfo(lcKeys, "OVT: Qt %s to %s %p, focus window %s %p, focus object %s, root %p hdrCapable=%s hdrOutput=%s",
+         what.constData(), window->metaObject()->className(), static_cast<const void*>(window),
+         focus_window != nullptr ? focus_window->metaObject()->className() : "none",
+         static_cast<const void*>(focus_window), focus != nullptr ? focus->metaObject()->className() : "none",
+         static_cast<const void*>(root), shown(capable), shown(output));
 }
 
 class RatioWatcher final : public QObject {
@@ -315,7 +330,7 @@ bool passKeyFocus(const QWindow* leaving) {
     return false;
   }
   QWindow* heir = *it;
-  qInfo("OVT: the key focus passes to the newest live shell window (#1782)");
+  qInfo("OVT: the key focus passes to the newest live shell window %p (#1782)", static_cast<const void*>(heir));
   // At once: a pass queued from the watcher's focus hook must find the focus window already given, not run a second
   // time on a stale nobody's focus and pick the window that is being deleted.
   const OwnFocusChange own;
@@ -417,7 +432,7 @@ bool takeKeyFocus(QWindow* window) {
       (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow && !isGoingAway(focus))) {
     return false;
   }
-  qInfo("OVT: embedded window takes the key focus (it was %s)",
+  qInfo("OVT: embedded window %p takes the key focus (it was %s)", static_cast<const void*>(window),
         focus == nullptr ? "nobody's" : (focus->isVisible() ? "a going-away window's" : "a hidden window's"));
   setFocusWindow(window);
   return true;
