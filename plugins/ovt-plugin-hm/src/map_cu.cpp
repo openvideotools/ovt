@@ -17,6 +17,7 @@
 
 #include "analysis.hpp"
 #include "map_pic.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 
 // HM's headers (system includes: HM's warnings are not OVT's, WI-4.104).
 #include "TLibCommon/CommonDef.h"
@@ -90,15 +91,6 @@ std::vector<fb::Rect> pu_rects(PartSize mode, int s) {
     default:
       return {{0, 0, s, s}};
   }
-}
-
-template <class Builder>
-std::vector<uint8_t> finish(flatbuffers::FlatBufferBuilder& fbb, Builder& b) {
-  fbb.Finish(b.Finish());
-  const flatbuffers::span<const uint8_t> buf = fbb.GetBufferSpan();
-  std::vector<uint8_t> out(buf.begin(), buf.end());
-  fbb.Clear();
-  return out;
 }
 
 class Mapper {
@@ -319,7 +311,7 @@ class Mapper {
       h.add_sao_band_position(band_v);
       h.add_sao_eo_class(eo_v);
     }
-    *ext = finish(ext_, h);
+    *ext = plugin_support::finish_canonical<fb::HevcCtu>(ext_, h.Finish());
     return sao.type.empty() ? 0 : static_cast<uint8_t>(sao.type[0]);
   }
 
@@ -441,7 +433,7 @@ class Mapper {
     if (!modes_c.empty()) {
       h.add_IntraPredModeC(modes_v);
     }
-    return finish(ext_, h);
+    return plugin_support::finish_canonical<fb::HevcCu>(ext_, h.Finish());
   }
 
   // Grid motion of one 4x4 unit u of an inter CU at cell i.
@@ -485,7 +477,7 @@ class Mapper {
     } else if (pred == fb::PredKind::Inter || pred == fb::PredKind::Skip) {
       inter_pu(cu, slots, id, pz, r, &h);
     }
-    out_.blocks[id].ext = finish(ext_, h);
+    out_.blocks[id].ext = plugin_support::finish_canonical<fb::HevcPu>(ext_, h.Finish());
   }
 
   // The HevcPu fields of list @p l (the AMVP syntax elements only when the PU is not merged).
@@ -751,7 +743,7 @@ class Mapper {
       h.add_num_nonzero(nonzero_v);
       h.add_coeff_abs_sum(abs_sum_v);
     }
-    return finish(ext_, h);
+    return plugin_support::finish_canonical<fb::HevcTu>(ext_, h.Finish());
   }
 };
 
