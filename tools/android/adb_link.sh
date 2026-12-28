@@ -77,9 +77,14 @@ lost_start() { # $1: which start
 
 # window_failed <mark> <what>: a command inside a timed window (an `am start`, a key event) failed; never repeated,
 # since a repeat would change the timing under test. With the link lost since <mark> (lost_links then) the try will
-# count as lost; with the device answering it is a real failure, which `set -e` used to end with no message.
+# count as lost; with the device answering it is a real failure, which `set -e` used to end with no message. A link
+# lost here also raises window_lost: the app may never have been started (or put to sleep) as the test means, so even
+# what the full log lacks proves nothing. A drop that hit only the polls leaves window_lost alone.
+window_lost=0
 window_failed() {
+  local before="$lost_links"
   note_link
+  if [ "$lost_links" != "$before" ]; then window_lost=$((window_lost + 1)); fi
   [ "$lost_links" != "$1" ] || adb_link_fail "$2 failed with the device answering"
 }
 

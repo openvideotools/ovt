@@ -78,7 +78,7 @@ run_one() {
   adb_retry logcat -c
   # From here to the last read, a failed adb call is never repeated (the delays are what is under test): it counts a
   # lost link, which makes the run lost, or it fails as before when the device still answers.
-  local mark="$lost_links"
+  local mark="$lost_links" wmark="$window_lost"
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "am start"
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
   adb shell input keyevent KEYCODE_SLEEP || window_failed "$mark" "KEYCODE_SLEEP"
@@ -132,11 +132,12 @@ run_one() {
   if [ "$label" = fix ] && [ -n "$cache_files" ]; then
     bad="$bad pipeline-cache-files($cache_files; on a phone: clear the app's data first)"
   fi
-  # A run that lost its link is redone only when nothing but the poll's findings (no UI node, no root) is wrong: a
-  # dropped link can delay or hide those, but not a crash, a missing surface view or cache files.
+  # A run that lost its link is redone only when nothing but what the drop can explain is wrong, never a crash, a
+  # missing surface view or cache files. A drop in the polls can only hide the UI node; no root in the full log read
+  # after the wait is waived only when the link was lost inside the timed window (window_failed).
   local rest="$bad"
-  rest="${rest//" qml-root-ready=0(want 1)"/}"
   rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  if [ "$window_lost" != "$wmark" ]; then rest="${rest//" qml-root-ready=0(want 1)"/}"; fi
   if [ "$lost_links" != "$mark" ] && [ -z "$rest" ]; then
     lost_start "screen off ($label) after $d ms"
     if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs - 1)); else fix_runs=$((fix_runs - 1)); fi

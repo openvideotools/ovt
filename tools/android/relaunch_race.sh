@@ -167,12 +167,16 @@ n=0
 fix_runs=0
 fired=0
 
-# poll_only <bad>: true when <bad> (verdict's words) holds nothing but what a dropped link can explain.
+# poll_only <bad> <window: 0|1>: true when <bad> (verdict's words) holds nothing but what a dropped link can explain.
+# A drop in the polls can only hide the UI node; the root and frame counts come from the full log read after the
+# wait, so their absence is waived only when the link was lost inside the timed window (<window> = 1).
 poll_only() {
   local rest="$1"
-  rest="${rest//" qml-root-ready=0(want 1)"/}"
-  rest="${rest//" no-qt-frame(the last Activity logged no \"first Qt frame\")"/}"
   rest="${rest//" no-frame(no \"$APP_TEXT\" node in 40 s)"/}"
+  if [ "$2" = 1 ]; then
+    rest="${rest//" qml-root-ready=0(want 1)"/}"
+    rest="${rest//" no-qt-frame(the last Activity logged no \"first Qt frame\")"/}"
+  fi
   [ -z "$rest" ]
 }
 
@@ -195,7 +199,7 @@ run_race() {
   adb_retry logcat -c
   # From here to the last log read, a failed adb call is never repeated: it counts a lost link, which makes the run
   # lost, or it fails the run as before when the device still answers. The delay between the starts is unchanged.
-  local mark="$lost_links"
+  local mark="$lost_links" wmark="$window_lost"
   adb shell am start "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "the first am start"
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
   adb shell am start --activity-clear-task "$@" -n "$ACTIVITY" > /dev/null || window_failed "$mark" "the second am start"
@@ -224,9 +228,11 @@ run_race() {
 
   local bad
   bad="$(verdict "$log" "$found")"
-  # A run that lost its link is redone only when nothing but the poll's findings (no UI node, no root, no frame) is
-  # wrong: a dropped link can delay or hide those, but not a crash, a second root, extra Activities or a recreation.
-  if [ "$lost_links" != "$mark" ] && poll_only "$bad"; then
+  # A run that lost its link is redone only when nothing but what the drop can explain is wrong (see poll_only): never
+  # a crash, a second root, extra Activities or a recreation.
+  local in_window=0
+  if [ "$window_lost" != "$wmark" ]; then in_window=1; fi
+  if [ "$lost_links" != "$mark" ] && poll_only "$bad" "$in_window"; then
     lost_start "relaunch race ($label) after $d ms"
     if [ "$label" = fix ]; then fix_runs=$((fix_runs - 1)); fi
     run_lost=1
