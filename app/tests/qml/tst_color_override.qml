@@ -241,18 +241,12 @@ TestCase {
         compare(view.pictureMessage("", "decode", "unavailable"), "decode")
         compare(view.pictureMessage("", "", "unavailable"), "unavailable")
         compare(view.pictureMessage("", "", ""), loading)
-        // The panel's label uses it: with no file the loading text, and the host's error state replaces it.
+        // The panel's label uses it: with no file, the loading text. The host's error state in the label, which needs
+        // a rendered frame, is tst_picture.qml's test_1501_noPictureShowsTheErrorState.
         const empty = findChild(view, "pictureEmptyState")
         verify(empty !== null)
         compare(empty.text, loading)
-        const message = "RND-0002 renderer init failed: no surface"
-        view.host.setRendererStateForTest(message, true)
-        tryCompare(view.host, "errorState", message)  // statsChanged is queued
-        compare(empty.text, message)
         verify(empty.visible)
-        view.host.setRendererStateForTest("", false)
-        tryCompare(empty, "text", loading)
-        DiagnosticsModel.clear()  // the error state's Diagnostics row
     }
 
     function test_backgroundSettingDrivesTheHost() {
