@@ -51,6 +51,7 @@ struct Globals {
   bool pretty = false;            // JSON layout: --pretty/--compact, else by the stdout TTY test
   std::string output = "-";
   std::string cache_dir;
+  bool cache_dir_given = false;  // --cache-dir or $OVT_CACHE_DIR named it (else the library's own default)
   bool no_cache = false;
   std::vector<std::string> plugin_dirs;
   bool plugin_dirs_from_flag = false;  // --plugin-dir given: plugin_dirs replace $OVT_PLUGIN_PATH (§12.1.2)
