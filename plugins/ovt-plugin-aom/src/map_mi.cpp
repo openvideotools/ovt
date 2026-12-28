@@ -676,7 +676,7 @@ void serialise_blocks(flatbuffers::FlatBufferBuilder& fbb, const Mapper& mp, con
   blocks.reserve(mp.blocks.size());
   for (size_t id = 0; id < mp.blocks.size(); ++id) {
     const OutBlock& b = mp.blocks[id];
-    if (b.ext.empty() && b.ext_type[0] != '\0') {
+    if (b.ext.empty() && *b.ext_type != '\0') {
       // #1816: a Block that announces an extension must carry it; a silent drop would leave the consumer with a
       // record that looks complete. av1_block() always finishes a table, so this is a plugin bug if it fires.
       throw std::logic_error("aom plugin: block " + std::to_string(id) + " has ext_type " + b.ext_type +
@@ -759,7 +759,8 @@ MappedBlocks map_blocks(flatbuffers::FlatBufferBuilder& fbb, const BlockData& d,
   }
   if (uncovered > 0) {
     // #1816: such a cell points at the root block (no ext, no mode info), so the record misdescribes the frame.
-    // An Error, not a Warning: `ovt analyze --validate`, the conformance harness and the plugin tests must see it.
+    // An Error, not a Warning, so that a reader of the record's diagnostics[] (the CLI JSON, the plugin tests)
+    // cannot take it for a cosmetic note. The validator rules do not read record diagnostics (#1816).
     out.errors.push_back(std::to_string(uncovered) +
                          " cells are not covered by the reconstructed partition tree (grid.block_id points at the "
                          "root block there); first at " +
