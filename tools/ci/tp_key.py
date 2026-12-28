@@ -101,7 +101,10 @@ def hashed_rows(text: str) -> list[str]:
 def input_files(root: Path) -> list[Path]:
     files: set[Path] = set()
     for pattern in INPUTS:
-        found = [p for p in root.glob(pattern) if p.is_file() and "__pycache__" not in p.parts]
+        # Before Python 3.13 a pattern ending in "**" matches directories only, so ask for the files below them
+        # (the Mini's runners use 3.12).
+        glob = pattern + "/*" if pattern.endswith("**") else pattern
+        found = [p for p in root.glob(glob) if p.is_file() and "__pycache__" not in p.parts]
         if not found:
             raise TpKeyError(f"{pattern} matches no file under {root}; update INPUTS")
         files.update(found)
