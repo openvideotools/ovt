@@ -541,12 +541,19 @@ bool Session::unpaired_field(int t) const {
   return !shares_slot(t - 1) && !shares_slot(t + 1);
 }
 
-bool Session::take_carry(int t, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
-  if (carry_.index != t || dec_ == nullptr || (carry_.stage_mask & stage_mask) != stage_mask) {
+bool Session::take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
+  // S2: a request decoded from another RAP (from_previous_rap) does not take it; nor one wanting more stages.
+  if (carry.index != t || dec_ == nullptr || current_rap_ != r || last_decoded_ != t ||
+      (carry.stage_mask & stage_mask) != stage_mask) {
     return false;
   }
-  Pulled result = std::move(carry_.pulled);
-  carry_ = Carry{};
+  // The held planes go into the store only now, and only the requested stages (drop_unrequested_planes drops the rest).
+  for (const auto& blob : carry.planes) {
+    if ((stage_mask & ovt::model::stage_bit(static_cast<ovt::fb::PlaneStage>(blob->view().stage))) != 0) {
+      options_.store->put(blob->blob_id(), blob->view());  // copies; NoMemError propagates to frame()
+    }
+  }
+  Pulled result = std::move(carry.pulled);
   // A6, A7 as for a decoded target; the decoder stays where A4 left it (last_decoded_ = t).
   *st = post_process(t, stage_mask, result);
   if (*st == OVT_OK) {
@@ -578,6 +585,8 @@ bool Session::refuses_tool() {
 
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
+  // #1815 (D's N1): the kept record serves only the request right after the one that kept it.
+  Carry carry = std::exchange(carry_, Carry{});
   if (refuses_tool()) {
     return OVT_E_UNSUPPORTED;
   }
@@ -603,14 +612,14 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
       return OVT_OK;
     }
   }
-  if (ovt_status st = OVT_OK; take_carry(t, stage_mask, out, &st)) {
-    return st;
-  }
   // A2
   const int r = rap_for(t, request.from_previous_rap);
   if (r < 0) {
     diag(Severity::Error, "ANA-0005", fmt::format("no random access point before frame {}", t));
     return OVT_E_UNSUPPORTED;
+  }
+  if (ovt_status st = OVT_OK; take_carry(std::move(carry), t, r, stage_mask, out, &st)) {
+    return st;
   }
   // A3
   const bool continue_ok = dec_ != nullptr && current_rap_ == r && last_decoded_ < t && last_decoded_ >= r - 1;
@@ -856,12 +865,13 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
       const std::span<const uint8_t> bytes(fb.data, fb.size);
       kept.fb.assign(bytes.begin(), bytes.end());
       kept.have = true;
-      if (const ovt_status cst = copy_planes(*fa, kept); cst != OVT_OK) {
+      std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
+      if (const ovt_status cst = copy_planes(*fa, kept, &planes); cst != OVT_OK) {
         plugin_.api->release(dec_, fb);
         destroy_decoder();
         return cst;
       }
-      carry_ = Carry{idx, stage_mask, std::move(kept)};
+      carry_ = Carry{idx, stage_mask, std::move(kept), std::move(planes)};
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
       cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }
@@ -869,7 +879,8 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
   }
 }
 
-ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result) {
+ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   result.blob_ids.clear();
   const std::string hash = source_hash_hex(index());
   if (fa.planes() == nullptr || hash.empty()) {
@@ -882,7 +893,7 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
     ovt::model::BlobIdParts parts;
     const bool well_formed = ovt::model::parse_blob_id(full, parts) && parts.kind == ovt::model::BlobKind::Plane &&
                              parts.stage == p->stage() && parts.plane == p->plane();
-    const ovt_status st = well_formed ? store_plane(*p, full) : OVT_E_PLUGIN;
+    const ovt_status st = well_formed ? store_plane(*p, full, hold) : OVT_E_PLUGIN;
     if (st != OVT_OK) {
       diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned an invalid FrameAnalysis", plugin_.id));
       return st;
@@ -892,7 +903,8 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
   return OVT_OK;
 }
 
-ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id) {
+ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   if (options_.store == nullptr) {
     return OVT_OK;
   }
@@ -919,7 +931,11 @@ ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& f
   view.plane = p.plane();
   view.stage = static_cast<uint8_t>(p.stage());
   try {
-    options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    if (hold != nullptr) {
+      hold->push_back(ovt::model::PlaneBlob::copy_of(full_id, view));  // copies; bad_alloc propagates to frame()
+    } else {
+      options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    }
   } catch (const std::invalid_argument&) {
     return OVT_E_PLUGIN;  // a malformed PlaneRef (check_plane_view)
   }

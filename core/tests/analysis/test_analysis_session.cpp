@@ -1061,3 +1061,93 @@ TEST_CASE("A6: AV1 RefSlot.frame comes from the previous frame's dpb_after[slot]
   REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
   CHECK(as_fa(out)->refs()->Get(1)->frame()->decode_index() == -1);
 }
+
+// ---- #1815, reviewer D's second look: the carry holds its planes, serves the next request only, keeps A2 --------
+
+namespace {
+
+ovt::model::PlaneView test_plane(const std::vector<uint8_t>& bytes, uint32_t w, uint32_t h) {
+  ovt::model::PlaneView v;
+  v.data = bytes.data();
+  v.width = w;
+  v.height = h;
+  v.stride_bytes = w;
+  v.bit_depth = 8;
+  v.sample_bytes = 1;
+  v.format = ovt::model::SampleFormat::U8;
+  return v;
+}
+
+}  // namespace
+
+// B1: T+1's planes stay in the carry, not in the plane LRU, so nothing put in between can evict them, and T+1 does
+// not take T's slot (on Android the LRU holds 2 frames).
+TEST_CASE("#1815: the kept second field's planes survive a full plane LRU", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  ovt::model::PictureStore::Limits limits;
+  limits.plane_frames = 1;
+  ovt::model::PictureStore store(limits);
+  ovt::analysis::SessionOptions options;
+  options.store = &store;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  g_spy.held = {0, 2};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 1U, nullptr, out) == OVT_OK);
+  CHECK(hints() == std::vector<int32_t>{0, 1});
+  CHECK(store.stats().plane_frames == 1);  // frame 0 only: frame 1's planes are not in the store yet
+  CHECK(session.plane(std::string(kHashHex) + "/0/recon/y") != nullptr);
+  CHECK(session.plane(std::string(kHashHex) + "/1/recon/y") == nullptr);
+  // Another frame's plane fills the one-frame LRU and evicts frame 0.
+  const std::vector<uint8_t> bytes(16, 0x80);
+  store.put(std::string(kHashHex) + "/4/recon/y", test_plane(bytes, 4, 4));
+  CHECK(session.plane(std::string(kHashHex) + "/0/recon/y") == nullptr);
+  g_spy.clear_calls();
+  REQUIRE(session.frame(1, 1U, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 0);  // from the carry
+  CHECK(g_spy.pushes.empty());
+  const auto* fa = as_fa(out);
+  CHECK(fa->frame()->id()->decode_index() == 1);
+  REQUIRE(fa->planes() != nullptr);
+  REQUIRE(fa->planes()->size() == 3);
+  for (const auto* p : *fa->planes()) {
+    const auto blob = session.plane(p->blob_id()->string_view());
+    REQUIRE(blob != nullptr);
+    const ovt::model::PlaneView& v = blob->view();
+    CHECK(v.data[0] == mock_sample(1, v.stage, v.plane, 0, 0));
+  }
+  g_spy.held.clear();
+}
+
+// S2: "decode from the previous RAP" is never answered from the carry; A2 runs and reports ANA-0005 here.
+TEST_CASE("#1815: a from_previous_rap request does not take the kept record", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  g_spy.held = {0, 2};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  CHECK(session.frame(1, 0, nullptr, out, {.from_previous_rap = true}) == OVT_E_UNSUPPORTED);
+  CHECK(has_diag(session, "ANA-0005"));
+  g_spy.held.clear();
+}
+
+// N1: a request that did not take the carry drops it, even a cache hit that leaves the decoder where it was.
+TEST_CASE("#1815: the kept record serves only the request right after", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.cache = &cache;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  g_spy.held = {0, 2};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);  // a cache hit
+  CHECK(session.has_decoder());
+  g_spy.clear_calls();
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
+  CHECK(g_spy.creates == 1);  // decoded again from the RAP, not served from the dropped carry
+  g_spy.held.clear();
+}
