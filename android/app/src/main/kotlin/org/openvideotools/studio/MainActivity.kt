@@ -214,6 +214,11 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // WI-A.454 (§11.5.5 item 2): the HDR sibling shows through a transparent hole in the Qt picture area only while
+        // Qt draws into a non-opaque TextureView inside this window (Qt 6.8 picks one for an embedded QtQuickView by
+        // a window-count heuristic; a SurfaceView of its own would stack against the sibling in an undefined order).
+        // Asked for explicitly, before Qt reads it once per process. OvtQtSurface (#1386) also relies on it.
+        Os.setenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "1", true)
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)

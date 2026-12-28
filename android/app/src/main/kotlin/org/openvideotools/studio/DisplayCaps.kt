@@ -28,6 +28,7 @@ class DisplayCaps private constructor(
     /** Hands the figures to `ovt_jni_set_display_caps`; call before the surface is attached. */
     fun pushToNative(session: Long = 0L) {
         OvtNative.setDisplayCaps(session, hdrTypes, maxNits, minNits, maxFallNits, hdrSdrRatio, Build.VERSION.SDK_INT)
+        SiblingWindow.setDisplay(this) // WI-A.454: PictureHost's NATIVE mode on the same display
     }
 
     override fun toString(): String =

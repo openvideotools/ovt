@@ -8087,7 +8087,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 25,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8187,7 +8195,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 43,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8533,7 +8549,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8562,7 +8586,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8591,7 +8623,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 125,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8620,7 +8660,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 125,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8649,7 +8697,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8678,7 +8734,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8707,7 +8771,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8736,7 +8808,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 102,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8765,7 +8845,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8794,7 +8882,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 131,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -8852,7 +8948,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1002,
+            "item": "extradata",
+            "ours": 259,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9113,7 +9217,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9200,7 +9312,21 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          },
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9229,7 +9355,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9258,7 +9392,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 231
+          }
+        ]
       }
     },
     {
@@ -9287,7 +9429,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9345,7 +9495,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9432,7 +9590,21 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          },
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9461,7 +9633,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -9490,7 +9670,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 231
+          }
+        ]
       }
     },
     {
@@ -9519,7 +9707,15 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 160,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11124,7 +11320,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11149,7 +11353,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 23,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11174,7 +11386,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 125,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11199,7 +11419,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 2,
+            "item": "extradata",
+            "ours": 125,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11224,7 +11452,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11249,7 +11485,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 121,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
@@ -11274,7 +11518,15 @@
         "container-full"
       ],
       "expected": {
-        "format": "isobmff"
+        "format": "isobmff",
+        "cnt_0901": [
+          {
+            "track_ID": 1,
+            "item": "extradata",
+            "ours": 131,
+            "libavformat": 0
+          }
+        ]
       }
     },
     {
