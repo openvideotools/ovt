@@ -75,8 +75,9 @@ adb_ready() {
 
 # adb_retry ARGS... (#1759): runs `adb ARGS`; when that fails, waits for the link with adb_ready and runs it once more.
 # The emulator's link drops out now and then (8 of 238 runs from 12-25 to 12-27, always while logcat was being read),
-# and `set -e` or an empty log file then turned the drop into a verdict on the app. Every command it wraps reads state
-# or is safe to repeat, and the guest's log buffer survives the drop, so a real failure fails again on the second run.
+# and `set -e` or an empty log file then turned the drop into a verdict on the app. It wraps only reads and commands
+# whose repeat changes nothing (logcat -d / -c, setprop, force-stop), never `am start`: see lost_start. The guest's log
+# buffer survives the drop, so a real failure fails again on the second run.
 # The guest must not have rebooted (that would empty the log): a new boot_id fails with its own message. Notes go to
 # fd 3 (the script's stdout), because callers often redirect the command's own output into a file.
 exec 3>&1
@@ -93,10 +94,33 @@ adb_retry() {
       { fail "the emulator's adb went offline during 'adb $*' and stayed offline for 60 s (#1759; not an app result)"; } >&3 2>&1
     fi
   fi
-  if [ -n "$boot_id" ] && [ "$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" != "$boot_id" ]; then
-    { fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
+  if [ -n "$boot_id" ]; then
+    local now
+    now="$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" || now=""
+    if [ -z "$now" ]; then
+      { fail "the guest's boot_id could not be read after 'adb $*' failed (#1759; not an app result)"; } >&3 2>&1
+    elif [ "$now" != "$boot_id" ]; then
+      { fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
+    fi
   fi
   adb "$@"
+}
+
+# note_link: after an adb call that failed on its own (one that is never repeated, such as `am start`, or a poll),
+# counts a lost link when the adb server no longer has the device online. `adb get-state` asks the host's server only.
+note_link() {
+  if ! adb get-state > /dev/null 2>&1; then lost_links=$((lost_links + 1)); fi
+}
+
+# A start during which the link dropped (any count in lost_links since its `am start`) proves nothing: its process may
+# have died without a banner and the title may have come late. So it is neither ok nor stalled but "lost", unless its
+# log shows a crash, which still fails. The caller then redoes the whole start (force-stop, logcat -c, start), so the
+# full number of clean starts is judged. More than 3 lost starts in a step fail it with the #1759 message.
+lost_starts=0
+lost_start() { # $1: which start
+  lost_starts=$((lost_starts + 1))
+  echo "$1: lost (the adb link dropped during this start; neither ok nor stalled), redoing it (#1759)"
+  [ "$lost_starts" -le 3 ] || fail "$lost_starts starts lost to a dropped adb link in this step (#1759; not an app result)"
 }
 
 fail() {
@@ -245,18 +269,22 @@ dump_threads() {
 # thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
 # stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
 cold_starts() {
-  local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
+  local n="$1" i=0 ok=0 stalled=0 crashed=0 handed=0 pid mark
+  lost_starts=0
   : > "$out/first-frame-ms.txt"
   echo "== 2b. $n cold starts (#1386)"
   adb_retry shell setprop debug.ovt.picture_selftest 1
   adb logcat -G 16M || true
-  for i in $(seq 1 "$n"); do
+  while [ "$i" -lt "$n" ]; do
+    i=$((i + 1))
     adb_retry shell am force-stop "$PKG"
     adb_retry logcat -c
-    adb_retry shell am start -W -n "$ACTIVITY" > /dev/null || true
+    mark="$lost_links"
+    adb shell am start -W -n "$ACTIVITY" > /dev/null || note_link
     # The grep runs on the device, so the poll moves a status code instead of the whole log once a second (#1759).
     for _ in $(seq 1 30); do
       if adb shell "logcat -d | grep -q \"QML root ready, title '$APP_TEXT'\"" 2> /dev/null; then break; fi
+      note_link
       sleep 1
     done
     # events: wm_on_*. A log that can't be read is no verdict on the start.
@@ -266,6 +294,9 @@ cold_starts() {
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"
       cp "$out/cold-start.txt" "$out/crash-logcat.txt"
+    elif [ "$lost_links" != "$mark" ]; then
+      lost_start "cold start $i"
+      i=$((i - 1))
     elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
       ok=$((ok + 1))
       # OvtQtSurface's timing: how long after its surface Qt drew, and whether the hand-over was needed.
@@ -291,7 +322,7 @@ cold_starts() {
   done
   adb_retry shell setprop debug.ovt.picture_selftest 0
   echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n;" \
-    "$lost_links adb link drops so far (#1759)"
+    "$lost_starts more lost to a dropped adb link and redone, $lost_links adb calls found the link down so far (#1759)"
   # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
   sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
     if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
@@ -339,37 +370,55 @@ echo "found \"$APP_TEXT\""
 # again. The debuggable APK's intent extras withhold the first surface on purpose: without the hand-over the start must
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
+lost_starts=0
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
   adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
   adb_retry shell am force-stop "$PKG"
   adb_retry logcat -c
+  dropped_mark="$lost_links"
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
-  adb_retry shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null ||
-    fail "am start (2c) failed"
+  if ! adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null; then
+    note_link
+    [ "$lost_links" != "$dropped_mark" ] || fail "am start (2c) failed"
+  fi
 }
 dropped_log() {
   adb_retry logcat -d > "$out/dropped.txt" 2> /dev/null || fail "2c: logcat could not be read (#1759; not a #1386 result)"
 }
-dropped_start "--ez ovt_no_qt_surface_recovery true"
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+# True when this start lost its link (see lost_start) and logged no crash, so the caller redoes it.
+dropped_lost() { # $1: which start
+  [ "$lost_links" != "$dropped_mark" ] || return 1
+  if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/dropped.txt"; then fail "2c: the app crashed ($1)"; fi
+  lost_start "2c, $1"
+}
+while :; do
+  dropped_start "--ez ovt_no_qt_surface_recovery true"
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  if [ "$seen" = 1 ]; then
+    sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
+    dropped_log
+  fi
+  dropped_lost "start without the hand-over" || break
 done
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
-sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
-dropped_log
 if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
   fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
 fi
 echo "without the hand-over: no frame (the #1386 hang)"
-dropped_start ""
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+while :; do
+  dropped_start ""
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  dropped_lost "start with the hand-over" || break
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
