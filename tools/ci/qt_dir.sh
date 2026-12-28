@@ -99,6 +99,7 @@ if [ "${1:-}" = "--publish" ]; then
     echo "::error::qt_dir: could not publish $staging as $final, which exists but holds no complete kit" >&2
     exit 1
   fi
+  touch "$final.last-used" # again after the rename: the kit is never in place without a fresh stamp
   echo "$final"
   exit 0
 fi
@@ -137,7 +138,11 @@ for d in "$base"/*; do
   case "$name" in
     *.last-used)
       is_key "${name%.last-used}" || continue
-      [ -e "$base/${name%.last-used}" ] || rm -f "$d" # a stamp whose kit is gone
+      # A stamp whose kit is gone, and old enough not to belong to a --publish between its touch and its rename
+      # (review of #1835).
+      if [ ! -e "$base/${name%.last-used}" ] && [ -n "$(find "$d" -mmin +"$STAGING_MAX_MIN" 2> /dev/null)" ]; then
+        rm -f "$d"
+      fi
       continue ;;
   esac
   is_key "$name" || continue

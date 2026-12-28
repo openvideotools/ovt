@@ -337,3 +337,28 @@ def test_macos_zero_important_usage_keeps_the_df_figure(tmp_path: Path) -> None:
     assert out["persistent"] == "true"
     assert "available for important usage 0 GB" in err
     assert "GB free, df)" in err
+
+
+def test_a_young_stamp_without_its_kit_is_kept(tmp_path: Path) -> None:
+    # Review of #1835: another runner's --publish touches <key>.last-used before its rename; a cleanup in between must
+    # not delete that stamp, or the new kit would sit unstamped and the next cleanup on another key would remove it.
+    base = tmp_path / ".ovt-qt"
+    base.mkdir()
+    young = base / f"{OLD}.last-used"
+    young.write_text("")
+    old = base / f"{'c' * 64}.last-used"
+    old.write_text("")
+    age(old, 7 * 3600)
+    rc, _, _ = run(base, tmp_path / "temp" / "Qt", 40)
+    assert rc == 0
+    assert young.exists()
+    assert not old.exists()
+
+
+def test_publish_leaves_a_fresh_stamp(tmp_path: Path) -> None:
+    base = tmp_path / ".ovt-qt"
+    _, out, _ = run(base, tmp_path / "temp" / "Qt", 10)
+    make_kit(Path(out["dest"]))
+    assert publish(out["dest"], base / KEY).returncode == 0
+    stamp = base / f"{KEY}.last-used"
+    assert time.time() - stamp.stat().st_mtime < 60
