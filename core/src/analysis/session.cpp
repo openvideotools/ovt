@@ -403,6 +403,7 @@ void Session::destroy_decoder() noexcept {
   last_decoded_ = -1;
   current_rap_ = -1;
   consecutive_corrupt_ = 0;
+  carry_ = Carry{};
 }
 
 ovt_status Session::frame(int decode_index, uint32_t plane_stage_mask, const ovt::jobs::Cancel* cancel,
@@ -505,6 +506,57 @@ int Session::pair_end(int t) const {
   return paired ? t + 1 : t;
 }
 
+ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
+  if (plugin_.api->flush(dec_) == OVT_OK) {
+    if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
+      return st;
+    }
+  }
+  destroy_decoder();  // after a flush the decoder cannot continue
+  if (!result.have) {
+    // #1815: an unpaired field is not corrupt; libavcodec does not output one that no field follows.
+    diag(Severity::Error, "ANA-0004",
+         unpaired_field(t) ? fmt::format("frame {} is an unpaired field; the decoder does not output it", t)
+                           : fmt::format("plugin produced no analysis for frame {}", t));
+    return OVT_E_CORRUPT;
+  }
+  return OVT_OK;
+}
+
+bool Session::unpaired_field(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264) {
+    return false;
+  }
+  const auto* f = frames->Get(static_cast<uint32_t>(t));
+  const auto s = f->structure();
+  if ((s != ovt::fb::PictureStructure::TopField && s != ovt::fb::PictureStructure::BottomField) || f->id() == nullptr ||
+      f->id()->display_index() < 0) {
+    return false;
+  }
+  const auto shares_slot = [&](int n) {
+    return n >= 0 && static_cast<uint32_t>(n) < frames->size() && frames->Get(static_cast<uint32_t>(n))->id() &&
+           frames->Get(static_cast<uint32_t>(n))->id()->display_index() == f->id()->display_index();
+  };
+  return !shares_slot(t - 1) && !shares_slot(t + 1);
+}
+
+bool Session::take_carry(int t, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
+  if (carry_.index != t || dec_ == nullptr || (carry_.stage_mask & stage_mask) != stage_mask) {
+    return false;
+  }
+  Pulled result = std::move(carry_.pulled);
+  carry_ = Carry{};
+  // A6, A7 as for a decoded target; the decoder stays where A4 left it (last_decoded_ = t).
+  *st = post_process(t, stage_mask, result);
+  if (*st == OVT_OK) {
+    out = std::move(result.fb);
+    drop_unrequested_planes(stage_mask, out);
+    cache_store(static_cast<uint32_t>(t), out, stage_mask);
+  }
+  return true;
+}
+
 bool Session::enhancement_layer(uint32_t d) const {
   return index().codec() == Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
 }
@@ -551,6 +603,9 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
       return OVT_OK;
     }
   }
+  if (ovt_status st = OVT_OK; take_carry(t, stage_mask, out, &st)) {
+    return st;
+  }
   // A2
   const int r = rap_for(t, request.from_previous_rap);
   if (r < 0) {
@@ -567,20 +622,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   }
   // A4
   Pulled result;
-  if (const ovt_status st = decode_range(r, t, pair_end(t), stage_mask, cancel, result); st != OVT_OK) {
-    return st;
+  const int through = pair_end(t);
+  lookahead_ = through > t ? through : -1;
+  const ovt_status decoded = decode_range(r, t, through, stage_mask, cancel, result);
+  lookahead_ = -1;
+  if (decoded != OVT_OK) {
+    return decoded;
   }
   // A5
   if (!result.have) {
-    if (plugin_.api->flush(dec_) == OVT_OK) {
-      if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
-        return st;
-      }
-    }
-    destroy_decoder();  // after a flush the decoder cannot continue
-    if (!result.have) {
-      diag(Severity::Error, "ANA-0004", fmt::format("plugin produced no analysis for frame {}", t));
-      return OVT_E_CORRUPT;
+    if (const ovt_status st = flush_for(t, stage_mask, result); st != OVT_OK) {
+      return st;
     }
   }
   // A6, A7
@@ -798,6 +850,18 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         destroy_decoder();
         return cst;
       }
+    } else if (idx == lookahead_ && idx > target) {
+      // #1815: the second field that came out with a first-field target, kept for a request for it right after.
+      Pulled kept;
+      const std::span<const uint8_t> bytes(fb.data, fb.size);
+      kept.fb.assign(bytes.begin(), bytes.end());
+      kept.have = true;
+      if (const ovt_status cst = copy_planes(*fa, kept); cst != OVT_OK) {
+        plugin_.api->release(dec_, fb);
+        destroy_decoder();
+        return cst;
+      }
+      carry_ = Carry{idx, stage_mask, std::move(kept)};
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
       cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }

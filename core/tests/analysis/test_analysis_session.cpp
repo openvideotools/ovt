@@ -313,6 +313,27 @@ const ovt::fb::FrameAnalysis* as_fa(const std::vector<uint8_t>& buf) {
   return ovt::fb::GetFrameAnalysis(buf.data());
 }
 
+std::string diag_message(const Session& s, const char* code) {
+  for (const auto& d : s.diagnostics()) {
+    if (d.code == code) {
+      return d.message;
+    }
+  }
+  return {};
+}
+
+// #1811: 0/1 an IDR field pair, 2/3 a P field pair (bottom field first), 4 an unpaired top field, 5 a frame.
+std::vector<ScriptFrame> paff_frames() {
+  using PS = ovt::fb::PictureStructure;
+  std::vector<ScriptFrame> frames(6);
+  frames[0] = {.rap = true, .vcl_type = 5, .structure = PS::TopField};
+  frames[1] = {.structure = PS::BottomField, .pairs_previous = true};
+  frames[2] = {.structure = PS::BottomField};
+  frames[3] = {.structure = PS::TopField, .pairs_previous = true};
+  frames[4] = {.structure = PS::TopField};
+  return frames;
+}
+
 bool has_diag(const Session& s, const char* code) {
   return std::any_of(s.diagnostics().begin(), s.diagnostics().end(), [code](const auto& d) { return d.code == code; });
 }
@@ -591,15 +612,7 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
 // when the host pushes on to the second field; a flush after the first field alone would output nothing (ANA-0004).
 TEST_CASE("#1811: a first field target decodes on to its second field", "[analysis][session][fast]") {
   const auto plugin = spy_plugin("mock", "mock");
-  using PS = ovt::fb::PictureStructure;
-  // 0/1 an IDR field pair, 2/3 a P field pair (bottom field first), 4 an unpaired top field, 5 a frame.
-  std::vector<ScriptFrame> frames(6);
-  frames[0] = {.rap = true, .vcl_type = 5, .structure = PS::TopField};
-  frames[1] = {.structure = PS::BottomField, .pairs_previous = true};
-  frames[2] = {.structure = PS::BottomField};
-  frames[3] = {.structure = PS::TopField, .pairs_previous = true};
-  frames[4] = {.structure = PS::TopField};
-  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
   Session session(*s->file, s->index, plugin, {});
   g_spy.held = {0, 2};  // the first fields of the two pairs
   std::vector<uint8_t> out;
@@ -617,11 +630,36 @@ TEST_CASE("#1811: a first field target decodes on to its second field", "[analys
   CHECK(g_spy.creates == 0);
   CHECK(hints() == std::vector<int32_t>{2, 3});
 
-  // A second field target needs no look-ahead; it starts again from the RAP, as frame T-1 after T does.
+  // Frame 1 after frame 2: the kept record is frame 3's now, so frame 1 starts again from the RAP, as T-1 after T does.
   g_spy.clear_calls();
   REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
   CHECK(hints() == std::vector<int32_t>{0, 1});
+}
+
+// #1815 (D's S1): the second field that came out with its first field is kept, so a sequential run over a field stream
+// decodes every field once and never restarts.
+TEST_CASE("#1815: the second field right after its first field comes from the kept record",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  g_spy.held = {0, 2};
+  std::vector<uint8_t> out;
+  for (const int t : {0, 1, 2, 3}) {
+    CAPTURE(t);
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);
+    CHECK(as_fa(out)->frame()->id()->decode_index() == t);
+    CHECK(as_fa(out)->frame()->pts() == static_cast<int64_t>(t) * 1000);  // A6 ran on the kept record too
+  }
+  CHECK(g_spy.creates == 1);
+  CHECK(g_spy.destroys == 0);
+  CHECK(hints() == std::vector<int32_t>{0, 1, 2, 3});
+  CHECK(g_spy.pushes.size() == 2 + 4);  // SPS, PPS and each field once
+  // The kept record is gone once used: frame 3 again is a restart from the RAP.
+  g_spy.clear_calls();
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 1);
 }
 
 TEST_CASE("#1811: no look-ahead past a field that came out, an unpaired field or a frame",
@@ -650,6 +688,9 @@ TEST_CASE("#1811: no look-ahead past a field that came out, an unpaired field or
     // An unpaired field and a frame have no second field to push: the held picture stays out (ANA-0004).
     CHECK(session.frame(t, 0, nullptr, out) == OVT_E_CORRUPT);
     CHECK(has_diag(session, "ANA-0004"));
+    // #1815 (D's N2): an unpaired field is named as such, so it does not read as corruption.
+    CHECK(diag_message(session, "ANA-0004") == (t == 2 ? "frame 2 is an unpaired field; the decoder does not output it"
+                                                       : "plugin produced no analysis for frame 4"));
     CHECK(hints().back() == t);
     CHECK(g_spy.flushes == 1);
     g_spy.flushed_on_held = false;
@@ -739,6 +780,30 @@ struct FakeCache final : ovt::analysis::SessionCache {
   }
 };
 }  // namespace
+
+// #1815 (D's N1): with a cache, a first-field target is stored and its second field is not (it is kept for the next
+// request only); the next request for the first field is a cache hit.
+TEST_CASE("#1815: a first-field target is cached, its look-ahead field is not", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.cache = &cache;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  g_spy.held = {0, 2};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);
+  CHECK(hints() == std::vector<int32_t>{0, 1});
+  CHECK(cache.entries.size() == 1);
+  CHECK(cache.entries.contains(0));
+  CHECK_FALSE(cache.entries.contains(1));
+  g_spy.clear_calls();
+  std::vector<uint8_t> again;
+  REQUIRE(session.frame(0, 0, nullptr, again) == OVT_OK);
+  CHECK(g_spy.pushes.empty());
+  CHECK(again == out);
+  g_spy.held.clear();
+}
 
 TEST_CASE("cache seam: intermediate frames are stored, a covering hit skips decoding", "[analysis][session][fast]") {
   const auto plugin = spy_plugin("mock", "mock");

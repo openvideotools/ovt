@@ -134,6 +134,12 @@ class Session {
   /// #1811: t + 1 when frame t is the first field of an H.264 complementary field pair whose second field is t + 1
   /// (opposite parity, the same display_index, chapter 7 §7.3.9), else t.
   [[nodiscard]] int pair_end(int t) const;
+  /// #1815: frame t is an H.264 field that pairs with neither neighbour (its own display_index).
+  [[nodiscard]] bool unpaired_field(int t) const;
+  // A3 (#1815): frame t from the kept second-field record, when it covers stage_mask; false when there is none.
+  bool take_carry(int t, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st);
+  // A5: flush, drain again, destroy the decoder; OVT_E_CORRUPT with ANA-0004 when frame t still did not come out.
+  ovt_status flush_for(int t, uint32_t stage_mask, Pulled& result);
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
@@ -195,6 +201,15 @@ class Session {
   int last_decoded_ = -1;               // last decode index whose units were all pushed to dec_
   int current_rap_ = -1;                // RAP the current decoder instance started from
   int consecutive_corrupt_ = 0;
+  // #1815: the second field pushed past a first-field target in A4 (else -1), and its record kept for an immediately
+  // following request for it (A3: served without a restart; cleared with the decoder).
+  int lookahead_ = -1;
+  struct Carry {
+    int index = -1;
+    uint32_t stage_mask = 0;
+    Pulled pulled;
+  };
+  Carry carry_;
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
   bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)
