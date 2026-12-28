@@ -382,13 +382,29 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
     }
     part.close();
+    // #1662: the export renders slot A. When the picture shown now is not the one the request was made for (playback or
+    // a step moved on before this frame), slot A takes the requested picture for the export and the shown one is put
+    // back before the next render (uploaded_generation_ = 0 uploads it again, a_changed_ re-applies slot B). The export
+    // renders into a texture of its own, so the frame just drawn is not touched.
+    const bool swap = r.frame != nullptr && state_.frame != nullptr &&
+                      r.frame->picture.generation != state_.frame->picture.generation;
+    bool exported = false;
+    std::string_view err;
     {
       const SurfaceGlScope scope(gl_);
-      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
-                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
-        const std::string_view err = surface_->last_error();
-        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      if (swap) {
+        surface_->set_frame(r.frame->picture);
       }
+      exported = surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                      static_cast<ovt::render::ExportKind>(r.kind), nullptr);
+      err = surface_->last_error();
+    }
+    if (swap) {
+      uploaded_generation_ = 0;
+      a_changed_ = true;
+    }
+    if (!exported) {
+      return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     }
     // QTemporaryFile creates 0600; an exported picture gets the usual mode.
     part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
@@ -1508,6 +1524,7 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   r.path = path;
   r.kind = kind;
   r.epoch = picture_epoch_;
+  r.frame = frame_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;

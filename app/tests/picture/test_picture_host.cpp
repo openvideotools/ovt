@@ -1470,3 +1470,79 @@ TEST_CASE("WI-1.472b AT1: the border around the picture is black, 18 % grey or a
   CHECK(rgb_at(px, kW, 5, 40)[0] == b);   // tile (0, 2)
   CHECK(rgb_at(px, kW, 20, 20)[1] == b);  // grey tiles
 }
+
+// #1662: File > Export > Frame as PNG writes the picture that was shown when the request was made. During playback or
+// right after a step the renderer used to write the picture it rendered next, so the file could hold the next frame.
+// The request is made with the bright frame shown, the dark frame is shown before the next render, and the file must
+// still be the bright one, while the window goes on showing the dark one (the export does not flash).
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test's own control flow is a short loop at most.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("#1662: Frame as PNG writes the frame shown at the request, not the one rendered next", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 8;
+  color.chroma_format = 1;
+  color.primaries = 1;  // BT.709
+  color.transfer = 1;
+  color.matrix = 1;
+  color.full_range = 0;
+  color.chroma_siting = 1;
+  const auto make = [&color](std::uint32_t luma) {
+    const std::shared_ptr<PictureFrame> frame = ovt::app::make_picture_frame(64, 32, color);
+    REQUIRE(frame != nullptr);
+    for (std::size_t plane = 0; plane < 3; ++plane) {
+      const ovt::render::PlaneData& p = frame->picture.planes[plane];
+      for (std::uint32_t y = 0; y < p.height; ++y) {
+        for (std::uint32_t x = 0; x < p.width; ++x) {
+          frame->set(plane, x, y, plane == 0 ? luma : 128U);
+        }
+      }
+    }
+    return frame;
+  };
+  const std::shared_ptr<PictureFrame> dark = make(60);
+  const std::shared_ptr<PictureFrame> bright = make(200);
+  Harness harness;
+  REQUIRE(harness.init(QSize(64, 32)).empty());
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+
+  // What each picture alone exports as, with the picture simply shown.
+  harness.host().set_picture(dark);
+  static_cast<void>(settled_frame(harness));
+  const QImage only_dark(export_png(harness, dir, "only_dark.png", 1));
+  harness.host().set_picture(bright);
+  static_cast<void>(settled_frame(harness));
+  const QImage only_bright(export_png(harness, dir, "only_bright.png", 1));
+  REQUIRE_FALSE(only_dark.isNull());
+  REQUIRE_FALSE(only_bright.isNull());
+  REQUIRE(max_rgb_difference(only_dark.convertToFormat(QImage::Format_RGB32),
+                             only_bright.convertToFormat(QImage::Format_RGB32)) > 40);
+
+  // The request is made with the bright frame shown; the dark one replaces it before the renderer's next frame (the
+  // same file: playback and stepping do not change the epoch).
+  const QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+  const QString path = dir.filePath(QStringLiteral("clicked.png"));
+  REQUIRE(harness.host().requestPngExport(path, 1) != 0);
+  harness.host().set_picture(dark);
+  const std::vector<std::uint8_t> during = harness.frame();  // the frame that ran the export
+  REQUIRE(spy.size() == 1);
+  INFO(spy.at(0).at(2).toString().toStdString());
+  REQUIRE(spy.at(0).at(1).toBool());
+  const QImage clicked(path);
+  REQUIRE_FALSE(clicked.isNull());
+  CHECK(max_rgb_difference(clicked.convertToFormat(QImage::Format_RGB32),
+                           only_bright.convertToFormat(QImage::Format_RGB32)) <= 1);
+
+  // The window shows the dark frame in the frame that ran the export and in the next one: no flash of the exported
+  // picture, and the shown picture was put back.
+  const std::vector<std::uint8_t> after = settled_frame(harness);
+  REQUIRE(during.size() == after.size());
+  int worst = 0;
+  for (std::size_t i = 0; i < during.size(); ++i) {
+    worst = std::max(worst, std::abs(static_cast<int>(during[i]) - static_cast<int>(after[i])));
+  }
+  CHECK(worst <= 2);
+}
