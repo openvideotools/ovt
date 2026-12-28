@@ -60,7 +60,7 @@ table FrameInfo {
   type:FrameType;                  // codec-native; I/P/B for H.26x (slice-majority), Key/Inter/IntraOnly/Switch for AV1
   shown:bool; show_existing_of:int = -1;
   structure:PictureStructure;
-  temporal_id:ubyte; layer_id:ubyte;
+  temporal_id:ubyte; layer_id:ubyte;  // from the unit headers; the host fills them from the index when the plugin leaves 0 (#1841)
   is_rap:bool;                     // random access point (IDR/CRA/BLA/Key)
   poc:long;                        // PicOrderCntVal / frame_num-derived / order_hint
   pts:long; dts:long; timebase_num:int; timebase_den:int;
@@ -178,8 +178,8 @@ table PartitionInfo {
   kind:PartitionKind;
   index:ushort;                    // 0-based in decode order within the frame; equals CellGrid.partition_id values for Slice/SliceSegment/Tile
   parent:short = -1;               // index of the enclosing partition (Tile -> TileGroup, Substream -> SliceSegment, SliceSegment -> Slice); -1 none
-  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME)
-  file_span:ByteSpan;              // exact bytes of this partition's data in the file (slice NAL payload / tile bytes incl. tile_size_minus_1 field)
+  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME), or the unit where its data starts when it spans several units (a Tile over several slice segments)
+  file_span:ByteSpan;              // Slice/SliceSegment/TileGroup: the carrier unit's whole Unit.file_span, header included (§6.2); Tile: the tile bytes incl. the tile_size_minus_1 field, empty until a plugin gives them
   data_bit_offset:uint;            // RBSP bit position where slice_data()/tile data starts inside unit (after slice header + byte_alignment); 0 for AV1 tiles
   bit_count:ulong;                 // EXACT bit length of the entropy-coded data (slice_data incl. trailing bits; AV1 tile size*8). Not an estimate.
   header:SyntaxNode;               // slice_segment_header() / slice_header() / tile_group_obu header; null for Tile/Substream
