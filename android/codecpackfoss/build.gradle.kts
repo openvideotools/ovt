@@ -91,7 +91,11 @@ tasks.matching { it.name.startsWith("merge") && it.name.contains("JniLibFolders"
     dependsOn(checkCodecPackInputs)
 }
 
-// NOT FOR DISTRIBUTION (#1624): no release build of this module, ever.
+// NOT FOR DISTRIBUTION (#1624): no release build of this module, ever. No release variant exists (review M1), and
+// any task of this module whose name says Release fails the build.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant -> variant.enable = false }
+}
 gradle.taskGraph.whenReady {
     if (allTasks.any { it.project == project && it.name.contains("Release") }) {
         throw GradleException(":codecpackfoss carries the H.264/H.265 plugins and is NOT FOR DISTRIBUTION (#1624)")

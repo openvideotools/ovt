@@ -250,12 +250,18 @@ val ovtCodecPackFossArguments =
     } else {
         emptyList()
     }
+
+// #1624 review M1: with the switch on there are no release variants at all, so no release task of any kind
+// (assemble, bundle, package, install, ...) exists to build or install a release APK with the plugins built beside it.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (ovtCodecPackFoss) variant.enable = false
+    }
+}
 if (ovtCodecPackFoss) {
     gradle.taskGraph.whenReady {
         val shipping =
-            allTasks.filter { task ->
-                task.name.contains("Release") && (task.name.startsWith("assemble") || task.name.startsWith("bundle"))
-            }
+            allTasks.filter { task -> task.name.contains("Release") } // whatever the verb: assemble, bundle, package, install
         if (shipping.isNotEmpty()) {
             throw GradleException(
                 "-Povt.codecPackFoss=true builds the H.264/H.265 codec pack, which is NOT FOR DISTRIBUTION (#1624): " +
