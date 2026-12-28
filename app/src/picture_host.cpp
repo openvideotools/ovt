@@ -346,13 +346,18 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
-  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
-  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
-  // not bring another synchronize().
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png of the picture each request was made for (#1662; kinds
+  // HdrPng16 and SdrPng8 render slot A alone, with no overlays and no compare view, §10.8, so only slot A matters and
+  // the view is the last render's, view_or_null == nullptr). The results are queued to the item at once: update() here
+  // only re-renders and would not bring another synchronize().
   void run_png_exports() {
     if (todo_exports_.empty()) {
       return;
     }
+    // The generation slot A holds as the loop goes on: the picture this frame rendered (uploaded_generation_), then
+    // whatever the last export put there. 0 = unknown, so the next request uploads its picture.
+    std::uint64_t slot_a = uploaded_generation_;
+    bool slot_a_moved = false;
     for (PngExportRequest& r : todo_exports_) {
       // Held for the whole write, so a cancel on the GUI thread either comes first (nothing is written) or finds the
       // file written.
@@ -366,42 +371,44 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
                       ? QStringLiteral("Compare ▸ Swap A/B changed the picture before the frame was exported")
                       : QStringLiteral("another file was shown before the frame was exported");
       } else {
-        r.error = write_png(r);
+        r.error = write_png(r, slot_a, slot_a_moved);
         r.ok = r.error.isEmpty();
         r.ticket->written = r.ok;
       }
+    }
+    if (slot_a_moved) {
+      // The shown picture goes back into slot A, and slot B is applied again, in the next render.
+      uploaded_generation_ = 0;
+      a_changed_ = true;
     }
     PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
   }
 
   // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
   // existing file as it was. "" or the error.
-  QString write_png(const PngExportRequest& r) {
+  QString write_png(const PngExportRequest& r, std::uint64_t& slot_a, bool& slot_a_moved) {
     QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
     if (!part.open()) {
       return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
     }
     part.close();
-    // #1662: the export renders slot A. When the picture shown now is not the one the request was made for (playback or
-    // a step moved on before this frame), slot A takes the requested picture for the export and the shown one is put
-    // back before the next render (uploaded_generation_ = 0 uploads it again, a_changed_ re-applies slot B). The export
-    // renders into a texture of its own, so the frame just drawn is not touched.
-    const bool swap = r.frame != nullptr && state_.frame != nullptr &&
-                      r.frame->picture.generation != state_.frame->picture.generation;
+    // #1662: the export renders slot A. When slot A holds another picture than the one the request was made for
+    // (playback or a step moved on, or the request before this one swapped), slot A takes the request's picture for the
+    // export; run_png_exports() puts the shown one back. The export renders into a texture of its own, so the frame
+    // just drawn is not touched. A request whose file was closed (state_.frame null) never gets here.
+    const bool swap = r.frame != nullptr && r.frame->picture.generation != slot_a;
     bool exported = false;
     std::string_view err;
     {
       const SurfaceGlScope scope(gl_);
       if (swap) {
         surface_->set_frame(r.frame->picture);
+        slot_a = r.frame->picture.generation;
+        slot_a_moved = true;
       }
       exported = surface_->export_png(QFile::encodeName(part.fileName()).constData(),
                                       static_cast<ovt::render::ExportKind>(r.kind), nullptr);
       err = surface_->last_error();
-    }
-    if (swap) {
-      uploaded_generation_ = 0;
-      a_changed_ = true;
     }
     if (!exported) {
       return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
@@ -1517,6 +1524,11 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   if (frame_ == nullptr || awaiting_source_picture_ || path.isEmpty() ||
       (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
        kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
+    return 0;
+  }
+  // Each queued request pins its picture (about 24 MB at 4K 10-bit) and a hidden item does not render, so clicks made
+  // while it is hidden would pin one picture each: one pending request per file.
+  if (std::ranges::any_of(png_exports_, [&path](const PngExportRequest& q) { return q.path == path; })) {
     return 0;
   }
   PngExportRequest r;

@@ -102,7 +102,7 @@ struct PngExportRequest {
   int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
   // PictureHost::pictureEpoch() when the request was made: the renderer refuses to write once another file's
   // pictures are shown (another file became the active one, the file closed, or Compare ▸ Swap A/B). Within one file
-  // (playback, stepping, a colour override) it writes the frame it renders next, as before.
+  // (playback, stepping, a colour override) it writes the picture in `frame`.
   std::uint64_t epoch = 0;
   // The picture shown when the request was made (#1662), kept alive until it is written: the export renders this
   // picture, not the one the renderer happens to hold when it gets to the request (playback and stepping move on in

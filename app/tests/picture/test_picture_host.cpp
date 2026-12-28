@@ -1545,4 +1545,28 @@ TEST_CASE("#1662: Frame as PNG writes the frame shown at the request, not the on
     worst = std::max(worst, std::abs(static_cast<int>(during[i]) - static_cast<int>(after[i])));
   }
   CHECK(worst <= 2);
+
+  // Two requests in one frame: the first for the bright frame, the second for the dark one shown after it. Each file
+  // is its own picture, whichever order the renderer swaps slot A in (the second request is for the picture shown now,
+  // after the first export put the bright one into slot A).
+  harness.host().set_picture(bright);
+  static_cast<void>(settled_frame(harness));
+  const QSignalSpy spy2(&harness.host(), &PictureHost::pngExported);
+  const QString first = dir.filePath(QStringLiteral("first.png"));
+  const QString second = dir.filePath(QStringLiteral("second.png"));
+  REQUIRE(harness.host().requestPngExport(first, 1) != 0);
+  CHECK(harness.host().requestPngExport(first, 1) == 0);  // one pending request per file
+  harness.host().set_picture(dark);
+  REQUIRE(harness.host().requestPngExport(second, 1) != 0);
+  harness.host().set_picture(bright);  // and the picture shown by the time of the frame is the bright one again
+  static_cast<void>(harness.frame());
+  REQUIRE(spy2.size() == 2);
+  for (const QList<QVariant>& args : spy2) {
+    INFO(args.at(2).toString().toStdString());
+    REQUIRE(args.at(1).toBool());
+  }
+  CHECK(max_rgb_difference(QImage(first).convertToFormat(QImage::Format_RGB32),
+                           only_bright.convertToFormat(QImage::Format_RGB32)) <= 1);
+  CHECK(max_rgb_difference(QImage(second).convertToFormat(QImage::Format_RGB32),
+                           only_dark.convertToFormat(QImage::Format_RGB32)) <= 1);
 }
