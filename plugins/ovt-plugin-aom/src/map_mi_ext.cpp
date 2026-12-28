@@ -5,6 +5,7 @@
 // table, WI-2.159 step 5).
 
 #include "map_mi_ext.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,9 +46,8 @@ std::vector<uint8_t> palette_buffer(const MiInfo& m) {
   const std::vector<uint16_t> u = first(1, n_uv);
   const std::vector<uint16_t> v = first(2, n_uv);
   flatbuffers::FlatBufferBuilder f(128);
-  f.Finish(fb::CreateAv1PaletteDirect(f, &y, &u, &v));
-  const std::span<const uint8_t> buf(f.GetBufferPointer(), f.GetSize());
-  return {buf.begin(), buf.end()};
+  // Canonical form (#1809): CreateDirect would write an empty chroma vector, which V-032 forbids.
+  return ovt::plugin_support::finish_canonical(f, fb::CreateAv1PaletteDirect(f, &y, &u, &v));
 }
 
 // One Av1LrUnit: unit @p u of plane @p p at unit row @p r, column @p c, covering @p rect.
