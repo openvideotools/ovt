@@ -3,6 +3,7 @@
 
 package org.openvideotools.studio
 
+import android.app.UiAutomation
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -16,6 +17,8 @@ import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -24,7 +27,7 @@ import java.io.File
 
 /**
  * WI-A.454 (§11.5.5): the HDR sibling as PictureHost's NATIVE target. Runs on the emulator (SDR) with the display's
- * HDR state forced through [SiblingWindow.nativeSetDisplay]; the HDR pixels themselves need the Lenovo Googlebook
+ * HDR state forced through [MainActivity.forceHdrDisplayForTest] (kept over a rotation); the HDR pixels themselves need the Lenovo Googlebook
  * (chapter 14 §14.9.2, docs/acceptance/wi/WI-A.454.md).
  *
  * The Picture panel shows PictureHost only with a file open, so each test opens a document from the debug
@@ -63,7 +66,7 @@ class SiblingSurfaceTest {
     @After
     fun tearDown() {
         onMain {
-            SiblingWindow.pushDisplayAgain() // the real display state again
+            SiblingWindow.forceDisplayForTest(null) // the real display state again
             OvtNativeTest.resetHdr() // the forced R16F fallback of the M1 case
             OvtSession.close()
         }
@@ -77,6 +80,9 @@ class SiblingSurfaceTest {
 
     @Test
     fun at1PopupHidesTheSiblingAndClosingItBringsNativeBack() {
+        // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
+        // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
@@ -89,7 +95,7 @@ class SiblingSurfaceTest {
             requireHdrOutput(main, on = false)
             // awaitFocus() above is the window focus; a rare lost Ctrl+H right after a busy Activity start is #1782.
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
-            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValue("hdrOutputForTest") == true }
+            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
             waitUntil("PictureHost claims the sibling's window", detail = { state(main) }) {
                 onMain { SiblingWindow.claimed && main.hdrSurfaceView.hostHoldsWindow }
             }
@@ -97,13 +103,13 @@ class SiblingSurfaceTest {
                 SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
             }
             waitUntil("the hole is cut over the sibling", detail = { state(main) }) {
-                main.shellValue("pictureStateForTest").toString().contains("nativeActive=true")
+                main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
             }
             requirePqPatches(main, screenshot("native"), "NATIVE")
 
             // A popup: the sibling goes, and the renderer leaves the window (EMBEDDED, the item draws the picture).
             keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
-            waitUntil("the Keyboard map is open") { main.shellValue("dialogOpen") == true }
+            waitUntil("the Keyboard map is open") { main.shellValueNow("dialogOpen") == true }
             waitUntil("the sibling is GONE", detail = { state(main) }) {
                 onMain { main.hdrSurfaceView.visibility == View.GONE && !main.hdrSurfaceView.hostHoldsWindow }
             }
@@ -114,7 +120,7 @@ class SiblingSurfaceTest {
 
             // Closed: the sibling returns and NATIVE resumes on its new window.
             keys.type(KeyEvent.KEYCODE_ESCAPE)
-            waitUntil("the Keyboard map is closed") { main.shellValue("dialogOpen") == false }
+            waitUntil("the Keyboard map is closed") { main.shellValueNow("dialogOpen") == false }
             waitUntil("the sibling is back with PictureHost", detail = { state(main) }) {
                 onMain {
                     main.hdrSurfaceView.visibility == View.VISIBLE && main.hdrSurfaceView.hostHoldsWindow
@@ -125,6 +131,81 @@ class SiblingSurfaceTest {
             }
             requirePqPatches(main, screenshot("closed"), "NATIVE after the popup")
             Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
+
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
+            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+            onMain { main.forceHdrDisplayForTest(false) }
+        }
+    }
+
+    // AT2: in NATIVE HDR mode a rotation keeps Selection.frame and the zoom, and the sibling re-attaches: PictureHost
+    // claims the resized (or new) window again, the renderer presents to it and the hole is cut again. MainActivity
+    // handles the rotation itself (configChanges), so the Activity stays and the Surface only resizes.
+    @Test
+    fun at2RotationKeepsFrameAndZoomAndTheSiblingReattaches() {
+        // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
+        // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            openDecoded(main, PQ_CLIP)
+            forceHdrDisplay(main)
+            keys.awaitFocus(main)
+            keys.leaveTouchMode(main) // Right is a DPAD key: in touch mode the first one is consumed
+            requireHdrOutput(main, on = false)
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
+            awaitNative(main, "before the rotation")
+
+            // A frame and a zoom that are not the defaults: the next frame (Right) and 200 % (Ctrl+2). The values are
+            // compared as the shell reports them (the zoom is in device pixels per sample, so it depends on the DPR).
+            val initial = main.shellValueNow("viewStateForTest").toString()
+            keys.type(KeyEvent.KEYCODE_DPAD_RIGHT)
+            keys.type(KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            val (initialFrame, initialZoom) = viewParts(initial)
+            waitUntil("another frame, zoomed in", detail = { "was $initial, ${state(main)}" }) {
+                val (frame, zoom) = viewParts(main.shellValueNow("viewStateForTest").toString())
+                frame != null && zoom != null && frame != initialFrame && zoom != initialZoom
+            }
+            awaitNative(main, "at the new frame and zoom")
+            val view = main.shellValueNow("viewStateForTest").toString()
+            val claims = onMain { SiblingWindow.claimsForTest }
+            val orientation = onMain { main.resources.configuration.orientation }
+            val rotation = onMain { main.hdrSurfaceView.display.rotation }
+            try {
+                // The display itself: API 36 ignores requestedOrientation on large screens (HdrSurfaceGeometryTest).
+                if (!instrumentation.uiAutomation.setRotation((rotation + 1) % 4)) throw AssertionError("rotate the display")
+                waitUntil("the configuration change completed", SHELL_TIMEOUT_MS) {
+                    onMain { main.resources.configuration.orientation } != orientation
+                }
+                screenshot("rotated")
+                if (onMain { main.hdrSurfaceView.pictureVisible }) {
+                    awaitNative(main, "after the rotation")
+                } else {
+                    // A phone in landscape may leave the Picture panel no room (#1616): the sibling is GONE and the
+                    // host lets the window go. The re-attach is then checked after rotating back.
+                    val sw = onMain { main.resources.configuration.smallestScreenWidthDp }
+                    if (sw >= PHONE_SW_DP) throw AssertionError("the sibling is hidden on a large screen ${state(main)}")
+                    waitUntil("the host lets the hidden sibling's window go", detail = { state(main) }) {
+                        !SiblingWindow.nativeRendererHoldsWindow()
+                    }
+                }
+                checkView(main, view, "after the rotation")
+                if (onMain { resumedMainActivity() } !== main) throw AssertionError("the Activity was recreated by the rotation")
+
+                if (!instrumentation.uiAutomation.setRotation(rotation)) throw AssertionError("rotate back")
+                waitUntil("the configuration change back completed", SHELL_TIMEOUT_MS) {
+                    onMain { main.resources.configuration.orientation } == orientation
+                }
+                awaitNative(main, "after rotating back")
+                checkView(main, view, "after rotating back")
+            } finally {
+                instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            }
+            val reclaims = onMain { SiblingWindow.claimsForTest } - claims
+            Log.i(TAG, "OVT: SiblingSurfaceTest AT2 PASS $view reclaims=$reclaims ${state(main)}")
 
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
@@ -150,7 +231,7 @@ class SiblingSurfaceTest {
             requireHdrOutput(main, on = false)
             val claimsBefore = onMain { SiblingWindow.claimsForTest }
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
-            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValue("hdrOutputForTest") == true }
+            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
             // The claim, the render error and the release, from the transitions themselves: on the emulator the claim
             // lasts about 50 ms, too short to be seen by polling.
             val end = SystemClock.uptimeMillis() + M1_WATCH_MS
@@ -158,7 +239,7 @@ class SiblingSurfaceTest {
                 if (SiblingWindow.nativeRendererPresented()) {
                     throw AssertionError("a frame was presented to the sibling from a picture NATIVE cannot draw ${state(main)}")
                 }
-                if (main.shellValue("pictureStateForTest").toString().contains("nativeActive=true")) {
+                if (main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")) {
                     throw AssertionError("the hole was cut over a picture NATIVE cannot draw ${state(main)}")
                 }
                 SystemClock.sleep(POLL_MS)
@@ -168,7 +249,7 @@ class SiblingSurfaceTest {
             }
             val claims = onMain { SiblingWindow.claimsForTest } - claimsBefore
             if (claims < 1) throw AssertionError("the host never claimed the sibling ${state(main)}")
-            val picture = main.shellValue("pictureStateForTest").toString()
+            val picture = main.shellValueNow("pictureStateForTest").toString()
             if (!picture.contains("sampleable r16")) {
                 throw AssertionError("the panel does not show NATIVE's render error (12-bit without r16) ${state(main)}")
             }
@@ -192,7 +273,7 @@ class SiblingSurfaceTest {
         clip: String,
     ) {
         waitUntil("Qt has started", SHELL_TIMEOUT_MS) { main.qtStarted }
-        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValue("dialogOpen") == false }
+        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValueNow("dialogOpen") == false }
         waitUntil("the natives are registered") { SiblingWindow.nativesReady }
         onMain { main.filePicker.open(assetDocument(clip), persist = false) }
         waitUntil("the document is open", SHELL_TIMEOUT_MS) { OvtSession.current?.displayName == clip }
@@ -214,7 +295,7 @@ class SiblingSurfaceTest {
         code: Int,
     ) {
         waitUntil("Qt has started", SHELL_TIMEOUT_MS) { main.qtStarted }
-        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValue("dialogOpen") == false }
+        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValueNow("dialogOpen") == false }
         waitUntil("the natives are registered") { SiblingWindow.nativesReady }
         onMain { main.filePicker.open(document(name), persist = false) }
         waitUntil("the document is open", SHELL_TIMEOUT_MS) { OvtSession.current?.displayName == name }
@@ -224,7 +305,7 @@ class SiblingSurfaceTest {
         // The shell applies the test picture only to a host that exists (run 4: a picture set before the main panel's
         // PictureHost was made went nowhere, "test picture 12:2048 host=false no host").
         waitUntil("the Picture panel has its host", SHELL_TIMEOUT_MS, detail = { state(main) }) {
-            main.shellValue("pictureStateForTest").toString().startsWith("hasPicture=")
+            main.shellValueNow("pictureStateForTest").toString().startsWith("hasPicture=")
         }
         // The stream's session may still be settling (it never gets a decoder here): when its decode attempt fails
         // before any picture was shown, the feed clears the panel. So show the picture again once if it went.
@@ -237,22 +318,58 @@ class SiblingSurfaceTest {
         throw AssertionError("the test picture was cleared twice ${state(main)}")
     }
 
+    /** NATIVE is on: PictureHost holds the sibling's window, the renderer presents to it and the hole is cut. */
+    private fun awaitNative(
+        main: MainActivity,
+        what: String,
+    ) {
+        waitUntil("PictureHost claims the sibling's window $what", SHELL_TIMEOUT_MS, detail = { state(main) }) {
+            onMain { SiblingWindow.claimed && main.hdrSurfaceView.hostHoldsWindow }
+        }
+        waitUntil("the renderer presents to the sibling $what", detail = { state(main) }) {
+            SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
+        }
+        waitUntil("the hole is cut over the sibling $what", detail = { state(main) }) {
+            main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+        }
+    }
+
+    /** The frame and zoom parts of viewStateForTest ("frame=<n> zoom=<z>"), null where one is missing. */
+    private fun viewParts(view: String): Pair<String?, String?> {
+        val fields = view.split(' ').mapNotNull { it.split('=', limit = 2).takeIf { kv -> kv.size == 2 } }.associate { it[0] to it[1] }
+        return fields["frame"] to fields["zoom"]
+    }
+
+    private fun checkView(
+        main: MainActivity,
+        expected: String,
+        what: String,
+    ) {
+        val now = main.shellValueNow("viewStateForTest").toString()
+        if (now != expected) throw AssertionError("frame and zoom $what: $now, was $expected ${state(main)}")
+    }
+
+    private fun resumedMainActivity(): MainActivity? =
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>()
+            .firstOrNull()
+
     private fun hasPicture(main: MainActivity): Boolean {
-        main.shellValue("pictureStateForTest") // a fresh read; the value below may be one poll old
+        main.shellValueNow("pictureStateForTest") // a fresh read; the value below may be one poll old
         SystemClock.sleep(POLL_MS)
-        return main.shellValue("pictureStateForTest").toString().contains("hasPicture=true")
+        return main.shellValueNow("pictureStateForTest").toString().contains("hasPicture=true")
     }
 
     /**
      * The display as HDR PQ, for both sides: the app's DisplayCaps (View ▸ HDR output is enabled only on an HDR display,
-     * and the emulator's is SDR, §11.10 WI-A.454 notes) and the sibling's (Kotlin DisplayCaps, which the host reads).
+     * and the emulator's is SDR, §11.10 WI-A.454 notes) and the sibling's (Kotlin DisplayCaps, which the host reads),
+     * which the rotation's display change keeps (AT2; run 2 lost the claim there to the real SDR display).
      */
     private fun forceHdrDisplay(main: MainActivity) {
-        onMain {
-            main.forceHdrDisplayForTest(true)
-            SiblingWindow.nativeSetDisplay(true, SiblingWindow.ENCODING_PQ)
-        }
-        waitUntil("View ▸ HDR output is enabled") { main.shellValue("hdrCapable") == true }
+        onMain { main.forceHdrDisplayForTest(true) }
+        waitUntil("View ▸ HDR output is enabled") { main.shellValueNow("hdrCapable") == true }
     }
 
     /** HDR output must start off (a test before this one must not have left it on), so Ctrl+H turns it on. */
@@ -261,7 +378,7 @@ class SiblingSurfaceTest {
         on: Boolean,
     ) {
         waitUntil("HDR output is ${if (on) "on" else "off"} before Ctrl+H", detail = { state(main) }) {
-            main.shellValue("hdrOutputForTest") == on
+            main.shellValueNow("hdrOutputForTest") == on
         }
     }
 
@@ -335,8 +452,9 @@ class SiblingSurfaceTest {
                 "claimed=${SiblingWindow.claimed} hostHolds=${view.hostHoldsWindow} visible=${view.visibility == View.VISIBLE} " +
                     "renderer=${SiblingWindow.nativeRendererHoldsWindow()} presented=${SiblingWindow.nativeRendererPresented()}"
             }
-        return "$sibling hdrCapable=${main.shellValue("hdrCapable")} hdrOutput=${main.shellValue("hdrOutputForTest")} " +
-            "picture={${main.shellValue("pictureStateForTest")}} diagnostics={${main.shellValue("diagnosticsForTest")}}"
+        return "$sibling hdrCapable=${main.shellValueNow("hdrCapable")} hdrOutput=${main.shellValueNow("hdrOutputForTest")} " +
+            "picture={${main.shellValueNow("pictureStateForTest")}} diagnostics={${main.shellValueNow("diagnosticsForTest")}} " +
+            "view={${main.shellValueNow("viewStateForTest")}} allow_sdr_native=${if (OvtNativeTest.sdrNativeAllowedForTest()) 1 else 0}"
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -364,6 +482,7 @@ class SiblingSurfaceTest {
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
         const val M1_WATCH_MS = 3_000L
+        const val PHONE_SW_DP = 600 // below it, a landscape phone may give the Picture panel no room (#1616)
         const val PQ_CLIP = "pq_patches_1000.mp4" // 1920x1080 HEVC Main 10, BT.2020 PQ, 3 frames, CC0
         const val CLIP_ASPECT = 16.0 / 9.0
         const val M1_CODE = 2048 // 12-bit limited PQ, mid level; refused before it is drawn

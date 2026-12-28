@@ -1584,9 +1584,9 @@ TEST_CASE("A6 (#1823): AV1 tiles without a tile group take the frame's only carr
   frames[0].rap = true;
   frames[0].vcl_type = 6;  // OBU_FRAME: header and tile group in one unit
   frames[1].vcl_type = 6;
-  frames[1].more_units = {{5, {0x28}}};               // a metadata OBU is no carrier
-  frames[2].vcl_type = 3;                             // OBU_FRAME_HEADER ...
-  frames[2].more_units = {{4, {0x20}}, {4, {0x20}}};  // ... and two OBU_TILE_GROUPs: which holds which tile?
+  frames[1].more_units = {{5, {0x28}}};                           // a metadata OBU is no carrier
+  frames[2].vcl_type = 3;                                         // OBU_FRAME_HEADER ...
+  frames[2].more_units = {{4, {0x20, 0x80}}, {4, {0x20, 0xE0}}};  // ... and two OBU_TILE_GROUPs of one tile each
   auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00}}});
   Session session(*s->file, s->index, plugin, {});
   const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
@@ -1604,12 +1604,82 @@ TEST_CASE("A6 (#1823): AV1 tiles without a tile group take the frame's only carr
     }
   }
   CHECK_FALSE(has_diag(session, "ANA-0014"));
+  // Two tile groups: the headers say which holds which tile (#1827). NumTiles 2, tileBits 1: flag 1, start, end.
   REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
-  for (const auto* p : *as_fa(out)->partitions()) {
-    CHECK(p->unit_index() == 0);  // no TileGroup partitions to go by: left for #1827 (tg_start / tg_end), no warning
-  }
+  const auto* f2 = idx->frames()->Get(2);
+  CHECK(as_fa(out)->partitions()->Get(0)->unit_index() == f2->units()->Get(1));
+  CHECK(as_fa(out)->partitions()->Get(1)->unit_index() == f2->units()->Get(2));
   CHECK_FALSE(has_diag(session, "ANA-0014"));
   CHECK(as_fa(out)->diagnostics() == nullptr);
+}
+
+// The tile group header bits of the tests below (AV1 5.11.1): tile_start_and_end_present_flag, tg_start, tg_end with
+// tileBits = ceil(log2(TileCols)) + ceil(log2(TileRows)) bits each, then byte alignment.
+TEST_CASE("A6 (#1827): AV1 tiles over several tile groups take the unit whose header names them",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("av1_partitions", "mockav1parts");
+  std::vector<ScriptFrame> frames(5);
+  // Frame 0 (svc_L2T2 frame 0 shape): temporal delimiter, sequence header (a parameter set, not a frame unit), frame
+  // header, three tile groups of one tile each: 3x1 tiles, tileBits 2.
+  frames[0].rap = true;
+  frames[0].vcl_type = 2;    // OBU_TEMPORAL_DELIMITER first
+  frames[0].first_byte = 0;  // its payload is empty in a real stream; the mock reads the grid from the frame header
+  frames[0].more_units = {{3, {0x18, 0x31}},         // OBU_FRAME_HEADER: 3 columns, 1 row
+                          {4, {0x20, 0x80}},         // 1 00 00: tile 0
+                          {4, {0x20, 0xA8}},         // 1 01 01: tile 1
+                          {4, {0x22, 0x03, 0xD0}}};  // 1 10 10: tile 2, with obu_has_size_field and obu_size
+  // Frame 1 (svc_L2T2 frame 1): header, two groups of two tiles over a 2x2 grid, tileBits 2.
+  frames[1].vcl_type = 3;
+  frames[1].first_byte = 0x22;
+  frames[1].more_units = {{4, {0x20, 0x88}}, {4, {0x20, 0xD8}}};  // 1 00 01: tiles 0-1; 1 10 11: tiles 2-3
+  // Frame 2: tile_start_and_end_present_flag 0: the one group holds all four tiles.
+  frames[2].vcl_type = 3;
+  frames[2].first_byte = 0x22;
+  frames[2].more_units = {{4, {0x20, 0x00}}};
+  // Frame 3: OBU_FRAME (header and the first tile group, unparsed) followed by an OBU_TILE_GROUP for tiles 2-3.
+  frames[3].vcl_type = 6;
+  frames[3].first_byte = 0x22;
+  frames[3].more_units = {{4, {0x20, 0xD8}}};
+  // Frame 4: headers that do not cover the grid (tiles 0-1 then 0-3): an inconsistent record.
+  frames[4].vcl_type = 3;
+  frames[4].first_byte = 0x22;
+  frames[4].more_units = {{4, {0x20, 0x88}}, {4, {0x20, 0x98}}};
+  auto s = make_script(ovt::fb::Codec::AV1, frames, {{1, {0x08, 0x00}}});
+  Session session(*s->file, s->index, plugin, {});
+  const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  std::vector<uint8_t> out;
+  const auto units_of = [&](int t, std::initializer_list<uint32_t> expected) {
+    INFO("frame " << t);
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);  // the AV1 mock record fails V-027: no full validation
+    const auto* fa = as_fa(out);
+    const auto* f = idx->frames()->Get(static_cast<uint32_t>(t));
+    REQUIRE(fa->partitions()->size() == expected.size());
+    uint32_t k = 0;
+    for (const uint32_t unit_of_frame : expected) {
+      CHECK(fa->partitions()->Get(k)->kind() == ovt::fb::PartitionKind::Tile);
+      CHECK(fa->partitions()->Get(k)->unit_index() == f->units()->Get(unit_of_frame));
+      CHECK(fa->partitions()->Get(k)->file_span() == nullptr);
+      ++k;
+    }
+    for (const auto& v : ovt::model::validate_frame_analysis(out, ovt::fb::Codec::AV1)) {
+      CHECK(v.rule != "V-017");
+    }
+    CHECK_FALSE(has_diag(session, "ANA-0014"));
+  };
+  units_of(0, {2, 3, 4});
+  units_of(1, {1, 1, 2, 2});
+  units_of(2, {1, 1, 1, 1});
+  units_of(3, {0, 0, 1, 1});
+  REQUIRE(session.frame(4, 0, nullptr, out) == OVT_OK);
+  for (const auto* p : *as_fa(out)->partitions()) {
+    CHECK(p->unit_index() == 0);
+  }
+  REQUIRE(has_diag(session, "ANA-0014"));
+  REQUIRE(as_fa(out)->diagnostics() != nullptr);
+  CHECK(as_fa(out)->diagnostics()->Get(0)->message()->str() ==
+        "frame 4 has 4 tile partitions but the tile group header of unit " +
+            std::to_string(idx->frames()->Get(4)->units()->Get(2)) +
+            " starts at tile 0, not 2; partition units left unfilled");
 }
 
 TEST_CASE("A0 (#1840): a show_existing_frame record keeps the hidden frame's tiles and their units",

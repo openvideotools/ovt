@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
@@ -197,18 +198,32 @@ def test_no_marker_when_qmake_disagrees_or_marker_is_stale(tmp_path, fake):
     assert (kit / install_qt.MARKER).read_text() == install_qt.marker_text()
 
 
-# A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. It writes the
-# worker pids to $FAKE_POOL_PIDS and either sleeps (to be killed) or exits at once and leaves a sleeping child behind.
+# A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. Each worker
+# appends its pid to $FAKE_POOL_PIDS as it starts (the pool starts all four at once), and the installer either sleeps
+# (to be killed) or exits at once and leaves a sleeping child behind. (Until 2026-12-28 the pids came from the tasks
+# a worker ran, which on a slow start can be fewer than 4 workers.)
 FAKE_POOL = textwrap.dedent(
     """
     import multiprocessing, os, signal, subprocess, sys, time
 
-    def ignore_sigint():
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    import multiprocessing.synchronize as mps
 
-    def pid(_):
-        time.sleep(0.2)
-        return os.getpid()
+    _init = mps.SemLock.__init__
+
+    def _record(self, *a, **k):  # every named semaphore this process creates, for the leak check
+        _init(self, *a, **k)
+        name = getattr(self._semlock, "name", None)
+        if name:
+            with open(os.environ["FAKE_POOL_SEMS"], "a") as f:
+                f.write(name + "\\n")
+
+    mps.SemLock.__init__ = _record
+
+    def start_worker(out):
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        os.write(fd, f"{os.getpid()}\\n".encode())  # one short O_APPEND write: never half a line
+        os.close(fd)
 
     if __name__ == "__main__":
         out = os.environ["FAKE_POOL_PIDS"]
@@ -216,9 +231,7 @@ FAKE_POOL = textwrap.dedent(
             child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
             open(out, "w").write(f"{child.pid}\\n")
             sys.exit(0)
-        pool = multiprocessing.get_context("spawn").Pool(4, ignore_sigint)
-        pids = set(pool.map(pid, range(16), chunksize=1))
-        open(out, "w").write("\\n".join(map(str, sorted(pids))) + "\\n")
+        pool = multiprocessing.get_context("spawn").Pool(4, start_worker, (out,))
         time.sleep(60)
     """
 )
@@ -255,8 +268,44 @@ def _run_aqt_driver(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[bytes],
         f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import install_qt; "
         f"sys.exit(install_qt.run_aqt([sys.executable, {str(fake)!r}, {mode!r}]))"
     )
-    env = dict(os.environ, FAKE_POOL_PIDS=str(pids))
+    env = dict(os.environ, FAKE_POOL_PIDS=str(pids), FAKE_POOL_SEMS=str(tmp_path / "sems.txt"))
     return subprocess.Popen([sys.executable, "-c", driver], env=env, stderr=subprocess.DEVNULL), pids
+
+
+@functools.cache
+def _libc():
+    import ctypes
+    import ctypes.util
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
+    libc.sem_open.restype = ctypes.c_void_p
+    libc.sem_open.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    return libc
+
+
+def _semaphore_exists(name: str) -> bool:
+    """sem_open(name, 0) through libc: True while the named semaphore exists. Opening it changes nothing."""
+    import ctypes
+
+    libc = _libc()
+    sem = libc.sem_open(name.encode(), 0)
+    if sem in (None, ctypes.c_void_p(-1).value):  # SEM_FAILED
+        return False
+    libc.sem_close(ctypes.c_void_p(sem))
+    return True
+
+
+def _leaked_semaphores(tmp_path: Path) -> list[str]:
+    """The fake pool's named semaphores that still exist after waiting for the tracker. They are unlinked here, so a
+    failing run leaves nothing behind either."""
+    import _multiprocessing
+
+    names = (tmp_path / "sems.txt").read_text().split() if (tmp_path / "sems.txt").exists() else []
+    _wait_until(lambda: not any(_semaphore_exists(n) for n in names), timeout=10)
+    leaked = [n for n in names if _semaphore_exists(n)]
+    for name in leaked:
+        _multiprocessing.sem_unlink(name)
+    return leaked
 
 
 def _pids(path: Path) -> list[int]:
@@ -269,12 +318,17 @@ def test_a_signal_kills_aqt_and_its_worker_pool(tmp_path: Path, signum: str) -> 
     import signal
 
     proc, pids_file = _run_aqt_driver(tmp_path, "pool")
-    assert _wait_until(lambda: len(_pids(pids_file)) >= 4), "the fake pool did not start"
+    assert _wait_until(lambda: len(_pids(pids_file)) >= 4, timeout=60), "the fake pool did not start"
     workers = _pids(pids_file)
     assert all(_alive(p) for p in workers)
     proc.send_signal(getattr(signal, signum))
     assert proc.wait(timeout=20) == 128 + getattr(signal, signum)
     assert _wait_until(lambda: not any(_alive(p) for p in workers)), f"workers left: {workers}"
+    # The pool's named semaphores are gone too. SIGKILLed together with its workers, multiprocessing's resource
+    # tracker never unlinked them; macOS keeps such a name until a reboot, and the Mini's table filled up (#1834).
+    names = (tmp_path / "sems.txt").read_text().split()
+    assert names, "the fake pool recorded no semaphores"
+    assert _leaked_semaphores(tmp_path) == []
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
@@ -284,3 +338,120 @@ def test_a_process_aqt_leaves_behind_is_killed_when_aqt_exits(tmp_path: Path) ->
     left = _pids(pids_file)
     assert left
     assert _wait_until(lambda: not any(_alive(p) for p in left)), f"left behind: {left}"
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_check_only_never_installs(tmp_path, fake):
+    dest = tmp_path / "Qt"
+    r = run("--target", "desktop", "--dest", str(dest), "--check-only")
+    assert r.returncode == 1
+    assert "--check-only: not installing" in r.stderr
+    assert not fake.exists()  # aqt never ran
+    assert run("--target", "desktop", "--dest", str(dest)).returncode == 0
+    r2 = run("--target", "desktop", "--dest", str(dest), "--check-only")
+    assert r2.returncode == 0 and "skipped" in r2.stderr
+    assert r2.stdout.strip() == f"QT_ROOT_DIR={dest / '6.8.3'}"
+    assert len(fake.read_text().splitlines()) == 1
+
+
+def _table_with_room(monkeypatch, room: int) -> None:
+    """A fake machine table with `room` free places: install_qt creates and unlinks only fake names."""
+    import errno
+
+    made: set[str] = set()
+
+    def create(name: str) -> None:
+        if len(made) >= room:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        made.add(name)
+
+    def unlink(name: str) -> bool:
+        if name in made:
+            made.remove(name)
+            return True
+        return False
+
+    monkeypatch.setattr(install_qt, "_create_named", create)
+    monkeypatch.setattr(install_qt, "_unlink_named", unlink)
+
+
+def test_this_runners_leftover_set_does_not_count_against_it(monkeypatch):
+    # A killed probe left its whole set and filled the table: the next probe removes the set first, so it sees room.
+    _table_with_room(monkeypatch, 1000)
+    for name in install_qt._probe_names(1000):
+        install_qt._create_named(name)
+    assert install_qt.free_semaphores(1000) == 1000
+
+
+def test_a_full_semaphore_table_is_named(tmp_path, monkeypatch, capsys):
+    _table_with_room(monkeypatch, 0)
+    assert install_qt.semaphores_full()
+    if HOST_IS_SUPPORTED:
+        assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt")]) == 3
+        assert "fewer than 16 POSIX named semaphores can be created" in capsys.readouterr().err
+
+
+def test_a_nearly_full_semaphore_table_counts_as_full(monkeypatch):
+    # The Mini on 2026-12-28: one process could still create 3 Locks, and aqt's pool then failed (#1834).
+    _table_with_room(monkeypatch, 3)
+    assert install_qt.semaphores_full()
+
+
+def test_free_semaphores_counts_up_to_the_limit(monkeypatch):
+    _table_with_room(monkeypatch, 40)
+    assert install_qt.free_semaphores(1000) == 40
+    _table_with_room(monkeypatch, 5000)
+    assert install_qt.free_semaphores(1000) == 1000
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_a_low_semaphore_table_warns_before_anything_else(tmp_path, monkeypatch, capsys):
+    # Also with --check-only, the path a job takes when it reuses the Mini's shared kit: the warning comes every run.
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _table_with_room(monkeypatch, 300)
+    assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt"), "--check-only"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("::warning::install_qt: only 300 POSIX named semaphores")
+    assert "#1834" in err
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_plenty_of_semaphores_print_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _table_with_room(monkeypatch, 1000)
+    assert install_qt.main(["--target", "desktop", "--dest", str(tmp_path / "Qt"), "--check-only"]) == 1
+    assert "POSIX named semaphores" not in capsys.readouterr().err  # (tmp_path holds the test name)
+
+
+def test_the_probe_uses_real_names_and_leaves_none():
+    # Names, not open semaphores, fill macOS's table (xnu psem_cache_add / psem_cache_delete), so the probe must
+    # create real names and unlink them all again.
+    names = install_qt._probe_names(1000)
+    assert len(set(names)) == 1000 and all(len(n) <= 30 for n in names)
+    assert install_qt.free_semaphores(1000) == 1000
+    assert [n for n in names if _semaphore_exists(n)] == []
+
+
+def test_a_killed_probe_leaves_one_set_and_the_next_run_removes_it():
+    driver = textwrap.dedent(
+        f"""
+        import os, signal, sys
+        sys.path.insert(0, {str(TOOLS)!r})
+        import install_qt
+        _create = install_qt._create_named
+        made = []
+        def create(name):
+            _create(name)
+            made.append(name)
+            if len(made) == 50:
+                os.kill(os.getpid(), signal.SIGKILL)
+        install_qt._create_named = create
+        install_qt.free_semaphores(1000)
+        """
+    )
+    proc = subprocess.run([sys.executable, "-c", driver], check=False)
+    assert proc.returncode == -9
+    names = install_qt._probe_names(1000)
+    assert sum(_semaphore_exists(n) for n in names) == 50  # the kill left its 50 names, all from the fixed set
+    assert install_qt.free_semaphores(1000) == 1000
+    assert [n for n in names if _semaphore_exists(n)] == []

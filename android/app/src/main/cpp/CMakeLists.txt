@@ -87,3 +87,11 @@ add_dependencies(ovt_studio ovt_notices)
 if(TARGET tp::dav1d)
   target_link_libraries(ovt_studio PRIVATE tp::dav1d)
 endif()
+# The NDK's C++ runtime (#1645): ANDROID_STL=c++_shared puts libc++_shared.so in the APK, but the licence manifest skips
+# the C++ runtime as a system library (cmake/OvtLicenseTags.cmake), which on Android it is not. Naming c++_shared
+# (already on every link line) records it as Apache-2.0 WITH LLVM-exception, with LLVM's libcxx/LICENSE.TXT (as
+# third_party/system-licenses/libcxx/; tools/gen_notices.py maps c++_shared to libcxx).
+if(ANDROID_STL STREQUAL "c++_shared")
+  target_link_libraries(ovt_studio PRIVATE c++_shared)
+  ovt_set_dependency_license(c++_shared SOURCE system SPDX "Apache-2.0 WITH LLVM-exception" LINKAGE shared)
+endif()

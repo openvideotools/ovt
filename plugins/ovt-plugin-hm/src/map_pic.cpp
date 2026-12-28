@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "analysis.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 #include "ovt_model_generated.h"
 
 // HM headers (BSD-3-Clause-Clear), outside OVT's warning flags.
@@ -30,13 +31,6 @@ constexpr uint16_t kNoTile = 65535;
 
 uint8_t flag(bool b) {
   return b ? 1 : 0;
-}
-
-template <class Builder>
-std::vector<uint8_t> finish(flatbuffers::FlatBufferBuilder& fbb, Builder& b) {
-  fbb.Finish(b.Finish());
-  const flatbuffers::span<const uint8_t> buf = fbb.GetBufferSpan();
-  return {buf.begin(), buf.end()};
 }
 
 class PicMapper {
@@ -197,10 +191,16 @@ class PicMapper {
     const auto sao_luma_v = fbb.CreateVector(sao_luma);
     const auto sao_chroma_v = fbb.CreateVector(sao_chroma);
     fb::HevcFilterParamsBuilder h(fbb);
-    h.add_pps_deblocking_filter_disabled_flag(flag(pps_.getPPSDeblockingFilterDisabledFlag()));
-    h.add_pps_beta_offset_div2(static_cast<int8_t>(pps_.getDeblockingFilterBetaOffsetDiv2()));
-    h.add_pps_tc_offset_div2(static_cast<int8_t>(pps_.getDeblockingFilterTcOffsetDiv2()));
-    h.add_deblocking_filter_override_enabled_flag(flag(pps_.getDeblockingFilterOverrideEnabledFlag()));
+    // HM's TComPPS constructor leaves the five deblocking members uninitialised and parsePPS sets them only under
+    // deblocking_filter_control_present_flag (beta and tc also only when pps_deblocking_filter_disabled_flag is 0).
+    // H.265 7.4.3.3 infers 0 for each absent one, so read a member only where the parser wrote it (#1842).
+    const bool control = pps_.getDeblockingFilterControlPresentFlag();
+    const bool pps_disabled = control && pps_.getPPSDeblockingFilterDisabledFlag();
+    const bool offsets = control && !pps_disabled;
+    h.add_pps_deblocking_filter_disabled_flag(flag(pps_disabled));
+    h.add_pps_beta_offset_div2(offsets ? static_cast<int8_t>(pps_.getDeblockingFilterBetaOffsetDiv2()) : int8_t{0});
+    h.add_pps_tc_offset_div2(offsets ? static_cast<int8_t>(pps_.getDeblockingFilterTcOffsetDiv2()) : int8_t{0});
+    h.add_deblocking_filter_override_enabled_flag(flag(control && pps_.getDeblockingFilterOverrideEnabledFlag()));
     h.add_slice_deblocking_filter_disabled_flag(disabled_v);
     h.add_slice_beta_offset_div2(beta_v);
     h.add_slice_tc_offset_div2(tc_v);
@@ -210,7 +210,7 @@ class PicMapper {
     h.add_sample_adaptive_offset_enabled_flag(flag(sps_.getUseSAO()));
     h.add_slice_sao_luma_flag(sao_luma_v);
     h.add_slice_sao_chroma_flag(sao_chroma_v);
-    return finish(fbb, h);
+    return plugin_support::finish_canonical<fb::HevcFilterParams>(fbb, h.Finish());
   }
 
   // The decode index of the reference picture with POC @p poc HM still holds (LSB match for a long-term entry
@@ -323,7 +323,7 @@ class PicMapper {
     h.add_sps_max_dec_pic_buffering_minus1(static_cast<uint8_t>(sps_.getMaxDecPicBuffering(tid) - 1));
     h.add_sps_max_num_reorder_pics(static_cast<uint8_t>(sps_.getNumReorderPics(tid)));
     h.add_sps_max_latency_increase_plus1(sps_.getMaxLatencyIncreasePlus1(tid));
-    return finish(fbb, h);
+    return plugin_support::finish_canonical<fb::HevcRps>(fbb, h.Finish());
   }
 };
 

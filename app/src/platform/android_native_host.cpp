@@ -40,6 +40,7 @@
 #include <utility>
 
 #include "native_surface_host.h"
+#include "platform/android_egl.h"  // render/src: android_native_hdr_off_for_process
 #include "platform/external_window_handover.h"
 
 namespace ovt::app {
@@ -220,7 +221,12 @@ class AndroidNativeBackend final : public NativeWindowBackend {
   [[nodiscard]] bool window_ready() const override { return sibling().ready(); }
   [[nodiscard]] int window_width() const override { return sibling().width(); }
   [[nodiscard]] int window_height() const override { return sibling().height(); }
-  [[nodiscard]] bool display_hdr_capable() const override { return sibling().hdr(); }
+  // The display asks for HDR (Kotlin DisplayCaps) and NATIVE is not off for the process: after a refused dataspace
+  // (RND-0050) or a missing 10-bit config, the renderer has turned HDR off (§10.4.3), so the host stays EMBEDDED and
+  // does not claim the window again until the process restarts (WI-A.454 part b1).
+  [[nodiscard]] bool display_hdr_capable() const override {
+    return sibling().hdr() && !ovt::render::detail::android_native_hdr_off_for_process();
+  }
   [[nodiscard]] int display_encoding() const override { return sibling().encoding(); }
   void set_listener(std::function<void()> changed) override { sibling().set_listener(this, std::move(changed)); }
 
