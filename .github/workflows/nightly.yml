@@ -328,6 +328,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # hdr_hdr10plus_dv81's mp4box_dv_remux post step needs MP4Box and hdr10plus_tool, which the runner lacks, so
+      # setup-ovt leaves the entry unavailable; the oracle image has both (ORACLE_VERSIONS.md, #1026). Fetched again
+      # here in the image, into the same cache dir. A failure is an error, and the job goes on (continue-on-error):
+      # the tests that cite the entry then fail on the missing file, as before.
+      - name: Fetch hdr_hdr10plus_dv81 with its post step in the oracle image
+        continue-on-error: true
+        env:
+          IMAGE: ghcr.io/openvideotools/ovt-oracles:main
+        run: |
+          docker pull "${IMAGE}"
+          docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
+            -e HOME=/tmp "${IMAGE}" python3 -I tools/fetch_corpora.py --cache-dir /corpora --ids hdr_hdr10plus_dv81 \
+            --retries 6
+          if [ ! -f build/corpora/hdr_hdr10plus_dv81/.ok ]; then
+            echo "::error::hdr_hdr10plus_dv81 is still unavailable after the oracle-image fetch"
+            exit 1
+          fi
+
       # The syn_metrics_* pairs are not part of the cached build/syn (several GB of raw video would crowd the 10 GB cache
       # allowance, #1009): generated here every night, straight into build/corpora, and not handed to corpora-macos
       # (#1026: the macOS metrics corpus tests still lack them). Cited by WI-3.592 AT3 (scale_range_pair) and by the

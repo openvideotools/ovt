@@ -7,7 +7,9 @@
 # and when fewer tests ran than there are classes (a skipped or empty run is not a pass).
 #
 #   tools/android/instrumented.sh --apk <app.apk> --test-apk <androidTest.apk> --out <dir> [--classes <file>] [--sources <dir>]
-#                                 [--stall-dumps] [--arg <key> <value>]...
+#                                 [--stall-dumps] [--arg <key> <value>]... [--timeout <s>]
+#
+# --arg values cannot contain spaces or shell characters (the detached run of #1759 sends one command string).
 #
 # --classes FILE runs only that file's classes; the check that every test class is listed (in the classes file or
 # instrumented_excluded.txt) applies only to the default classes file. --arg passes `-e <key> <value>` to
@@ -23,6 +25,13 @@
 # fails. When `am instrument` ends with no result line, the job log records why the link went (adb's view of the device,
 # a reconnect, the guest's uptime and adbd's, logd's and system_server's ages against the run's length, load, memory,
 # the crash and kernel logs). Evidence only: such a run still fails.
+#
+# Issue #1759: `am instrument -w` runs detached in the guest (setsid), writing to a file there, and the host polls that
+# file, so a dropped adb transport or a restarted adb server no longer ends the run. The run fails, as before, when it
+# ends with no result line, a crash, FAILURES or too few tests, and also when: the result files of an earlier run cannot
+# be removed first; the guest rebooted (its boot_id changed); the guest process ended with no exit mark of this run
+# (killed: an adbd restart takes it along despite setsid, as measured on the Mini's emulator, #1759); the device stays
+# unreachable for 180 s; or the run is still going after --timeout seconds (default 1800), which prints the test running.
 set -euo pipefail
 
 # `timeout S CMD...`, also on macOS, which has no timeout(1) (the Mac Mini runs this script too).
@@ -39,6 +48,7 @@ limited() {
 stall_dumps=0
 classes_given=0
 user_args=()
+run_cap=1800 unreachable_cap="${OVT_INSTR_UNREACHABLE_S:-180}" poll_s="${OVT_INSTR_POLL_S:-5}" pid_grace=30 run_error=0
 apk="" test_apk="" out="" classes="$(dirname "$0")/instrumented_classes.txt" excluded="$(dirname "$0")/instrumented_excluded.txt"
 sources="$(dirname "$0")/../../android/app/src/androidTest"
 while [ $# -gt 0 ]; do
@@ -50,6 +60,7 @@ while [ $# -gt 0 ]; do
     --sources) sources="$2"; shift 2 ;;
     --stall-dumps) stall_dumps=1; shift ;;
     --arg) user_args+=(-e "$2" "$3"); shift 3 ;;
+    --timeout) run_cap="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -92,6 +103,101 @@ adb install -r -t "$test_apk" > /dev/null
 runner="$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\) .*/\1/p' | head -n 1)"
 [ -n "$runner" ] || { echo "::error::no instrumentation runner installed"; exit 1; }
 
+# Runs `am instrument -w` detached in the guest and waits for it (#1759); leaves its output in instrumentation.txt.
+guest=/data/local/tmp/ovt-instrumentation
+run_detached() {
+  local word cmd started last_seen state boot code alive cleaned token
+  # The command is sent as one string to the guest's shell, so every word must be plain (class names, keys, numbers).
+  cmd="am instrument -w"
+  for word in ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"${user_args[@]}"} -e class "$class_arg" "$runner"; do
+    if ! [[ "$word" =~ ^[A-Za-z0-9_.,:=/+-]+$ ]]; then
+      echo "::error::instrumented.sh: '$word' cannot be passed to the detached run (#1759)"
+      exit 1
+    fi
+    cmd="$cmd $word"
+  done
+  # A result file of an earlier run must not be read as this run's. The clean-up must answer "cleaned" with no file
+  # left (once more after a wait if the link blipped); beyond that, every file carries this run's token.
+  token="ovt-run-$(date +%s)-$$-$RANDOM"
+  for _ in 1 2; do
+    cleaned="$(limited 30 adb shell "rm -f $guest.txt $guest.done $guest.pid; ls $guest.txt $guest.done $guest.pid 2> /dev/null; echo cleaned" 2> /dev/null | tr -d '\r' || true)"
+    [ "$cleaned" = cleaned ] && break
+    limited 60 adb wait-for-device || true
+  done
+  if [ "$cleaned" != cleaned ]; then
+    echo "::error::instrumented.sh: the result files of an earlier run could not be removed (answer: ${cleaned:-none}) (#1759)"
+    exit 1
+  fi
+  boot="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
+  adb shell "setsid sh -c 'echo $token \$\$ > $guest.pid; echo $token > $guest.txt; $cmd >> $guest.txt 2>&1; echo $token \$? > $guest.done' < /dev/null > /dev/null 2>&1 &"
+  started="$(date +%s)" last_seen="$started"
+  while :; do
+    sleep "$poll_s"
+    # One adb session per poll: boot id, whether the guest process is there (alive, gone, or nopid: no pid file of this
+    # run yet), then the exit mark (or "running"). The process is checked BEFORE the mark is read, so a run that
+    # writes its mark and exits between the two reads shows its mark; "gone" with no mark can only mean killed. An
+    # exit mark or a pid without this run's token is not this run's.
+    state="$(limited 30 adb shell "cat /proc/sys/kernel/random/boot_id; \
+      p=\$(cat $guest.pid 2> /dev/null); case \"\$p\" in '$token '*) p=\${p#$token } ;; *) p= ;; esac; \
+      if [ -z \"\$p\" ]; then echo nopid; elif [ -d /proc/\$p ]; then echo alive; else echo gone; fi; \
+      d=\$(cat $guest.done 2> /dev/null); case \"\$d\" in '$token '*) echo \"\${d#$token }\" ;; *) echo running ;; esac" \
+      2> /dev/null | tr -d '\r' || true)"
+    if [ "$(printf '%s\n' "$state" | wc -l | tr -d ' ')" -lt 3 ]; then
+      if [ $(($(date +%s) - last_seen)) -ge "$unreachable_cap" ]; then
+        echo "::error::instrumented.sh: the device was unreachable for $unreachable_cap s during the instrumentation (#1759)"
+        run_error=1
+        break
+      fi
+      continue
+    fi
+    last_seen="$(date +%s)"
+    alive="$(printf '%s\n' "$state" | sed -n 2p)" code="$(printf '%s\n' "$state" | sed -n 3p)"
+    if [ "$(printf '%s\n' "$state" | sed -n 1p)" != "$boot" ]; then
+      echo "::error::instrumented.sh: the guest rebooted during the instrumentation (its boot_id changed) (#1759)"
+      run_error=1
+      break
+    fi
+    if [ "$code" != running ]; then
+      echo "instrumented.sh: am instrument ended in the guest with exit code $code after $(($(date +%s) - started)) s"
+      break
+    fi
+    # No pid file of this run yet is allowed for the first $pid_grace s (a loaded emulator starts the shell late).
+    if [ "$alive" = gone ] || { [ "$alive" = nopid ] && [ $(($(date +%s) - started)) -ge "$pid_grace" ]; }; then
+      if [ "$alive" = gone ]; then
+        echo "::error::instrumented.sh: am instrument's guest process is gone with no exit mark of this run (#1759)"
+      else
+        echo "::error::instrumented.sh: the guest run wrote no pid file of this run within $pid_grace s (#1759)"
+      fi
+      run_error=1
+      break
+    fi
+    if [ $(($(date +%s) - started)) -ge "$run_cap" ]; then
+      echo "::error::instrumented.sh: the instrumentation is still running after $run_cap s (--timeout); the test running:"
+      grep 'TestRunner: started:' "$stream" | tail -n 1 | cut -c1-240 || echo "(no TestRunner line in the stream)"
+      # The whole session that setsid started (its id is the shell's pid): the shell and am instrument under it.
+      limited 30 adb shell "p=\$(cut -d' ' -f2 $guest.pid); pkill -s \$p || kill -- -\$p" > /dev/null 2>&1 || true
+      run_error=1
+      break
+    fi
+  done
+  # Whatever the guest wrote, also after a failure above (then it has no result line, and the run fails below). Its
+  # first line must be this run's token, which is then dropped.
+  if ! limited 60 adb shell cat "$guest.txt" > "$out/instrumentation.raw.txt" 2> /dev/null; then
+    limited 60 adb wait-for-device || true
+    limited 60 adb shell cat "$guest.txt" > "$out/instrumentation.raw.txt" 2> /dev/null || true
+  fi
+  tr -d '\r' < "$out/instrumentation.raw.txt" > "$out/instrumentation.tok.txt"
+  if [ "$(head -n 1 "$out/instrumentation.tok.txt")" = "$token" ]; then
+    tail -n +2 "$out/instrumentation.tok.txt" > "$out/instrumentation.txt"
+  else
+    echo "::error::instrumented.sh: the guest's result file is missing or not this run's (#1759)"
+    run_error=1
+    : > "$out/instrumentation.txt"
+  fi
+  rm -f "$out/instrumentation.raw.txt" "$out/instrumentation.tok.txt"
+  cat "$out/instrumentation.txt"
+}
+
 extra_args=()
 watcher="" rooted=0
 if [ "$stall_dumps" = 1 ]; then
@@ -127,6 +233,9 @@ stream="$out/instrumentation-logcat.stream.txt"
   done
 ) &
 streamer=$!
+# Not a job of this shell: killing it at the end prints no "Terminated" line with the loop's source (which holds the
+# words "stream restarted") into the job log.
+disown "$streamer"
 # Stops the stream: the loop first, so that it starts no new adb logcat, then the adb logcat it ran.
 stop_stream() {
   local kids
@@ -151,10 +260,12 @@ if [ "${#extra_args[@]}" -gt 0 ]; then
     while sleep 2; do
       n="$(grep 'OVT: stall: holding' "$stream" | sort -u | wc -l | tr -d ' ' || true)"
       [ "$n" -gt "$seen" ] || continue
-      seen="$n"
       pkg="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
       pkg_pid="$(adb shell pidof "$pkg" 2> /dev/null | tr -d '\r' | awk '{print $1}' || true)"
+      # Counted as seen only once the device answered, so a stall read from the stream while the link is down is
+      # dumped on the next poll that reaches the device.
       [ -n "$pkg_pid" ] || continue
+      seen="$n"
       {
         echo "== stall $n, pid $pkg_pid, $(date -u +%H:%M:%S)"
         limited 60 adb shell debuggerd -b "$pkg_pid" 2>&1 || true
@@ -164,11 +275,11 @@ if [ "${#extra_args[@]}" -gt 0 ]; then
     done
   ) &
   watcher=$!
+  disown "$watcher"
 fi
-set +e
-adb shell am instrument -w ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"${user_args[@]}"} -e class "$class_arg" "$runner" 2>&1 | tr -d '\r' |
-  tee "$out/instrumentation.txt"
-set -e
+# Also on an early exit (a stale result file, a word that cannot be passed): no stream or watcher is left running.
+trap 'stop_stream; [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || true' EXIT
+run_detached
 if [ -n "$watcher" ]; then kill "$watcher" 2> /dev/null || true; fi
 if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
   echo "::warning::adb logcat -d failed; the host-side stream is appended to instrumentation-logcat.txt (#1759)"
@@ -231,6 +342,8 @@ if grep -Eq 'FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=' "$out
   grep -E 'Fatal signal|Abort message|F DEBUG|F libc' "$out/instrumentation-logcat.txt" | cut -c1-300 | head -n 60 || true
   exit 1
 fi
+# #1759: a failure the detached run found (cap, reboot, lost process, unreachable device) fails even with an OK line.
+[ "$run_error" = 0 ] || exit 1
 ran="$(sed -nE 's/^OK \(([0-9]+) tests?\)/\1/p' "$out/instrumentation.txt" | tail -n 1)"  # -E: BSD sed has no \?
 if [ -z "$ran" ] || [ "$ran" -lt "$count" ]; then
   echo "::error::$count test classes were listed but '${ran:-no}' tests ran (a skipped or empty run is not a pass)"
