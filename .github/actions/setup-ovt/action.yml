@@ -520,20 +520,27 @@ runs:
         if [ "$QT_PERSISTENT" = "true" ] && [ -z "$QT_FINAL" ]; then check="--check-only"; fi
         # A staging folder of an install that failed or was cancelled is deleted at once (5.6 GB).
         drop_staging() { if [ -n "$QT_FINAL" ]; then rm -rf "$QT_DEST"; fi; }
-        # shellcheck disable=SC2086
-        python -I tools/install_qt.py --target desktop --dest "$QT_DEST" $check > "${RUNNER_TEMP}/install-qt.out" &
-        qt_pid=$!
-        trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; drop_staging; exit 130' INT TERM
-        rc=0
-        wait "$qt_pid" || rc=$?
-        trap - INT TERM
-        out="$(cat "${RUNNER_TEMP}/install-qt.out")"
-        printf '%s\n' "$out"
+        install() {
+          # shellcheck disable=SC2086
+          python -I tools/install_qt.py --target desktop --dest "$QT_DEST" $check > "${RUNNER_TEMP}/install-qt.out" &
+          qt_pid=$!
+          trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; drop_staging; exit 130' INT TERM
+          rc=0
+          wait "$qt_pid" || rc=$?
+          trap - INT TERM
+          out="$(cat "${RUNNER_TEMP}/install-qt.out")"
+          printf '%s\n' "$out"
+        }
+        install
+        if [ "$rc" -ne 0 ] && [ -n "$check" ]; then
+          # A shared kit that fails its check must not stop this job, nor be touched: install into this job's
+          # temporary folder instead, as before #1793 (the Qt cache steps were skipped, so aqt downloads it).
+          echo "::warning::the shared Qt kit in $QT_DEST failed its check (tools/install_qt.py --check-only); left untouched, installing into ${RUNNER_TEMP}/Qt for this job"
+          QT_DEST="${RUNNER_TEMP}/Qt" QT_FINAL="" check=""
+          install
+        fi
         if [ "$rc" -ne 0 ]; then
           drop_staging
-          if [ -n "$check" ]; then
-            echo "::error::the shared Qt kit in $QT_DEST failed its check (tools/install_qt.py --check-only); it is left untouched"
-          fi
           echo "::error::tools/install_qt.py failed (exit $rc)"
           exit "$rc"
         fi

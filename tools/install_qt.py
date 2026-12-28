@@ -40,7 +40,10 @@ MODULES = (
 ANDROID_KITS = ("android_arm64_v8a", "android_x86_64")
 DEFAULT_DEST = Path.home() / "Qt" / "ovt"
 MARKER = ".ovt-install-complete"
-GRACE_S = 10.0  # how long aqt's process group gets to end after SIGTERM before SIGKILL
+# How long aqt's process group gets to end after SIGTERM before SIGKILL. Well inside the about 10 s that a GitHub
+# runner allows a cancelled step after SIGINT: aqt runs in its own session, so if this script were killed first, no
+# SIGKILL would reach a worker that is still there (review of #1835).
+GRACE_S = 5.0
 
 
 def group_alive(pgid: int) -> bool:
