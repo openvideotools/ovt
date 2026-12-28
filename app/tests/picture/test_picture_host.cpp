@@ -73,6 +73,7 @@ namespace {
 
 using ovt::app::PictureFrame;
 using ovt::app::PictureHost;
+using ovt::app::PictureHostStats;
 
 // Creates the application once, on the platform this test needs. nullptr (the caller skips) when Linux has no display.
 // The application is never destroyed: tearing it down in the static destructors at exit, after Qt's own globals,
@@ -237,6 +238,7 @@ class Harness {
   }
 
   [[nodiscard]] PictureHost& host() const { return *host_; }
+  [[nodiscard]] QQuickRenderControl& control() { return control_; }
 
  private:
   QQuickRenderControl control_;
@@ -380,6 +382,69 @@ TEST_CASE("picture_host_resize_once_per_size_without_flicker", "[fast][gui]") {
     CHECK(harness.host().stats().surface_height == size.height());
   }
   CHECK(harness.host().last_error().isEmpty());
+}
+
+// WI-A.454 (the Mini's run 3): the renderer reports its stats only in synchronize(), so a render() that changes them
+// (NATIVE presented or failed on Android, here the first frame's surface and encoding) asks for one more frame by
+// itself: a picture that stands still brings no other, and Android's hole (nativeActive) was never cut. Counters that
+// change every frame ask for none, or the item would render forever.
+TEST_CASE("WI-A.454: only a change of what the stats show asks for a follow-up frame", "[fast][gui]") {
+  PictureHostStats reported;
+  reported.native = true;
+  reported.encoding = QStringLiteral("Pq10");
+  PictureHostStats rendered = reported;
+  ++rendered.frames_rendered;
+  ++rendered.native_frames;
+  ++rendered.surface_resizes;
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));
+  rendered.native_presented = 1;  // the first NATIVE present: nativeActive becomes true
+  CHECK(stats_need_follow_up_frame(reported, rendered));
+  reported.native_presented = 1;
+  rendered.native_presented = 2;  // later presents change nothing the item shows
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));
+  PictureHostStats failed = reported;  // a NATIVE render error: the host must go EMBEDDED
+  failed.native = false;
+  failed.native_presented = 0;
+  failed.native_failed = 7;
+  failed.error = QStringLiteral("RND-0001 12-bit planes need a sampleable r16 format");
+  CHECK(stats_need_follow_up_frame(reported, failed));
+  PictureHostStats encoding = reported;
+  encoding.encoding = QStringLiteral("Srgb8");
+  CHECK(stats_need_follow_up_frame(reported, encoding));
+}
+
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-A.454: a frame whose render changes the stats brings the next frame, and a still picture then stops",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  Harness harness;
+  REQUIRE(harness.init(QSize(320, 180)).empty());
+  harness.host().set_picture(sdr709_ramp_frame0());
+  for (int i = 0; i < 3; ++i) {  // the surface exists and its first stats are reported, on every backend
+    static_cast<void>(harness.frame());
+  }
+  REQUIRE(harness.host().last_error().isEmpty());
+  // From the next frame on, render() itself sets an error, after synchronize() reported none: as the first NATIVE
+  // present or a NATIVE failure on Android, the item learns it only from a later synchronize().
+  const QString error = QStringLiteral("RND-TEST set by the renderer in render()");
+  harness.host().setRenderErrorForTest(error);
+  QCoreApplication::processEvents();
+  const QSignalSpy scene(&harness.control(), &QQuickRenderControl::sceneChanged);
+  static_cast<void>(harness.frame());
+  CHECK(harness.host().last_error().isEmpty());  // reported only by the next synchronize()
+  CHECK(scene.count() >= 1);                     // ... which the item asked for itself
+  static_cast<void>(harness.frame());
+  CHECK(harness.host().last_error() == error);
+  // Nothing changes now: the item stops asking (no frame loop).
+  static_cast<void>(harness.frame());
+  const QSignalSpy still(&harness.control(), &QQuickRenderControl::sceneChanged);
+  static_cast<void>(harness.frame());
+  static_cast<void>(harness.frame());
+  CHECK(still.count() == 0);
+  harness.host().setRenderErrorForTest(QString());
 }
 
 // WI-1.463b acceptance test 1 (chapter 11 §11.10): the HDR monitor window's PictureHost follows the main window's

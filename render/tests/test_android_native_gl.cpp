@@ -63,7 +63,9 @@ struct Window {
   std::array<std::uint8_t, 4> centre{};  // RGBA8 at the centre, read before the last swap
   std::vector<std::uint32_t> frame;      // on a 10-bit surface: every RGB10_A2 pixel of the last swap, bottom row first
   bool foreign_context_restored = true;  // release_current() always made the caller's context current again
-  std::vector<std::string> log;          // "<tag>: <line>" of every EglBackend::log() call
+  bool foreign_surfaces_restored = true;  // ... and the caller's draw and read surfaces (Reviewer D, P2, WI-A.454)
+  std::vector<int> swap_intervals;        // every set_swap_interval() value
+  std::vector<std::string> log;           // "<tag>: <line>" of every EglBackend::log() call
 };
 
 class PbufferBackend final : public EglBackend {
@@ -175,10 +177,16 @@ class PbufferBackend final : public EglBackend {
     if (prev_context_ != EGL_NO_CONTEXT && prev_context_ != context_) {
       eglMakeCurrent(display_, prev_draw_, prev_read_, prev_context_);
       w_->foreign_context_restored = w_->foreign_context_restored && eglGetCurrentContext() == prev_context_;
+      w_->foreign_surfaces_restored = w_->foreign_surfaces_restored && eglGetCurrentSurface(EGL_DRAW) == prev_draw_ &&
+                                      eglGetCurrentSurface(EGL_READ) == prev_read_;
     } else {
       eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
     prev_context_ = EGL_NO_CONTEXT;
+  }
+  bool set_swap_interval(int interval) override {
+    w_->swap_intervals.push_back(interval);
+    return eglSwapInterval(display_, interval) == EGL_TRUE;
   }
   bool swap_buffers() override {
     // libplacebo calls this with the window's context current.
@@ -280,6 +288,39 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   OwnedPicture pic(kW, kH, 8, 1, 1);
   auto surface = surface_or_skip(kW, kH);
   auto* const host = eglGetCurrentContext();
+  // Reviewer D, P2 (WI-A.454): Qt's render thread has a window surface bound, so the host gets a draw and read surface
+  // here too (a pbuffer on its own config); every NATIVE call must leave exactly that binding behind.
+  EGLDisplay const host_display = eglGetCurrentDisplay();
+  // The fixture's context may be config-less (EGL_KHR_no_config_context: config id 0), which takes any config.
+  EGLint config_id = 0;
+  REQUIRE(eglQueryContext(host_display, host, EGL_CONFIG_ID, &config_id) == EGL_TRUE);
+  const std::array<EGLint, 3> by_id{EGL_CONFIG_ID, config_id, EGL_NONE};
+  const std::array<EGLint, 13> any_pbuffer{EGL_SURFACE_TYPE,
+                                           EGL_PBUFFER_BIT,
+                                           EGL_RENDERABLE_TYPE,
+                                           EGL_OPENGL_ES3_BIT,
+                                           EGL_RED_SIZE,
+                                           8,
+                                           EGL_GREEN_SIZE,
+                                           8,
+                                           EGL_BLUE_SIZE,
+                                           8,
+                                           EGL_ALPHA_SIZE,
+                                           8,
+                                           EGL_NONE};
+  EGLConfig host_config = nullptr;
+  EGLint found = 0;
+  REQUIRE(eglChooseConfig(host_display, config_id > 0 ? by_id.data() : any_pbuffer.data(), &host_config, 1, &found) ==
+          EGL_TRUE);
+  REQUIRE(found == 1);
+  const std::array<EGLint, 5> pb_size{EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+  EGLSurface const host_surface = eglCreatePbufferSurface(host_display, host_config, pb_size.data());
+  REQUIRE(host_surface != EGL_NO_SURFACE);
+  REQUIRE(eglMakeCurrent(host_display, host_surface, host_surface, host) == EGL_TRUE);
+  const auto host_bound = [&] {
+    return eglGetCurrentContext() == host && eglGetCurrentSurface(EGL_DRAW) == host_surface &&
+           eglGetCurrentSurface(EGL_READ) == host_surface;
+  };
   set_grey(*surface, pic, 1);
 
   surface->retarget(window_target(Enc::Pq10));
@@ -288,7 +329,7 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   CHECK(w->bits == 10);
   // §10.4.3: the dataspace before and after the EGL surface (#436).
   CHECK(w->dataspaces == std::vector<std::int32_t>{d::android_dataspace(Enc::Pq10), d::android_dataspace(Enc::Pq10)});
-  CHECK(eglGetCurrentContext() == host);               // the host's context is current again
+  CHECK(host_bound());  // the host's context and its draw and read surfaces are current again
   CHECK(surface->output_texture().handle == nullptr);  // a NATIVE target presents itself
 
   // #1630: the new pl_gpu starts with empty slots until the host sends the picture again.
@@ -300,7 +341,7 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   REQUIRE(w->swaps == 2);
   CHECK(w->centre != empty);
   CHECK(std::string(surface->last_error()).empty());
-  CHECK(eglGetCurrentContext() == host);
+  CHECK(host_bound());
 
   // A size change on the same window keeps the surface; a new encoding builds a new one, never two at a time.
   DisplayTarget smaller = window_target(Enc::Pq10);
@@ -316,7 +357,7 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   surface->retarget(embedded_target());
   REQUIRE(std::string(surface->last_error()).empty());
   CHECK(w->live == 0);
-  CHECK(eglGetCurrentContext() == host);
+  CHECK(host_bound());
   set_grey(*surface, pic, 3);
   surface->render(view());
   ovt::render::detail::OutputPixels px;
@@ -324,6 +365,12 @@ TEST_CASE("render_android_native_gl: EMBEDDED -> NATIVE -> EMBEDDED on the GL pa
   const size_t centre = ((static_cast<size_t>(kH / 2) * static_cast<size_t>(px.width)) + kW / 2) * 4;
   CHECK(px.bytes.at(centre) > 100);
   CHECK(w->foreign_context_restored);
+  CHECK(w->foreign_surfaces_restored);
+  CHECK(w->swap_intervals == std::vector<int>{0, 0});  // one per window surface built (PQ, then HLG)
+  surface.reset();
+  CHECK(host_bound());
+  eglMakeCurrent(host_display, EGL_NO_SURFACE, EGL_NO_SURFACE, host);  // as the fixture made it
+  eglDestroySurface(host_display, host_surface);
 }
 
 // WI-A.401b part 2, Reviewer D's R1: the device ATs send a 4:4:4 GBR pattern frame; real HDR10 video is 10-bit 4:2:0

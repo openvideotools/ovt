@@ -47,6 +47,9 @@
 #if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
 #include "picture_selftest.h"
 #endif
+#if defined(OVT_ANDROID_NATIVE_HOST)
+#include "platform/android_native_host.h"
+#endif
 #ifdef OVT_ENABLE_TEST_IPC
 #include "testipc/test_ipc_server.h"
 #endif
@@ -158,6 +161,10 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   static_cast<void>(ovt::app::registerQtViewNatives());
   // Shifted symbols such as "?" reach the Keymap's shortcuts as their own key (#1366; WI-A.453c).
   static_cast<void>(ovt::app::registerKeyNatives());
+#if defined(OVT_ANDROID_NATIVE_HOST)
+  // The HDR sibling's window for NATIVE mode (WI-A.454): Kotlin hands it here once PictureHost claims it.
+  static_cast<void>(ovt::app::registerSiblingWindowNatives());
+#endif
 #if defined(OVT_HAVE_PICTURE_HOST)
   ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
 #endif

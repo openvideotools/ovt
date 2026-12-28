@@ -42,6 +42,7 @@ namespace d = ovt::render::detail;
 struct Record {
   std::vector<std::string> calls;  // "dataspace <value>", "context <bits>", "surface <colorspace>", "attrib <a> <v>"
   std::vector<std::string> logs;   // "<tag>: <line>"
+  std::vector<int> intervals;      // every set_swap_interval() value
 
   [[nodiscard]] int count_log(const std::string& part) const {
     return static_cast<int>(
@@ -60,11 +61,12 @@ struct Record {
 struct FakeOptions {
   std::vector<std::string> extensions{d::kExtColorspaceBt2020Pq, d::kExtColorspaceBt2020Hlg, d::kExtSmpte2086,
                                       d::kExtCta8613};
-  bool ten_bit = true;           // a 10-bit config exists
-  int fail_dataspace_from = -1;  // the n-th set_dataspace call (0-based) and later HDR ones return -22
-  bool fail_colorspace = false;  // eglCreateWindowSurface refuses EGL_GL_COLORSPACE_KHR
-  bool fail_surface = false;     // eglCreateWindowSurface fails always
-  bool fail_surface_10 = false;  // eglCreateWindowSurface fails on a 10-bit config (the Mali case of the Notes)
+  bool ten_bit = true;              // a 10-bit config exists
+  int fail_dataspace_from = -1;     // the n-th set_dataspace call (0-based) and later HDR ones return -22
+  bool fail_colorspace = false;     // eglCreateWindowSurface refuses EGL_GL_COLORSPACE_KHR
+  bool fail_surface = false;        // eglCreateWindowSurface fails always
+  bool fail_surface_10 = false;     // eglCreateWindowSurface fails on a 10-bit config (the Mali case of the Notes)
+  bool fail_swap_interval = false;  // eglSwapInterval refuses
 };
 
 class FakeEgl final : public EglBackend {
@@ -106,6 +108,10 @@ class FakeEgl final : public EglBackend {
   bool make_current() override { return true; }
   void release_current() override {}
   bool swap_buffers() override { return true; }
+  bool set_swap_interval(int interval) override {
+    r_.intervals.push_back(interval);
+    return !o_.fail_swap_interval;
+  }
   void log(Level /*level*/, const char* tag, const std::string& line) override {
     r_.logs.push_back(std::string(tag) + ": " + line);
   }
@@ -247,6 +253,31 @@ TEST_CASE("render_android_dataspace: a PQ surface sets the dataspace before and 
     CHECK(out->active_encoding() == Enc::Hlg10);
     CHECK(std::ranges::find(r.calls, "surface " + std::to_string(d::kEglColorspaceBt2020Hlg)) != r.calls.end());
     CHECK(r.attribs().size() == 12);
+  }
+}
+
+// WI-A.454 (Reviewer D, P1): the NATIVE present runs inside Qt's render-thread frame, so it must not block on vsync.
+TEST_CASE("render_android_dataspace: every new window surface gets swap interval 0, a resize does not",
+          "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  Record r;
+  auto out = make_output(r);
+  std::string error;
+  REQUIRE(out->configure(Enc::Pq10, 2880, 1800, error));
+  CHECK(r.intervals == std::vector<int>{0});
+  REQUIRE(out->configure(Enc::Pq10, 1440, 900, error));  // same surface
+  CHECK(r.intervals == std::vector<int>{0});
+  REQUIRE(out->configure(Enc::Hlg10, 1440, 900, error));  // a new surface
+  CHECK(r.intervals == std::vector<int>{0, 0});
+
+  SECTION("a driver that refuses keeps the surface and logs one warning") {
+    Record r2;
+    FakeOptions o;
+    o.fail_swap_interval = true;
+    auto refused = make_output(r2, o);
+    REQUIRE(refused->configure(Enc::Pq10, 2880, 1800, error));
+    CHECK(refused->active_encoding() == Enc::Pq10);
+    CHECK(r2.count_log("eglSwapInterval(0) failed") == 1);
   }
 }
 

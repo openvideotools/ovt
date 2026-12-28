@@ -103,6 +103,19 @@ Item {
         }
     }
 
+    // WI-A.454 (§11.5.5 item 2): on Android the NATIVE picture is the HDR sibling below the Qt window, so while the
+    // renderer presents to it the picture area becomes a transparent hole: drawn with blending off, this writes alpha 0
+    // over the item and everything under it (Qt's window is a non-opaque TextureView). Only while nativeActive: a
+    // failed or withdrawn NATIVE target shows the EMBEDDED picture, never a black hole (the sibling may be undrawn).
+    // Declared right after the host, so every item declared later (badges, read-outs) stays above it, and popups too.
+    ShaderEffect {
+        objectName: "nativeHole"
+        anchors.fill: host
+        visible: Platform.isAndroid && host.nativeActive
+        blending: false
+        fragmentShader: "qrc:/qt/qml/OvtStudio/shaders/alpha_hole.frag.qsb"
+    }
+
     // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
     PictureOverlayFeed {
         id: overlayFeed

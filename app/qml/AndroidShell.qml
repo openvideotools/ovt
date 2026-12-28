@@ -140,29 +140,15 @@ Page {
 
     // WI-A.400 (§11.5.5 items 1, 3; #849): the HDR sibling's "x,y,width,height,visible" in window pixels, checked on
     // every rendered frame (afterAnimating) and emitted on change. Visible: the Picture panel is on screen, its area
-    // is not empty and no Overlay.overlay item (popup, menu, dialog) overlaps it (#702: window focus does not count).
+    // is not empty and no popup, menu or dialog is open (#702: window focus does not count). WI-A.454: on Android any
+    // open popup hides the sibling (§11.5.5 item 3), not only one over the picture (WI-A.400 had the desktop overlap
+    // rule); SPEC-ASSUMPTION(#1764): a ToolTip counts only when it overlaps the picture (Platform.popupHidesPicture).
     signal pictureSurfaceChanged(string geometry)
     property string pictureGeometry: ""
 
     function picturePanel() {
         const panel = shell.dockWorkspace ? shell.dockWorkspace.panelItems["picture"] : undefined
         return panel && panel.pictureArea ? panel : null
-    }
-
-    function popupOver(x, y, w, h) {
-        const overlay = root.Overlay.overlay
-        if (!overlay)
-            return false
-        const children = overlay.children
-        for (let i = 0; i < children.length; ++i) {
-            const child = children[i]
-            if (!child.visible || child.width <= 0 || child.height <= 0)
-                continue
-            const p = child.mapToItem(null, 0, 0)
-            if (p.x < x + w && x < p.x + child.width && p.y < y + h && y < p.y + child.height)
-                return true
-        }
-        return false
     }
 
     function updatePictureSurface() {
@@ -176,7 +162,9 @@ Page {
             const y = Math.round(p.y * dpr)
             const w = Math.max(0, Math.round((p.x + area.width) * dpr) - x) // a panel with no room: empty
             const h = Math.max(0, Math.round((p.y + area.height) * dpr) - y)
-            const shown = insetsKnown && panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
+            const picture = Qt.rect(p.x, p.y, area.width, area.height)
+            const shown = insetsKnown && panel.visible && w > 0 && h > 0
+                          && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
         if (geometry !== pictureGeometry) {
