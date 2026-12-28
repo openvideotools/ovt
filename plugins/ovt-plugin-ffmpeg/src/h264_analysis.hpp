@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "h264_picture_structure.hpp"
+#include "hevc_ctb_layout.hpp"
 #include "map_h264_blockparams.hpp"
 #include "map_h264_fields.hpp"
 #include "map_h264_sidedata.hpp"
@@ -58,6 +59,7 @@ struct Frame {
   uint8_t bit_depth_chroma = 8;
   std::array<Plane, 3> planes;  // filled only when pop() is asked for them; planes 1 and 2 are empty for 4:0:0
   SideData side;                // the grid, blocks, motion vectors and references mapped from the side data (WI-2.170)
+  std::vector<CtuGroup> ctus;   // H.265: the CTU level of the block tree, `side` renumbered to it (#1810)
   BlockParams blocks;           // AvcMb and the phase-4 grid fields, from the block params when present (WI-4.102)
   std::vector<Diag> diagnostics;
 };
@@ -137,6 +139,8 @@ class H264Analysis {
   ovt_status send(const AVPacket* pkt);
   ovt_status receive_all();
   void add_diag(uint8_t severity, std::string code, std::string message);
+  // #1810: the CTU groups of an H.265 picture (group_ctus), renumbering @p side.
+  std::vector<CtuGroup> hevc_ctus(int32_t decode_index, int32_t coded_w, int32_t coded_h, SideData* side);
 
   Codec codec_ = Codec::H264;
   AVCodecContext* ctx_ = nullptr;
@@ -151,6 +155,7 @@ class H264Analysis {
   std::vector<Diag> pending_diags_;    // attached to the next frame that comes out
   std::map<int32_t, int64_t> pts_;     // decode index -> host pts; AUs libavcodec drops leave entries (bounded)
   PictureStructureTracker structure_;  // frame / field / MBAFF per access unit (H.264 only)
+  HevcLayoutTracker layout_;           // CTB size and tile scan per access unit (H.265 only, #1810)
   std::deque<int32_t> pts_order_;      // decode indices in push order: the oldest go first when pts_ is full
 };
 
