@@ -540,6 +540,9 @@ jobs:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           qt: "true"
+          # Restore only: gui finishes before build-linux-x64, so its save (OVT_ENABLE_TEST_IPC=ON, GUI targets only)
+          # took the 3-hour ccache key, and pull requests' build-linux-x64 restored it (2026-12-28).
+          save-ccache: "false"
 
       # OVT_ENABLE_TEST_IPC is OFF in every preset (the release bundles never contain the test IPC); this job turns it on.
       - name: Configure
@@ -745,21 +748,20 @@ jobs:
           triplet: android-ovt
 
       # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
-      # third_party/ffmpeg/** is hashed for the Android prefixes only (WI-0.057: the 16 KB link flag lives in
-      # configure_flags.cmake), as setup-ovt does for the android-* presets; the desktop keys leave it out.
+      # The hash is setup-ovt's tools/ci/tp_key.py hash, as in the x86_64 key (third_party/ffmpeg/** included, WI-0.057).
       - name: third_party install prefix cache (arm64-v8a)
         if: steps.setup.outputs.save-tp == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ steps.setup.outputs.tp-hash }}
 
       - name: third_party install prefix cache (arm64-v8a) (restore only)
         if: steps.setup.outputs.save-tp != 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ steps.setup.outputs.tp-hash }}
 
       - name: Qt for Android cache
         if: steps.setup.outputs.save-qt == 'true'
@@ -1060,7 +1062,7 @@ jobs:
           arch: x86_64
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -show-kernel
           # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
           # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).

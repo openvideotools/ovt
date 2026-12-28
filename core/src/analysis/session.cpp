@@ -405,6 +405,7 @@ void Session::destroy_decoder() noexcept {
   last_decoded_ = -1;
   current_rap_ = -1;
   consecutive_corrupt_ = 0;
+  carry_ = Carry{};
 }
 
 ovt_status Session::frame(int decode_index, uint32_t plane_stage_mask, const ovt::jobs::Cancel* cancel,
@@ -493,6 +494,82 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   return OVT_OK;
 }
 
+int Session::pair_end(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264 || static_cast<uint32_t>(t) + 1U >= frames->size()) {
+    return t;
+  }
+  const auto* first = frames->Get(static_cast<uint32_t>(t));
+  const auto* second = frames->Get(static_cast<uint32_t>(t) + 1U);
+  const auto is_field = [](ovt::fb::PictureStructure s) {
+    return s == ovt::fb::PictureStructure::TopField || s == ovt::fb::PictureStructure::BottomField;
+  };
+  // Both fields of a complementary pair carry the same display_index; an unpaired field has its own (§7.3.9).
+  const bool paired = is_field(first->structure()) && is_field(second->structure()) &&
+                      first->structure() != second->structure() && first->id() != nullptr && second->id() != nullptr &&
+                      first->id()->display_index() >= 0 &&
+                      first->id()->display_index() == second->id()->display_index();
+  return paired ? t + 1 : t;
+}
+
+ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
+  if (plugin_.api->flush(dec_) == OVT_OK) {
+    if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
+      return st;
+    }
+  }
+  destroy_decoder();  // after a flush the decoder cannot continue
+  if (!result.have) {
+    // #1815: an unpaired field is not corrupt; libavcodec does not output one that no field follows.
+    diag(Severity::Error, "ANA-0004",
+         unpaired_field(t) ? fmt::format("frame {} is an unpaired field; the decoder does not output it", t)
+                           : fmt::format("plugin produced no analysis for frame {}", t));
+    return OVT_E_CORRUPT;
+  }
+  return OVT_OK;
+}
+
+bool Session::unpaired_field(int t) const {
+  const auto* frames = index().frames();
+  if (index().codec() != Codec::H264) {
+    return false;
+  }
+  const auto* f = frames->Get(static_cast<uint32_t>(t));
+  const auto s = f->structure();
+  if ((s != ovt::fb::PictureStructure::TopField && s != ovt::fb::PictureStructure::BottomField) || f->id() == nullptr ||
+      f->id()->display_index() < 0) {
+    return false;
+  }
+  const auto shares_slot = [&](int n) {
+    return n >= 0 && static_cast<uint32_t>(n) < frames->size() && frames->Get(static_cast<uint32_t>(n))->id() &&
+           frames->Get(static_cast<uint32_t>(n))->id()->display_index() == f->id()->display_index();
+  };
+  return !shares_slot(t - 1) && !shares_slot(t + 1);
+}
+
+bool Session::take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
+  // S2: a request decoded from another RAP (from_previous_rap) does not take it; nor one wanting more stages.
+  if (carry.index != t || dec_ == nullptr || current_rap_ != r || last_decoded_ != t ||
+      (carry.stage_mask & stage_mask) != stage_mask) {
+    return false;
+  }
+  // The held planes go into the store only now, and only the requested stages (drop_unrequested_planes drops the rest).
+  for (const auto& blob : carry.planes) {
+    if ((stage_mask & ovt::model::stage_bit(static_cast<ovt::fb::PlaneStage>(blob->view().stage))) != 0) {
+      options_.store->put(blob->blob_id(), blob->view());  // copies; NoMemError propagates to frame()
+    }
+  }
+  Pulled result = std::move(carry.pulled);
+  // A6, A7 as for a decoded target; the decoder stays where A4 left it (last_decoded_ = t).
+  *st = post_process(t, stage_mask, result);
+  if (*st == OVT_OK) {
+    out = std::move(result.fb);
+    drop_unrequested_planes(stage_mask, out);
+    cache_store(static_cast<uint32_t>(t), out, stage_mask);
+  }
+  return true;
+}
+
 bool Session::enhancement_layer(uint32_t d) const {
   return index().codec() == Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
 }
@@ -514,6 +591,8 @@ bool Session::refuses_tool() {
 
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
+  // #1815 (D's N1): the kept record serves only the request right after the one that kept it.
+  Carry carry = std::exchange(carry_, Carry{});
   if (refuses_tool()) {
     return OVT_E_UNSUPPORTED;
   }
@@ -545,6 +624,9 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
     diag(Severity::Error, "ANA-0005", fmt::format("no random access point before frame {}", t));
     return OVT_E_UNSUPPORTED;
   }
+  if (ovt_status st = OVT_OK; take_carry(std::move(carry), t, r, stage_mask, out, &st)) {
+    return st;
+  }
   // A3
   const bool continue_ok = dec_ != nullptr && current_rap_ == r && last_decoded_ < t && last_decoded_ >= r - 1;
   if (!continue_ok) {
@@ -555,20 +637,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   }
   // A4
   Pulled result;
-  if (const ovt_status st = decode_range(r, t, stage_mask, cancel, result); st != OVT_OK) {
-    return st;
+  const int through = pair_end(t);
+  lookahead_ = through > t ? through : -1;
+  const ovt_status decoded = decode_range(r, t, through, stage_mask, cancel, result);
+  lookahead_ = -1;
+  if (decoded != OVT_OK) {
+    return decoded;
   }
   // A5
   if (!result.have) {
-    if (plugin_.api->flush(dec_) == OVT_OK) {
-      if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
-        return st;
-      }
-    }
-    destroy_decoder();  // after a flush the decoder cannot continue
-    if (!result.have) {
-      diag(Severity::Error, "ANA-0004", fmt::format("plugin produced no analysis for frame {}", t));
-      return OVT_E_CORRUPT;
+    if (const ovt_status st = flush_for(t, stage_mask, result); st != OVT_OK) {
+      return st;
     }
   }
   // A6, A7
@@ -580,8 +659,17 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   return OVT_OK;
 }
 
-ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result) {
-  for (int d = last_decoded_ + 1; d <= t; ++d) {
+// SPEC-ASSUMPTION(#1815): a decoder may hold the first field of a field pair until the second field is decoded, and
+// then return the pair as one picture: libavcodec queues a field picture for output only with its second field
+// (h264_field_start() calls h264_select_output_frame() for a frame or a second field, n7.1.1), so after a lone first
+// field a flush outputs nothing. A4 therefore goes on to the second field while the target has not come out, instead
+// of flushing at T (A5), which would end in ANA-0004 for every first field.
+ovt_status Session::decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                                 Pulled& result) {
+  for (int d = last_decoded_ + 1; d <= through; ++d) {
+    if (d > t && result.have) {
+      break;  // the target came out with its own field: the second field is not needed
+    }
     if (cancel != nullptr && cancel->requested()) {
       return OVT_E_CANCELLED;  // between frames: the decoder stays consistent and is kept for reuse
     }
@@ -598,18 +686,25 @@ ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt:
       last_decoded_ = d;  // never pushed: the plugin would drop its NAL units and output nothing for it
       continue;
     }
-    const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
-    if (fd->units() != nullptr) {
-      for (const uint32_t u : *fd->units()) {
-        if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
-          return st;
-        }
-      }
+    if (const ovt_status st = push_frame(d); st != OVT_OK) {
+      return st;
     }
-    if (const ovt_status st = drain(t, d == t ? stage_mask : 0U, result); st != OVT_OK) {
+    if (const ovt_status st = drain(t, d >= t ? stage_mask : 0U, result); st != OVT_OK) {
       return st;
     }
     last_decoded_ = d;
+  }
+  return OVT_OK;
+}
+
+ovt_status Session::push_frame(int d) {
+  const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
+  if (fd->units() != nullptr) {
+    for (const uint32_t u : *fd->units()) {
+      if (const ovt_status st = push_unit(u, d, fd->pts()); st != OVT_OK) {
+        return st;
+      }
+    }
   }
   return OVT_OK;
 }
@@ -770,6 +865,19 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         destroy_decoder();
         return cst;
       }
+    } else if (idx == lookahead_ && idx > target) {
+      // #1815: the second field that came out with a first-field target, kept for a request for it right after.
+      Pulled kept;
+      const std::span<const uint8_t> bytes(fb.data, fb.size);
+      kept.fb.assign(bytes.begin(), bytes.end());
+      kept.have = true;
+      std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
+      if (const ovt_status cst = copy_planes(*fa, kept, &planes); cst != OVT_OK) {
+        plugin_.api->release(dec_, fb);
+        destroy_decoder();
+        return cst;
+      }
+      carry_ = Carry{idx, stage_mask, std::move(kept), std::move(planes)};
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
       cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }
@@ -777,7 +885,8 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
   }
 }
 
-ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result) {
+ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   result.blob_ids.clear();
   const std::string hash = source_hash_hex(index());
   if (fa.planes() == nullptr || hash.empty()) {
@@ -790,7 +899,7 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
     ovt::model::BlobIdParts parts;
     const bool well_formed = ovt::model::parse_blob_id(full, parts) && parts.kind == ovt::model::BlobKind::Plane &&
                              parts.stage == p->stage() && parts.plane == p->plane();
-    const ovt_status st = well_formed ? store_plane(*p, full) : OVT_E_PLUGIN;
+    const ovt_status st = well_formed ? store_plane(*p, full, hold) : OVT_E_PLUGIN;
     if (st != OVT_OK) {
       diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned an invalid FrameAnalysis", plugin_.id));
       return st;
@@ -800,7 +909,8 @@ ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result
   return OVT_OK;
 }
 
-ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id) {
+ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
+                                std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold) {
   if (options_.store == nullptr) {
     return OVT_OK;
   }
@@ -827,7 +937,11 @@ ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& f
   view.plane = p.plane();
   view.stage = static_cast<uint8_t>(p.stage());
   try {
-    options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    if (hold != nullptr) {
+      hold->push_back(ovt::model::PlaneBlob::copy_of(full_id, view));  // copies; bad_alloc propagates to frame()
+    } else {
+      options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+    }
   } catch (const std::invalid_argument&) {
     return OVT_E_PLUGIN;  // a malformed PlaneRef (check_plane_view)
   }

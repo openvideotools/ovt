@@ -49,6 +49,16 @@ Item {
             HdrView.clearColorOverride()
     }
 
+    // #1784: an opaque backing in the picture's background colour under the host. The Qt window has an alpha channel
+    // (Android: the HDR sibling below it shows through alpha 0), so wherever the item draws nothing (before its first
+    // frame, a missed composite, a render error) the area would show what lies below, on an SDR Android display the
+    // sibling's WI-0.052 test pattern. The NATIVE hole (above the host, blending off) still writes alpha 0 over it.
+    Rectangle {
+        objectName: "pictureBacking"
+        anchors.fill: host
+        color: host.backgroundColor
+    }
+
     PictureHost {
         id: host
 
@@ -260,11 +270,20 @@ Item {
         anchors.fill: parent
         // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
         visible: !host.hasPicture || host.errorState !== ""
-        // #1771: a file that can give no picture says why instead of "Decoding first frame…" for good.
-        text: host.errorState !== "" ? host.errorState
-                                     : feed.error !== "" ? feed.error
-                                                         : feed.unavailable !== "" ? feed.unavailable
-                                                                                   : emptyState.textFor("picture")
+        text: view.pictureMessage(host.errorState, feed.error, feed.unavailable)
+    }
+
+    // The empty Picture panel's one message, first non-empty wins: the host's error state (no surface, §10.2.7), then
+    // the decode error, then why the file can give no picture (#1771, instead of "Decoding first frame…" for good),
+    // then the loading text.
+    function pictureMessage(hostError, decodeError, unavailable) {
+        if (hostError !== "")
+            return hostError
+        if (decodeError !== "")
+            return decodeError
+        if (unavailable !== "")
+            return unavailable
+        return emptyState.textFor("picture")
     }
 
     // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE

@@ -44,6 +44,13 @@ object OvtNativeTest {
     external fun hdrSurfaceState(): String?
 
     /**
+     * WI-A.454 (F1): the R16F plane fallback forced for the whole process (OVT_RENDER_FORCE_NO_R16=1), so that a 12-bit
+     * picture is refused (RND-0001) on every GPU, norm16 or not. [resetHdr] clears it.
+     */
+    @JvmStatic
+    external fun forceHalfPlanes(force: Boolean)
+
+    /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
      * through the NATIVE VideoSurface, with the R16F fallback forced when [forceHalf]. Call on the main thread.
      */
