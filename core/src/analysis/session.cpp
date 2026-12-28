@@ -995,12 +995,12 @@ bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, u
   });
 }
 
-// SPEC-ASSUMPTION(#1794): §7.5.3 A1 says "return cached buffer" and nothing about the PlaneRefs of stages the present
-// call did not ask for. Ruling on #1792: a hit answers as a fresh decode of the same request would, so PlaneRefs of
-// other stages are dropped (their blobs were not restored either, restore_planes); else the answer depended on who
-// stored the record, and `ovt analyze` without a plane stage listed another run's planes. The raw bytes of a hit and
-// a fresh decode still differ (#1796: the A6 rewrite leaves dead bytes and is not laid out canonically); their
-// canonical forms (ovt::model::canonicalize) are identical.
+// §7.5.3 A1 (#1794): a cache hit returns the cached buffer with its `planes` reduced to the PlaneRefs of the requested
+// stages, as a fresh decode of the same request would answer, so PlaneRefs of other stages are dropped (their blobs
+// were not restored either, restore_planes); else the answer depended on who stored the record, and `ovt analyze`
+// without a plane stage listed another run's planes. The raw bytes of a hit and a fresh decode still differ (#1796: the
+// A6 rewrite leaves dead bytes and is not laid out canonically); their canonical forms (ovt::model::canonicalize) are
+// identical.
 void Session::drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>& fb) {
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   if (fa->planes() == nullptr) {

@@ -6,7 +6,7 @@
 //
 //   - Desktop (SPEC-ASSUMPTION(#702)): only an item of Overlay.overlay that overlaps the picture counts.
 //   - Android (`any_popup`, WI-A.454): any shown item counts (a Popup, Menu, Dialog, a modal dimmer), wherever it is;
-//     SPEC-ASSUMPTION(#1764): a ToolTip counts only when it overlaps the picture, so a hover tip never switches the
+//     §11.5.5 item 3: a ToolTip counts only when it overlaps the picture, so a hover tip never switches the
 //     picture's brightness.
 //
 // A popup's item in the overlay has the popup as its QObject parent (QQuickPopupItem), which is how a ToolTip is told

@@ -38,7 +38,7 @@ bool ExternalWindowHandover::withdraw() {
   if (gone == nullptr || !in_frame_ || frame_window_ != gone) {
     return true;  // nothing draws into it now; the next frame sees no window and leaves it
   }
-  // SPEC-ASSUMPTION(#1762): wait only for the frame in flight, at most the bound.
+  // §11.5.5 item 6: wait only for the frame in flight, at most the bound.
   return frame_ended_.wait_for(lock, bound_, [this] { return !in_frame_; });
 }
 

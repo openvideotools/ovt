@@ -25,7 +25,7 @@
 //      Overlay.overlay) or the item is not visible (tab not current, area hidden), or the panel says so through
 //      setVisible(false), the child window is hidden and the target goes back to EMBEDDED. Popups are not given
 //      Popup.Window: one rule for every Qt version and for every popup of the shell. With an external backend
-//      (Android) any open popup counts, wherever it is; SPEC-ASSUMPTION(#1764): a ToolTip only over the picture.
+//      (Android) any open popup counts, wherever it is; §11.5.5 item 3: a ToolTip only over the picture.
 //   4. The host is per Picture panel and maps through the panel's own window, so the Picture panel of the HDR monitor
 //      window (§11.2.1, WI-1.463b) gets its own child window on the display it is on, with its own request and display
 //      description (PictureView.qml `monitor`, HdrMonitorWindow).

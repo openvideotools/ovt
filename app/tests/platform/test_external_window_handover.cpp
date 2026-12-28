@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-A.454 (chapter 11 §11.5.5 item 6, SPEC-ASSUMPTION(#1762)): the window handover between the owner thread (Android
+// WI-A.454 (chapter 11 §11.5.5 item 6): the window handover between the owner thread (Android
 // UI thread, surfaceCreated/Destroyed) and the renderer, with fake windows whose references are counted.
 //   - An idle renderer: withdraw() returns at once (< 5 ms) and the next frame leaves the window.
 //   - A frame in flight on the window: withdraw() waits for its end, and no longer than the bound.

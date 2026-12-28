@@ -32,7 +32,7 @@ import java.io.File
  * by libovt-core's built-in decoder and checked by its pixels; M1 a Y4M stream with a synthetic 12-bit picture.
  *
  * The app's DisplayCaps is forced to an HDR display too ([MainActivity.forceHdrDisplayForTest]): View ▸ HDR output is
- * enabled only on an HDR display, and WI-4.458's probe reports the emulator's display as SDR (SPEC-ASSUMPTION(#1769)).
+ * enabled only on an HDR display, and WI-4.458's probe reports the emulator's display as SDR (§11.10 WI-A.454 notes).
  *
  * AT1: with NATIVE HDR mode on (Ctrl+H), a popup (the Keyboard map, "?") makes the sibling GONE and PictureHost
  * EMBEDDED (the renderer lets go of the window, so the item draws the picture); closing it brings the sibling back
@@ -245,7 +245,7 @@ class SiblingSurfaceTest {
 
     /**
      * The display as HDR PQ, for both sides: the app's DisplayCaps (View ▸ HDR output is enabled only on an HDR display,
-     * and the emulator's is SDR, SPEC-ASSUMPTION(#1769)) and the sibling's (Kotlin DisplayCaps, which the host reads).
+     * and the emulator's is SDR, §11.10 WI-A.454 notes) and the sibling's (Kotlin DisplayCaps, which the host reads).
      */
     private fun forceHdrDisplay(main: MainActivity) {
         onMain {

@@ -11,7 +11,7 @@
 //     (or away from it, when none is published) inside the frame. end_frame() drops the renderer's reference to a
 //     window that it left in that frame.
 //   - withdraw() waits, at most `bound`, only while a frame that took the withdrawn window is in flight
-//     (SPEC-ASSUMPTION(#1762)). Otherwise it returns at once: the renderer may not run again for a long time (onStop,
+//     (§11.5.5 item 6). Otherwise it returns at once: the renderer may not run again for a long time (onStop,
 //     a covered window, Qt stopped by the #1652/#1720 rules), and the next frame sees no window, retargets away and
 //     destroys its EGLSurface. A timeout stays memory-safe, because the renderer's own reference keeps the window
 //     object alive until it has left it; a swap into a dead window only fails (RND-0002 → EMBEDDED).
