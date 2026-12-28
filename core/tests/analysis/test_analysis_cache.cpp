@@ -32,6 +32,7 @@
 #include "ovt/cxx/analysis/frame_cache.hpp"
 #include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
+#include "ovt/cxx/model/canonical.hpp"
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/cxx/model/units.hpp"
@@ -363,6 +364,14 @@ const ovt::fb::FrameAnalysis* as_fa(const std::vector<uint8_t>& buf) {
   return ovt::fb::GetFrameAnalysis(buf.data());
 }
 
+// #1794: `served` (a cache hit) answers as the fresh decode `fresh` did: no structural difference, and the same
+// bytes in canonical form (the raw bytes differ until #1796 makes the A6 rewrite canonical).
+void check_same_answer(const std::vector<uint8_t>& served, const std::vector<uint8_t>& fresh) {
+  CHECK(ovt::model::structural_diff(served, fresh, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis").empty());
+  CHECK(ovt::model::canonicalize(served, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis") ==
+        ovt::model::canonicalize(fresh, ovt::model::SchemaId::Model, "ovt.fb.FrameAnalysis"));
+}
+
 // The rows of every plane the FrameAnalysis names, from the Session's store.
 std::map<std::string, std::vector<uint8_t>> planes_of(const Session& s, const std::vector<uint8_t>& fa) {
   std::map<std::string, std::vector<uint8_t>> out;
@@ -473,10 +482,57 @@ TEST_CASE("Session: cache planes off keeps planes out of the disk cache; a hit w
   REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
   CHECK(g_spy.pushes == 2 + 6);
   CHECK(b.out == a.out);
-  // A request without planes is served from the cache.
+  // A request without planes is served from the cache, as a fresh decode without planes would answer it (#1794):
+  // the record's PlaneRefs are not handed on.
   g_spy.pushes = 0;
   Served c(*script, plugin, &seam);
   REQUIRE(c.session->frame(5, 0, nullptr, c.out) == OVT_OK);
+  CHECK(g_spy.pushes == 0);
+  REQUIRE(as_fa(c.out)->planes() != nullptr);
+  CHECK(as_fa(c.out)->planes()->empty());
+  Served fresh(*script, plugin, nullptr);
+  REQUIRE(fresh.session->frame(5, 0, nullptr, fresh.out) == OVT_OK);
+  check_same_answer(c.out, fresh.out);
+}
+
+TEST_CASE("#1794: a cache hit serves only the plane stages the call asked for", "[analysis][cache][session][fast]") {
+  const TempRoot root("analysis_cache_1794");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  const LoadedPlugin plugin = plane_plugin();
+  const auto script = h264_script(30, 30);
+  FrameCache cache(disk.get());
+  SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
+  // A run that asked for the reconstruction stores frame 5 with its three PlaneRefs and plane files.
+  Served a(*script, plugin, &seam);
+  REQUIRE(a.session->frame(5, kRecon, nullptr, a.out) == OVT_OK);
+  REQUIRE(as_fa(a.out)->planes()->size() == 3);
+  // What a fresh decode of the same frame without a plane stage answers.
+  Served fresh(*script, plugin, nullptr);
+  REQUIRE(fresh.session->frame(5, 0, nullptr, fresh.out) == OVT_OK);
+  REQUIRE(as_fa(fresh.out)->planes() != nullptr);
+  REQUIRE(as_fa(fresh.out)->planes()->empty());
+  // Memory path: the same frame without a plane stage is a hit (no push) that answers as the fresh decode did, in
+  // particular with no PlaneRef, and nothing is put into this Session's store.
+  g_spy.pushes = 0;
+  Served b(*script, plugin, &seam);
+  REQUIRE(b.session->frame(5, 0, nullptr, b.out) == OVT_OK);
+  CHECK(g_spy.pushes == 0);
+  REQUIRE(as_fa(b.out)->planes() != nullptr);
+  CHECK(as_fa(b.out)->planes()->empty());
+  CHECK(b.session->plane(as_fa(a.out)->planes()->Get(0)->blob_id()->string_view()) == nullptr);
+  check_same_answer(b.out, fresh.out);
+  // Disk path ("next process"): the hit read from disk drops them too; a request for the stage still gets all three,
+  // byte for byte as stored.
+  FrameCache cache2(disk.get());
+  SessionFrameCache seam2(cache2, session_key("1.0.0"), true);
+  Served c(*script, plugin, &seam2);
+  REQUIRE(c.session->frame(5, 0, nullptr, c.out) == OVT_OK);
+  CHECK(g_spy.pushes == 0);
+  CHECK(cache2.stats().disk_hits == 1);
+  REQUIRE(as_fa(c.out)->planes() != nullptr);
+  CHECK(as_fa(c.out)->planes()->empty());
+  check_same_answer(c.out, fresh.out);
+  REQUIRE(c.session->frame(5, kRecon, nullptr, c.out) == OVT_OK);
   CHECK(g_spy.pushes == 0);
   CHECK(c.out == a.out);
 }
