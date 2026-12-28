@@ -34,6 +34,7 @@ extern "C" {
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
 #include "planes.hpp"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace fb = ovt::fb;
@@ -115,8 +116,8 @@ FrameOut read_frame(const ovt_AnalysisDecoderApi& api, ovt_AnalysisDecoder* dec,
       out.info.push_back(d->code()->str() + " " + d->message()->str());
     }
   }
-  for (const auto& v :
-       ovt::model::validate_frame_analysis(std::span<const uint8_t>(buf.data, buf.size), fb::Codec::AV1)) {
+  const std::vector<uint8_t> delivered = ovt::test::as_delivered(std::span<const uint8_t>(buf.data, buf.size));
+  for (const auto& v : ovt::model::validate_frame_analysis(delivered, fb::Codec::AV1)) {
     if (!host_fixes(v)) {
       out.invalid.push_back(v.rule + " " + v.path + ": " + v.message);
     }
@@ -162,6 +163,15 @@ std::vector<FrameOut> analyse(const std::filesystem::path& path, uint32_t mask, 
 }
 
 // MD5 of the shown picture as libaom's test/md5_helper.h hashes it: Y, U, V rows of the visible samples.
+/// The validator findings of @p f on one line, for the INFO of a failed `invalid.empty()` check.
+std::string findings(const FrameOut& f) {
+  std::string out;
+  for (const std::string& s : f.invalid) {
+    out += (out.empty() ? "" : "; ") + s;
+  }
+  return out;
+}
+
 std::string md5_of(const FrameOut& f) {
   std::array<uint8_t, 16> digest{};
   AVMD5* ctx = av_md5_alloc();
@@ -295,7 +305,7 @@ TEST_CASE("aom planes AT1: av1-1-b8-01-size-16x16 planes match the vector's .md5
   const auto frames = analyse(ovt::test::corpus_or_skip("aom_av1_1_b8_01_size_16x16"), kReconMask);
   std::vector<std::string> got;
   for (const FrameOut& f : frames) {
-    INFO("decode index " << f.decode_index);
+    INFO("decode index " << f.decode_index << " " << findings(f));
     CHECK(f.invalid.empty());
     if (!f.shown) {
       CHECK(f.planes.empty());
@@ -379,7 +389,7 @@ TEST_CASE("aom planes: film grain streams carry the film grain note", "[fast][th
   REQUIRE(!frames.empty());
   size_t noted = 0;
   for (const FrameOut& f : frames) {
-    INFO("decode index " << f.decode_index);
+    INFO("decode index " << f.decode_index << " " << findings(f));
     CHECK(f.invalid.empty());
     noted += std::count(f.info.begin(), f.info.end(), "DEC-AV1-0001 film grain present (not applied)") > 0 ? 1U : 0U;
     for (const PlaneOut& p : f.planes) {
@@ -394,7 +404,7 @@ TEST_CASE("aom planes: 10-bit planes are 16-bit little-endian samples below 1 <<
   const auto frames = analyse(ovt::test::corpus_or_skip("aom_av1_1_b10_00_quantizer_10"), kReconMask, 3);
   REQUIRE(!frames.empty());
   for (const FrameOut& f : frames) {
-    INFO("decode index " << f.decode_index);
+    INFO("decode index " << f.decode_index << " " << findings(f));
     CHECK(f.invalid.empty());
     for (const PlaneOut& p : f.planes) {
       CHECK(p.bit_depth == 10);
@@ -415,7 +425,7 @@ TEST_CASE("aom planes: super-resolution frames have UpscaledWidth planes over a 
   REQUIRE(!frames.empty());
   size_t superres = 0;
   for (const FrameOut& f : frames) {
-    INFO("decode index " << f.decode_index);
+    INFO("decode index " << f.decode_index << " " << findings(f));
     CHECK(f.invalid.empty());  // V-023: plane 0 is UpscaledWidth wide when use_superres = 1
     CHECK(f.frame_width == static_cast<uint32_t>(f.coded_w));
     if (!f.use_superres) {

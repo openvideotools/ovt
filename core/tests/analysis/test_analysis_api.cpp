@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "analysis_frame.hpp"
 #include "api/analysis_internal.hpp"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
@@ -303,9 +304,7 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
   const auto& index = o.index();
   REQUIRE(index.frames()->size() >= 2);
   const int t = 1;
-  ovt_Buffer buf{nullptr, 0};
-  REQUIRE(ovt_analysis_frame(o.analysis, t, 0x3U, nullptr, &buf) == OVT_OK);
-  const Bytes first = take(buf);
+  const Bytes first = ovt::test::analysis_frame(o.analysis, t, 0x3U);
   const auto* fa = as_fa(first);
   CHECK(fa->frame()->id()->decode_index() == t);
   CHECK(fa->frame()->pts() == index.frames()->Get(t)->pts());  // A6: filled from the index
@@ -352,10 +351,8 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
   CHECK(packed.data == nullptr);
 
   // Determinism (§0.7.5): the same request again, through a fresh GOP decode, is byte-identical.
-  REQUIRE(ovt_analysis_frame(o.analysis, 0, 0x3U, nullptr, &buf) == OVT_OK);
-  take(buf);
-  REQUIRE(ovt_analysis_frame(o.analysis, t, 0x3U, nullptr, &buf) == OVT_OK);
-  CHECK(take(buf) == first);
+  ovt::test::analysis_frame(o.analysis, 0, 0x3U);
+  CHECK(ovt::test::analysis_frame(o.analysis, t, 0x3U) == first);
 
   // WI-2.152: the frame and its planes went to the default disk cache ($OVT_CACHE_DIR here), and a second handle on
   // the stream is answered from it with the planes resolving (chapter 7 §7.5.5).
@@ -364,8 +361,7 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
   CHECK(std::filesystem::is_regular_file(entry / "planes" / "00000001" / "recon-y.pl.zst"));
   ovt_Analysis* again = nullptr;
   REQUIRE(ovt_analysis_open(o.stream, nullptr, &again) == OVT_OK);
-  REQUIRE(ovt_analysis_frame(again, t, 0x3U, nullptr, &buf) == OVT_OK);
-  CHECK(take(buf) == first);
+  CHECK(ovt::test::analysis_frame(again, t, 0x3U) == first);
   ovt_PlaneView restored{};
   REQUIRE(ovt_analysis_plane(again, (prefix + "pred/u").c_str(), &restored) == OVT_OK);
   REQUIRE(restored.data != nullptr);
@@ -397,8 +393,7 @@ TEST_CASE("ovt_analysis_frame: argument errors, cancellation through the job", "
   ovt_job_free(job);
 
   REQUIRE(ovt_job_create(&job) == OVT_OK);
-  REQUIRE(ovt_analysis_frame(o.analysis, 0, 0, job, &buf) == OVT_OK);
-  CHECK(as_fa(take(buf))->frame()->id()->decode_index() == 0);
+  CHECK(as_fa(ovt::test::analysis_frame(o.analysis, 0, 0, job))->frame()->id()->decode_index() == 0);
   ovt_job_free(job);
 }
 
@@ -572,9 +567,7 @@ TEST_CASE("WI-2.523 AT2: a blob of a frame evicted from the 4-frame plane LRU is
     CHECK(last_error() == "null");
   }
   // A frame decoded again is resident again, and the earlier resident frames move out in LRU order.
-  ovt_Buffer buf{nullptr, 0};
-  REQUIRE(ovt_analysis_frame(o.analysis, 0, 0x3U, nullptr, &buf) == OVT_OK);
-  take(buf);
+  ovt::test::analysis_frame(o.analysis, 0, 0x3U);
   CHECK(ovt_analysis_plane(o.analysis, ids_of(0)[0].c_str(), &view) == OVT_OK);
   CHECK(ovt_analysis_plane(o.analysis, ids_of(kGopFrames - 4)[0].c_str(), &view) == OVT_E_INVALID_ARG);
   CHECK(last_error().find("ANA-LRU-0001") != std::string::npos);
@@ -655,9 +648,7 @@ TEST_CASE("ovt_analysis_range: argument errors, an empty plane mask, determinism
   CHECK(first.frames == second.frames);
   // … and equals ovt_analysis_frame() frame by frame.
   for (int d = 0; d < 12; ++d) {
-    ovt_Buffer buf{nullptr, 0};
-    REQUIRE(ovt_analysis_frame(o.analysis, d, 0x3U, nullptr, &buf) == OVT_OK);
-    CHECK(take(buf) == first.frames[static_cast<size_t>(d)]);
+    CHECK(ovt::test::analysis_frame(o.analysis, d, 0x3U) == first.frames[static_cast<size_t>(d)]);
   }
 }
 
@@ -707,9 +698,7 @@ std::vector<Bytes> uncached_frames() {
   REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
   std::vector<Bytes> out(kRangeFrames);
   for (int d = kRangeFrames - 1; d >= 0; --d) {
-    ovt_Buffer buf{nullptr, 0};
-    REQUIRE(ovt_analysis_frame(o.analysis, d, 0, nullptr, &buf) == OVT_OK);
-    out[static_cast<size_t>(d)] = take(buf);
+    out[static_cast<size_t>(d)] = ovt::test::analysis_frame(o.analysis, d, 0);
   }
   return out;
 }
@@ -729,9 +718,7 @@ std::vector<Bytes> fresh_handle_frames() {
   for (int d = 0; d < kRangeFrames; ++d) {
     Opened o(synthetic_h264(kRangeFrames));
     REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
-    ovt_Buffer buf{nullptr, 0};
-    REQUIRE(ovt_analysis_frame(o.analysis, d, 0, nullptr, &buf) == OVT_OK);
-    out.push_back(take(buf));
+    out.push_back(ovt::test::analysis_frame(o.analysis, d, 0));
   }
   return out;
 }
@@ -779,9 +766,7 @@ TEST_CASE("#1298: frames cached on the way to a later target are served in their
     Opened a(synthetic_h264(kRangeFrames));
     REQUIRE(ovt_analysis_open(a.stream, nullptr, &a.analysis) == OVT_OK);
     for (int d = 0; d < kRangeFrames; d += 2) {
-      ovt_Buffer buf{nullptr, 0};
-      REQUIRE(ovt_analysis_frame(a.analysis, d, 0, nullptr, &buf) == OVT_OK);
-      const bool same = take(buf) == reference[static_cast<size_t>(d)];
+      const bool same = ovt::test::analysis_frame(a.analysis, d, 0) == reference[static_cast<size_t>(d)];
       CAPTURE(d);
       CHECK(same);
     }
