@@ -197,18 +197,20 @@ def test_no_marker_when_qmake_disagrees_or_marker_is_stale(tmp_path, fake):
     assert (kit / install_qt.MARKER).read_text() == install_qt.marker_text()
 
 
-# A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. It writes the
-# worker pids to $FAKE_POOL_PIDS and either sleeps (to be killed) or exits at once and leaves a sleeping child behind.
+# A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. Each worker
+# appends its pid to $FAKE_POOL_PIDS as it starts (the pool starts all four at once), and the installer either sleeps
+# (to be killed) or exits at once and leaves a sleeping child behind. Until 2026-12-28 the pids came from the tasks a
+# worker ran: on a loaded Mac one early worker took all 16 tasks, fewer than 4 pids were written, and the test failed
+# with "the fake pool did not start" (main run 52249940085).
 FAKE_POOL = textwrap.dedent(
     """
     import multiprocessing, os, signal, subprocess, sys, time
 
-    def ignore_sigint():
+    def start_worker(out):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-
-    def pid(_):
-        time.sleep(0.2)
-        return os.getpid()
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        os.write(fd, f"{os.getpid()}\\n".encode())  # one short O_APPEND write: never half a line
+        os.close(fd)
 
     if __name__ == "__main__":
         out = os.environ["FAKE_POOL_PIDS"]
@@ -216,9 +218,7 @@ FAKE_POOL = textwrap.dedent(
             child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
             open(out, "w").write(f"{child.pid}\\n")
             sys.exit(0)
-        pool = multiprocessing.get_context("spawn").Pool(4, ignore_sigint)
-        pids = set(pool.map(pid, range(16), chunksize=1))
-        open(out, "w").write("\\n".join(map(str, sorted(pids))) + "\\n")
+        pool = multiprocessing.get_context("spawn").Pool(4, start_worker, (out,))
         time.sleep(60)
     """
 )
@@ -269,7 +269,7 @@ def test_a_signal_kills_aqt_and_its_worker_pool(tmp_path: Path, signum: str) -> 
     import signal
 
     proc, pids_file = _run_aqt_driver(tmp_path, "pool")
-    assert _wait_until(lambda: len(_pids(pids_file)) >= 4), "the fake pool did not start"
+    assert _wait_until(lambda: len(_pids(pids_file)) >= 4, timeout=60), "the fake pool did not start"
     workers = _pids(pids_file)
     assert all(_alive(p) for p in workers)
     proc.send_signal(getattr(signal, signum))
