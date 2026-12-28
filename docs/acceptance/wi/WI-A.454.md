@@ -9,7 +9,7 @@ picture (`tests/corpora/patterns/pq_patches_1000.mp4`, libovt-core's built-in pl
 through PictureHost, popups take it back to EMBEDDED and return it, and a render error never leaves a black hole. It
 does not prove HDR pixels on an HDR panel: the emulator has no 10-bit window config (the output falls back to SRGB),
 and View ▸ HDR output is enabled only where WI-4.458's display probe reports an HDR display, so the device test forces
-the app's display caps (SPEC-ASSUMPTION(#1769)). The Lenovo Googlebook 15 record, on a real HDR display, is owed.
+the app's display caps (§11.10 WI-A.454 notes). The Lenovo Googlebook 15 record, on a real HDR display, is owed.
 
 ## Automated
 

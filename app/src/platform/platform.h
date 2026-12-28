@@ -90,7 +90,7 @@ class Platform : public QObject {
   Q_INVOKABLE static int closeOnReleaseOutside(QQuickItem* overlay);
 
   // The Android popup rule of the HDR sibling (§11.5.5 item 3, WI-A.454): true while any shown item in `overlay` (a
-  // Popup, Menu, Dialog or a modal dimmer) hides the picture. SPEC-ASSUMPTION(#1764): a ToolTip counts only when its
+  // Popup, Menu, Dialog or a modal dimmer) hides the picture. §11.5.5 item 3: a ToolTip counts only when its
   // rect overlaps `picture` (both in scene coordinates), so a hover tip never switches the picture's brightness.
   Q_INVOKABLE static bool popupHidesPicture(QQuickItem* overlay, const QRectF& picture);
 

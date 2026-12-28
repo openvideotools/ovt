@@ -594,7 +594,7 @@ TEST_CASE("WI-A.454 (§11.5.5 item 3): with an external backend any popup drops 
   CHECK_FALSE(host.popup_open());
   CHECK(host.native());
 
-  // SPEC-ASSUMPTION(#1764): a tooltip away from the picture keeps NATIVE; over the picture it does not.
+  // §11.5.5 item 3: a tooltip away from the picture keeps NATIVE; over the picture it does not.
   QQuickToolTip tip_popup;
   auto* tip = new QQuickItem(scene.overlay);  // NOLINT(cppcoreguidelines-owning-memory)
   tip->setParent(&tip_popup);                 // as QQuickPopupItem's QObject parent is its popup

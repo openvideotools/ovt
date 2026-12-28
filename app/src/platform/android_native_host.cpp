@@ -10,7 +10,7 @@
 //     thread HdrSurfaceView then takes the window from its WI-0.052 pattern producer and hands it here: nativeAttach /
 //     nativeResize / nativeDetach (surfaceCreated / surfaceChanged / surfaceDestroyed, or the claim itself).
 //   - The window reaches PictureHost's renderer through one ExternalWindowHandover (render thread). nativeDetach waits
-//     only for a frame in flight, at most 250 ms (SPEC-ASSUMPTION(#1762)); the renderer keeps its own ANativeWindow
+//     only for a frame in flight, at most 250 ms (§11.5.5 item 6); the renderer keeps its own ANativeWindow
 //     reference until it has left the window.
 //   - nativeSetDisplay (Kotlin DisplayCaps) says whether the display asks for HDR and which encoding (§10.4.3 rule:
 //     1 Pq10, 2 Hlg10). It is the sibling's own copy of the display state: WI-4.458's probe feeds the app's

@@ -90,7 +90,7 @@ Page {
     readonly property bool windowActive: Window.active
     // SiblingSurfaceTest (WI-A.454; debuggable builds write it, MainActivity.forceHdrDisplayForTest): the app's
     // DisplayCaps as an HDR PQ display, so that View > HDR output (Ctrl+H) is enabled on the SDR emulator, whose
-    // display WI-4.458's probe rightly reports as SDR (SPEC-ASSUMPTION(#1769)); false re-probes.
+    // display WI-4.458's probe rightly reports as SDR (§11.10 WI-A.454 notes); false re-probes.
     property bool hdrDisplayForTest: false
     readonly property bool hdrCapable: DisplayCaps.hdrCapable
     // SiblingSurfaceTest: the main Picture panel's host (the one File > Export uses) shows a synthetic PQ picture,
@@ -172,7 +172,7 @@ Page {
     // every rendered frame (afterAnimating) and emitted on change. Visible: the Picture panel is on screen, its area
     // is not empty and no popup, menu or dialog is open (#702: window focus does not count). WI-A.454: on Android any
     // open popup hides the sibling (§11.5.5 item 3), not only one over the picture (WI-A.400 had the desktop overlap
-    // rule); SPEC-ASSUMPTION(#1764): a ToolTip counts only when it overlaps the picture (Platform.popupHidesPicture).
+    // rule); §11.5.5 item 3: a ToolTip counts only when it overlaps the picture (Platform.popupHidesPicture).
     signal pictureSurfaceChanged(string geometry)
     property string pictureGeometry: ""
 

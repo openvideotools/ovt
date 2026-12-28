@@ -40,7 +40,7 @@ TestCase {
         }
     }
 
-    // A tooltip (a Popup too) whose position the test sets (WI-A.454, SPEC-ASSUMPTION(#1764)).
+    // A tooltip (a Popup too) whose position the test sets (WI-A.454, §11.5.5 item 3).
     Component {
         id: toolTipComponent
 
@@ -289,7 +289,7 @@ TestCase {
         tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
     }
 
-    // SPEC-ASSUMPTION(#1764): a tooltip away from the picture keeps the sibling (no brightness flicker on hover); one
+    // §11.5.5 item 3: a tooltip away from the picture keeps the sibling (no brightness flicker on hover); one
     // over the picture hides it like any popup.
     function test_toolTipHidesTheSiblingOnlyOverThePicture() {
         const shell = createShell()
