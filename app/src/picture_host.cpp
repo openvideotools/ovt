@@ -663,15 +663,14 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   // HdrSurfaceTest's allowSdrNativeForTest keeps it on the window when it is only the missing 10-bit config (the
   // emulator's hand-over tests); a refused dataspace (RND-0050) goes EMBEDDED whatever the switch says.
   [[nodiscard]] bool sdr_on_android_window() const {
-    if (state_.target.kind != static_cast<int>(DisplayTarget::Kind::AndroidWindow) ||
-        surface_->active_encoding() != DisplayTarget::OutputEncoding::Srgb8) {
-      return false;
-    }
+    const bool sdr_window = state_.target.kind == static_cast<int>(DisplayTarget::Kind::AndroidWindow) &&
+                            surface_->active_encoding() == DisplayTarget::OutputEncoding::Srgb8;
 #if defined(OVT_ANDROID_NATIVE_HOST)
     // Srgb8 with HDR still on for the process is not expected; it goes EMBEDDED too.
-    return !ovt::render::detail::android_hdr_disabled() || ovt::render::detail::android_native_hdr_off_for_process();
+    return sdr_window &&
+           (!ovt::render::detail::android_hdr_disabled() || ovt::render::detail::android_native_hdr_off_for_process());
 #else
-    return true;
+    return sdr_window;
 #endif
   }
 
@@ -1186,7 +1185,8 @@ void PictureHost::showTestPictureForTest(int bitDepth, int code) {
   set_picture(frame);
 }
 
-void PictureHost::showPatternPictureForTest(bool hlg) {
+// Q_INVOKABLE, called on the instance from QML; it only draws on Android, so elsewhere it uses no member.
+void PictureHost::showPatternPictureForTest(bool hlg) {  // NOLINT(readability-convert-member-functions-to-static)
 #if defined(OVT_ANDROID_NATIVE_HOST)
   namespace shell = ovt::android_shell;
   const shell::HdrFrame pattern =
