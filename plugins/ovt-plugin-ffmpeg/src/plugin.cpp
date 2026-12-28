@@ -32,6 +32,7 @@ extern "C" {
 #include <map>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <span>
 #include <string>
 #include <utility>
@@ -50,7 +51,6 @@ namespace {
 constexpr bool kHevc = OVT_FFMPEG_PLUGIN_HEVC != 0;
 constexpr uint8_t kCodec = kHevc ? 2 : 1;  // ovt.fb.Codec.H265 / H264
 constexpr ovt::ffmpeg::Codec kDecoder = kHevc ? ovt::ffmpeg::Codec::H265 : ovt::ffmpeg::Codec::H264;
-constexpr ovt::fb::BlockKind kBlockKind = kHevc ? ovt::fb::BlockKind::CU : ovt::fb::BlockKind::MB;
 constexpr uint32_t kStageRecon = 0;  // ovt.fb.PlaneStage.Reconstruction
 constexpr std::array<const char*, 3> kPlaneNames = {"y", "u", "v"};
 constexpr uint8_t kPartitionNotAvailable = 255;  // Block.partition_type: no mb_type in the side data
@@ -239,15 +239,8 @@ std::vector<uint8_t> avc_mb_ext(flatbuffers::FlatBufferBuilder& fbb, const ovt::
   return ovt::plugin_support::finish_canonical(fbb, b.Finish());
 }
 
-// blocks[0] is the virtual root (chapter 06 §6.3.2); blocks[1 + n] is macroblock n in raster order (H.265: coding unit
-// n in the order of the side data).
-void build_blocks(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame& f,
-                  std::vector<flatbuffers::Offset<ovt::fb::Block>>* out) {
-  const ovt::ffmpeg::SideData& sd = f.side;
-  std::vector<uint32_t> children(sd.mbs.size());
-  for (std::size_t i = 0; i < children.size(); ++i) {
-    children[i] = 1U + static_cast<uint32_t>(i);
-  }
+flatbuffers::Offset<ovt::fb::Block> build_root(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame& f,
+                                               const std::vector<uint32_t>& children) {
   const auto children_v = fbb.CreateVector(children);
   const ovt::fb::Rect coded(0, 0, f.coded_w, f.coded_h);
   ovt::fb::BlockBuilder root(fbb);
@@ -256,7 +249,67 @@ void build_blocks(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame&
   root.add_kind(ovt::fb::BlockKind::Other);
   root.add_rect(&coded);
   root.add_partition_type(kPartitionNotAvailable);
-  out->push_back(root.Finish());
+  return root.Finish();
+}
+
+// H.265 (#1810): blocks[0] the root, then each CTU (tile scan) followed by its CUs (z-scan), chapter 06 §6.3.2. The
+// side data was renumbered to these ids by group_ctus().
+void build_hevc_blocks(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame& f,
+                       std::vector<flatbuffers::Offset<ovt::fb::Block>>* out) {
+  std::vector<uint32_t> ctu_ids;
+  uint32_t id = 1;
+  for (const ovt::ffmpeg::CtuGroup& g : f.ctus) {
+    ctu_ids.push_back(id);
+    id += 1U + static_cast<uint32_t>(g.cus.size());
+  }
+  out->push_back(build_root(fbb, f, ctu_ids));
+  for (std::size_t c = 0; c < f.ctus.size(); ++c) {
+    const ovt::ffmpeg::CtuGroup& g = f.ctus[c];
+    const uint32_t ctu = ctu_ids[c];
+    std::vector<uint32_t> cus(g.cus.size());
+    std::iota(cus.begin(), cus.end(), ctu + 1U);
+    const auto cus_v = fbb.CreateVector(cus);
+    const ovt::fb::Rect ctb(g.rect.x, g.rect.y, g.rect.w, g.rect.h);
+    ovt::fb::BlockBuilder b(fbb);
+    b.add_id(ctu);
+    b.add_parent(0);
+    b.add_children(cus_v);
+    b.add_kind(ovt::fb::BlockKind::CTU);
+    b.add_rect(&ctb);
+    b.add_level(1);
+    b.add_partition_type(kPartitionNotAvailable);
+    out->push_back(b.Finish());
+    for (std::size_t k = 0; k < g.cus.size(); ++k) {
+      const ovt::ffmpeg::MbBlock& cu = f.side.mbs[g.cus[k]];
+      const ovt::fb::Rect rect(cu.rect.x, cu.rect.y, cu.rect.w, cu.rect.h);
+      ovt::fb::BlockBuilder cb(fbb);
+      cb.add_id(cus[k]);
+      cb.add_parent(static_cast<int32_t>(ctu));
+      cb.add_kind(ovt::fb::BlockKind::CU);
+      cb.add_rect(&rect);
+      cb.add_level(2);
+      cb.add_partition_type(kPartitionNotAvailable);
+      cb.add_pred(static_cast<ovt::fb::PredKind>(cu.pred));
+      cb.add_qp(cu.qp);
+      out->push_back(cb.Finish());
+    }
+  }
+}
+
+// blocks[0] is the virtual root (chapter 06 §6.3.2); blocks[1 + n] is macroblock n in raster order. H.265 goes through
+// build_hevc_blocks(); without CTU groups (no coding units) its tree is the root alone.
+void build_blocks(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame& f,
+                  std::vector<flatbuffers::Offset<ovt::fb::Block>>* out) {
+  if (kHevc) {
+    build_hevc_blocks(fbb, f, out);
+    return;
+  }
+  const ovt::ffmpeg::SideData& sd = f.side;
+  std::vector<uint32_t> children(sd.mbs.size());
+  for (std::size_t i = 0; i < children.size(); ++i) {
+    children[i] = 1U + static_cast<uint32_t>(i);
+  }
+  out->push_back(build_root(fbb, f, children));
   const ovt::ffmpeg::BlockParams& bp = f.blocks;
   flatbuffers::FlatBufferBuilder ext_fbb(256);
   for (std::size_t i = 0; i < sd.mbs.size(); ++i) {
@@ -272,7 +325,7 @@ void build_blocks(flatbuffers::FlatBufferBuilder& fbb, const ovt::ffmpeg::Frame&
     ovt::fb::BlockBuilder b(fbb);
     b.add_id(1U + static_cast<uint32_t>(i));
     b.add_parent(0);
-    b.add_kind(kBlockKind);
+    b.add_kind(ovt::fb::BlockKind::MB);
     b.add_rect(&rect);
     b.add_level(1);
     b.add_partition_type(avc != nullptr ? avc->mb_type : kPartitionNotAvailable);

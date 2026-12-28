@@ -191,6 +191,17 @@ if(OVT_BUILD_PLUGIN_FFMPEG)
   endforeach()
 endif()
 
+# #1810: the ffmpeg_hevc plugin's own SPS / PPS / slice segment reading and its CTU grouping (pure: no libavcodec).
+if(OVT_BUILD_PLUGIN_FFMPEG)
+  ovt_add_fuzz_target(plugin_ffmpeg_hevc_layout "${_ffmpeg_plugin_tests}/fuzz/fuzz_plugin_ffmpeg_hevc_layout.cpp")
+  foreach(_target ovt_fuzz_plugin_ffmpeg_hevc_layout_regress ovt_fuzz_plugin_ffmpeg_hevc_layout)
+    if(TARGET ${_target})
+      target_sources(${_target} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src/hevc_ctb_layout.cpp")
+      target_include_directories(${_target} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
+    endif()
+  endforeach()
+endif()
+
 # WI-2.171: push()/next() of the playback decoder table of ovt-plugin-ffmpeg (chapter 7 §7.6.3, chapter 14 §14.7.1).
 # Same shape as plugin_push_ffmpeg above; input byte 0 picks the codec (H.264 or HEVC) and the thread count.
 if(OVT_BUILD_PLUGIN_FFMPEG)
