@@ -573,10 +573,17 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
-          ovt_tests_app_display_density
+          ovt_tests_app_display_density ovt
+
+      # WI-1.457c: syn_h264_lazy_10100 is generated, not fetched, so the job makes it with the recipe's tools; the script
+      # fails instead of skipping here (OVT_REQUIRE_GENERATED_CORPORA), and compares with the `ovt` CLI built above.
+      - name: x264 for the generated corpora (setup-ovt installs ffmpeg)
+        run: sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends x264
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)
+        env:
+          OVT_REQUIRE_GENERATED_CORPORA: "1"
         run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
 
       - name: Upload JUnit
