@@ -152,6 +152,25 @@ def entry_url(entry: dict[str, Any]) -> str | None:
     return f"https://media.githubusercontent.com/media/{m.group(1)}/{vcs['rev']}/{urllib.parse.quote(vcs['lfs_path'])}"
 
 
+PATTERNS_DIR = REPO_ROOT / "tests" / "corpora" / "patterns"
+
+
+def committed_copy(entry: dict[str, Any]) -> Path | None:
+    """The committed file of a ``patterns`` entry (recipe 73, #1837): ``tests/corpora/patterns/<alias>``.
+
+    These entries have no URL; their bytes are in the repository, made by tools/gen_hdr_patterns.py with the pinned
+    encoder. The PR lane "fetches" them by copying that file, so the tests that cite them run there too. The copy is
+    hash-checked like a download.
+    """
+    if "patterns" not in entry.get("tags", []) or "url" in entry:
+        return None
+    for alias in entry.get("aliases", []):
+        path = PATTERNS_DIR / safe_member(alias)
+        if path.is_file():
+            return path
+    return None
+
+
 def safe_member(name: str) -> str:
     """Return ``name`` if it is a relative path without ``..``; raise exit 4 ``unsafe member name`` otherwise."""
     posix = PurePosixPath(name.replace("\\", "/"))
@@ -440,7 +459,12 @@ def fetch_entry(entry: dict[str, Any], cache: Path, retries: int, verify_only: b
         for attempt in range(1, max(retries, 1) + 1):
             part = tmp / "download.part"
             try:
-                digest = download(entry_url(entry) or "", part, entry["size_bytes"])
+                local = committed_copy(entry)
+                if local is not None:
+                    shutil.copyfile(local, part)
+                    digest = sha256_file(part)
+                else:
+                    digest = download(entry_url(entry) or "", part, entry["size_bytes"])
                 if digest != entry["sha256"]:
                     raise HashMismatch(f"{entry['id']}: sha256 {digest} != expected {entry['sha256']}")
                 last = None
@@ -463,7 +487,9 @@ def fetch_entry(entry: dict[str, Any], cache: Path, retries: int, verify_only: b
                 files[path.name] = sha256_file(path)
             primary = PurePosixPath(ex["member"]).name
         else:
-            name = PurePosixPath((entry_url(entry) or "").split("?", 1)[0]).name or entry["id"]
+            local = committed_copy(entry)
+            url_name = PurePosixPath((entry_url(entry) or "").split("?", 1)[0]).name
+            name = local.name if local is not None else (url_name or entry["id"])
             primary = safe_member(name)
             shutil.move(str(part), entry_dir / primary)
             files[primary] = entry["sha256"]
@@ -513,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
         entries = select_entries(manifest, ids, sources, tags)
         todo = []
         for entry in entries:
-            if entry_url(entry) is None or entry.get("unverified") or entry.get("manual_download"):
+            fetchable = entry_url(entry) is not None or committed_copy(entry) is not None
+            if not fetchable or entry.get("unverified") or entry.get("manual_download"):
                 if entry["id"] in ids:
                     raise ManifestError(f"{entry['id']}: not fetchable (no url, manual download or unverified hash)")
                 log(f"skip {entry['id']}: not fetchable by URL (manual download, vcs or hash pending)")
