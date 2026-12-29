@@ -44,7 +44,7 @@ constexpr std::string_view kLibavcodecH264Plugin = "ffmpeg";
 
 constexpr std::string_view kModule = "analysis";
 constexpr int kMaxConsecutiveCorrupt = 32;  // §7.5.3 A4, §7.5.4
-// SPEC-ASSUMPTION(#1832): the look-ahead of A4 is at most 16 pictures past the target (the DPB size of H.264 and
+// §7.5.3 A4 and A5 (#1832): the look-ahead of A4 is at most 16 pictures past the target (the DPB size of H.264 and
 // H.265; a complementary field pair is one picture). The early queue holds at most 8 pictures and 256 MiB of records
 // and held planes on desktop (4 and 128 MiB on Android): a 4K 10-bit picture is about 12 MB of record and 25 MB per
 // plane stage. Past the entry limit the highest decode indices go, past the byte limit an entry loses its planes.
@@ -1465,8 +1465,8 @@ unsigned ceil_log2(uint32_t n) {
 // extension byte and obu_size when flagged, then the tile group header), parsed by the syntax library
 // (parse_obu_header, parse_tile_group_range: the syntax_av1* fuzz targets cover them). nullopt when the unit cannot be
 // read or the header is out of range. 24 bytes hold the longest header: 1 + 1 + 8 (leb128) + 1 + 2 * 12 bits.
-// SPEC-ASSUMPTION(#1827): the bytes are read here, not taken from Unit.header, because §7.4.5 keeps VCL headers for
-// the first 10 000 frames only; the §7.5.3 A6 text of rc137 (this PR) says so.
+// §7.5.3 A6 (#1827): the bytes are read here, not taken from Unit.header, because §7.4.5 keeps VCL headers for the
+// first 10 000 frames only.
 std::optional<std::pair<uint32_t, uint32_t>> tile_group_range(const ovt::io::RandomAccessFile& file,
                                                               const ovt::fb::Unit& unit, uint32_t cols, uint32_t rows) {
   std::array<uint8_t, 24> buf{};
