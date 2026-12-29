@@ -648,6 +648,14 @@ ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
     }
   }
   destroy_decoder(true);  // after a flush the decoder cannot continue; the queue stays for the requests that follow
+  if (!result.have && !index().frames()->Get(static_cast<uint32_t>(t))->shown()) {
+    // §7.5.3 A5 (#1839, issue #251): a frame the index marks not output (pic_output_flag = 0, a RASL picture of a
+    // BLA or of a CRA that starts the stream, no_output_of_prior_pics_flag) is not corrupt when nothing comes out.
+    std::string message = fmt::format("frame {} is not output by the decoder; no block data", t);
+    result = not_output_record(t, message);
+    diag(Severity::Info, "ANA-0011", std::move(message));
+    return OVT_OK;
+  }
   if (!result.have) {
     // #1815: an unpaired field is not corrupt; libavcodec does not output one that no field follows.
     diag(Severity::Error, "ANA-0004",
@@ -656,6 +664,52 @@ ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
     return OVT_E_CORRUPT;
   }
   return OVT_OK;
+}
+
+Session::Pulled Session::not_output_record(int t, const std::string& message) const {
+  // SPEC-ASSUMPTION(#1901): A5's "the index's FrameInfo, no block data" as a record §6.9 accepts: schema version
+  // 1 and the plugin's id and version (V-001), the index's FrameInfo (V-002), a grid of the coded size with every
+  // vector empty (V-003) and the virtual root block only (V-004). No partition, plane, motion vector or reference
+  // beyond the FrameInfo. ANA-0011 is also in the record's diagnostics[], as ANA-0014 and ANA-0015 are, so a cache
+  // hit and `ovt analyze` carry it (#1904).
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  const int32_t w = f.coded_size() != nullptr ? f.coded_size()->w() : 0;
+  const int32_t h = f.coded_size() != nullptr ? f.coded_size()->h() : 0;
+  flatbuffers::FlatBufferBuilder fbb(1024);
+  const auto frame = copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&f), {});
+  const auto plugin_id = fbb.CreateString(plugin_.caps->id);
+  const auto plugin_version = fbb.CreateString(plugin_.caps->version);
+  const auto grid = ovt::fb::CreateCellGrid(fbb, static_cast<uint32_t>(w + 3) / 4U, static_cast<uint32_t>(h + 3) / 4U);
+  ovt::fb::BlockBuilder root(fbb);
+  root.add_id(0);
+  root.add_parent(-1);
+  root.add_kind(ovt::fb::BlockKind::Other);
+  const ovt::fb::Rect rect(0, 0, w, h);
+  root.add_rect(&rect);
+  root.add_level(0);
+  root.add_partition_type(255);  // none (V-027)
+  const std::array<flatbuffers::Offset<ovt::fb::Block>, 1> roots{root.Finish()};
+  const auto blocks = fbb.CreateVector(roots.data(), roots.size());
+  const auto code = fbb.CreateString("ANA-0011");
+  const auto text = fbb.CreateString(message);
+  const std::array<flatbuffers::Offset<ovt::fb::Diagnostic>, 1> diagnostics{
+      ovt::fb::CreateDiagnostic(fbb, Severity::Info, code, text)};
+  const auto diagnostics_off = fbb.CreateVector(diagnostics.data(), diagnostics.size());
+  ovt::fb::FrameAnalysisBuilder fa(fbb);
+  fa.add_schema_version(1);
+  fa.add_plugin_id(plugin_id);
+  fa.add_plugin_version(plugin_version);
+  fa.add_frame(flatbuffers::Offset<ovt::fb::FrameInfo>(frame));
+  fa.add_grid(grid);
+  fa.add_blocks(blocks);
+  fa.add_diagnostics(diagnostics_off);
+  ovt::fb::FinishFrameAnalysisBuffer(fbb, fa.Finish());
+  Pulled out;
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  out.fb.assign(bytes.begin(), bytes.end());
+  out.have = true;
+  out.not_output = true;
+  return out;
 }
 
 bool Session::unpaired_field(int t) const {
@@ -801,15 +855,16 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
       return st;
     }
   }
-  // A6, A7
-  if (const ovt_status st = post_process(t, stage_mask, result); st != OVT_OK) {
+  // A6, A7. A frame the decoder does not output has no planes: mask 0, so no ANA-0001 and a cache entry of no stages.
+  const uint32_t delivered_mask = result.not_output ? 0 : stage_mask;
+  if (const ovt_status st = post_process(t, delivered_mask, result); st != OVT_OK) {
     return st;
   }
   out = std::move(result.fb);
   // Every delivery path gives the stages asked for and no others: a warm decoder's standing request (#449) may have
   // added planes, and the record must not depend on the request before.
   drop_unrequested_planes(stage_mask, out);
-  cache_store(static_cast<uint32_t>(t), out, stage_mask);
+  cache_store(static_cast<uint32_t>(t), out, delivered_mask);
   return OVT_OK;
 }
 

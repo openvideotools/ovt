@@ -232,6 +232,9 @@ struct ScriptFrame {
   // Further units of the frame after its first (#1823): a second slice {1, {0x01}}, an SEI {6, {0x06}}, an AUD
   // whose bytes look like a slice {9, {0x01}}, H.264 data partitions, or an H.265 unit of a higher layer.
   std::vector<ExtraUnit> more_units = {};  // NOLINT(readability-redundant-member-init)
+  // #1839: the index's coded size (also its crop) and bit depth (0: left unset, as the mock's records carry their own).
+  ovt::fb::Rect coded_size = {};  // NOLINT(readability-redundant-member-init)
+  uint8_t bit_depth = 0;
 };
 
 // FrameInfo.ref_state for a frame with the lists `l0`/`l1` (§7.4.4): H.264 lists index dpb_after, H.265 lists carry
@@ -350,6 +353,12 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->timebase_den = 1000;
     f->size_bytes = size_bytes;
     f->units = std::move(units);
+    if (sf.bit_depth != 0) {
+      f->coded_size = std::make_unique<ovt::fb::Rect>(sf.coded_size);
+      f->crop = std::make_unique<ovt::fb::Rect>(sf.coded_size);
+      f->bit_depth_luma = sf.bit_depth;
+      f->bit_depth_chroma = sf.bit_depth;
+    }
     f->dpb_after = {0, 0, 0, 0, 0, 0, 0, static_cast<int>(d)};
     if (!sf.l0.empty() || !sf.l1.empty()) {
       f->ref_state = ref_state_of(codec, sf.l0, sf.l1);
@@ -690,6 +699,64 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
   CHECK(as_fa(out)->frame()->id()->decode_index() == 12);
 }
 
+// #1839, §7.5.3 A5: a RASL picture of a BLA (jctvc_NUT_A_ericsson_5 frame 26) is decoded by no decoder; the index
+// marks it shown = false. When the flush brings nothing out, the request gives the index's FrameInfo, no block data,
+// and Info ANA-0011, not ANA-0004 / OVT_E_CORRUPT. A shown frame that comes out of no flush keeps ANA-0004.
+TEST_CASE("#1839: a frame the index marks not shown and the decoder drops gives ANA-0011",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("hevc", "mockhevc");
+  // 0 IDR, 1 TRAIL, 2 BLA_W_LP, 3 RASL_N (not output: its BLA has NoRaslOutputFlag = 1), 4 TRAIL.
+  std::vector<ScriptFrame> frames(5);
+  frames[0] = {.rap = true, .vcl_type = 19};
+  frames[2] = {.rap = true, .vcl_type = 16};
+  frames[3] = {.vcl_type = 8, .shown = false, .coded_size = ovt::fb::Rect(0, 0, 64, 32), .bit_depth = 8};
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  const auto* idx = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  g_spy.held = {3};  // the "decoder" discards it: nothing comes out for it, the flush included
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  const uint32_t all_stages = 0xFFFFFFFFU;
+  REQUIRE(session.frame(3, all_stages, nullptr, out) == OVT_OK);
+  ovt::test::require_valid_frame_analysis(out, ovt::fb::Codec::H265);
+  CHECK(has_diag(session, "ANA-0011"));
+  CHECK_FALSE(has_diag(session, "ANA-0004"));
+  CHECK_FALSE(has_diag(session, "ANA-0001"));  // no stage is missing from a frame that has none
+  CHECK(g_spy.flushes == 1);
+  CHECK(hints() == std::vector<int32_t>{2, 3});  // no look-ahead past a frame the index marks not shown
+  const auto* fa = as_fa(out);
+  CHECK(fa->frame()->id()->decode_index() == 3);
+  CHECK_FALSE(fa->frame()->shown());
+  CHECK(fa->frame()->pts() == idx->frames()->Get(3)->pts());
+  CHECK(fa->frame()->units()->size() == idx->frames()->Get(3)->units()->size());
+  CHECK(fa->plugin_id()->string_view() == "mockhevc");
+  REQUIRE(fa->blocks()->size() == 1);  // the virtual root alone: no block data
+  CHECK(fa->blocks()->Get(0)->rect()->w() == 64);
+  CHECK(fa->grid()->cells_w() == 16);
+  CHECK(fa->grid()->cells_h() == 8);
+  CHECK(fa->grid()->qp() == nullptr);
+  CHECK(fa->planes() == nullptr);
+  CHECK(fa->partitions() == nullptr);
+  // In the record too (#1904), so `ovt analyze` and a cache hit carry it.
+  REQUIRE(fa->diagnostics() != nullptr);
+  REQUIRE(fa->diagnostics()->size() == 1);
+  CHECK(fa->diagnostics()->Get(0)->code()->string_view() == "ANA-0011");
+  CHECK(fa->diagnostics()->Get(0)->severity() == ovt::fb::Severity::Info);
+  CHECK(fa->diagnostics()->Get(0)->message()->string_view() == "frame 3 is not output by the decoder; no block data");
+  // The GOP goes on: frame 4 decodes from the BLA again.
+  out = ovt::test::analysis_frame(session, 4, 0);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 4);
+
+  // The same drop of a frame the index marks shown is still an error.
+  frames[3].shown = true;
+  auto shown = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  g_spy.held = {3, 4};
+  Session other(*shown->file, shown->index, plugin, {});
+  CHECK(other.frame(4, 0, nullptr, out) == OVT_E_CORRUPT);
+  CHECK(has_diag(other, "ANA-0004"));
+  CHECK_FALSE(has_diag(other, "ANA-0011"));
+  g_spy.held.clear();
+}
+
 // #1811: a decoder that outputs a field pair only once its second field is decoded (libavcodec) gives the first field
 // when the host pushes on to the second field; a flush after the first field alone would output nothing (ANA-0004).
 TEST_CASE("#1811: a first field target decodes on to its second field", "[analysis][session][fast]") {
@@ -886,6 +953,35 @@ TEST_CASE("#1815: a first-field target is cached, its look-ahead field is not", 
   REQUIRE(session.frame(0, 0, nullptr, again) == OVT_OK);
   CHECK(g_spy.pushes.empty());
   CHECK(again == out);
+  g_spy.held.clear();
+}
+
+// #1839/#1904: the not-output record is cached (no stages) and a hit gives the same bytes, ANA-0011 in its
+// diagnostics[], without a decode.
+TEST_CASE("#1839: a frame the decoder does not output is a cache hit with ANA-0011", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("hevc", "mockhevc");
+  std::vector<ScriptFrame> frames(5);
+  frames[0] = {.rap = true, .vcl_type = 19};
+  frames[2] = {.rap = true, .vcl_type = 16};
+  frames[3] = {.vcl_type = 8, .shown = false, .coded_size = ovt::fb::Rect(0, 0, 64, 32), .bit_depth = 8};
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.cache = &cache;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  g_spy.held = {3};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  CHECK(cache.entries.contains(3));
+  g_spy.clear_calls();
+  std::vector<uint8_t> again;
+  REQUIRE(session.frame(3, 0, nullptr, again) == OVT_OK);
+  CHECK(g_spy.pushes.empty());
+  CHECK(again == out);
+  const auto* diags = as_fa(again)->diagnostics();
+  REQUIRE(diags != nullptr);
+  CHECK(std::any_of(diags->begin(), diags->end(),
+                    [](const ovt::fb::Diagnostic* d) { return d->code()->string_view() == "ANA-0011"; }));
   g_spy.held.clear();
 }
 
