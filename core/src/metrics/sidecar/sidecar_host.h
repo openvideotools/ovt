@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -149,6 +150,9 @@ static_assert(sizeof(ShmFrameHeader) == 64, "ovt_ShmFrameHeader is 64 bytes (§9
 // default. A test that plants stale entries uses its own directory, so that other test processes' sweeps, which run
 // at the same time under ctest -j, cannot take them first (#1881).
 void set_ledger_dir_for_tests(std::string dir);
+// Tests only: `hook` runs inside LedgerEntry::acquire() between its open() and flock(), so a test can sweep in that
+// gap the way another process can (#1883). An empty function removes it.
+void set_acquire_gap_hook_for_tests(std::function<void()> hook);
 // The check ledger_dir() applies to an existing or newly created `path`; exposed for the tests.
 [[nodiscard]] Result<void> private_dir(const std::string& path);
 
