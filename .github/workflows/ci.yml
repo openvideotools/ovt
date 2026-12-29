@@ -453,7 +453,8 @@ jobs:
       !cancelled() && needs.changes.outputs.macos != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 90
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 110
     env:
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
@@ -676,7 +677,8 @@ jobs:
       vars.OVT_HOSTED_RUNNERS == 'off' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 60
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 80
     env:
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
@@ -722,7 +724,8 @@ jobs:
     # workflow_dispatch on a branch.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 60
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 80
     env:
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.

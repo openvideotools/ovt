@@ -77,6 +77,14 @@ runs:
       shell: bash
       run: tools/ci/disk-guard.sh
 
+    # The self-hosted Mac's TMPDIR was shared by its runners and never emptied, so test and aqt leftovers piled up
+    # (8.4 GB on 2026-12-29, #1898). RUNNER_TEMP is emptied by the runner at the start of each job. Every later step
+    # of the job sees the new TMPDIR; the script keeps the old one if RUNNER_TEMP is longer (Unix socket path limit).
+    - name: TMPDIR in the runner's temp folder (self-hosted macOS)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: tools/ci/runner-tmpdir.sh >> "$GITHUB_ENV"
+
     - name: GCC 13 packages cache (Linux)
       id: gcc13-cache
       # The PPA's .debs that tools/ci/install-gcc13.sh installed on main, so other runs need neither the PPA nor

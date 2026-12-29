@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""tools/ci/disk-guard.sh and tools/ci/runner-tmpdir.sh: the self-hosted runner disk checks in setup-ovt."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+GUARD = ROOT / "tools" / "ci" / "disk-guard.sh"
+TMPDIR_SCRIPT = ROOT / "tools" / "ci" / "runner-tmpdir.sh"
+
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+
+
+SELF = 999  # the guard's pid as the fake ps shows it (OVT_DISK_GUARD_SELF_PID)
+
+
+def fake_tools(bin_dir: Path, free_gb: list[int], workers: dict[int, str], own: int | None) -> None:
+    """A df that reports free_gb[i] GB free on its i-th call (the last one after that) and a ps that lists the
+    `workers` (pid: elapsed time) as Runner.Worker processes, with the guard a child of worker `own`."""
+    bin_dir.mkdir(parents=True)
+    calls = bin_dir / "df-calls"
+    calls.write_text("0")
+    kb = " ".join(str(g * 1024 * 1024) for g in free_gb)
+    (bin_dir / "df").write_text(
+        "#!/bin/sh\n"
+        f'n=$(cat "{calls}"); echo $((n + 1)) > "{calls}"\n'
+        f"set -- {kb}; i=0; v=$1\n"
+        'for x in "$@"; do [ "$i" -le "$n" ] && v=$x; i=$((i + 1)); done\n'
+        "echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'\n"
+        'echo "/dev/disk3 999999999 1 $v 1% /Data"\n'
+    )
+    lines = [
+        f"{pid} 1 {etime} /Users/ovt-build/actions-runner-{pid}/bin/Runner.Worker" for pid, etime in workers.items()
+    ]
+    lines += [f"{SELF} {own or 1} 00:01 /bin/bash", "1 0 99-00:00:00 /sbin/launchd"]
+    (bin_dir / "ps").write_text("#!/bin/sh\ncat <<'EOT'\n" + "\n".join(lines) + "\nEOT\n")
+    for tool in ("df", "ps"):
+        (bin_dir / tool).chmod(0o755)
+
+
+def guard(
+    tmp_path: Path,
+    free_gb: int | list[int],
+    workers: dict[int, str] | None = None,
+    own: int | None = None,
+    **env: str,
+) -> subprocess.CompletedProcess[str]:
+    if workers is None:
+        workers, own = {500: "10:00"}, 500
+    fake_tools(tmp_path / "bin", free_gb if isinstance(free_gb, list) else [free_gb], workers, own)
+    full = {k: v for k, v in os.environ.items() if not k.startswith("OVT_RUNNER_")}
+    full.update(
+        {"OVT_RUNNER_WAIT_S": "0", "OVT_DISK_GUARD_SELF_PID": str(SELF)},
+        PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        RUNNER_NAME="Mini-2",
+    )
+    full.update(env)
+    return subprocess.run(["bash", str(GUARD), str(tmp_path)], env=full, capture_output=True, text=True, check=False)
+
+
+# Three jobs on one machine; 502 and 503 started in the same second, so the lower pid counts as the earlier one.
+THREE = {501: "02:30", 502: "00:20", 503: "00:20"}
+
+
+@pytest.mark.parametrize(
+    ("own", "free_gb", "ok", "need", "before"),
+    [
+        (501, 13, True, 13, 0),  # the first job counts only itself: 5 + 8
+        (501, 12, False, 13, 0),
+        (502, 21, True, 21, 1),  # the second counts the first
+        (502, 20, False, 21, 1),
+        (503, 29, True, 29, 2),  # the third counts both
+        (503, 21, False, 29, 2),  # the 2026-12-29 Mini case: three jobs took about 25 GB in 20 minutes
+    ],
+)
+def test_each_job_counts_only_the_jobs_that_started_before_it(
+    tmp_path: Path, own: int, free_gb: int, ok: bool, need: int, before: int
+) -> None:
+    r = guard(tmp_path, free_gb, THREE, own)
+    assert (r.returncode == 0) is ok, r.stdout + r.stderr
+    assert f"found {free_gb} GB free" in r.stdout
+    assert f"need {need} GB" in r.stdout or f"needed {need} GB" in r.stdout
+    assert f"this job and {before} Runner.Worker process(es) started before it" in r.stdout
+
+
+def test_elapsed_days_and_hours_are_read(tmp_path: Path) -> None:
+    r = guard(tmp_path, 13, {501: "1-00:00:01", 502: "23:59:59"}, own=502)
+    assert "needed 21 GB" in r.stdout, r.stdout
+    r = guard(tmp_path / "b", 13, {501: "1-00:00:01", 502: "23:59:59"}, own=501)
+    assert r.returncode == 0 and "need 13 GB" in r.stdout, r.stdout
+
+
+def test_outside_a_runner_every_worker_counts(tmp_path: Path) -> None:
+    r = guard(tmp_path, 100, THREE, own=None)
+    assert "need 29 GB" in r.stdout, r.stdout
+    r = guard(tmp_path / "b", 100, {}, own=None)
+    assert "need 13 GB" in r.stdout, r.stdout
+
+
+def test_it_waits_for_space_before_failing(tmp_path: Path) -> None:
+    r = guard(tmp_path, [10, 11, 13], OVT_RUNNER_WAIT_S="5", OVT_RUNNER_POLL_S="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("looking again in 1 s") == 2
+    assert "found 13 GB free" in r.stdout
+
+
+def test_it_fails_once_the_wait_is_over(tmp_path: Path) -> None:
+    r = guard(tmp_path, [10], OVT_RUNNER_WAIT_S="2", OVT_RUNNER_POLL_S="1")
+    assert r.returncode == 1
+    assert "runner disk full: found 10 GB free" in r.stdout
+    assert "needed 13 GB" in r.stdout and "waited 2 s" in r.stdout
+
+
+def test_an_explicit_minimum_wins_and_says_so(tmp_path: Path) -> None:
+    r = guard(tmp_path, 15, THREE, 503, OVT_RUNNER_MIN_FREE_GB="10")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "need 10 GB (OVT_RUNNER_MIN_FREE_GB)" in r.stdout
+
+
+@pytest.mark.parametrize("bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_PER_JOB_GB": "8.5"}])
+def test_a_setting_that_is_not_a_whole_number_fails(tmp_path: Path, bad: dict[str, str]) -> None:
+    r = guard(tmp_path, 100, **bad)
+    assert r.returncode == 2
+    assert "whole numbers" in r.stdout
+
+
+def tmpdir_run(runner_temp: str | None, tmpdir: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k not in ("RUNNER_TEMP", "TMPDIR")}
+    env["TMPDIR"] = tmpdir
+    if runner_temp is not None:
+        env["RUNNER_TEMP"] = runner_temp
+    return subprocess.run(["bash", str(TMPDIR_SCRIPT)], env=env, capture_output=True, text=True, check=False)
+
+
+def test_tmpdir_moves_to_a_runner_temp_that_is_not_longer(tmp_path: Path) -> None:
+    runner_temp = tmp_path / "_temp"
+    runner_temp.mkdir()
+    old = str(tmp_path / ("T" * 20)) + "/"  # macOS's TMPDIR ends in a slash, which does not count
+    r = tmpdir_run(str(runner_temp), old)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == f"TMPDIR={runner_temp}\n"
+
+
+def test_tmpdir_stays_when_runner_temp_is_longer(tmp_path: Path) -> None:
+    runner_temp = tmp_path / ("x" * 40)
+    runner_temp.mkdir()
+    r = tmpdir_run(str(runner_temp), str(tmp_path / "T"))
+    assert r.returncode == 0
+    assert r.stdout == ""
+    assert "Unix socket paths do not grow" in r.stderr
+
+
+def test_tmpdir_stays_without_runner_temp(tmp_path: Path) -> None:
+    r = tmpdir_run(None, "/var/folders/ab/cdefgh/T/")
+    assert r.returncode == 0
+    assert r.stdout == ""
+    assert "RUNNER_TEMP is not a folder" in r.stderr
