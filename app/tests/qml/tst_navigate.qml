@@ -148,6 +148,10 @@ TestCase {
     }
 
     function init() {
+        // Shortcuts need an active window. Offscreen it is active at once; under xcb (the OpenGL lane, #1875) only
+        // once asked. Here, so that no shortcut test depends on another having run first.
+        testCase.Window.window.requestActivate()
+        tryVerify(function () { return testCase.Window.window.active }, 5000, "the test window becomes active")
         Project.closeAll()
         Selection.clearSelection("test")
         Keymap.resetAll()

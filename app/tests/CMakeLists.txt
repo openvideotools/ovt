@@ -246,6 +246,59 @@ endif()
 set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 180 ENVIRONMENT
                                                   "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
 
+# ---- The pixel tests again under OpenGL (#1875) -----------------------------------------------------------------
+# The suite above runs offscreen, which is Qt's software scene graph. Some drawing works there and not on a GPU: a
+# filled QtQuick.Shapes triangle (GeometryRenderer) drew under software and drew nothing under OpenGL or on the Pixel
+# Fold (#1863). So every QML test file that checks pixels (it calls grabImage or grabToImage) runs a second time on a
+# real RHI: OpenGL under xvfb with Mesa's llvmpipe (xvfb and libgl1-mesa-dri: tools/apt-packages.txt). A new pixel
+# test joins this lane by itself. gl_backend_check.qml fails if Qt fell back to another backend. Linux only, and
+# only where xvfb-run exists; macOS (Metal) and Android are not covered here.
+set(_ovt_qml_gl_not_pixel_tests
+    # It checks that the runner is offscreen, which this lane is not; its grab only checks a size.
+    tst_Smoke.qml)
+if(NOT APPLE AND NOT ANDROID)
+  find_program(OVT_XVFB_RUN xvfb-run)
+  if(NOT OVT_XVFB_RUN AND DEFINED ENV{CI})
+    # Fail, don't vanish: a CI runner without xvfb-run would drop the whole lane silently. Locally the lane is
+    # optional; CI (GitHub Actions sets CI=true) installs xvfb from tools/apt-packages.txt.
+    message(WARNING "OpenGL QML lane (#1875): xvfb-run not found on a CI runner")
+    add_test(NAME "ovt_tests_app_qml_gl:xvfb_run_missing" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml_gl:xvfb_run_missing" PROPERTIES LABELS "fast;gui;gl")
+  endif()
+endif()
+if(OVT_XVFB_RUN)
+  file(GLOB _ovt_qml_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
+  set(_ovt_qml_gl_files "${CMAKE_CURRENT_SOURCE_DIR}/qml/gl_backend_check.qml")
+  foreach(_ovt_qml_file IN LISTS _ovt_qml_files)
+    get_filename_component(_name "${_ovt_qml_file}" NAME)
+    file(STRINGS "${_ovt_qml_file}" _grabs REGEX "grab(To)?Image\\(")
+    if(_grabs AND NOT _name IN_LIST _ovt_qml_gl_not_pixel_tests)
+      list(APPEND _ovt_qml_gl_files "${_ovt_qml_file}")
+    endif()
+  endforeach()
+  list(LENGTH _ovt_qml_gl_files _ovt_qml_gl_count)
+  if(_ovt_qml_gl_count LESS 2)
+    # Fail, don't vanish: only gl_backend_check.qml was found, so the grab search above broke (#1875).
+    message(WARNING "OpenGL QML lane (#1875): no tst_*.qml file calls grabImage or grabToImage")
+    add_test(NAME "ovt_tests_app_qml_gl:no_pixel_tests_found" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml_gl:no_pixel_tests_found" PROPERTIES LABELS "fast;gui;gl")
+  endif()
+  list(TRANSFORM _ovt_qml_gl_files REPLACE ".*/" "" OUTPUT_VARIABLE _ovt_qml_gl_names)
+  message(STATUS "OpenGL QML lane (#1875): ${_ovt_qml_gl_names}")
+  foreach(_ovt_qml_file IN LISTS _ovt_qml_gl_files)
+    get_filename_component(_name "${_ovt_qml_file}" NAME_WE)
+    add_test(NAME "ovt_tests_app_qml_gl:${_name}" COMMAND "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24"
+                                                          "$<TARGET_FILE:ovt_tests_app_qml>" -input "${_ovt_qml_file}")
+    set_tests_properties(
+      "ovt_tests_app_qml_gl:${_name}"
+      PROPERTIES
+        LABELS "fast;gui;gl" TIMEOUT 120 ENVIRONMENT
+        "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1;${_ovt_qml_plugin_env}"
+    )
+  endforeach()
+endif()
+unset(_ovt_qml_gl_not_pixel_tests)
+
 # ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
 # Its own directory, because a QML module needs its own output directory.
 add_subdirectory(a11y)
