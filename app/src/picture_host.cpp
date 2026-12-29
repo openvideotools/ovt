@@ -384,7 +384,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
       } else if (r.epoch != state_.picture_epoch) {
         r.error = state_.epoch_reason == 1
-                      ? QStringLiteral("Compare ▸ Swap A/B changed the picture before the frame was exported")
+                      ? QStringLiteral("Compare's Swap A/B changed the picture before the frame was exported")
                       : QStringLiteral("another file was shown before the frame was exported");
       } else {
         r.error = write_png(r, slot_a, slot_a_moved);

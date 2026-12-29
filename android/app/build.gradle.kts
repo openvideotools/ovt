@@ -204,7 +204,8 @@ abstract class OvtAndroidTestAssets : DefaultTask() {
 }
 
 val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
-    clips.from(ovtRoot.resolve("core/tests/data/container_stream/av1.mp4"))
+    // av1.mp4: AnalysisPluginTest and DecodePictureTest; h264.mp4, hevc.mp4: DecodePictureTest.
+    clips.from(listOf("av1.mp4", "h264.mp4", "hevc.mp4").map { ovtRoot.resolve("core/tests/data/container_stream/$it") })
     // SiblingSurfaceTest (WI-A.454): a real 10-bit PQ HEVC clip, CC0 (tests/corpora/LICENSES.md syn_pat_pq_patches_1000).
     // Test APK only: an HEVC stream is never shipped in the app APK (codec patents, check with Karl before any change).
     clips.from(ovtRoot.resolve("tests/corpora/patterns/pq_patches_1000.mp4"))

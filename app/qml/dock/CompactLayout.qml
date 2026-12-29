@@ -27,6 +27,8 @@ GridLayout {
     property real widthDp: Platform.widthDp
     readonly property string layoutClass: active ? Platform.layoutClassForWidth(widthDp) : "three"
     readonly property alias workspace: workspace
+    // The height the single-pane bottom navigation takes (0 when it is hidden): Android's debug handle sits above it.
+    readonly property real bottomNavHeight: nav.visible ? nav.height : 0
     // On a short window (AppShell.shortWindow, #1616) the drawer and Menu buttons stand in a 56 dp rail beside the
     // workspace instead of a 48 dp bar above it: a phone in landscape has width to spare and no height.
     property bool rail: false

@@ -52,6 +52,11 @@ static_assert(sizeof(ColorVertex) == 12);
 [[nodiscard]] std::vector<ColorVertex> build_mean_line(std::span<const SeriesColumn> columns, double max_value,
                                                        float width, float height, Rgba color);
 
+// Line segments (vertex pairs, as build_mean_line makes) as triangles: each segment becomes a quad `width` wide,
+// centred on it (six vertices), so the line keeps its width on any backend and screen. Zero-length segments are
+// dropped.
+[[nodiscard]] std::vector<ColorVertex> thick_lines(std::span<const ColorVertex> segments, float width);
+
 // Diagonal hatch lines (line pairs, 45 degrees rising to the right, `spacing` px apart) clipped to the rectangle:
 // the mark of a hidden frame (§11.4.5).
 [[nodiscard]] std::vector<ColorVertex> build_hatch(float x0, float y0, float x1, float y1, Rgba color,

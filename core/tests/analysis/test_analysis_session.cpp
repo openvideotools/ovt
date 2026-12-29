@@ -19,6 +19,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -70,6 +71,20 @@ struct Spy {
   // holds a first field until its second field; a flush after such a push outputs nothing more.
   std::vector<int32_t> held;
   bool flushed_on_held = false;
+  // #1832: an output delay with reordering, like a DPB's bumping process. `delay` > 0: the "decoder" keeps `delay`
+  // pictures and outputs the one with the smallest key (`keys[decode index]`, identity when empty) whenever it holds
+  // more; `flush_only`: it outputs nothing before a flush; a flush outputs what it holds in key order. The pulled
+  // buffers stay unreleased in `hold`, so their planes stay valid until the host releases them.
+  int delay = 0;
+  bool flush_only = false;
+  std::vector<int> keys;
+  std::vector<std::pair<int, ovt_Buffer>> hold;  // (key, the mock's buffer)
+  bool flushing = false;
+  // A "decoder" that cannot pick the stages per picture: every picture it holds carries these stages' planes, whatever
+  // the pull that made it asked for (the host must still deliver only the requested ones).
+  uint32_t force_mask = 0;
+  int fail_push_at = -1;  // a push of this decode index returns OVT_E_INTERNAL (the decoder is then destroyed)
+  [[nodiscard]] bool delaying() const { return delay > 0 || flush_only; }
   void clear_calls() {
     creates = destroys = flushes = 0;
     create_lens.clear();
@@ -90,6 +105,8 @@ ovt_status spy_create(const uint8_t* cp, size_t len, int threads, ovt_AnalysisDe
 void spy_destroy(ovt_AnalysisDecoder* dec) noexcept {
   ++g_spy.destroys;
   g_spy.flushed_on_held = false;
+  g_spy.hold.clear();  // the mock frees what it has not seen released
+  g_spy.flushing = false;
   g_spy.real->destroy(dec);
 }
 ovt_status spy_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, int32_t hint, int64_t pts) noexcept {
@@ -101,15 +118,50 @@ ovt_status spy_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, i
   if (g_spy.cancel_on != nullptr && hint == g_spy.cancel_at) {
     g_spy.cancel_on->request();
   }
+  if (hint == g_spy.fail_push_at) {
+    return OVT_E_INTERNAL;
+  }
   return g_spy.real->push(dec, unit, len, hint, pts);
 }
 bool last_push_held() {
   return !g_spy.pushes.empty() &&
          std::find(g_spy.held.begin(), g_spy.held.end(), g_spy.pushes.back().hint) != g_spy.held.end();
 }
+// The delayed output of the mock: everything it has made goes into `hold`, one picture leaves at a time.
+ovt_status delayed_pull(ovt_AnalysisDecoder* dec, uint32_t mask, ovt_Buffer* out) {
+  for (;;) {
+    ovt_Buffer made{nullptr, 0};
+    if (const ovt_status st = g_spy.real->pull(dec, mask | g_spy.force_mask, &made); st != OVT_OK) {
+      return st;
+    }
+    if (made.data == nullptr) {
+      break;
+    }
+    flatbuffers::Verifier v(made.data, made.size);
+    if (!ovt::fb::VerifyFrameAnalysisBuffer(v)) {
+      return OVT_E_PLUGIN;
+    }
+    const int idx = ovt::fb::GetFrameAnalysis(made.data)->frame()->id()->decode_index();
+    const auto at = static_cast<std::size_t>(idx);
+    g_spy.hold.emplace_back(at < g_spy.keys.size() ? g_spy.keys[at] : idx, made);
+  }
+  const bool may_output = g_spy.flushing || (!g_spy.flush_only && static_cast<int>(g_spy.hold.size()) > g_spy.delay);
+  if (g_spy.hold.empty() || !may_output) {
+    *out = ovt_Buffer{nullptr, 0};
+    return OVT_OK;
+  }
+  const auto first = std::min_element(g_spy.hold.begin(), g_spy.hold.end(),
+                                      [](const auto& a, const auto& b) { return a.first < b.first; });
+  *out = first->second;
+  g_spy.hold.erase(first);
+  return OVT_OK;
+}
 ovt_status spy_pull(ovt_AnalysisDecoder* dec, uint32_t mask, ovt_Buffer* out) noexcept {
   try {
     g_spy.pulls.push_back({mask, g_spy.pushes.size()});
+    if (g_spy.delaying()) {
+      return delayed_pull(dec, mask, out);
+    }
   } catch (...) {
     return OVT_E_NOMEM;
   }
@@ -121,6 +173,7 @@ ovt_status spy_pull(ovt_AnalysisDecoder* dec, uint32_t mask, ovt_Buffer* out) no
 }
 ovt_status spy_flush(ovt_AnalysisDecoder* dec) noexcept {
   ++g_spy.flushes;
+  g_spy.flushing = true;
   g_spy.flushed_on_held = g_spy.flushed_on_held || last_push_held();
   return g_spy.real->flush(dec);
 }
@@ -657,11 +710,13 @@ TEST_CASE("#1811: a first field target decodes on to its second field", "[analys
   CHECK(g_spy.creates == 0);
   CHECK(hints() == std::vector<int32_t>{2, 3});
 
-  // Frame 1 after frame 2: the kept record is frame 3's now, so frame 1 starts again from the RAP, as T-1 after T does.
+  // Frame 1 after frame 2: its record was kept when frame 0 came out (#1832: the queue holds every picture that comes
+  // out with a target), so stepping back is served without a decoder.
   g_spy.clear_calls();
   REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
-  CHECK(hints() == std::vector<int32_t>{0, 1});
+  CHECK(g_spy.creates == 0);
+  CHECK(hints().empty());
 }
 
 // #1815 (D's S1): the second field that came out with its first field is kept, so a sequential run over a field stream
@@ -1285,8 +1340,9 @@ TEST_CASE("#1815: a from_previous_rap request does not take the kept record", "[
   g_spy.held.clear();
 }
 
-// N1: a request that did not take the carry drops it, even a cache hit that leaves the decoder where it was.
-TEST_CASE("#1815: the kept record serves only the request right after", "[analysis][session][fast]") {
+// #1832 replaces D's N1 (the carry serves only the request right after): the queue keeps an entry until it is taken,
+// evicted or replaced by the next decoder run, also across a cache hit that leaves the decoder where it was.
+TEST_CASE("#1832: a kept record survives a cache hit and serves the request for it", "[analysis][session][fast]") {
   const auto plugin = spy_plugin("mock", "mock");
   auto s = make_script(ovt::fb::Codec::H264, paff_frames(), {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
   FakeCache cache;
@@ -1301,7 +1357,8 @@ TEST_CASE("#1815: the kept record serves only the request right after", "[analys
   g_spy.clear_calls();
   REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
-  CHECK(g_spy.creates == 1);  // decoded again from the RAP, not served from the dropped carry
+  CHECK(g_spy.creates == 0);  // served from the queue
+  CHECK(hints().empty());
   g_spy.held.clear();
 }
 
@@ -1668,4 +1725,329 @@ TEST_CASE("A0 (#1840): a show_existing_frame record keeps the hidden frame's til
   }
   CHECK(v017.empty());
   CHECK_FALSE(has_diag(session, "ANA-0014"));
+}
+
+// ---- #1831 / #1832: a decoder with output delay keeps its run (§7.5.3 A3-A5) ---------------------------------------
+
+namespace {
+
+// A B-pyramid of groups "P B B": decode order 0, P1, B2, B3, P4, B5, B6 ... outputs in display order 0, B2, B3, P1 ...
+std::vector<int> bframe_keys(int count) {
+  std::vector<int> keys(static_cast<std::size_t>(count));
+  for (int d = 1; d < count; ++d) {
+    const int group = (d - 1) / 3;
+    const int pos = (d - 1) % 3;
+    keys[static_cast<std::size_t>(d)] = 3 * group + (pos == 0 ? 3 : pos);
+  }
+  return keys;
+}
+
+// Each GOP's frames by display key: 0, B2, B3, P1 ...
+std::vector<int> display_order(int count, int gop_size) {
+  const auto keys = bframe_keys(count);
+  std::vector<int> display;
+  for (int g = 0; g < count; g += gop_size) {
+    std::vector<int> gop(static_cast<std::size_t>(std::min(g + gop_size, count) - g));
+    std::iota(gop.begin(), gop.end(), g);
+    const auto key = [&](int d) { return d == g ? -1 : keys[static_cast<std::size_t>(d - g)]; };
+    std::stable_sort(gop.begin(), gop.end(), [&](int x, int y) { return key(x) < key(y); });
+    display.insert(display.end(), gop.begin(), gop.end());
+  }
+  return display;
+}
+
+struct DelayCase {
+  const char* name;
+  int delay;
+  bool flush_only;
+};
+constexpr std::array<DelayCase, 5> kDelays{{{"no delay", 0, false},
+                                            {"delay 1", 1, false},
+                                            {"delay 2", 2, false},
+                                            {"delay 3", 3, false},
+                                            {"outputs only at flush", 0, true}}};
+
+void set_delay(const DelayCase& c, int count) {
+  g_spy.delay = c.delay;
+  g_spy.flush_only = c.flush_only;
+  g_spy.keys = c.delay > 0 ? bframe_keys(count) : std::vector<int>{};
+}
+
+// The bytes a Session delivers for frame t on its own, the way every request was served before #1832, with the
+// "decoder" without delay.
+std::vector<uint8_t> fresh_frame(const LoadedPlugin& plugin, const Script& s, int t, uint32_t mask,
+                                 ovt::model::PictureStore* store) {
+  const int delay = std::exchange(g_spy.delay, 0);
+  const bool flush_only = std::exchange(g_spy.flush_only, false);
+  const auto keys = std::exchange(g_spy.keys, {});
+  // The spy has one decoder's state: park the caller's decoder's held pictures while this one runs.
+  auto parked = std::exchange(g_spy.hold, {});
+  const bool flushing = std::exchange(g_spy.flushing, false);
+  ovt::analysis::SessionOptions options;
+  options.store = store;
+  std::vector<uint8_t> out;
+  {
+    Session session(*s.file, s.index, plugin, std::move(options));
+    REQUIRE(session.frame(t, mask, nullptr, out) == OVT_OK);
+  }  // its decoder is destroyed here, before the caller's state is back
+  g_spy.hold = std::move(parked);
+  g_spy.flushing = flushing;
+  g_spy.delay = delay;
+  g_spy.flush_only = flush_only;
+  g_spy.keys = keys;
+  return out;
+}
+
+// Every frame of `order` asked of one Session, against a Session of its own per frame.
+void check_order(const LoadedPlugin& plugin, const Script& script, const std::vector<int>& order, bool planes,
+                 bool cached) {
+  const uint32_t mask = planes ? 1U : 0U;
+  g_spy.force_mask = mask;
+  ovt::model::PictureStore store_a{ovt::model::PictureStore::Limits{}};
+  ovt::model::PictureStore store_b{ovt::model::PictureStore::Limits{}};
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.store = planes ? &store_a : nullptr;
+  options.cache = cached ? &cache : nullptr;
+  Session session(*script.file, script.index, plugin, std::move(options));
+  for (const int t : order) {
+    CAPTURE(t);
+    std::vector<uint8_t> out;
+    REQUIRE(session.frame(t, mask, nullptr, out) == OVT_OK);
+    CHECK(out == fresh_frame(plugin, script, t, mask, planes ? &store_b : nullptr));
+  }
+}
+
+}  // namespace
+
+// The invariant of #1832: whatever the decoder's delay, the order the frames are asked in, the stage mask and the
+// cache, a frame's bytes are those of a request on its own.
+TEST_CASE("#1832: a frame's bytes do not depend on the output delay, the request order, the mask or the cache",
+          "[analysis][session][fast]") {
+  constexpr int kFrames = 25;
+  auto script = h264_script(kFrames, 12);  // GOPs 0-11, 12-23 and a one-frame third
+  std::vector<int> sequential(kFrames);
+  for (int d = 0; d < kFrames; ++d) {
+    sequential[static_cast<std::size_t>(d)] = d;
+  }
+  std::vector<int> reverse(sequential.rbegin(), sequential.rend());
+  std::vector<int> shuffled{7, 3, 11, 0, 20, 14, 2, 9, 13, 1, 24, 5, 17, 23, 10, 6, 4, 22, 8, 19, 12, 15, 21, 16, 18};
+  const std::vector<int> display = display_order(kFrames, 12);
+  const std::array<std::pair<const char*, const std::vector<int>*>, 4> orders{
+      {{"sequential", &sequential}, {"reverse", &reverse}, {"shuffled", &shuffled}, {"display", &display}}};
+  for (const bool planes : {false, true}) {
+    for (const bool cached : {false, true}) {
+      const auto plugin = planes ? spy_plugin("planes", "mockplanes") : spy_plugin("mock", "mock");
+      for (const DelayCase& dc : kDelays) {
+        for (const auto& [order_name, order] : orders) {
+          CAPTURE(planes, cached, dc.name, order_name);
+          set_delay(dc, kFrames);
+          check_order(plugin, *script, *order, planes, cached);
+        }
+      }
+    }
+  }
+  g_spy.delay = 0;
+  g_spy.flush_only = false;
+  g_spy.force_mask = 0;
+}
+
+TEST_CASE("#1832: a sequential pass over a GOP creates one decoder and pushes every unit once",
+          "[analysis][session][fast]") {
+  for (const DelayCase& dc : kDelays) {
+    CAPTURE(dc.name);
+    const auto plugin = spy_plugin("mock", "mock");
+    auto script = h264_script(8, 8);
+    set_delay(dc, 8);
+    Session session(*script->file, script->index, plugin, {});
+    std::vector<uint8_t> out;
+    for (int t = 0; t < 8; ++t) {
+      CAPTURE(t);
+      REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);
+      CHECK(as_fa(out)->frame()->id()->decode_index() == t);
+    }
+    CHECK(g_spy.creates == 1);
+    CHECK(g_spy.pushes.size() == 2 + 8);  // SPS, PPS and each frame's unit once
+    CHECK(g_spy.flushes <= 1);
+  }
+  g_spy.delay = 0;
+  g_spy.flush_only = false;
+}
+
+TEST_CASE("#1832: the look-ahead stops before the next GOP, and its tail is served without a decoder",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(24, 12);
+  set_delay(kDelays[3], 24);  // a delay of 3
+  Session session(*script->file, script->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(10, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 10);
+  for (const auto& p : g_spy.pushes) {
+    CHECK(p.hint < 12);  // never a unit of the next GOP
+  }
+  CHECK(g_spy.flushes == 1);  // the bound was the end of the GOP
+  CHECK_FALSE(session.has_decoder());
+  g_spy.clear_calls();
+  REQUIRE(session.frame(11, 0, nullptr, out) == OVT_OK);  // from the queue the flush filled
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 11);
+  CHECK(g_spy.creates == 0);
+  CHECK(g_spy.pushes.empty());
+  g_spy.delay = 0;
+}
+
+TEST_CASE("#1832: a request for a frame below the last one restarts, as T-1 after T does",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(12, 12);
+  set_delay(kDelays[2], 12);
+  Session session(*script->file, script->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(8, 0, nullptr, out) == OVT_OK);
+  g_spy.clear_calls();
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 1);
+  CHECK(g_spy.creates == 1);
+  g_spy.delay = 0;
+}
+
+TEST_CASE("#1832: a cancel in the look-ahead keeps the decoder, and the same request goes on without pushing again",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(12, 12);
+  set_delay(kDelays[3], 12);
+  Session session(*script->file, script->index, plugin, {});
+  ovt::jobs::Cancel cancel;
+  g_spy.cancel_on = &cancel;
+  g_spy.cancel_at = 3;  // frame 1 (display key 3) is out only after frame 5; the job is cancelled at frame 3
+  std::vector<uint8_t> out;
+  CHECK(session.frame(1, 0, &cancel, out) == OVT_E_CANCELLED);
+  CHECK(session.has_decoder());
+  CHECK(session.last_decoded() == 3);
+  const std::size_t pushed = g_spy.pushes.size();
+  g_spy.cancel_on = nullptr;
+  cancel.reset();
+  g_spy.clear_calls();
+  REQUIRE(session.frame(1, 0, &cancel, out) == OVT_OK);
+  CHECK(g_spy.creates == 0);
+  for (const auto& p : g_spy.pushes) {
+    CHECK(p.hint > 3);  // nothing pushed twice
+  }
+  CHECK(pushed > 0);
+  CHECK(out == fresh_frame(plugin, *script, 1, 0, nullptr));
+  g_spy.delay = 0;
+}
+
+TEST_CASE("#1832: a failure in the look-ahead does not change the target's bytes or diagnostics",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(12, 12);
+  Session fresh(*script->file, script->index, plugin, {});
+  std::vector<uint8_t> expected;
+  REQUIRE(fresh.frame(1, 0, nullptr, expected) == OVT_OK);
+  const std::size_t expected_diags = fresh.diagnostics().size();
+  set_delay(kDelays[3], 12);
+  g_spy.clear_calls();
+  g_spy.fail_push_at = 3;  // two frames after the target: the push fails and the decoder is destroyed
+  Session session(*script->file, script->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);  // decoded again without look-ahead
+  CHECK(out == expected);
+  CHECK(session.diagnostics().size() == expected_diags);
+  CHECK(g_spy.creates == 2);  // the first decoder, and the restart without look-ahead
+  // The request for the frame that failed fails the same way.
+  CHECK(session.frame(3, 0, nullptr, out) == OVT_E_INTERNAL);
+  g_spy.fail_push_at = -1;
+  g_spy.delay = 0;
+}
+
+TEST_CASE("#1832: a corrupt unit in the look-ahead is reported by its own frame's call", "[analysis][session][fast]") {
+  std::vector<ScriptFrame> frames(12);
+  frames[0] = {.rap = true, .vcl_type = 5};
+  frames[3].first_byte = 0xFF;  // the mock refuses this unit: ANA-0002, and frame 3 produces nothing
+  auto script = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  const auto plugin = spy_plugin("mock", "mock");
+  set_delay(kDelays[3], 12);
+  Session session(*script->file, script->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  CHECK_FALSE(has_diag(session, "ANA-0002"));  // frame 3's, not frame 1's
+  CHECK(session.frame(3, 0, nullptr, out) == OVT_E_CORRUPT);
+  CHECK(has_diag(session, "ANA-0002"));
+  g_spy.delay = 0;
+}
+
+TEST_CASE("#1832: the queue holds at most 8 pictures; the others are cached as intermediates and served from there",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(40, 40);
+  g_spy.flush_only = true;  // frame 1 is out only after all 16 look-ahead pictures: a queue of more than 8
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.cache = &cache;
+  Session session(*script->file, script->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  // With a decoder that outputs only at a flush the bound (16 pictures) ends in the flush: every picture it held
+  // comes out then, 8 are kept and the rest are cached.
+  REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
+  CHECK(g_spy.flushes == 1);
+  CHECK(cache.entries.size() >= 10);  // the target, the 8-entry queue's evictions and the A4 intermediate below it
+  g_spy.clear_calls();
+  REQUIRE(session.frame(15, 0, nullptr, out) == OVT_OK);  // an evicted one: a cache hit, no decoder
+  CHECK(g_spy.creates == 0);
+  CHECK(out == fresh_frame(plugin, *script, 15, 0, nullptr));
+  g_spy.flush_only = false;
+}
+
+TEST_CASE("#1832: past the queue's byte limit a picture keeps its record and loses its planes",
+          "[analysis][session][fast]") {
+  // 6144x6144 4:2:0: about 54 MB of planes a picture, so the 256 MiB queue holds the planes of four of the seven.
+  REQUIRE(setenv("OVT_MOCK_PLANE_SIZE", "6144x6144", 1) == 0);  // NOLINT(concurrency-mt-unsafe): single-threaded test
+  const auto plugin = spy_plugin("planes", "mockplanes");
+  auto script = h264_script(8, 8);
+  g_spy.flush_only = true;
+  g_spy.force_mask = 1;
+  ovt::model::PictureStore store{ovt::model::PictureStore::Limits{}};
+  ovt::analysis::SessionOptions options;
+  options.store = &store;
+  Session session(*script->file, script->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 1, nullptr, out) == OVT_OK);
+  CHECK(g_spy.flushes == 1);
+  g_spy.clear_calls();
+  // A picture whose planes were kept: from the queue.
+  REQUIRE(session.frame(1, 1, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 0);
+  CHECK(g_spy.pushes.empty());
+  // A picture past the limit: its record is there, its planes are not, so a request for the planes decodes again ...
+  REQUIRE(session.frame(7, 1, nullptr, out) == OVT_OK);
+  CHECK(g_spy.creates == 1);
+  CHECK(as_fa(out)->planes() != nullptr);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 7);
+  unsetenv("OVT_MOCK_PLANE_SIZE");  // NOLINT(concurrency-mt-unsafe): single-threaded test
+  g_spy.flush_only = false;
+  g_spy.force_mask = 0;
+}
+
+TEST_CASE("#1832: a request the queue cannot serve restarts the run of the same RAP but keeps its queue",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto script = h264_script(12, 12);
+  g_spy.flush_only = true;
+  Session session(*script->file, script->index, plugin, {});  // no cache: nothing but the queue keeps a picture
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(0, 0, nullptr, out) == OVT_OK);  // frames 1-8 queued, 9-11 lost to the entry cap
+  g_spy.clear_calls();
+  REQUIRE(session.frame(10, 0, nullptr, out) == OVT_OK);
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 10);
+  CHECK(g_spy.creates == 1);
+  g_spy.clear_calls();
+  for (int t = 1; t <= 7; ++t) {  // the rerun also output frame 0 again: it took the place of the highest one, 8
+    CAPTURE(t);
+    REQUIRE(session.frame(t, 0, nullptr, out) == OVT_OK);
+    CHECK(as_fa(out)->frame()->id()->decode_index() == t);
+  }
+  CHECK(g_spy.creates == 0);
+  CHECK(g_spy.pushes.empty());
+  g_spy.flush_only = false;
 }

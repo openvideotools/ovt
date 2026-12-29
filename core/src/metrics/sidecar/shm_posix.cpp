@@ -30,6 +30,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -134,8 +135,39 @@ Result<void> private_dir(const std::string& path) {
   return Result<void>::ok();
 }
 
+namespace {
+
+// set_ledger_dir_for_tests(): a test process's own ledger, so that other processes' sweeps never see what it plants.
+struct LedgerDirOverride {
+  std::mutex mutex;
+  std::string dir;  // empty: base_dir()
+};
+
+LedgerDirOverride& ledger_dir_override() {
+  static LedgerDirOverride o;
+  return o;
+}
+
+}  // namespace
+
+void set_ledger_dir_for_tests(std::string dir) {
+  auto& o = ledger_dir_override();
+  const std::scoped_lock lock(o.mutex);
+  o.dir = std::move(dir);
+}
+
+namespace {
+
+std::string chosen_dir() {
+  auto& o = ledger_dir_override();
+  const std::scoped_lock lock(o.mutex);
+  return o.dir.empty() ? base_dir() : o.dir;
+}
+
+}  // namespace
+
 Result<std::string> ledger_dir() {
-  std::string dir = base_dir();
+  std::string dir = chosen_dir();
   if (auto r = private_dir(dir); !r) {
     return Result<std::string>::error(r.status(), r.message());
   }

@@ -405,12 +405,12 @@ Item {
                     anchors.leftMargin: cell.column === 0 ? 4 + cell.depth * 14 : 4
                     spacing: 2
 
-                    Label {
-                        width: 14
+                    TreeArrow {
+                        objectName: "containerTreeArrow"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: cell.column === 0
-                        text: cell.hasChildren && !cell.pending ? (cell.expanded ? "▾" : "▸") : ""
-                        color: OvtStyle.textMuted
+                        opacity: cell.hasChildren && !cell.pending ? 1 : 0
+                        expanded: cell.expanded
                         TapHandler {
                             onTapped: panel.openBox(cell.row)
                         }
@@ -564,12 +564,12 @@ Item {
                     anchors.leftMargin: fieldCell.column === 0 ? 4 + fieldCell.depth * 14 : 4
                     spacing: 2
 
-                    Label {
-                        width: 14
+                    TreeArrow {
+                        objectName: "containerFieldArrow"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: fieldCell.column === 0
-                        text: fieldCell.hasChildren ? (fieldCell.expanded ? "▾" : "▸") : ""
-                        color: OvtStyle.textMuted
+                        opacity: fieldCell.hasChildren ? 1 : 0
+                        expanded: fieldCell.expanded
                         TapHandler {
                             onTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
                         }
@@ -599,20 +599,43 @@ Item {
             visible: boxes.currentPath.length > 0
 
             Button {
+                id: hexButton
+
                 objectName: "containerHexButton"
                 implicitHeight: OvtStyle.hitHeight(this)
-                text: qsTr("hex ▸")
+                text: qsTr("hex")
+                contentItem: ArrowLabel { control: hexButton }
                 onClicked: boxes.showBoxInHex(panel.panelId)
                 Accessible.name: "Show the box in Hex"
             }
             Button {
+                id: payloadButton
+
                 objectName: "containerPayloadButton"
                 implicitHeight: OvtStyle.hitHeight(this)
                 visible: boxes.payloadSize > 0
-                text: qsTr("raw payload %1 B ▸").arg(boxes.payloadSize)
+                text: qsTr("raw payload %1 B").arg(boxes.payloadSize)
+                contentItem: ArrowLabel { control: payloadButton }
                 onClicked: boxes.showPayloadInHex(panel.panelId)
                 Accessible.name: "Show the undecoded payload in Hex"
             }
+        }
+    }
+
+    // A button's text followed by a drawn "▸" (#1863: Android's fonts have no U+25B8).
+    component ArrowLabel: Row {
+        required property var control
+
+        spacing: 4
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: control.text
+            font: control.font
+            color: control.enabled ? OvtStyle.text : OvtStyle.textDisabled
+        }
+        TreeArrow {
+            anchors.verticalCenter: parent.verticalCenter
+            color: control.enabled ? OvtStyle.text : OvtStyle.textDisabled
         }
     }
 }

@@ -70,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** dp from the bottom inset to the debug handle: the shell's `debugHandleLift` once READY (#1567). */
+    private var debugHandleLiftDp = STATUS_BAR_DP.toDouble()
+
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
 
@@ -349,14 +352,12 @@ class MainActivity : AppCompatActivity() {
      * position in device pixels, so with a device pixel ratio of 2.625 and the view 110 px down every tap landed
      * 26 dp above the finger (mouse events, mapped through the platform window, were right). The debug overlay and
      * the HDR surface take the insets as margins. The insets are consumed so that Qt does not shrink its own available
-     * geometry a second time. The area behind the bars shows the window background (black, Theme.OVT), so the bar
-     * icons are drawn light.
+     * geometry a second time. Until the QML root is READY the area behind the bars shows the window background
+     * (black, Theme.OVT), so the bar icons start light; from then on the root paints that area in its theme's window
+     * colour and the icons follow the theme ([followShellTheme], #1864).
      */
     private fun keepInsideSystemBars(host: FrameLayout) {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        setSystemBarIconsDark(false)
         ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
             val bars =
                 insets.getInsets(
@@ -374,17 +375,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
-    private fun applyInsets() {
+    /** Puts the debug overlay bottom-end, above the bottom inset by [debugHandleLiftDp] (WI-A.452b, #1567). */
+    private fun placeDebugOverlay() {
         val bars = windowInsets
         overlay?.let { view ->
             val params = view.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            // Bottom-end (WI-A.452b): above the navigation bar and the shell's status bar.
+            // Bottom-end (WI-A.452b): above the navigation bar, the shell's status bar and, in the single-pane layout,
+            // its bottom navigation (#1567: the handle covered the folded Fold's More tab).
             params.leftMargin = bars.left
             params.rightMargin = bars.right
-            params.bottomMargin = bars.bottom + (STATUS_BAR_DP * resources.displayMetrics.density).toInt()
+            params.bottomMargin = bars.bottom + (debugHandleLiftDp * resources.displayMetrics.density).toInt()
             view.layoutParams = params
         }
+    }
+
+    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
+    private fun applyInsets() {
+        val bars = windowInsets
+        placeDebugOverlay()
         if (shellReady) {
             val density = resources.displayMetrics.density.toDouble()
             shell.write(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
@@ -542,6 +550,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Test hook (WindowInsetsTest, #1567): the debug overlay of a debuggable build, else null. */
+    @VisibleForTesting
+    internal val debugOverlayForTest: DebugInfoOverlay?
+        get() = overlay
+
     /** Test hook (FinishingShellStatusTest): [deliverShellStatus] of this Activity's own view. */
     @VisibleForTesting
     internal fun deliverShellStatusForTest(status: QtQmlStatus) = deliverShellStatus(qtView, status)
@@ -643,6 +656,8 @@ class MainActivity : AppCompatActivity() {
                 bindPictureSurface()
                 bindUiState()
                 bindFiles()
+                followShellTheme()
+                followDebugHandleLift()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -759,6 +774,66 @@ class MainActivity : AppCompatActivity() {
         pendingShellDocument?.let {
             pendingShellDocument = null
             shell.write(SHELL_DOCUMENT_PROPERTY, it)
+        }
+    }
+
+    /**
+     * #1864: the system bar icons stay readable over the root's inset area, which is light grey in the light theme
+     * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
+     * and followed through `darkThemeReported`.
+     */
+    private fun followShellTheme() {
+        qtView.connectSignalListener(
+            SHELL_DARK_THEME_SIGNAL,
+            Boolean::class.javaObjectType,
+            QtSignalListener<Boolean> { _, dark -> runOnUiThread { onShellTheme(dark) } },
+        )
+        shell.read(SHELL_DARK_THEME_PROPERTY) { value -> runOnUiThread { onShellTheme(value as? Boolean) } }
+    }
+
+    private fun followDebugHandleLift() {
+        if (overlay == null) return // a release build has no debug overlay
+        qtView.connectSignalListener(
+            SHELL_DEBUG_HANDLE_LIFT_SIGNAL,
+            Double::class.javaObjectType,
+            QtSignalListener<Double> { _, lift -> runOnUiThread { onDebugHandleLift(lift) } },
+        )
+        shell.read(SHELL_DEBUG_HANDLE_LIFT_PROPERTY) { value ->
+            runOnUiThread { onDebugHandleLift((value as? Number)?.toDouble()) }
+        }
+    }
+
+    private fun onDebugHandleLift(lift: Double?) {
+        if (isDestroyed || lift == null || lift.isNaN() || lift == debugHandleLiftDp) return
+        debugHandleLiftDp = lift
+        placeDebugOverlay()
+    }
+
+    private fun onShellTheme(dark: Boolean?) {
+        if (isDestroyed || dark == null) return
+        setSystemBarIconsDark(!dark)
+    }
+
+    private fun setSystemBarIconsDark(darkIcons: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = darkIcons
+            isAppearanceLightNavigationBars = darkIcons
+        }
+    }
+
+    /** Test hook (WindowInsetsTest, #1864): whether the status and navigation bars draw dark icons, in that order. */
+    @VisibleForTesting
+    internal fun systemBarIconsDarkForTest(): Pair<Boolean, Boolean> =
+        WindowCompat.getInsetsController(window, window.decorView).let {
+            it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars
+        }
+
+    /** Test hook (WindowInsetsTest, #1864): runs View ▸ Theme ▸ [theme] ("light", "dark", "system"). Debuggable only. */
+    @VisibleForTesting
+    internal fun setThemeForTest(theme: String) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_THEME_FOR_TEST, "")
+            shell.write(SHELL_THEME_FOR_TEST, theme)
         }
     }
 
@@ -890,6 +965,16 @@ class MainActivity : AppCompatActivity() {
     @VisibleForTesting
     internal val restoredFromBundle: Boolean
         get() = createdWithState && publishedState
+
+    /** Test hook (DecodePictureTest): `root.<name> = value` on the live QML root. */
+    @VisibleForTesting
+    internal fun writeShellForTest(
+        name: String,
+        value: Any,
+    ) {
+        check(shellReady) { "the QML root is not READY" }
+        shell.write(name, value)
+    }
 
     /** Test hook (StateRestoreTest): applies a GUI state to the live QML root, as a restore does. */
     @VisibleForTesting
@@ -1544,6 +1629,13 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
         const val SHELL_BACK_PROPERTY = "backRequests"
         const val SHELL_DISPLAY_FOR_TEST = "displayRequestForTest"
+
+        /** AndroidShell.qml's theme (#1864): the property, its change signal and the test hook that sets it. */
+        const val SHELL_DARK_THEME_PROPERTY = "darkTheme"
+        const val SHELL_DARK_THEME_SIGNAL = "darkThemeReported"
+        const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
+        const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
+        const val SHELL_THEME_FOR_TEST = "themeForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 
         /** Root property of AndroidShell.qml: View ▸ HDR output, set by HdrSurfaceTest (WI-A.454 part b). */
