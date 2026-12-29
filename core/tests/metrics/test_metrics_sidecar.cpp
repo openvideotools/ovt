@@ -368,9 +368,35 @@ TEST_CASE("sidecar: the ledger directory and entries refuse symlinks and foreign
   fs::remove_all(scratch);
 }
 
+// #1881: a ledger of this test process alone, removed afterwards. Other test processes sweep the shared per-user
+// ledger at the same time under ctest -j; in a private one only this process's own sweep sees what a test plants.
+class PrivateLedger {
+ public:
+  PrivateLedger() {
+    const auto shared = sc::ledger_dir();
+    REQUIRE(shared);
+    path_ = fs::path(shared.value()) / ("private-" + std::to_string(::getpid()));
+    sc::set_ledger_dir_for_tests(path_.string());
+  }
+  ~PrivateLedger() {
+    sc::set_ledger_dir_for_tests("");
+    std::error_code ec;
+    fs::remove_all(path_, ec);
+  }
+  PrivateLedger(const PrivateLedger&) = delete;
+  PrivateLedger& operator=(const PrivateLedger&) = delete;
+  PrivateLedger(PrivateLedger&&) = delete;
+  PrivateLedger& operator=(PrivateLedger&&) = delete;
+
+ private:
+  fs::path path_;
+};
+
 TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid", "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
   const auto dir = sc::ledger_dir();
   REQUIRE(dir);
+  REQUIRE(fs::is_empty(dir.value()));
   // A dead host: its entry exists but nobody holds its lock (fork a child that exits at once for a dead pid).
   const pid_t dead = ::fork();
   REQUIRE(dead >= 0);
@@ -398,7 +424,7 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   auto mine_obj = sc::ShmObject::create(*mine.value(), "ref", 0, 64);
   REQUIRE(mine_obj);
 
-  CHECK(sc::sweep_stale_shm() >= stale.size());
+  CHECK(sc::sweep_stale_shm() == stale.size());  // exactly the dead host's 3: the ledger is this test's own
   for (const std::string& n : stale) {
     CHECK_FALSE(shm_exists(n));
   }
@@ -411,6 +437,71 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   foreign_obj.value().reset();
   foreign.value().reset();
   CHECK_FALSE(fs::exists(foreign_path));  // the owner removes its entry when it lets go
+}
+
+// #1883: what a sweeper in another process can do inside LedgerEntry::acquire(), between its open() and flock().
+// sweep_stale_shm() opens the entry through its own descriptor, so its flock() competes with ours as another
+// process's would.
+class GapSweeper {
+ public:
+  explicit GapSweeper(int sweeps) : left_(sweeps) {
+    sc::set_acquire_gap_hook_for_tests([this] {
+      ++calls_;
+      if (left_ > 0) {
+        --left_;
+        swept_ += sc::sweep_stale_shm() == 0 ? 1 : 0;  // the new entry has no objects yet
+        gone_ += fs::exists(entry_) ? 0 : 1;
+      }
+    });
+  }
+  ~GapSweeper() { sc::set_acquire_gap_hook_for_tests({}); }
+  GapSweeper(const GapSweeper&) = delete;
+  GapSweeper& operator=(const GapSweeper&) = delete;
+  GapSweeper(GapSweeper&&) = delete;
+  GapSweeper& operator=(GapSweeper&&) = delete;
+  void watch(fs::path entry) { entry_ = std::move(entry); }
+  [[nodiscard]] int calls() const { return calls_; }
+  [[nodiscard]] int swept() const { return swept_; }
+  [[nodiscard]] int gone() const { return gone_; }
+
+ private:
+  int left_;
+  int calls_ = 0;
+  int swept_ = 0;
+  int gone_ = 0;
+  fs::path entry_;
+};
+
+TEST_CASE("sidecar: a sweep between acquire's open and flock is retried with a fresh entry",
+          "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
+  const auto dir = sc::ledger_dir();
+  REQUIRE(dir);
+  GapSweeper sweeper(1);
+  sweeper.watch(fs::path(dir.value()) / (std::to_string(::getpid()) + "-999995"));
+  auto entry = sc::LedgerEntry::acquire(::getpid(), 999995);
+  REQUIRE(entry);
+  CHECK(sweeper.calls() == 2);  // the first entry was taken and removed in the gap, the second one held
+  CHECK(sweeper.swept() == 1);
+  CHECK(sweeper.gone() == 1);
+  CHECK(fs::exists(entry.value()->path()));
+  CHECK(sc::sweep_stale_shm() == 0);  // held now: a later sweep keeps it
+  CHECK(fs::exists(entry.value()->path()));
+  auto obj = sc::ShmObject::create(*entry.value(), "ref", 0, 64);
+  CHECK(obj);
+}
+
+TEST_CASE("sidecar: acquire gives up after three entries taken in the gap", "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
+  GapSweeper sweeper(1000);
+  const auto entry = sc::LedgerEntry::acquire(::getpid(), 999994);
+  REQUIRE_FALSE(entry);
+  CHECK(entry.status() == OVT_E_IO);
+  CHECK(entry.message().find("taken by another process 3 times") != std::string::npos);
+  CHECK(sweeper.calls() == 3);
+  const auto dir = sc::ledger_dir();
+  REQUIRE(dir);
+  CHECK(fs::is_empty(dir.value()));  // nothing left behind
 }
 
 TEST_CASE("sidecar: the child runs in its own process group with the restricted environment",

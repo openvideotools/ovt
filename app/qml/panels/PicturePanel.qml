@@ -223,7 +223,7 @@ Rectangle {
                     focusPolicy: Qt.NoFocus
                     implicitHeight: OvtStyle.minHitTarget
                     ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
+                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (the Picture menu's Set as B from memory)")
                     onClicked: compare.setAsBFromMemory()
                 }
                 Button {

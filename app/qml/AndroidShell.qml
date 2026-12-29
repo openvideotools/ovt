@@ -157,6 +157,24 @@ Page {
     }
     onRecentDocumentsChanged: shell.actions.platformRecents = root.recentEntries(recentDocuments)
 
+    // #1864: the system bars are drawn over this root's own inset area (OvtStyle.window), so their icons follow the
+    // app's theme: MainActivity reads `darkTheme` at READY and follows `darkThemeReported`. `themeForTest` ("light",
+    // "dark" or "system"; WindowInsetsTest.systemBarIconsFollowTheAppTheme) runs View ▸ Theme like the menu does.
+    readonly property bool darkTheme: OvtStyle.dark
+    signal darkThemeReported(bool dark)
+    onDarkThemeChanged: darkThemeReported(darkTheme)
+    property string themeForTest: ""
+    onThemeForTestChanged: {
+        if (themeForTest === "light" || themeForTest === "dark" || themeForTest === "system")
+            shell.actions.trigger("view.theme." + themeForTest)
+    }
+    // #1567: the debug handle of a debuggable build (DebugInfoOverlay) sits this many dp above the bottom inset, clear
+    // of the status bar and, in the single-pane layout, of the bottom navigation (the folded Fold's More tab).
+    // MainActivity reads it at READY and follows `debugHandleLiftReported`.
+    readonly property real debugHandleLift: (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
+    signal debugHandleLiftReported(real lift)
+    onDebugHandleLiftChanged: debugHandleLiftReported(debugHandleLift)
+
     // §11.5.1 Back (WI-A.453d, #1252). `backConsumable` is true while a Popup, Menu or Dialog is open (a visible
     // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
     // OnBackPressedCallback follows it (`backConsumableReported`) and, while it is enabled, sends each Back here by
