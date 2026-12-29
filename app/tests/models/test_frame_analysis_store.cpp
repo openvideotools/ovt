@@ -7,7 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QByteArray>
 #include <QObject>
+#include <QStringList>
+#include <QtGlobal>
 
 #include <atomic>
 #include <chrono>
@@ -15,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -45,6 +49,10 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   std::atomic<bool> hold{false};
   std::atomic<bool> corrupt{false};
+  std::atomic<ovt_status> fail{OVT_OK};  // returned as is (#1876), with `error` as the last error
+  Error error;
+
+  Error last_error() override { return error; }
 
   ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
     {
@@ -56,6 +64,9 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
         return OVT_E_CANCELLED;
       }
       std::this_thread::sleep_for(1ms);
+    }
+    if (fail.load() != OVT_OK) {
+      return fail.load();
     }
     if (corrupt.load()) {
       out.assign(8, 0xFF);
@@ -311,4 +322,87 @@ TEST_CASE("FrameAnalysisStore: reanalyse replaces a stale record", "[fast][gui][
   CHECK(store.contains(frame(4)));
   store.request(frame(4), true);  // no longer stale
   CHECK(store.jobsStarted() == 2);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed job leaves the "press A" state for an error badge with the code;
+// automatic requests leave the frame alone, `A` retries it.
+TEST_CASE("FrameAnalysisStore: a failed frame shows its code, not press A, until A retries it",
+          "[fast][gui][analysis]") {
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2, nullptr);
+  FakeAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  store.setCurrentDecodeIndex(5);
+  store.setOverlaysRequested(true);
+  analyzer.fail = OVT_E_UNSUPPORTED;
+  analyzer.error = {"ANA-0005", "no random access point before frame 5"};
+  QString code;
+  QString message;
+  int status = OVT_OK;
+  QObject::connect(&store, &FrameAnalysisStore::failed, &store,
+                   [&](FrameId, int s, const QString& c, const QString& m) {
+                     status = s;
+                     code = c;
+                     message = m;
+                   });
+  store.request(frame(5), true);
+  REQUIRE(spin_until([&] { return status != OVT_OK; }, 3s));
+  CHECK(status == OVT_E_UNSUPPORTED);
+  CHECK(code == QStringLiteral("ANA-0005"));
+  CHECK(message == QStringLiteral("no random access point before frame 5"));
+  CHECK(store.hasFailed(frame(5)));
+  CHECK_FALSE(store.pending());  // no "press A" band for a job that already failed
+  CHECK(store.failedText() == QStringLiteral("Analysis of frame 5 failed (ANA-0005)"));
+  // The Jobs panel keeps the job as failed, with its status (§11.3.18).
+  REQUIRE(jobs.rowCount() == 1);
+  CHECK(jobs.data(jobs.index(0), JobsModel::StateRole).toString() == QStringLiteral("failed"));
+  CHECK(jobs.data(jobs.index(0), JobsModel::ErrorRole).toString() == QStringLiteral("OVT_E_UNSUPPORTED"));
+
+  store.requestIfAuto(frame(5));  // the overlay feed's automatic request does not retry
+  CHECK(store.jobsStarted() == 1);
+  store.setCurrentDecodeIndex(6);
+  CHECK(store.failedText().isEmpty());  // the badge belongs to frame 5
+  store.setCurrentDecodeIndex(5);
+  CHECK_FALSE(store.failedText().isEmpty());
+
+  analyzer.fail = OVT_OK;
+  store.request(frame(5), true);  // `A`
+  CHECK(store.failedText().isEmpty());
+  REQUIRE(spin_until([&] { return store.contains(frame(5)); }, 3s));
+  CHECK_FALSE(store.hasFailed(frame(5)));
+  CHECK(store.jobsStarted() == 2);
+}
+
+namespace {
+
+QStringList& warnings() {  // ovt.analysis warnings caught by the test below
+  static QStringList caught;
+  return caught;
+}
+
+void catch_warning(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+  if (type == QtWarningMsg && context.category != nullptr && QByteArray(context.category) == "ovt.analysis") {
+    warnings() << text;
+  }
+}
+
+}  // namespace
+
+TEST_CASE("FrameAnalysisStore: a failure without core detail names the status", "[fast][gui][analysis]") {
+  ovt::app::testing::qt_app();
+  warnings().clear();
+  const QtMessageHandler previous = qInstallMessageHandler(catch_warning);
+  JobsModel jobs(2, nullptr);
+  FakeAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  store.setCurrentDecodeIndex(2);
+  analyzer.fail = OVT_E_CORRUPT;
+  store.request(frame(2), true);
+  REQUIRE(spin_until([&] { return store.hasFailed(frame(2)); }, 3s));
+  CHECK(store.failedText() == QStringLiteral("Analysis of frame 2 failed (OVT_E_CORRUPT)"));
+  qInstallMessageHandler(previous);
+  REQUIRE(warnings().size() == 1);  // one warning line per failure
+  CHECK(warnings().front() == QStringLiteral("analysis of frame 2 failed: OVT_E_CORRUPT (no detail)"));
+  store.clear();
+  CHECK_FALSE(store.hasFailed(frame(2)));
 }
