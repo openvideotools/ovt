@@ -33,8 +33,8 @@ key injection. D's early look: `/mnt/project-files/reviews/wi-A.454-b1-p5-early-
 | --- | --- | --- |
 | AT1 `at1HdrDisplayPresentsThePatternInPq` | `at1HdrDisplayPresentsPqThroughPictureHost` | real HDR display; claim, present, hole cut; active encoding `Pq10` (`Hlg10` on an HLG-only panel, D's A1); `dataspace=BT2020_PQ`, no RND-0050; PASS only with a presented frame (#1736 refusal SKIPPED) |
 | AT2 `at2SdrDisplayNeverRequestsNative` | same | real SDR display; HDR output unavailable, no claim, EMBEDDED `Srgb8` (D's A2); until b2 also the sibling's SDR pattern, no sibling VideoSurface, `dataspace=SRGB`; no RND-0050, no `NATIVE GL:` line |
-| AT3 `at3RefusedDataspaceGivesSrgbWithOneRnd0050` | `at3RefusedDataspaceGivesEmbeddedSrgb8WithOneRnd0050` | real HDR display, dataspace refused (−22): one RND-0050, `dataspace=SRGB`, then EMBEDDED `Srgb8` (§10.4.3, the RND-0050 row): the host lets the window go, hole not cut, item frames drawn (D's A3), HDR output unavailable in libovt-render's probe and in View ▸ HDR output, no new claim, one RND-0050 Diagnostics row and no badge (SPEC-ASSUMPTION(#1844)) |
-| `forcedHdrTypesDrawThroughTheGlSwapchain` | same | forced HDR display (the app's caps and the sibling's host backend; no longer `forceHdrTypes`, which made the sibling's own producer start NATIVE first): claim; `NATIVE GL:` line; NATIVE `Pq10`, or an SDR start (no 10-bit window config) with the renderer's 10-bit reason (word for word; on a real HDR panel also the Display panel's) that goes EMBEDDED `Srgb8` (§10.4.3, #1826) |
+| AT3 `at3RefusedDataspaceGivesSrgbWithOneRnd0050` | `at3RefusedDataspaceGivesEmbeddedSrgb8WithOneRnd0050` | real HDR display, dataspace refused (−22): one RND-0050, `dataspace=SRGB`, then EMBEDDED `Srgb8` (§10.4.3, the RND-0050 row): the host lets the window go, hole not cut, item frames drawn (D's A3), HDR output unavailable in libovt-render's probe and in View ▸ HDR output, no new claim, one RND-0050 Diagnostics row and no badge (§10.8, #1844) |
+| `forcedHdrTypesDrawThroughTheGlSwapchain` | same | forced HDR display (the app's caps and the sibling's host backend; no longer `forceHdrTypes`, which made the sibling's own producer start NATIVE first): claim; `NATIVE GL:` line; NATIVE `Pq10`, or an SDR start (no 10-bit window config) with the renderer's 10-bit reason (word for word; on a real HDR panel also the Display panel's) that goes EMBEDDED `Srgb8` (§10.4.3, #1826) with one RND-0051 Diagnostics row and no badge (§10.8, #1844; part b2) |
 | `uploadTimeOfA4k10BitPictureOnBothPlaneFormats` | same, unchanged in b1 | the sibling's own NATIVE producer still holds the window when PictureHost does not; it moves to an EMBEDDED context of its own in b2, with D's three conditions |
 | C3 `aCompleteNativeFailureLeavesTheSiblingUndrawn` | `aCompleteNativeFailureStaysEmbeddedWithTheHoleNotCut` | every window surface fails: claim then release, never presented, RND reason in the panel, hole never cut, item keeps drawing, no window reference left (the producer gave its own up at the claim) and shell up (D's A4), no retry per draw over a hide/show, balanced after close |
 | `aDowngradedNativeProducerGivesTheWindowBackWhenTheDisplayTurnsSdr` | `aDowngradedNativeStaysEmbeddedWhenTheDisplayFlips` | refused dataspace: EMBEDDED as AT3; a flip to SDR and back brings no new claim, no second RND-0050, no new window reference, no reference held anywhere |
@@ -55,7 +55,7 @@ registered only on that class, which `tools/tests/test_android_test_hooks_guard.
 
 After a NATIVE failure on Android the host retries only when HDR output is turned off and on again (or the item moves
 to another window); a re-probe of DisplayCaps (the Picture panel re-probes after a fallback, Android only) never clears
-it (`native_surface_host.cpp`, SPEC-ASSUMPTION(#1844), with a host test case).
+it (`native_surface_host.cpp`, §10.4.3 and the RND-0002 row, with a host test case).
 
 ## Part b2: the sibling's own producers removed
 
@@ -66,7 +66,7 @@ D's list (`/mnt/project-files/patches/wi-A.454/b2/removed-checks.md`, D's answer
 
 | Check before b2 | After b2 |
 | --- | --- |
-| AT2: the SDR pattern holds the window, `dataspace=SRGB` in logcat | the window is attached (`ready`, held once by the lifecycle), neither the host nor the renderer holds it; the `dataspace=SRGB` grep goes with WI-0.052 AT2's new text (SPEC-ASSUMPTION(#1845): EMBEDDED `Srgb8`, never claimed, no `NATIVE GL:`, no RND-0050) |
+| AT2: the SDR pattern holds the window, `dataspace=SRGB` in logcat | the window is attached (`ready`, held once by the lifecycle), neither the host nor the renderer holds it; the `dataspace=SRGB` grep goes with WI-0.052 AT2's new text (chapter 13 §13.4.4, #1845: EMBEDDED `Srgb8`, never claimed, no `NATIVE GL:`, no RND-0050) |
 | AT2: the sibling made no `VideoSurface` | `tools/tests/test_android_sibling_draws_nothing.py`: no `VideoSurface`, `eglCreateWindowSurface`, `create_android_gl_output`, `ANativeWindow_lock` or `pl_` symbol in `hdr_surface.*` or `HdrSurfaceView.kt` |
 | D's A5 in the flip test: never both the sibling's own surface and the renderer | "never two holders" at the same three points: while the renderer holds the window the lifecycle holds none, and while the lifecycle holds it the host does not (the reference hand-off at the claim stays) |
 | Flip test after close: no sibling EGL surface or `VideoSurface` left | no window held, references balanced, the renderer on no window, the host's claim gone |

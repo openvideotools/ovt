@@ -60,7 +60,8 @@ struct PictureHostStats {
                     // first frame
   QString error;    // VideoSurface::last_error() or the renderer's own reason; "" when none
   // Android: the Warning of a NATIVE start that went back to EMBEDDED because the window refused the HDR dataspace
-  // ("RND-0050 ..."): one Diagnostics row, never the badge (§11.7, #1533). "" when none (WI-A.454 part b1).
+  // ("RND-0050 ...") or the GPU has no 10-bit window config ("RND-0051 ..."): one Diagnostics row, never the badge
+  // (§11.7, #1533). "" when none (WI-A.454 parts b1 and b2).
   QString fallback_warning;
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
@@ -188,7 +189,7 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
   Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
   Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
-  // Android (WI-A.454 part b1): the Warning of a NATIVE start that went back to EMBEDDED (RND-0050), for one
+  // Android (WI-A.454 part b1): the Warning of a NATIVE start that went back to EMBEDDED (RND-0050, RND-0051), for one
   // Diagnostics row; never a badge. Code and message as render_error_view() splits them; "" when none.
   Q_PROPERTY(QString nativeFallbackWarningCode READ native_fallback_warning_code NOTIFY statsChanged)
   Q_PROPERTY(QString nativeFallbackWarningMessage READ native_fallback_warning_message NOTIFY statsChanged)

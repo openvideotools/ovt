@@ -45,6 +45,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -694,13 +695,15 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     stats_.encoding = encoding_name(DisplayTarget::OutputEncoding::Srgb8);
     stats_.native_failed = generation != 0 ? generation : 1;
 #if defined(OVT_ANDROID_NATIVE_HOST)
-    // SPEC-ASSUMPTION(#1844): RND-0050 is a Warning: libovt-render logs it; the panel adds one Diagnostics row per
-    // surface and no badge. SPEC-ASSUMPTION(#1844): the missing 10-bit config has no code until RND-0051, so it gets no
-    // row and no badge for now (the Display panel's reason says why).
-    if (ovt::render::detail::android_hdr_disabled_reason() == ovt::render::detail::kHdrReasonDataspace) {
+    // RND-0050 and RND-0051 are Warnings (§10.8, the RND-0050/RND-0051 rows): libovt-render logs them; the panel
+    // adds one Diagnostics row per surface and no badge.
+    const std::string reason = ovt::render::detail::android_hdr_disabled_reason();
+    if (reason == ovt::render::detail::kHdrReasonDataspace) {
       // §10.8's message; the rc is in libovt-render's own log line.
       stats_.fallback_warning =
           QStringLiteral("RND-0050 ANativeWindow_setBuffersDataSpace failed; HDR output disabled for this session");
+    } else if (reason == ovt::render::detail::kHdrReason10Bit) {
+      stats_.fallback_warning = QString::fromUtf8(ovt::render::detail::kRnd0051Message);
     }
 #endif
   }
@@ -1773,7 +1776,7 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
                        stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
     // On the GUI thread: the host hides its child window and stays EMBEDDED until the request changes (or the item
-    // moves to another window; on the desktop also when the probed hdr_capable changes; SPEC-ASSUMPTION(#1844)).
+    // moves to another window; on the desktop also when the probed hdr_capable changes; §10.4.3 and the RND-0002 row).
     QMetaObject::invokeMethod(native_host_.data(), "reportNativeFailure", Qt::QueuedConnection,
                               Q_ARG(QString, stats.error));
     QMetaObject::invokeMethod(this, "nativeFellBack", Qt::QueuedConnection);

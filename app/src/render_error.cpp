@@ -12,8 +12,8 @@ namespace ovt::app {
 namespace {
 
 // The Warning rows of the RND registry (chapter 10 §10.8); RND-0080 is the overlay-pass row of #1530 (WI-A.408a).
-constexpr std::array<const char*, 6> kWarningCodes = {"RND-0020", "RND-0021", "RND-0030",
-                                                      "RND-0040", "RND-0050", "RND-0080"};
+constexpr std::array<const char*, 7> kWarningCodes = {"RND-0020", "RND-0021", "RND-0030", "RND-0040",
+                                                      "RND-0050", "RND-0051", "RND-0080"};
 
 }  // namespace
 

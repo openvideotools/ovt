@@ -192,7 +192,7 @@ bool GlNativeOutput::configure(OutputEncoding encoding, int width, int height, s
   error.clear();
   // Remembered for the process (a GPU limit), so that later configure() calls keep this SDR surface.
   disable_hdr(kHdrReason10Bit);
-  backend_->log(EglBackend::Level::Warn, kLogTag, std::string(kHdrReason10Bit) + " (" + hdr_error + ")");
+  backend_->log(EglBackend::Level::Warn, kLogTag, std::string(kRnd0051Message) + " (" + hdr_error + ")");
   return true;
 }
 

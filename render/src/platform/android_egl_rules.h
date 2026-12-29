@@ -75,6 +75,9 @@ inline constexpr double kMaxMetadataNits = 10000.0;
 // The reasons android_hdr_disabled_reason() reports, for the Display panel (DisplayCaps.reason, §10.4.5).
 inline constexpr const char* kHdrReasonDataspace = "the window refused the HDR dataspace (RND-0050); SDR output";
 inline constexpr const char* kHdrReason10Bit = "10-bit EGL window surface unavailable on this GPU; SDR output";
+// §10.8's RND-0051 message (a Warning: libovt-render's log line, the app's Diagnostics row).
+inline constexpr const char* kRnd0051Message =
+    "RND-0051 10-bit EGL window surface unavailable on this GPU; HDR output disabled for this session";
 
 // Logcat tags: "OVT" for diagnostics, "OVT_HDR" for the normative `dataspace=<name>` line (chapter 13 §13.4.4).
 inline constexpr const char* kLogTag = "OVT";

@@ -119,9 +119,9 @@ class HdrSurfaceTest {
 
     // AT2 (and C4): on an SDR panel NATIVE is never requested: View ▸ HDR output stays unavailable, PictureHost never
     // claims the sibling's window and draws EMBEDDED Srgb8 (D's A2), and no RND-0050 is logged. The sibling's window
-    // is attached and nothing draws into it (b2): the Qt EMBEDDED picture covers it. WI-0.052 AT2 as #1845 rewords it:
-    // the real SDR output, not an `OVT_HDR dataspace=SRGB` line, which nothing logs on an SDR display any more
-    // (SPEC-ASSUMPTION(#1845)).
+    // is attached and nothing draws into it (b2): the Qt EMBEDDED picture covers it. WI-0.052 AT2 as #1845 reworded it
+    // (chapter 13 §13.4.4): the real SDR output, not an `OVT_HDR dataspace=SRGB` line, which nothing logs on an SDR
+    // display any more.
     @Test
     fun at2SdrDisplayNeverRequestsNative() {
         val types = realHdrTypes()
@@ -194,6 +194,7 @@ class HdrSurfaceTest {
                 requireSdrNativeOff("forced-HDR") // its SRGB branch proves the EMBEDDED rule
                 forceHdrApp(main, true)
                 val before = onMain { SiblingWindow.claimsForTest } // process-wide: earlier tests' claims count too
+                val rowsBefore = rndRows(main, "RND-0051") // Diagnostics outlives a test, as the claim counter does
                 hdrOutput(main, true)
                 waitUntil("forced $source: the host claims the sibling", SHELL_TIMEOUT_MS, detail = { state(main) }) {
                     onMain { SiblingWindow.claimsForTest } > before
@@ -210,6 +211,7 @@ class HdrSurfaceTest {
                 val reason = HdrSurfaceState.read().hdrReason
                 if (picture.nativeActive) {
                     assertEquals("forced $source: Pq10 ${state(main)}", "Pq10", picture.encoding)
+                    assertEquals("forced $source: no RND-0051 row on a NATIVE start", rowsBefore, rndRows(main, "RND-0051"))
                 } else {
                     assertEquals("forced $source: an SDR start has the 10-bit reason ${state(main)}", HDR_REASON_10_BIT, reason)
                     // The panel half: on a real HDR panel the Display panel gives the same reason.
@@ -220,6 +222,17 @@ class HdrSurfaceTest {
                         Log.i(AT_TAG, "OVT_HDR_AT: forced-HDR source=$source panel reason not checked (SDR display): '$panel'")
                     }
                     assertEquals("forced $source: EMBEDDED Srgb8 ${state(main)}", "Srgb8", picture.encoding)
+                    // RND-0051 is a Warning (§10.8, #1844): one Diagnostics row, and no badge over the picture.
+                    assertEquals("forced $source: no badge ${state(main)}", "", picture.badge)
+                    waitUntil("forced $source: one RND-0051 Warning row in Diagnostics", detail = { state(main) }) {
+                        rndRows(main, "RND-0051") > rowsBefore
+                    }
+                    SystemClock.sleep(SETTLE_MS)
+                    assertEquals(
+                        "forced $source: exactly one new RND-0051 row ${state(main)}",
+                        rowsBefore + 1,
+                        rndRows(main, "RND-0051"),
+                    )
                 }
                 assertTrue("forced $source: the NATIVE GL line was logged", glLine().isNotEmpty())
                 Log.i(
@@ -537,7 +550,7 @@ class HdrSurfaceTest {
         what: String,
     ): Int {
         val before = onMain { SiblingWindow.claimsForTest }
-        val rowsBefore = rnd0050Rows(main) // Diagnostics outlives a test, as the claim counter does
+        val rowsBefore = rndRows(main, "RND-0050") // Diagnostics outlives a test, as the claim counter does
         hdrOutput(main, true)
         val claims = awaitClaimThenRelease(main, what, before)
         val rendered = picture(main).rendered
@@ -555,10 +568,10 @@ class HdrSurfaceTest {
         // RND-0050 is a Warning (§10.8): one Diagnostics row, and no badge over the picture (§11.7, #1533).
         assertEquals("$what: no badge ${state(main)}", "", picture(main).badge)
         waitUntil("$what: one RND-0050 Warning row in Diagnostics", detail = { state(main) }) {
-            rnd0050Rows(main) > rowsBefore
+            rndRows(main, "RND-0050") > rowsBefore
         }
         SystemClock.sleep(SETTLE_MS)
-        assertEquals("$what: exactly one new RND-0050 row ${state(main)}", rowsBefore + 1, rnd0050Rows(main))
+        assertEquals("$what: exactly one new RND-0050 row ${state(main)}", rowsBefore + 1, rndRows(main, "RND-0050"))
         // The Picture panel re-probes DisplayCaps when a NATIVE start falls back (PictureHost.nativeFellBack),
         // so View ▸ HDR output is unavailable now, a forced HDR display (the downgrade) included.
         waitUntil("$what: View ▸ HDR output unavailable now", detail = { state(main) }) {
@@ -700,7 +713,10 @@ class HdrSurfaceTest {
         assertFalse("$what: the renderer holds none ${state(main)}", SiblingWindow.nativeRendererHoldsWindow())
     }
 
-    private fun rnd0050Rows(main: MainActivity) = Regex("RND-0050").findAll(main.shellValueNow("diagnosticsForTest").toString()).count()
+    private fun rndRows(
+        main: MainActivity,
+        code: String,
+    ) = Regex(code).findAll(main.shellValueNow("diagnosticsForTest").toString()).count()
 
     private fun state(main: MainActivity): String {
         val sibling =

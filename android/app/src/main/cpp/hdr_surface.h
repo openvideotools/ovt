@@ -5,7 +5,7 @@
 // bookkeeping of the sibling's ANativeWindow (surface_lifecycle.h) and the display's HDR types. Since WI-A.454 part b2
 // nothing here draws: the window's only producer is PictureHost's VideoSurface, which libovt_studio retargets to it
 // when it claims the window for NATIVE mode (SiblingWindow.kt, #1763), and libovt-render sets its dataspace and logs
-// `OVT_HDR dataspace=<name>` then (SPEC-ASSUMPTION(#1845)). The WI-0.052 PQ test pattern stays a debug Picture
+// `OVT_HDR dataspace=<name>` then (chapter 13 §13.4.4). The WI-0.052 PQ test pattern stays a debug Picture
 // source for PictureHost (hdr_frame.h). Called from the UI thread through ovt_jni.cpp; every function is noexcept and
 // serialised by one mutex.
 

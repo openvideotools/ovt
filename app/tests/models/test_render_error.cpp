@@ -32,6 +32,16 @@ TEST_CASE("#1501: the RND warning rows are Diagnostics warnings, the rest errors
         1);
   CHECK(render_error_view(QStringLiteral("RND-0002 renderer init failed: swapchain: x"), true).severity == 2);
   CHECK(render_error_view(QStringLiteral("could not create the picture pipeline"), true).severity == 2);
+  // §10.8: the two Android NATIVE fallbacks are Warnings (one Diagnostics row, no badge; #1844, WI-A.454 part b2).
+  const RenderErrorView ten_bit = render_error_view(
+      QStringLiteral(
+          "RND-0051 10-bit EGL window surface unavailable on this GPU; HDR output disabled for this session"),
+      false);
+  CHECK(ten_bit.code == QStringLiteral("RND-0051"));
+  CHECK(ten_bit.severity == 1);
+  CHECK(
+      render_error_view(QStringLiteral("RND-0050 ANativeWindow_setBuffersDataSpace failed; HDR output disabled"), false)
+          .severity == 1);
 }
 
 TEST_CASE("#1501: a surface that could not be created shows the §10.2.7 error state", "[fast][gui]") {
