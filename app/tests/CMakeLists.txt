@@ -525,6 +525,31 @@ if(Python3_Interpreter_FOUND)
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_syntax_lazy_units_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 180 SKIP_REGULAR_EXPRESSION
                                                                  "[1-9][0-9]* skipped")
+    # WI-1.576 part c: the screenshot scenes of §14.10.2, rendered by the harness and compared with the Linux
+    # references by `imgdiff.py --mode ui`. They render on Vulkan under xvfb (Mesa lavapipe, the PR-lane renderer that
+    # §14.10.2 names), because Qt's software scene graph draws no custom geometry (the Timeline bars). Only this
+    # pinned Linux runner compares: the label is gui and screenshot, not fast, so neither the macOS PR lane nor the
+    # Mini runs them.
+    # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
+    if(OVT_XVFB_RUN)
+      foreach(_ovt_scene IN ITEMS syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+        foreach(_ovt_theme IN ITEMS light dark)
+          add_test(
+            NAME gui_screenshot_${_ovt_scene}_${_ovt_theme}
+            COMMAND
+              "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24" "${Python3_EXECUTABLE}" -I
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/compare_scene.py" --harness
+              "$<TARGET_FILE:ovt_studio_screenshots>" --scene ${_ovt_scene} --theme ${_ovt_theme} --references
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
+          set_tests_properties(
+            gui_screenshot_${_ovt_scene}_${_ovt_theme}
+            PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT
+                       "OVT_RENDER_STUB=1;QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=vulkan")
+        endforeach()
+      endforeach()
+      unset(_ovt_scene)
+      unset(_ovt_theme)
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")

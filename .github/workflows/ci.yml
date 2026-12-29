@@ -598,6 +598,15 @@ jobs:
           path: build/linux-x64-release/junit-gui.xml
           if-no-files-found: warn
 
+      # WI-1.576 part c: the screenshot renders and, on a mismatch, their side-by-side diffs (chapter 14 §14.10.2).
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-linux
+          path: build/linux-x64-release/screenshots/
+          if-no-files-found: ignore
+
   asan-ubsan:
     # chapter 13 §13.7.1 (WI-0.031): Clang 16 and the Linux sanitizer runtimes, so Linux-only; skipped when the
     # owner has switched hosted runners off. asan-ubsan-macos below covers the gap on the Mini meanwhile.

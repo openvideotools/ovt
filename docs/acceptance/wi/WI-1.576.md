@@ -125,3 +125,19 @@ The corpus cases skip here because itu.int is blocked in this container; in the 
 `jctvc_AMP_A_Samsung_7`. Also run here: `ovt_tests_index_builder "index_av1_hidden_altref_64x48*"` (99 assertions
 pass), `ovt_tests_app_models` "HdrMetadataModel: the mastering display of the mdcv box and of the SEI side by side
 (WI-1.576)" and "SyntaxTreeModel*" (pass) and `ctest -R ovt_tests_app_qml` (Passed, 47.90 s).
+
+## Part c: screenshot scenes (AT2)
+
+Scenes of §14.10.2 in this part, each in the light and the dark theme: `syntax_tree_hex_selected` (`hevc.265`, the
+`pic_width_in_luma_samples` field of script 1 selected, Syntax tree expanded to level 2, its bits in the Hex view),
+`timeline_1000_frames` (`app/tests/data/screenshots/timeline_1000_64x48.264`, 1000 frames, GOP 50 with B-frames) and
+`hdr_metadata_panel` (`hdr10_boxes.mp4`, the Metadata tab). `container_tree_selected` is part d's.
+
+Automated: `gui_screenshot_<scene>_<theme>` in the `gui` job (labels `gui;screenshot`), which renders with
+`ovt_studio_screenshots` on Vulkan (Mesa lavapipe) under xvfb and compares with `app/tests/screenshots/linux/<scene>_<theme>.png`
+through `imgdiff.py --mode ui`. A missing reference fails. The references are the renders of the `gui` runner
+(artifact `screenshots-linux`), committed after they were looked at; this file records the run they came from.
+
+Local check (cloud container, Qt 6.8.3, Mesa lavapipe under xvfb, 2026-12-29): all six scenes render, every scene
+matches a second render of itself under `imgdiff --mode ui` (exit 0), and a missing reference fails with the render
+path named. The six local renders total 1.4 MB.
