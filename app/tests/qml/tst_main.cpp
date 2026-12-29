@@ -6,8 +6,11 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QDir>
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
@@ -23,8 +26,10 @@
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QUrl>
 #include <QVariant>
+#include <QtEndian>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -139,6 +144,9 @@ class Setup : public QObject {
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
     engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
+    // The Reference graph's DPB strip (tst_ref_graph.qml, #1617): 40 frames, each with a full 16-frame DPB.
+    dpb_model_.setIndex(StreamIndexHandle::adopt(dpb_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testDpbIndex"), &dpb_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -149,6 +157,17 @@ class Setup : public QObject {
     if (auto* selection = engine_->singletonInstance<ovt::app::SelectionModel*>(type_id)) {
       selection->setIndex(index_model_.selectionIndex());
     }
+  }
+
+  // Called by tst_android_shell.qml (#1884): a key press and release sent to `window` (a Window other than the
+  // TestCase's, where keyClick() sends). False when `window` is not a window.
+  bool keyClickIn(QObject* window, int key) {  // NOLINT(readability-convert-member-functions-to-static)
+    auto* target = qobject_cast<QWindow*>(window);
+    if (target == nullptr) {
+      return false;
+    }
+    QTest::keyClick(target, static_cast<Qt::Key>(key));
+    return true;
   }
 
   // Called by tst_HexViewModel.qml: gives the panel's HexModel a generated file of `size` bytes (2 GiB and more).
@@ -238,6 +257,36 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
+  // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
+  QString writeMp4(const QString& name, bool text) {
+    QFile out(config_dir_.filePath(name));
+    if (!out.open(QIODevice::WriteOnly)) {
+      return {};
+    }
+    if (text) {
+      out.write("this is not a media file\n");
+      return out.fileName();
+    }
+    QFile in(QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4"));
+    if (!in.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    QByteArray bytes = in.readAll();
+    qsizetype cut = -1;
+    for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
+      const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.mid(pos, 4).constData()));
+      if (bytes.mid(pos + 4, 4) == "mdat") {
+        cut = pos + 8 + (size - 8) / 2;
+      }
+      pos += size;
+    }
+    bytes.truncate(cut);
+    bytes.append(QByteArray(4, '\0'));
+    out.write(bytes);
+    return out.fileName();
+  }
+
   // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
   // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
   // directory. The test engine never holds the shell's objects: Qt 6.8's garbage collector then crashes once the
@@ -263,6 +312,20 @@ class Setup : public QObject {
   bool shellRecoveryShown() const {
     const QObject* prompt = shellRecoveryPrompt();
     return prompt != nullptr && prompt->property("opened").toBool();
+  }
+  // Presses Escape in the relaunched shell's window (the recovery prompt dismissed without a choice, D2 on WI-1.454e).
+  void shellPressEscape() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return;
+    }
+    if (auto* window = qobject_cast<QQuickWindow*>(shell_engine_->rootObjects().constFirst())) {
+      // A window shortcut fires only in the focus window: the test's own window has it until the shell's is active.
+      window->requestActivate();
+      if (!QTest::qWaitForWindowActive(window)) {
+        qWarning("the relaunched shell's window did not become active");
+      }
+      QTest::keyClick(window, Qt::Key_Escape);
+    }
   }
   void shellChooseRecovery(bool recover) const {
     if (QObject* prompt = shellRecoveryPrompt()) {
@@ -291,6 +354,20 @@ class Setup : public QObject {
       QMetaObject::invokeMethod(actions, "trigger", Q_ARG(QVariant, QVariant(id)));
     }
   }
+  // #1866: a file the operating system hands to the relaunched shell (what main.cpp's FileOpenRelay does), and whether
+  // that shell shows its "Open as" question.
+  void shellOpenFromSystem(const QString& path) const {
+    if (shell_engine_ != nullptr && !shell_engine_->rootObjects().isEmpty()) {
+      QMetaObject::invokeMethod(shell_engine_->rootObjects().constFirst(), "openFromSystem", Q_ARG(QVariant, path));
+    }
+  }
+  bool shellOpenAsVisible() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return false;
+    }
+    const auto* dialog = shell_engine_->rootObjects().constFirst()->property("openAsDialogItem").value<QObject*>();
+    return dialog != nullptr && dialog->property("visible").toBool();
+  }
   // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
   int shellFileCount() const {
     if (shell_engine_ == nullptr) {
@@ -299,6 +376,36 @@ class Setup : public QObject {
     const int type_id = qmlTypeId("OvtStudio", 1, 0, "Project");
     const auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(type_id);
     return project == nullptr ? -1 : project->fileCount();
+  }
+  // The relaunched shell's Project.files (plain maps) and activeFile, a property of the recovery prompt, and
+  // autosaveNow()
+  // (#1388: suspended while the prompt is open).
+  [[nodiscard]] QVariantList shellFiles() const {
+    const auto* project =
+        shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project == nullptr ? QVariantList() : project->fileList();
+  }
+  [[nodiscard]] QString shellActiveFile() const {
+    const auto* project =
+        shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project == nullptr ? QString() : project->activeFile();
+  }
+  [[nodiscard]] bool shellAutosaveNow() const {
+    auto* project = shell_engine_ != nullptr ? singleton<ovt::app::Project>(shell_engine_.get(), "Project") : nullptr;
+    return project != nullptr && project->autosaveNow();
+  }
+  // SHA-256 of a file's bytes, hex ("" when it cannot be read): the autosave on offer stays as it was (#1388).
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a slot (QML calls it through the meta-object)
+  [[nodiscard]] QString fileDigest(const QString& path) const {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+      return {};
+    }
+    return QString::fromLatin1(QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256).toHex());
+  }
+  [[nodiscard]] QVariant shellRecoveryProperty(const QString& name) const {
+    const QObject* prompt = shellRecoveryPrompt();
+    return prompt != nullptr ? prompt->property(name.toUtf8().constData()) : QVariant();
   }
   // Shuts the relaunched shell down the way the tests leave a file between cases: its files close (their sessions
   // stop) and its jobs finish or cancel before the engine and its singletons go, so that no worker or queued call
@@ -362,6 +469,12 @@ class Setup : public QObject {
     }
     tree->setSource(source_);
     return true;
+  }
+
+  // Called by tst_file_switch.qml (WI-1.454e): the export temporary files ("*.part") left in `dir`, none expected.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): a slot (QML calls it through the meta-object)
+  [[nodiscard]] QStringList partFiles(const QString& dir) const {
+    return QDir(dir).entryList({QStringLiteral("*.part")}, QDir::Files | QDir::Hidden);
   }
 
   void cleanupTestCase() {
@@ -431,6 +544,25 @@ class Setup : public QObject {
     return nullptr;
   }
 
+  static std::vector<std::uint8_t> dpb_index() {
+    using namespace ovt::fb;
+    constexpr int kFrames = 40;
+    constexpr int kDpb = 16;
+    const std::vector<std::uint8_t> bytes =
+        ovt::app::testing::build_index(ovt::app::testing::gop60(kFrames, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    for (int i = 0; i < kFrames; ++i) {
+      auto& dpb = index->frames[static_cast<std::size_t>(i)]->dpb_after;
+      for (int f = std::max(0, i - kDpb + 1); f <= i; ++f) {
+        dpb.push_back(f);
+      }
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
   static std::vector<std::uint8_t> syntax_index() {
     using namespace ovt::fb;
     const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
@@ -470,6 +602,7 @@ class Setup : public QObject {
   std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
+  ovt::app::StreamIndexModel dpb_model_;
   std::unique_ptr<ovt::app::StreamIndexModel> large_index_;  // tst_TimelineModel.qml
 };
 

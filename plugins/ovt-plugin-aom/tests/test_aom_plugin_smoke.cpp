@@ -52,6 +52,7 @@ struct Run {
   int32_t frames = 0;             // frame OBUs = FrameInfo entries of the host index
   std::vector<int32_t> expected;  // decode indices of frames with tile data (not show_existing)
   std::vector<Result> results;
+  size_t before_flush = 0;  // results out before flush() (#1831)
 };
 
 void drain(Instance& inst, uint32_t mask, Run* run) {
@@ -86,7 +87,9 @@ void drain(Instance& inst, uint32_t mask, Run* run) {
 }
 
 // Pushes every OBU of @p tus; @p hint_skew is added to the hints from temporal unit @p skew_from on.
-Run analyse(const std::vector<TemporalUnit>& tus, uint32_t mask, int32_t skew_from = -1, int32_t hint_skew = 0) {
+// @p drop_td leaves out the temporal delimiters, as the samples of an ISOBMFF or Matroska file have none (§8.7.4).
+Run analyse(const std::vector<TemporalUnit>& tus, uint32_t mask, int32_t skew_from = -1, int32_t hint_skew = 0,
+            bool drop_td = false) {
   Instance inst;
   REQUIRE(inst.status == OVT_OK);
   Run run;
@@ -103,6 +106,9 @@ Run analyse(const std::vector<TemporalUnit>& tus, uint32_t mask, int32_t skew_fr
         }
       }
       const int32_t hint = (cur >= 0 ? cur : next) + skew;
+      if (drop_td && o.type == 2) {
+        continue;
+      }
       const ovt_status st = inst.api.push(inst.dec, o.bytes.data(), o.bytes.size(), hint, hint);
       if (st == OVT_E_PLUGIN) {
         run.frames = -1;  // the frame-count check fired
@@ -112,6 +118,7 @@ Run analyse(const std::vector<TemporalUnit>& tus, uint32_t mask, int32_t skew_fr
       drain(inst, mask, &run);
     }
   }
+  run.before_flush = run.results.size();
   REQUIRE(inst.api.flush(inst.dec) == OVT_OK);
   drain(inst, mask, &run);
   run.frames = next;
@@ -217,4 +224,26 @@ TEST_CASE("aom plugin: malformed OBUs return OVT_E_CORRUPT", "[fast][third_party
   ovt_Buffer fb{};
   CHECK(inst.api.pull(inst.dec, kReconMask, &fb) == OVT_OK);
   CHECK(fb.data == nullptr);
+}
+
+// #1831: a stream without temporal delimiters (an MP4 sample has none) yields each frame when the next frame's first
+// unit is pushed, not all at flush, and the same analyses as with the delimiters.
+TEST_CASE("aom plugin: frames come out one unit late without temporal delimiters, not at flush",
+          "[fast][third_party][needs-corpus]") {
+  for (const char* id : {"aom_av1_1_b8_01_size_66x66", "aom_av1_1_b8_05_mv"}) {
+    CAPTURE(id);
+    const auto tus = read_ivf(ovt::test::corpus_or_skip(id));
+    const Run with_td = analyse(tus, kReconMask);
+    const Run without = analyse(tus, kReconMask, -1, 0, /*drop_td=*/true);
+    REQUIRE(without.frames == with_td.frames);
+    CHECK(indices(without) == indices(with_td));
+    CHECK(indices(without) == without.expected);
+    REQUIRE(!without.results.empty());
+    CHECK(without.before_flush + 2 >= without.results.size());  // only the last frame (and a show_existing) wait
+    for (size_t i = 0; i < without.results.size(); ++i) {
+      CHECK(without.results[i].shown == with_td.results[i].shown);
+      CHECK(without.results[i].plane_w == with_td.results[i].plane_w);
+      CHECK(without.results[i].blob_size == with_td.results[i].blob_size);
+    }
+  }
 }

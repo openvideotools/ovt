@@ -47,6 +47,7 @@
 #include "ovt/cxx/syntax/h265/vps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -261,6 +262,9 @@ struct PicOut {
   std::vector<Part> parts;
   std::vector<int> filter_disabled, filter_beta, filter_tc, filter_sao_luma, filter_sao_chroma;
   bool has_filter = false;
+  std::vector<uint8_t> filter_bytes;  // the whole HevcFilterParams buffer, to compare two decodes
+  int8_t pps_beta = 0, pps_tc = 0;
+  int pps_disabled = 0, pps_override = 0;
   bool has_rps = false;
   int num_pic_total_curr = 0, sps_flag = 0, sps_idx = 0, col_l0 = 0, col_idx = 0, output_flag = 0;
   int dpb_fullness = 0, max_dec_pic_buffering = 0;  // dpb_fullness_after, sps_max_dec_pic_buffering_minus1 + 1
@@ -323,6 +327,11 @@ std::shared_ptr<const PicOut> pic_of(const ovt::fb::FrameAnalysis& fa) {
   }
   if (const auto* f = ovt::model::nested_as<ovt::fb::HevcFilterParams>(fa.filter_params(), fa.filter_params_type())) {
     out->has_filter = true;
+    out->filter_bytes.assign(fa.filter_params()->begin(), fa.filter_params()->end());
+    out->pps_beta = f->pps_beta_offset_div2();
+    out->pps_tc = f->pps_tc_offset_div2();
+    out->pps_disabled = f->pps_deblocking_filter_disabled_flag();
+    out->pps_override = f->deblocking_filter_override_enabled_flag();
     const auto copy = [](const auto* v, std::vector<int>* dst) {
       if (v != nullptr) {
         dst->assign(v->begin(), v->end());
@@ -729,7 +738,8 @@ void drain(Instance& in, StreamResult* r) {
       return;
     }
     const ovt::fb::FrameAnalysis* fa = as_fa(fb);
-    for (const auto& v : ovt::model::validate_frame_analysis(std::span<const uint8_t>(fb.data, fb.size))) {
+    const std::vector<uint8_t> delivered = ovt::test::as_delivered(std::span<const uint8_t>(fb.data, fb.size));
+    for (const auto& v : ovt::model::validate_frame_analysis(delivered)) {
       if (!host_fills(v) && r->violations.size() < 8) {
         r->violations.push_back(v.rule + " " + v.path + ": " + v.message);
       }
@@ -1306,6 +1316,37 @@ TEST_CASE("hm plugin: partitions, filter parameters and RPS match the slice head
   INFO(r.actual.size() << " pictures, " << segments << " slice segments (" << dependent << " dependent), " << tiled
                        << " with tiles, " << long_term << " with long-term references");
   CHECK(m.count == 0);
+}
+
+// HM-18.0's TComPPS constructor leaves the deblocking members uninitialised and its parser sets them only under
+// deblocking_filter_control_present_flag (#1842). The plugin must report what 7.4.3.3 infers (0), so two decodes of
+// the same bytes give the same HevcFilterParams, and the PPS fields obey the inference rules whatever the stream.
+TEST_CASE("hm plugin: HevcFilterParams is the same on two decodes and the PPS deblocking fields follow 7.4.3.3",
+          "[fast][third_party][needs-corpus]") {
+  const std::string_view id = GENERATE(from_range(kPictureLevelStreams));
+  CAPTURE(id);
+  const std::vector<uint8_t> bytes = read_file(ovt::test::corpus_or_skip(id));
+  const StreamResult a = run_stream(bytes);
+  const StreamResult b = run_stream(bytes);
+  REQUIRE(a.actual.size() == b.actual.size());
+  int differing = 0;
+  int out_of_range = 0;
+  for (const auto& [idx, out] : a.actual) {
+    REQUIRE(out.pic != nullptr);
+    const PicOut& p = *out.pic;
+    const auto other = b.actual.find(idx);
+    REQUIRE(other != b.actual.end());
+    REQUIRE(other->second.pic != nullptr);
+    differing += p.filter_bytes == other->second.pic->filter_bytes ? 0 : 1;
+    // A bool is 0 or 1; with the disabled flag set (or no control), the offsets are 0 (7.4.3.3).
+    out_of_range += (p.pps_disabled > 1 || p.pps_override > 1) ? 1 : 0;
+    if (p.pps_disabled != 0 || p.pps_override != 0 || (p.pps_beta == 0 && p.pps_tc == 0)) {
+      continue;
+    }
+    out_of_range += (p.pps_beta < -6 || p.pps_beta > 6 || p.pps_tc < -6 || p.pps_tc > 6) ? 1 : 0;
+  }
+  CHECK(differing == 0);
+  CHECK(out_of_range == 0);
 }
 
 // Coefficients: 4:2:0 conformance streams with transform skip, PCM, sign data hiding, AMP and tiles, plus the RExt

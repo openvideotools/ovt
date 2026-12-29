@@ -9,7 +9,7 @@
 // Timeline seconds, frame navigation, `ovt index` bit rate, the metrics coded source) treats that base as
 // kAssumedFrameRate frames per second and shows the rate as assumed. 25 fps is the default of FFmpeg's raw H.264,
 // H.265 and AV1 readers, so OVT and FFmpeg time such files alike.
-// SPEC-ASSUMPTION(#1539): §6.2.6 does not name the assumed rate until the ruling is folded in.
+// §6.2.6 (#1539, rc126): the assumed 25 fps rate of a stream without usable timing.
 
 #ifndef OVT_CXX_MODEL_FRAME_RATE_HPP
 #define OVT_CXX_MODEL_FRAME_RATE_HPP

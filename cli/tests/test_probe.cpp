@@ -78,8 +78,10 @@ Bytes matrix() {
   return words({0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000});
 }
 
-// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd.
-Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
+// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd. `complete`: also the boxes and
+// parameter sets the Standard rules ask for (dinf/dref, one SPS and one PPS in avcC), so that ovt_container_validate
+// finds no Error (WI-1.224g); the goldens use the bare file.
+Bytes moov(bool encrypted = false, const Bytes& elst = {}, bool complete = false) {
   const Bytes mvhd = full_box(
       "mvhd", 0, cat({words({0, 0, 1000, 0, 0x10000}), Bytes{1, 0}, Bytes(10, 0), matrix(), Bytes(24, 0), words({2})}));
   const Bytes tkhd =
@@ -88,8 +90,14 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes hdlr = full_box("hdlr", 0, cat({words({0}), Bytes{'v', 'i', 'd', 'e'}, Bytes(13, 0)}));
   Bytes entry = Bytes(6, 0);
   put(entry, 1, 2);
-  entry = cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
-               words({0x18, 0xFFFF}, 2), box("avcC", Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
+  entry =
+      cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
+           words({0x18, 0xFFFF}, 2),
+           box("avcC", complete ? Bytes{0x01, 0x4D, 0x40, 0x0A, 0xFF, 0xE1, 0x00, 0x17, 0x67, 0x4D, 0x40, 0x0A, 0xEC,
+                                        0xA2, 0x3D, 0x80, 0x88, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x03, 0x01,
+                                        0x90, 0x78, 0x91, 0x2C, 0xB0, 0x01, 0x00, 0x05, 0x68, 0xEA, 0xE3, 0xCB, 0x20}
+                                // the avcC of core/tests/data/container_stream/h264.mp4
+                                : Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
   if (encrypted) {  // a cenc sinf: frma avc1, schm cenc, tenc (protected, 8-byte IVs, KID a0..af)
     Bytes kid;
     for (std::uint8_t i = 0; i < 16; ++i) {
@@ -102,7 +110,8 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box(encrypted ? "encv" : "avc1", entry)})),
                                       full_box("stts", 0, words({0})), full_box("stsc", 0, words({0})),
                                       full_box("stsz", 0, words({0, 0})), full_box("stco", 0, words({0}))}));
-  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), stbl}));
+  const Bytes dinf = complete ? box("dinf", full_box("dref", 0, cat({words({1}), full_box("url ", 1, {})}))) : Bytes{};
+  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), dinf, stbl}));
   const Bytes edts = elst.empty() ? Bytes{} : box("edts", elst);
   const Bytes trak = box("trak", cat({tkhd, edts, box("mdia", cat({mdhd, hdlr, minf}))}));
   const Bytes mvex = box("mvex", full_box("trex", 0, words({1, 1, 100, 0, 0})));
@@ -147,10 +156,10 @@ Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool
 // `rotate_from`: the first sample (a multiple of 4) whose fragments map their samples to `kRotatedKid` through `seig`.
 const Bytes kRotatedKid(16, 0x5C);
 Bytes fragmented_mp4(int fragments, bool encrypted = false, const Bytes& elst = {},
-                     std::optional<std::uint32_t> rotate_from = std::nullopt) {
+                     std::optional<std::uint32_t> rotate_from = std::nullopt, bool complete = false) {
   Bytes b =
       cat({box("ftyp", cat({Bytes{'i', 's', 'o', '6'}, words({0}), Bytes{'i', 's', 'o', '6', 'm', 'p', '4', '1'}})),
-           moov(encrypted, elst)});
+           moov(encrypted, elst, complete)});
   for (int i = 0; i < fragments; ++i) {
     const bool rotated = rotate_from && static_cast<std::uint32_t>(i) * 4U >= *rotate_from;
     b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted,
@@ -492,7 +501,8 @@ TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per prot
 // WI-4.212b (#1309): the CLI-only `key_rotation` of --enc, derived from samples[] by ovt/cxx/model/key_rotation.hpp.
 TEST_CASE("WI-4.212b AT1: probe --enc -f json lists two key_rotation runs when seig switches the KID at sample 48",
           "[cli][probe][fast]") {
-  // SPEC-ASSUMPTION(#1453): the file is built in memory by the test (not derived from syn_mp4_cenc_cbcs).
+  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the file is built in memory by the test (not derived from
+  // syn_mp4_cenc_cbcs).
   const TempFile f(fragmented_mp4(16, true, {}, 48));
   const json r = run_json(f.path, {"--enc"}).at("result");
   const json& runs = r.at("key_rotation");
@@ -528,7 +538,7 @@ TEST_CASE("probe --enc -f text: key_rotation lines per run, or the none line", "
     CHECK(run_json(f.path, {"--enc"}).at("result").at("key_rotation").size() == 1);
   }
   SECTION("a clear track has no per-sample map") {
-    // SPEC-ASSUMPTION(#1453): `none (no samples)` instead of claiming a single KID.
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): `none (no samples)` instead of claiming a single KID.
     const TempFile f(fragmented_mp4(2));
     const Result r = invoke({f.path.string(), "--enc", "-f", "text"});
     REQUIRE(r.code == 0);
@@ -554,7 +564,8 @@ TEST_CASE("WI-4.212b AT2: probe --enc --format json of syn_mp4_cenc_cbcs with a 
   REQUIRE(r.code == 0);
   const json e = json::parse(r.out).at("result").at("encryption").at(0);
   REQUIRE_FALSE(e.at("pssh").empty());
-  // SPEC-ASSUMPTION(#1453): the recipe's Common pssh comes first, so the appended PlayReady box is the last entry.
+  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the recipe's Common pssh comes first, so the appended PlayReady box
+  // is the last entry.
   const json& pssh = e.at("pssh").back();
   CHECK(pssh.at("system_name") == "PlayReady");
   CHECK(pssh.at("summary").get<std::string>().find("KID=" + hex(kid, true)) != std::string::npos);
@@ -846,9 +857,11 @@ TEST_CASE("probe: --demux-check reports the track-to-stream findings, not CLI-00
 }
 
 TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an Error", "[cli][probe][fast]") {
-  Bytes mp4 = fragmented_mp4(1);
+  Bytes mp4 = fragmented_mp4(1, false, {}, std::nullopt, true);
   const TempFile ok(mp4);
-  CHECK(invoke({ok.path.string(), "--validate", "-f", "json"}).code == 0);
+  const Result clean = invoke({ok.path.string(), "--validate", "-f", "json"});
+  INFO(clean.out);
+  CHECK(clean.code == 0);
   mp4.resize(mp4.size() - 10);  // the last mdat now runs past the end of the file
   const TempFile cut(mp4);
   const Result r = invoke({cut.path.string(), "--validate", "-f", "json"});
@@ -857,6 +870,35 @@ TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an E
   CHECK(j.at("status") == "CORRUPT");
   CHECK_FALSE(j.at("result").at("diagnostics").empty());
   CHECK(invoke({cut.path.string(), "-f", "json"}).code == 0);  // without --validate the findings do not fail
+}
+
+TEST_CASE("probe: --validate-level deep exits 5 on a Deep-only Error, with no CLI-0012", "[cli][probe][fast]") {
+  // WI-1.224h AT4: CNT-7009 (Error) reads sample bytes, so only `deep` raises it; the level goes to
+  // ovt_container_validate_ex, not a CLI-0012 stub.
+  const fs::path file = fs::path(OVT_CLI_TEST_GOLDEN_DIR) /
+                        "../../../tests/corpora/synthetic/isobmff-broken/syn_mp4_broken_av01_unsized_obu.mp4";
+  REQUIRE(fs::is_regular_file(file));
+  const auto codes = [](const Result& r) {
+    std::vector<std::string> out;
+    const json j = json::parse(r.out);
+    for (const auto& d : j.at("result").value("diagnostics", json::array())) {
+      out.push_back(d.at("code").get<std::string>());
+    }
+    return out;
+  };
+  const Result deep = invoke({file.string(), "--validate", "--validate-level", "deep", "-f", "json"});
+  INFO(deep.out);
+  CHECK(deep.code == 5);
+  const std::vector<std::string> found = codes(deep);
+  CHECK(std::ranges::count(found, "CNT-7009") > 0);
+  CHECK(std::ranges::count(found, "CLI-0012") == 0);
+  for (const char* level : {"standard", "quick"}) {
+    CAPTURE(level);
+    const Result r = invoke({file.string(), "--validate", "--validate-level", level, "-f", "json"});
+    CHECK(r.code == 0);
+    CHECK(std::ranges::count(codes(r), "CNT-7009") == 0);
+    CHECK(std::ranges::count(codes(r), "CLI-0012") == 0);
+  }
 }
 
 namespace {

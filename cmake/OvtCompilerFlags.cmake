@@ -39,9 +39,15 @@ set(_ovt_cxx "$<COMPILE_LANGUAGE:CXX>")
 set(_ovt_release "$<CONFIG:Release,RelWithDebInfo,MinSizeRel>")
 
 # ---- Common -------------------------------------------------------------------------------------
+# A target whose OVT_DEFAULT_VISIBILITY property is true keeps default visibility: only ovt_core_objects in a fuzz
+# build (core/CMakeLists.txt), whose objects then form the shared library the fuzz executables share. Every other
+# target, and every non-fuzz build, gets hidden visibility.
+set(_ovt_hidden "$<NOT:$<BOOL:$<TARGET_PROPERTY:OVT_DEFAULT_VISIBILITY>>>")
 target_compile_options(
-  ovt_flags INTERFACE -fvisibility=hidden $<${_ovt_cxx}:-fvisibility-inlines-hidden> -fno-strict-aliasing
-                      -fstack-protector-strong -fPIC "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=/ovt")
+  ovt_flags
+  INTERFACE $<${_ovt_hidden}:-fvisibility=hidden> $<$<AND:${_ovt_cxx},${_ovt_hidden}>:-fvisibility-inlines-hidden>
+            -fno-strict-aliasing -fstack-protector-strong -fPIC "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=/ovt")
+unset(_ovt_hidden)
 target_compile_definitions(ovt_flags INTERFACE $<${_ovt_release}:_FORTIFY_SOURCE=2>)
 
 # ---- Warnings (all compilers) ------------------------------------------------------------------

@@ -19,16 +19,23 @@ if(NOT TARGET Catch2::Catch2)
   message(FATAL_ERROR "Catch2::Catch2 (without main) is required for the golden runner ovt_core_tests.")
 endif()
 
+# ---- Test-only SHA-256 (golden/sha256.hpp): the WI-0.093 fixture hashes and the corpus input report (#1816) ------
+add_library(ovt_test_sha256 STATIC golden/sha256.cpp)
+target_include_directories(ovt_test_sha256 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/golden")
+target_link_libraries(ovt_test_sha256 PRIVATE ovt::flags)
+ovt_set_license(ovt_test_sha256 "LGPL-2.1-or-later")
+
 # ---- Test support library: corpus lookup, golden comparison, normalisation -----------------------
-add_library(ovt_test_support STATIC test_support/corpus.cpp test_support/env.cpp test_support/fb_normalize.cpp
-                                    test_support/golden.cpp test_support/golden_compare.cpp)
+add_library(
+  ovt_test_support STATIC test_support/as_delivered.cpp test_support/corpus.cpp test_support/env.cpp
+                          test_support/fb_normalize.cpp test_support/golden.cpp test_support/golden_compare.cpp)
 target_include_directories(ovt_test_support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(ovt_test_support PRIVATE "OVT_TEST_DEFAULT_CORPORA_DIR=\"${OVT_CORPORA_DIR}\"")
 # Catch2::Catch2 (not WithMain): the support code uses SKIP/FAIL/WARN; the executable decides about main.
 # nlohmann_json is PUBLIC: golden_compare.h and fb_normalize.h expose nlohmann::json (WI-0.556). ovt_schemas (the
 # generated FlatBuffers headers) is private: the family writers read the tables, callers see forward declarations.
 target_link_libraries(ovt_test_support PUBLIC Catch2::Catch2 ${nlohmann_json_TARGET}
-                      PRIVATE ovt::flags ${fmt_TARGET} ${flatbuffers_TARGET} ovt_schemas)
+                      PRIVATE ovt::flags ${fmt_TARGET} ${flatbuffers_TARGET} ovt_schemas ovt_test_sha256)
 ovt_set_license(ovt_test_support "LGPL-2.1-or-later")
 
 # ---- Golden runner: the one test executable with its own main -------------------------------------

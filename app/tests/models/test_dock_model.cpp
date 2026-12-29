@@ -178,7 +178,99 @@ TEST_CASE("Invalid JSON is rejected with a reason; unknown panels are dropped", 
   CHECK(layout.groups[0].sizeFraction == 1.0);
   CHECK(layout.groups[1].sizeFraction == 0.75);
   CHECK(layout.groups[2].sizeFraction == 0.25);
-  CHECK(layout.leftSize == 0.9);  // clamped
+  CHECK(layout.leftSize == 0.9);  // clamped; no side area is shown, so the 0.7 of #1694 doesn't apply
+}
+
+// #1694: a layout saved with wide side areas (a drag on a small window) restored on a large one left the centre column
+// no width. The side areas that are shown keep at most 70 % together, and the bottom area 70 %, so the Picture keeps
+// 30 % both ways.
+TEST_CASE("Dock layout keeps the Picture at least 30 % of the width and height", "[fast][gui][dock]") {
+  const auto restored = [](const char* sizes, bool leftGroup = true) {
+    QString error;
+    QByteArray json = R"({"groups":[{"area":"center","panelIds":["picture"]},{"area":"right","panelIds":["syntax"]},)";
+    if (leftGroup) {
+      json += R"({"area":"left","panelIds":["container"]},)";
+    }
+    json += QByteArray(R"({"area":"bottom","panelIds":["timeline"]}],)") + sizes + "}";
+    const std::optional<Layout> layout = dock::fromJson(json, &error);
+    INFO(error.toStdString());
+    REQUIRE(layout.has_value());
+    return *layout;
+  };
+  const Layout wide = restored(R"("leftSize":0.45,"rightSize":0.53,"bottomSize":0.9)");
+  CHECK(wide.leftSize + wide.rightSize <= 0.7);
+  CHECK(wide.leftSize + wide.rightSize >= 0.6998);
+  CHECK(wide.leftSize == 0.3214);  // the 45 : 53 ratio kept
+  CHECK(wide.rightSize == 0.3786);
+  CHECK(wide.bottomSize == 0.7);
+
+  // Both at the 0.9 clamp: half each.
+  const Layout both = restored(R"("leftSize":5,"rightSize":5)");
+  CHECK(both.leftSize == 0.35);
+  CHECK(both.rightSize == 0.35);
+
+  // The narrow side never drops below the 0.05 minimum; the wide one gives way.
+  const Layout lopsided = restored(R"("leftSize":0.9,"rightSize":0.05)");
+  CHECK(lopsided.rightSize == 0.05);
+  CHECK(lopsided.leftSize == 0.65);
+
+  // A layout that already fits is unchanged, and normalising again changes nothing.
+  const Layout fits = restored(R"("leftSize":0.3,"rightSize":0.4,"bottomSize":0.7)");
+  CHECK(fits.leftSize == 0.3);
+  CHECK(fits.rightSize == 0.4);
+  CHECK(fits.bottomSize == 0.7);
+  Layout again = wide;
+  dock::normalise(again);
+  CHECK(again.leftSize == wide.leftSize);
+  CHECK(again.rightSize == wide.rightSize);
+
+  // Reviewer D: a side area that isn't shown (no group, as in the Syntax preset, or switched off) neither caps nor
+  // rescales the other; a side shown alone keeps at most 0.7.
+  const Layout noLeft = restored(R"("leftSize":0.4,"rightSize":0.6)", false);
+  CHECK(noLeft.leftSize == 0.4);
+  CHECK(noLeft.rightSize == 0.6);
+  CHECK(restored(R"("leftSize":0.2,"rightSize":0.9)", false).rightSize == 0.7);
+  const Layout leftOff = restored(R"("leftVisible":false,"leftSize":0.4,"rightSize":0.6)");
+  CHECK(leftOff.leftSize == 0.4);
+  CHECK(leftOff.rightSize == 0.6);
+}
+
+// Reviewer D (#1694): a splitter drag writes one size, and only that side gives way; the other never moves. Scaling
+// both is for restored files only.
+TEST_CASE("Dock size setters clamp only the side being set", "[fast][gui][dock]") {
+  DockModel model(QString(), nullptr);  // in memory only: the Analyze preset, both side areas shown
+  REQUIRE(model.rightSize() == 0.24);
+  model.setLeftSize(0.6);
+  CHECK(model.rightSize() == 0.24);
+  CHECK(model.leftSize() == 0.46);
+  model.setRightSize(0.68);
+  CHECK(model.leftSize() == 0.46);
+  CHECK(model.rightSize() == 0.24);  // already at the most it can take beside the left area
+  model.setLeftSize(0.2);
+  model.setRightSize(0.68);
+  CHECK(model.leftSize() == 0.2);
+  CHECK(model.rightSize() == 0.5);
+  model.setBottomSize(0.85);
+  CHECK(model.bottomSize() == 0.7);
+
+  // The left area hidden: the right one takes 0.6 and keeps it.
+  model.setLeftVisible(false);
+  model.setRightSize(0.6);
+  CHECK(model.rightSize() == 0.6);
+  CHECK(model.leftSize() == 0.2);  // the hidden side keeps its saved size
+  model.setLeftSize(0.3);          // a hidden side's size isn't capped by the shown one either
+  CHECK(model.leftSize() == 0.3);
+  CHECK(model.rightSize() == 0.6);
+  // Shown again, 0.3 + 0.6 would leave the Picture 10 %: the two share the 0.7 in proportion, as for a restored file,
+  // so the returning area keeps a width in line with its saved one (Reviewer D).
+  model.setLeftVisible(true);
+  CHECK(model.leftSize() == 0.2333);
+  CHECK(model.rightSize() == 0.4667);
+  CHECK(model.leftSize() + model.rightSize() <= 0.7);
+  // Hiding the left area again leaves the right one at its shared size, 0.4667.
+  model.setLeftVisible(false);
+  CHECK(model.rightSize() == 0.4667);
+  CHECK(model.leftSize() == 0.2333);
 }
 
 TEST_CASE("DockModel persists the layout to layouts.json, debounced", "[fast][gui][dock]") {

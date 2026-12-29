@@ -49,6 +49,16 @@ Item {
             HdrView.clearColorOverride()
     }
 
+    // #1784: an opaque backing in the picture's background colour under the host. The Qt window has an alpha channel
+    // (Android: the HDR sibling below it shows through alpha 0), so wherever the item draws nothing (before its first
+    // frame, a missed composite, a render error) the area would show what lies below, on an SDR Android display the
+    // sibling's WI-0.052 test pattern. The NATIVE hole (above the host, blending off) still writes alpha 0 over it.
+    Rectangle {
+        objectName: "pictureBacking"
+        anchors.fill: host
+        color: host.backgroundColor
+    }
+
     PictureHost {
         id: host
 
@@ -60,7 +70,7 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
-        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // Spec rc126 (#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
         // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
         backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
         backgroundCheckerboard: view.background === "checkerboard"
@@ -101,6 +111,19 @@ Item {
             if (!view.secondary)
                 view.displayCaps.outputEncoding = host.outputEncoding
         }
+    }
+
+    // WI-A.454 (§11.5.5 item 2): on Android the NATIVE picture is the HDR sibling below the Qt window, so while the
+    // renderer presents to it the picture area becomes a transparent hole: drawn with blending off, this writes alpha 0
+    // over the item and everything under it (Qt's window is a non-opaque TextureView). Only while nativeActive: a
+    // failed or withdrawn NATIVE target shows the EMBEDDED picture, never a black hole (the sibling may be undrawn).
+    // Declared right after the host, so every item declared later (badges, read-outs) stays above it, and popups too.
+    ShaderEffect {
+        objectName: "nativeHole"
+        anchors.fill: host
+        visible: Platform.isAndroid && host.nativeActive
+        blending: false
+        fragmentShader: "qrc:/qt/qml/OvtStudio/shaders/alpha_hole.frag.qsb"
     }
 
     // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
@@ -247,8 +270,20 @@ Item {
         anchors.fill: parent
         // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
         visible: !host.hasPicture || host.errorState !== ""
-        text: host.errorState !== "" ? host.errorState
-                                     : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+        text: view.pictureMessage(host.errorState, feed.error, feed.unavailable)
+    }
+
+    // The empty Picture panel's one message, first non-empty wins: the host's error state (no surface, §10.2.7), then
+    // the decode error, then why the file can give no picture (#1771, instead of "Decoding first frame…" for good),
+    // then the loading text.
+    function pictureMessage(hostError, decodeError, unavailable) {
+        if (hostError !== "")
+            return hostError
+        if (decodeError !== "")
+            return decodeError
+        if (unavailable !== "")
+            return unavailable
+        return emptyState.textFor("picture")
     }
 
     // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
@@ -266,7 +301,18 @@ Item {
         view.reportedRenderError = shown
         DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
-    // SPEC-ASSUMPTION(#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
+    // Android (WI-A.454 part b1): a NATIVE start that went back to EMBEDDED for a Warning (RND-0050, a refused HDR
+    // dataspace; RND-0051, no 10-bit window config) makes one Diagnostics row and no badge (§11.7, #1533). The monitor window adds nothing, as above.
+    property string reportedFallbackWarning: ""
+    function reportFallbackWarning() {
+        const code = host.nativeFallbackWarningCode
+        const id = code + ":" + host.nativeFallbackWarningId
+        if (code === "" || id === view.reportedFallbackWarning || view.monitor)
+            return
+        view.reportedFallbackWarning = id
+        DiagnosticsModel.addGui(1, code, host.nativeFallbackWarningMessage)
+    }
+    // Spec rc126 (#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
     // RND-0080 entry per newly unavailable group (once per surface), and the dependent modes and Legend entries read
     // "n/a (renderer)". The monitor window adds nothing, as above.
     property int reportedPasses: 0
@@ -296,6 +342,15 @@ Item {
         function onStatsChanged() {
             view.reportRenderError()
             view.reportRendererCaps()
+            view.reportFallbackWarning()
+        }
+
+        // A NATIVE start went back to EMBEDDED: on Android the renderer may have turned HDR off for the process
+        // (RND-0050, §10.4.3), so View ▸ HDR output and the Display panel follow display_probe() again. Android only:
+        // no other platform's renderer changes the caps.
+        function onNativeFellBack() {
+            if (Platform.isAndroid)
+                view.displayCaps.reprobe()
         }
     }
 

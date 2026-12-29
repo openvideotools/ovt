@@ -16,6 +16,7 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -122,13 +123,54 @@ class Session {
     std::vector<uint8_t> fb;            // the target's FrameAnalysis bytes, copied before release()
     std::vector<std::string> blob_ids;  // full §6.6.2 id of planes[i], copied into the store before release()
     bool have = false;
+    // §7.5.3 A5 (#1839): the index's FrameInfo for a frame the decoder does not output, not a plugin record. It is
+    // post-processed and cached with stage mask 0: it has no planes, and no ANA-0001 is raised for it.
+    bool not_output = false;
+  };
+  // #1831 (#1815 for one field): a picture the decoder output while A4 looked ahead for the target, above the target's
+  // decode index. Its planes are held here, outside the store, so the plane LRU can neither evict them before the
+  // request for it nor give up another frame's slot for them early.
+  struct Carry {
+    int index = -1;
+    uint32_t stage_mask = 0;
+    std::size_t bytes = 0;  // the record and the held planes, for the queue's limit
+    Pulled pulled;
+    std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
   };
 
   ovt_status frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, std::vector<uint8_t>& out,
                         FrameRequest request);
   ovt_status decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, std::vector<uint8_t>& out,
                            FrameRequest request);
-  ovt_status decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result);
+  // A4 over rap..t, and on to `through` (> t) only while the target has not come out (#1811, #1831).
+  ovt_status decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
+                          Pulled& result);
+  /// #1831: the last frame A4 may push to get frame t out of a decoder with output delay: t for a frame the index
+  /// marks not shown or an unpaired field; else the last frame of t's GOP within kMaxLookahead frames of t.
+  [[nodiscard]] int lookahead_bound(int t, int rap) const;
+  /// Frame d is the second field of the complementary field pair that starts at d - 1 (one picture with it).
+  [[nodiscard]] bool second_field_of_previous(int d) const;
+  /// #1815: frame t is an H.264 field that pairs with neither neighbour (its own display_index).
+  [[nodiscard]] bool unpaired_field(int t) const;
+  // A3 (#1831): frame t from the early queue when an entry for it was kept by a decoder run from rap r and covers
+  // stage_mask; false otherwise. The entry is consumed, and so is every entry below t either way (a request moves on).
+  bool take_early(int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st);
+  // #1832: the queue's entries go to the cache as intermediates when `to_cache`, then it is emptied.
+  void clear_early(bool to_cache) noexcept;
+  // #1832: the host diagnostics raised while a look-ahead frame d was pushed, appended to the call that delivers d.
+  void deliver_look_diags(int d);
+  // A4 (#1831): keep the record of an output picture above the target for the request for it; dropped without a
+  // trace (a re-decode later) when the queue is full. May throw ovt::model::NoMemError like copy_planes.
+  ovt_status push_and_drain(int d, int t, uint32_t stage_mask, Pulled& result);
+  ovt_status route_pulled(const ovt::fb::FrameAnalysis& fa, std::span<const uint8_t> bytes, int idx, int target,
+                          uint32_t stage_mask, Pulled& result, bool keep);
+  ovt_status keep_early(const ovt::fb::FrameAnalysis& fa, std::span<const uint8_t> bytes, int idx, uint32_t stage_mask);
+  // A5: flush, drain again, destroy the decoder. When frame t still did not come out: the index's FrameInfo with Info
+  // ANA-0011 if the index marks t not shown (#1839), else OVT_E_CORRUPT with ANA-0004.
+  ovt_status flush_for(int t, uint32_t stage_mask, Pulled& result);
+  // A5 (#1839): a record of frame t that holds only the index's FrameInfo (no blocks, no planes) and ANA-0011 with
+  // `message` in its diagnostics[].
+  [[nodiscard]] Pulled not_output_record(int t, const std::string& message) const;
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
@@ -136,28 +178,54 @@ class Session {
   bool refuses_tool();
   [[nodiscard]] bool enhancement_layer(uint32_t d) const;
   ovt_status create_decoder(int rap, uint32_t stage_mask);
-  void destroy_decoder() noexcept;
+  // `keep_early`: the end-of-GOP flush of A5 keeps the queue, which the decoder's output filled, for the requests
+  // after.
+  void destroy_decoder(bool keep_early = false) noexcept;
   ovt_status feed_parameter_sets(int rap);
+  // Every unit of frame d, in index order (A4).
+  ovt_status push_frame(int d);
   ovt_status push_unit(uint32_t unit_index, int32_t decode_index, int64_t pts);
   // Hands `bytes` to the plugin's push() with the §7.5.4 handling of a failure; `what` names the unit in diagnostics.
   ovt_status push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts, const std::string& what);
-  ovt_status drain(int target, uint32_t stage_mask, Pulled& result);
+  ovt_status drain(int target, uint32_t stage_mask, Pulled& result, bool keep = false);
   // A4: copies the planes of the target's FrameAnalysis `fa` (still owned by the plugin) into the store under
   // their full blob ids, which it appends to `result.blob_ids`. Throws ovt::model::NoMemError.
-  ovt_status copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result);
+  // `hold` != nullptr: the planes are copied into it instead of the store (the #1815 carry).
+  ovt_status copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
+                         std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold = nullptr);
   // One plane of copy_planes: read through api->plane and put into the store under `full_id` (no-op without a
   // store). OVT_E_PLUGIN when the plugin's answer does not match the PlaneRef.
-  ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id);
-  static void rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
-                             const std::vector<std::string>& blob_ids, detail::FieldOverrides& root);
-  void rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
-                    detail::FieldOverrides& root) const;
+  ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id,
+                         std::vector<std::shared_ptr<const ovt::model::PlaneBlob>>* hold);
+  static void rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector<std::string>& blob_ids,
+                             detail::FieldOverrides& root);
+  void rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, detail::FieldOverrides& root) const;
+  // A6 (#1823): PartitionInfo.unit_index and file_span from the frame's units where the plugin left them unset; a
+  // count mismatch fills nothing and raises ANA-0014.
+  void rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, detail::FieldOverrides& root,
+                          std::vector<HostDiagnostic>& added);
+  // The unit each partition of `fa` (frame `t`, partitions non-empty) receives, nullopt where it keeps its own;
+  // empty when nothing is to be filled (all set, or a count mismatch, which raises ANA-0014).
+  [[nodiscard]] std::vector<std::optional<uint32_t>> partition_fill(const ovt::fb::FrameAnalysis& fa, int t,
+                                                                    std::vector<HostDiagnostic>& added);
+  // The units of frame `f` that carry slice or tile data (H.264 slice NAL units 1, 2 and 5, H.265 VCL NAL units,
+  // both of the base layer only; AV1 OBU_TILE_GROUP and OBU_FRAME), in frame.units order.
+  [[nodiscard]] std::vector<uint32_t> carrier_units(const ovt::fb::FrameInfo& f) const;
+  // A1 (#1823): a cached record whose partitions still lack their units (cached before the host filled them) is
+  // filled in place and, when every stored stage was restored (`stage_mask` covers `stored_mask`), stored again.
+  void note_layer_disagreement(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f, int t,
+                               std::vector<HostDiagnostic>& added);
+  void repair_layer_labels(int t, std::vector<uint8_t>& fb);
+  void repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb);
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
   // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.
   [[nodiscard]] bool restore_planes(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   // One plane of restore_planes(): true when it is resident or was copied from the cache into the store.
   [[nodiscard]] bool restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const;
+  // §7.5.3 A1 on a cache hit (#1792, #1794): `fb` loses the PlaneRefs of stages `stage_mask` did not ask
+  // for, so that a record is served as a fresh decode would deliver it, whatever stages the run that stored it asked.
+  static void drop_unrequested_planes(uint32_t stage_mask, std::vector<uint8_t>& fb);
   // A4/A6: `fa` (the finished buffer of frame `t`) and, when the store holds them, the planes it names go to the
   // cache. A no-op without a cache.
   void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
@@ -185,6 +253,18 @@ class Session {
   int last_decoded_ = -1;               // last decode index whose units were all pushed to dec_
   int current_rap_ = -1;                // RAP the current decoder instance started from
   int consecutive_corrupt_ = 0;
+  // #1831 (§7.5.3 A3-A5): the early queue, by decode index, kept by the decoder run from `early_rap_`, and the bytes it
+  // holds (records and held planes). Cleared with the decoder, except by the end-of-GOP flush.
+  std::map<int, Carry> early_;
+  int early_rap_ = -1;
+  std::size_t early_bytes_ = 0;
+  // Per frame of the live decoder run: 0 not pushed, 1 pushed and not yet output, 2 output (kept, used or dropped).
+  std::vector<uint8_t> frame_state_;
+  // #1832: host diagnostics of look-ahead frames by decode index (diag_for_ >= 0 routes diag() there), the failure
+  // flag of the look-ahead of one decode_range() call.
+  std::map<int, std::vector<HostDiagnostic>> look_diags_;
+  int diag_for_ = -1;
+  bool look_failed_ = false;
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
   bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)

@@ -72,6 +72,13 @@ bool run(std::vector<uint8_t>& bytes, size_t data_size, AVCodecID codec_id) {
     // Exact cropping, as `ffmpeg -f framemd5` crops (fftools, FFmpeg 7.1+): without this flag libavcodec rounds an
     // unaligned crop_left down to the plane alignment and keeps the columns (CONFWIN-style conformance windows).
     ctx->flags |= AV_CODEC_FLAG_UNALIGNED;
+    if (codec_id == AV_CODEC_ID_H264) {
+      // #1521: without a VUI bitstream_restriction libavcodec starts at a reorder depth of 0 and drops the pictures
+      // that arrive out of order. Strict compliance takes the depth from the level's DPB size, as the playback and
+      // analysis decoders and the decode_md5 reference (md5_support.cpp) do; conformance decoders output every
+      // picture (H.264 C.4.5.3).
+      ctx->strict_std_compliance = FF_COMPLIANCE_STRICT;
+    }
   }
   bool ok = parser != nullptr && ctx != nullptr && pkt != nullptr && frame != nullptr &&
             avcodec_open2(ctx, codec, nullptr) >= 0;

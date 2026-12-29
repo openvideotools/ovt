@@ -22,6 +22,7 @@ import time
 import xml.etree.ElementTree as ET
 
 OPEN_LABEL = "Open file…"  # DebugInfoOverlay.OPEN_LABEL
+HANDLE_DESCRIPTION = "ovt-debug-handle"  # DebugInfoOverlay.HANDLE_DESCRIPTION: the collapsed overlay (#1567)
 OPENED_RE = re.compile(r"OVT\s*:\s*opened fd size=(\d+)")
 BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
@@ -73,6 +74,27 @@ def wait_for(device, text, timeout):
     return None
 
 
+def wait_for_open_button(device, timeout, retap_after=3.0):
+    """The overlay's "Open file…" button, after a tap on its "Debug" handle when the overlay is collapsed (#1567).
+
+    The handle is tapped again when the button has not appeared @p retap_after seconds after the last tap (a tap that
+    landed while the app was still drawing its first frame, or one that closed an overlay that was already open)."""
+    deadline = time.monotonic() + timeout
+    last_tap = None
+    while time.monotonic() < deadline:
+        root = device.ui()
+        node = find(root, OPEN_LABEL)
+        if node is not None:
+            return node
+        handle = find(root, HANDLE_DESCRIPTION)
+        if handle is not None and (last_tap is None or time.monotonic() - last_tap >= retap_after):
+            device.tap(handle)
+            last_tap = time.monotonic()
+            continue
+        time.sleep(1)
+    return None
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("name", help="file name in /sdcard/Download, as the picker shows it")
@@ -84,7 +106,7 @@ def main(argv):
     try:
         device.run("logcat", "-c")
         device.run("shell", "am", "start", "-W", "-n", f"{args.package}/org.openvideotools.studio.MainActivity")
-        button = wait_for(device, OPEN_LABEL, args.timeout)
+        button = wait_for_open_button(device, args.timeout)
         if button is None:
             print(f"no '{OPEN_LABEL}' button: is a debug build installed?", file=sys.stderr)
             return 1

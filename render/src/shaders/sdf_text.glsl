@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // SDF text of overlay pass 11 (chapter 10 §10.5.1, §10.5.5, §10.6.2 R-ZOOM-3; WI-2.433 steps 3-5). One file, three
-// stages: render/src/overlay/pass_labels.cpp prepends `#version 450`, one of OVT_LABEL_VS / OVT_SAMPLE_VS / OVT_SDF_FS,
-// the atlas constants (OVT_CELL_W, OVT_CELL_H, OVT_COLUMNS, OVT_ATLAS_W, OVT_ATLAS_H, OVT_FONT_PX, OVT_SPREAD,
-// OVT_ADVANCE, OVT_LINE_H), the sampler declarations and the push constant block `pc`. GLSL 4.50 for libplacebo's
-// Vulkan backend; nothing here needs more than GLSL 3.30 / ES 3.00 apart from gl_VertexIndex.
+// stages: render/src/overlay/pass_labels.cpp prepends the dialect header (PassDialect: `pc`, VID, OVT_VARYING(n); one
+// source for Vulkan and GLES 3.00, #1530), one of OVT_LABEL_VS / OVT_SAMPLE_VS / OVT_SDF_FS, the atlas constants
+// (OVT_CELL_W, OVT_CELL_H, OVT_COLUMNS, OVT_ATLAS_W, OVT_ATLAS_H, OVT_FONT_PX, OVT_SPREAD, OVT_ADVANCE, OVT_LINE_H),
+// the sampler declarations and ovt_glyph_pos() (the glyph position texel, RGBA32F or two RGBA16UI texels on GL).
 
 #if defined(OVT_LABEL_VS) || defined(OVT_SAMPLE_VS)
 
 layout(location = 0) in float corner;
-layout(location = 0) flat out vec4 v_glyph;  // top-left of the glyph's cell on screen (device px), cell origin (atlas px)
-layout(location = 1) flat out vec4 v_fill;
-layout(location = 2) flat out vec4 v_outline;
-layout(location = 3) flat out float v_scale;
+OVT_VARYING(0) flat out vec4 v_glyph;  // top-left of the glyph's cell on screen (device px), cell origin (atlas px)
+OVT_VARYING(1) flat out vec4 v_fill;
+OVT_VARYING(2) flat out vec4 v_outline;
+OVT_VARYING(3) flat out float v_scale;
 
 // Two triangles per glyph: corners (0,0) (1,0) (0,1) (0,1) (1,0) (1,1) of the glyph's atlas cell.
 vec2 corner_offset(int c) {
@@ -48,9 +48,9 @@ vec2 glyph_cell(int glyph) {
 #ifdef OVT_LABEL_VS
 // Block labels: instance i = texel (i % glyph_cols, i / glyph_cols) of the glyph textures.
 void main() {
-  int inst = gl_VertexIndex / 6;
+  int inst = VID / 6;
   ivec2 t = ivec2(inst % pc.glyph_cols, inst / pc.glyph_cols);
-  vec4 g = texelFetch(glyph_pos, t, 0);
+  vec4 g = ovt_glyph_pos(t);
   vec4 a = texelFetch(glyph_attr, t, 0) * 255.0;
   emit_glyph(g.xy, g.zw, a.x / float(OVT_FONT_PX));
   v_fill = texelFetch(palette, ivec2(int(a.y + 0.5), 0), 0);
@@ -69,7 +69,7 @@ float code_at(int plane, ivec2 luma) {
 
 // Sample values (R-ZOOM-3): vertex = ((cell * lines + line) * kSlots + slot) * 6 + corner.
 void main() {
-  int inst = gl_VertexIndex / 6;
+  int inst = VID / 6;
   int slot = inst % kSlots;
   int rest = inst / kSlots;
   int line = rest % pc.lines;
@@ -112,10 +112,10 @@ void main() {
 #endif
 
 #ifdef OVT_SDF_FS
-layout(location = 0) flat in vec4 v_glyph;
-layout(location = 1) flat in vec4 v_fill;
-layout(location = 2) flat in vec4 v_outline;
-layout(location = 3) flat in float v_scale;
+OVT_VARYING(0) flat in vec4 v_glyph;
+OVT_VARYING(1) flat in vec4 v_fill;
+OVT_VARYING(2) flat in vec4 v_outline;
+OVT_VARYING(3) flat in float v_scale;
 layout(location = 0) out vec4 out_color;
 
 // Bilinear SDF value at atlas position `uv` (atlas px), within the cell starting at `cell`. Filtered here with

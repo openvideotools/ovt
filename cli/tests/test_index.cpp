@@ -397,6 +397,21 @@ TEST_CASE("index usage errors", "[cli][index][fast]") {
   CHECK(entries(s.cache).empty());
 }
 
+// FR-GEN-009 (chapter 4 line 41), the same-machine half of `test:DeterminismCrossPlatform`: `ovt index
+// --flatbuffers` run twice on the same input gives the same bytes (so the same SHA-256). The cross-platform half
+// (macOS against Linux) is #1804. The second run rebuilds instead of reading the cache.
+TEST_CASE("index determinism: ovt index --flatbuffers twice gives the same bytes (FR-GEN-009)", "[cli][index][fast]") {
+  for (const auto& [seed, ext] : {std::pair{kHevc, "h265"}, std::pair{kAvc, "h264"}, std::pair{kAv1, "obu"}}) {
+    CAPTURE(seed);
+    const Scratch s(seed, ext);
+    const Result a = index(s, {"--flatbuffers"});
+    const Result b = index(s, {"--flatbuffers", "--rebuild"});
+    REQUIRE((a.code == 0 && b.code == 0));
+    CHECK(a.out.size() > 64);
+    CHECK(a.out == b.out);
+  }
+}
+
 TEST_CASE("index determinism: the same invocation twice gives the same bytes", "[cli][index][fast]") {
   for (const auto& [seed, ext] : {std::pair{kHevc, "h265"}, std::pair{kAv1, "obu"}}) {
     CAPTURE(seed);

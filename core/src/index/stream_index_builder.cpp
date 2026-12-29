@@ -30,7 +30,7 @@ using syntax::Severity;
 
 constexpr std::string_view kDiagNoUnits = "SYN-GEN-0101";  // Error, §7.4.7
 // SYN-GEN-0104 (Info, chapter 6 §6.2.6) is ovt::model::kFrameCountBaseCode, shared with its consumers (#1539).
-// SPEC-ASSUMPTION(#1539): §7.9 has no rows yet for the two codes below (reviewer ruling on #1539, points 1 and 3).
+// §7.9 rows of the two codes below (#1539 points 1 and 3, rc126).
 constexpr std::string_view kDiagImplausibleTiming = "SYN-GEN-0106";  // Warning, chapter 6 §6.2.6
 constexpr std::string_view kDiagNominalRate = "SYN-H264-0108";       // Info, chapter 6 §6.2.6
 constexpr std::string_view kDiagTruncated = "SYN-GEN-0103";          // Warning, §7.4.6 partial index

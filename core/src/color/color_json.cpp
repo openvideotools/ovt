@@ -8,9 +8,9 @@
 // failure (OVT_E_INVALID_ARG); unknown keys are ignored (§12.1.4). Untrusted text: fuzz target fuzz_color_json.
 // Consumers (`ovt info`, `ovt hdr`, the Studio HDR panel) switch to this image in the follow-up #1635.
 //
-// SPEC-ASSUMPTION(#1362): §12.3.12 fixes the key names (those of `tracks[].color`) but not the shape of the two
-// static-metadata arrays; this image takes the flat memory order of the ColorDescription table of chapter 06 §6.3 and
-// of the CLI JSON schema (six and two values), always written, and accepts an empty array as "absent".
+// §12.3.12 (#1362; Fable ruling on #1636, rc129): the two static-metadata arrays are flat, in the memory order of the
+// ColorDescription table of chapter 06 §6.3 and of the CLI JSON schema (six and two values), always written; an empty
+// array reads as "absent".
 
 #include <nlohmann/json.hpp>
 

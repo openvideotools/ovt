@@ -17,12 +17,12 @@
 #      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
-#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
-#      The same step runs WI-A.408's AT4 (SPEC-ASSUMPTION(#1530)): with the fill, lines and misc overlays on, a shown
-#      frame prints result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list
-#      below: the arrows, labels and id buffer passes, whose entries WI-A.408b removes, and the measurements (#1534,
-#      no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw (fill_drawn,
-#      lines_drawn, misc_drawn). There is no SwiftShader exemption for AT4.
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16), and
+#      for AT2 on the SwiftShader software GLES, where it fails (#1830); AT1 on SwiftShader must pass (#1784).
+#      The same step runs WI-A.408's AT4 (Spec rc126 (#1530)): with the overlays on, a shown frame prints
+#      result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list below: the
+#      measurements (#1534, no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw
+#      (fill_drawn, lines_drawn, misc_drawn, arrows_drawn, labels_drawn). There is no SwiftShader exemption for AT4.
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
 # The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
 # check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
@@ -61,18 +61,11 @@ done
 [ -n "$out" ] || { echo "smoke: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
 
-# The emulator's adb transport can drop out for a moment ("adb: device offline"), seen once on main right after the
-# deliberate hang of step 2c, which `set -e` turned into an exit 1 with no message. Waits up to 60 s for the device
-# to answer; the check itself is unchanged, and a device that stays offline fails with its own message, not as a
-# verdict on #1386.
-adb_ready() {
-  for _ in $(seq 1 30); do
-    if adb shell true > /dev/null 2>&1; then return 0; fi
-    sleep 2
-  done
-  adb devices || true
-  return 1
-}
+# The adb link helpers (#1759): adb_ready, adb_retry, note_link, lost_start. They call adb_link_fail on a link that
+# stays down or a guest that rebooted.
+# shellcheck source=tools/android/adb_link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
+adb_link_fail() { fail "$@"; }
 
 fail() {
   echo "::error::smoke: $*"
@@ -220,24 +213,34 @@ dump_threads() {
 # thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
 # stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
 cold_starts() {
-  local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
+  local n="$1" i=0 ok=0 stalled=0 crashed=0 handed=0 pid mark
+  lost_starts=0
   : > "$out/first-frame-ms.txt"
   echo "== 2b. $n cold starts (#1386)"
-  adb shell setprop debug.ovt.picture_selftest 1
+  adb_retry shell setprop debug.ovt.picture_selftest 1
   adb logcat -G 16M || true
-  for i in $(seq 1 "$n"); do
-    adb shell am force-stop "$PKG"
-    adb logcat -c
-    adb shell am start -W -n "$ACTIVITY" > /dev/null || true
+  while [ "$i" -lt "$n" ]; do
+    i=$((i + 1))
+    adb_retry shell am force-stop "$PKG"
+    adb_retry logcat -c
+    mark="$lost_links"
+    adb shell am start -W -n "$ACTIVITY" > /dev/null || note_link
+    # The grep runs on the device, so the poll moves a status code instead of the whole log once a second (#1759).
     for _ in $(seq 1 30); do
-      if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
+      if adb shell "logcat -d | grep -q \"QML root ready, title '$APP_TEXT'\"" 2> /dev/null; then break; fi
+      note_link
       sleep 1
     done
-    adb logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null || true # events: wm_on_*
+    # events: wm_on_*. A log that can't be read is no verdict on the start.
+    adb_retry logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null ||
+      fail "2b: cold start $i: logcat could not be read (#1759; not a #1386 result)"
     if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"
       cp "$out/cold-start.txt" "$out/crash-logcat.txt"
+    elif [ "$lost_links" != "$mark" ]; then
+      lost_start "cold start $i"
+      i=$((i - 1))
     elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
       ok=$((ok + 1))
       # OvtQtSurface's timing: how long after its surface Qt drew, and whether the hand-over was needed.
@@ -261,8 +264,9 @@ cold_starts() {
       fi
     fi
   done
-  adb shell setprop debug.ovt.picture_selftest 0
-  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n"
+  adb_retry shell setprop debug.ovt.picture_selftest 0
+  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n;" \
+    "$lost_starts more lost to a dropped adb link and redone, $lost_links adb calls found the link down so far (#1759)"
   # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
   sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
     if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
@@ -284,6 +288,7 @@ echo "== 1. install and launch"
 adb wait-for-device
 # shellcheck disable=SC2016  # the loop runs on the device
 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+boot_id="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
 adb shell input keyevent 82 || true # dismiss the keyguard
 adb install -r -t "$apk" || fail "adb install failed"
 adb logcat -c
@@ -309,34 +314,55 @@ echo "found \"$APP_TEXT\""
 # again. The debuggable APK's intent extras withhold the first surface on purpose: without the hand-over the start must
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
+lost_starts=0
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
   adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
-  adb shell am force-stop "$PKG"
-  adb logcat -c
+  adb_retry shell am force-stop "$PKG"
+  adb_retry logcat -c
+  dropped_mark="$lost_links"
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
-  adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null || fail "am start (2c) failed"
+  if ! adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null; then
+    note_link
+    [ "$lost_links" != "$dropped_mark" ] || fail "am start (2c) failed"
+  fi
 }
-dropped_log() { adb logcat -d > "$out/dropped.txt" 2> /dev/null || true; }
-dropped_start "--ez ovt_no_qt_surface_recovery true"
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+dropped_log() {
+  adb_retry logcat -d > "$out/dropped.txt" 2> /dev/null || fail "2c: logcat could not be read (#1759; not a #1386 result)"
+}
+# True when this start lost its link (see lost_start) and logged no crash, so the caller redoes it.
+dropped_lost() { # $1: which start
+  [ "$lost_links" != "$dropped_mark" ] || return 1
+  if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/dropped.txt"; then fail "2c: the app crashed ($1)"; fi
+  lost_start "2c, $1"
+}
+while :; do
+  dropped_start "--ez ovt_no_qt_surface_recovery true"
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  if [ "$seen" = 1 ]; then
+    sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
+    dropped_log
+  fi
+  dropped_lost "start without the hand-over" || break
 done
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
-sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
-dropped_log
 if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
   fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
 fi
 echo "without the hand-over: no frame (the #1386 hang)"
-dropped_start ""
-seen=0
-for _ in $(seq 1 30); do
-  dropped_log
-  if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
-  sleep 1
+while :; do
+  dropped_start ""
+  seen=0
+  for _ in $(seq 1 30); do
+    dropped_log
+    if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
+    sleep 1
+  done
+  dropped_lost "start with the hand-over" || break
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
@@ -394,7 +420,8 @@ if [ "${OVT_SMOKE_PROBE:-}" = abort ]; then
 fi
 
 echo "== 4. logcat check"
-adb logcat -d > "$out/logcat.txt" 2>&1 || true
+# A log that can't be read must fail here: the checks below would pass on an empty file (#1759, job 160407569276).
+adb_retry logcat -d > "$out/logcat.txt" 2> /dev/null || fail "4: logcat could not be read (#1759)"
 if grep -q 'OVT-FATAL' "$out/logcat.txt"; then fail "logcat contains OVT-FATAL"; fi
 if grep -q 'FATAL EXCEPTION' "$out/logcat.txt"; then fail "logcat contains a FATAL EXCEPTION"; fi
 # The debuggerd banner "Fatal signal 6 (SIGABRT), code -1, fault addr ... in tid T (comm), pid P (comm)" names the
@@ -467,8 +494,10 @@ else
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
         ;;
       *'device="'*SwiftShader*'"'*)
-        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
-        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        # AT2 fails on the CI emulator's SwiftShader GLES (150 of 300 frames, up to 20 px; cause not identified,
+        # #1830); its evidence is the real-GPU record. AT1 has no exemption since #1784 (Qt's strips lost their second
+        # triangle there; keep_strips_whole() fixed it). Crashes, a missing result line and a wrong interop still fail.
+        [ "$at" != 1 ] || fail "picture self-check AT1 did not pass on the SwiftShader GLES (#1784): $line"
         case "$line" in
           *interop=gl-texture*) ;;
           *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;
@@ -481,8 +510,7 @@ else
       *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
     esac
   done
-  # WI-A.408 AT4. The allow-list is fixed: WI-A.408b removes the arrows, labels and id-buffer entries, WI-A.409 the
-  # measurements entry.
+  # WI-A.408 AT4. The allow-list is fixed: WI-A.409 removes its only entry, the measurements.
   line="$(grep -E 'picture-selftest AT4 .*result=' "$out/selftest.txt" | tail -n 1 || true)"
   case "$line" in
     *result=PASS*) echo "AT4: PASS ($line)" ;;
@@ -492,13 +520,13 @@ else
     grep 'RND-0002' "$out/logcat.txt" | head -n 5
     fail "AT4: the picture self-check raised RND-0002"
   fi
-  allowed='RND-0080 (overlay pass (arrows|labels|id buffer)|measurements) unavailable'
+  allowed='RND-0080 measurements unavailable'
   if grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | grep -q .; then
     grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | head -n 5
-    fail "AT4: RND-0080 for a pass outside the allow-list (fill, lines or misc)"
+    fail "AT4: RND-0080 for an overlay pass (only the measurements are allowed)"
   fi
   if grep -Eq "$allowed" "$out/logcat.txt"; then
-    echo "AT4: allowed until WI-A.408b (arrows, labels, id buffer) and WI-A.409 (measurements); no evidence for those:"
+    echo "AT4: allowed until WI-A.409 (measurements); no evidence for them:"
     grep -Eo "$allowed.*" "$out/logcat.txt" | sort -u
   fi
 fi

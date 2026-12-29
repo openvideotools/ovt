@@ -13,9 +13,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -276,7 +278,9 @@ TEST_CASE("metrics_domain_hwy: the Highway PQ and PU21 kernels match the scalar 
     hwy::SetSupportedTargetsForTest(target);
     INFO("target " << hwy::TargetName(target));
     // Float32 is the working precision (§9.2.5). The PQ EOTF loses most near E' = 1, where c2 − c3·p cancels;
-    // measured worst cases on x86_64: 2.2e-5 (AVX2/AVX3), 5.2e-5 (SSE4), inverse 1.4e-5, PU21 4.1e-5.
+    // measured worst cases on x86_64: 2.3e-5 with FMA (AVX2/AVX3, arm64) and 5.9e-5 without (SSE4, EMU128), because the
+    // log2/exp2 polynomials of PowFast (#1737) and the denominator use fused multiply-adds when the target has them
+    // (the old hwy::Log/Exp kernel measured 5.2e-5 on SSE4); inverse 1.4e-5, PU21 4.1e-5.
     pq_eotf_plane_scalar(e.data(), want.data(), e.size());
     pq_eotf_plane(e.data(), got.data(), e.size());
     const double eotf = worst(1e-3);
@@ -328,4 +332,272 @@ TEST_CASE("metrics_domain_code_to_rgb: H.273 range and matrix equations", "[metr
   CHECK(rgb[0] == 1.0F);
   CHECK(rgb[2] == 1.0F);
   CHECK(rgb[1] < 1.0F);
+}
+
+namespace {
+
+// The scalar arithmetic of the old code_to_rgb_prime loop (H.273 §8.3 range equations, Eq. 38-40), one sample at a
+// time.
+void ycc_scalar_reference(const std::array<std::vector<uint8_t>, 3>& planes, size_t stride_bytes, uint8_t bytes,
+                          uint8_t bit_depth, bool full_range, uint8_t matrix, uint32_t w, uint32_t h,
+                          std::array<std::vector<float>, 3>& out) {
+  const auto s = static_cast<double>(1U << (bit_depth - 8U));
+  const auto peak = static_cast<double>((1U << bit_depth) - 1U);
+  const double y_off = full_range ? 0.0 : 16.0 * s;
+  const double y_scale = full_range ? peak : 219.0 * s;
+  const double c_off = full_range ? static_cast<double>(1U << (bit_depth - 1U)) : 128.0 * s;
+  const double c_scale = full_range ? peak : 224.0 * s;
+  const double kr = matrix == 9 ? 0.2627 : 0.2126;
+  const double kb = matrix == 9 ? 0.0593 : 0.0722;
+  const double kg = 1.0 - kr - kb;
+  const double cr_r = 2.0 * (1.0 - kr);
+  const double cb_g = 2.0 * kb * (1.0 - kb) / kg;
+  const double cr_g = 2.0 * kr * (1.0 - kr) / kg;
+  const double cb_b = 2.0 * (1.0 - kb);
+  const auto at = [&](size_t p, size_t row, size_t x) {
+    const uint8_t* q = planes.at(p).data() + (row * stride_bytes) + (x * bytes);
+    return bytes == 1 ? static_cast<double>(q[0]) : static_cast<double>(q[0] | (q[1] << 8));
+  };
+  for (auto& o : out) {
+    o.assign(static_cast<size_t>(w) * h, 0.0F);
+  }
+  for (size_t row = 0; row < h; ++row) {
+    for (size_t x = 0; x < w; ++x) {
+      const double y0 = std::clamp((at(0, row, x) - y_off) / y_scale, 0.0, 1.0);
+      const double u = std::clamp((at(1, row, x) - c_off) / c_scale, -0.5, 0.5);
+      const double v = std::clamp((at(2, row, x) - c_off) / c_scale, -0.5, 0.5);
+      const size_t i = (row * w) + x;
+      out[0][i] = static_cast<float>(std::clamp(y0 + (cr_r * v), 0.0, 1.0));
+      out[1][i] = static_cast<float>(std::clamp(y0 - (cb_g * u) - (cr_g * v), 0.0, 1.0));
+      out[2][i] = static_cast<float>(std::clamp(y0 + (cb_b * u), 0.0, 1.0));
+    }
+  }
+}
+
+// A picture of random codes (all values of the depth, so clamping is exercised) with padded rows.
+struct RandomYcc {
+  std::array<std::vector<uint8_t>, 3> planes;
+  size_t stride_bytes = 0;
+  CodePlanes view;
+};
+
+RandomYcc make_random_ycc(uint32_t w, uint32_t h, uint8_t bit_depth, bool full_range, uint8_t matrix, uint32_t seed) {
+  RandomYcc r;
+  const uint8_t bytes = bit_depth > 8 ? 2 : 1;
+  r.stride_bytes = (static_cast<size_t>(w) * bytes) + 22;  // padding that is not a multiple of any lane count
+  uint32_t state = seed;
+  for (auto& pl : r.planes) {
+    pl.assign(r.stride_bytes * h, 0);
+    for (auto& b : pl) {
+      state = (state * 1664525U) + 1013904223U;
+      b = static_cast<uint8_t>(state >> 24U);
+    }
+    if (bytes == 2) {  // keep the sample inside the depth, but leave some above the legal range for the clamp
+      for (size_t i = 1; i < pl.size(); i += 2) {
+        pl[i] = static_cast<uint8_t>(pl[i] & ((1U << (bit_depth - 8U)) - 1U));
+      }
+    }
+  }
+  for (size_t p = 0; p < 3; ++p) {
+    r.view.data.at(p) = r.planes.at(p).data();
+    r.view.stride.at(p) = static_cast<ptrdiff_t>(r.stride_bytes);
+  }
+  r.view.width = w;
+  r.view.height = h;
+  r.view.planes = 3;
+  r.view.bit_depth = bit_depth;
+  r.view.sample_bytes = bytes;
+  r.view.matrix = matrix;
+  r.view.full_range = full_range;
+  return r;
+}
+
+}  // namespace
+
+TEST_CASE("metrics_domain_code_to_rgb_hwy: the vector Y'CbCr path equals the scalar arithmetic bit for bit",
+          "[metrics][domain][fast]") {
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const uint8_t depth : {uint8_t{8}, uint8_t{10}, uint8_t{12}}) {
+      for (const bool full : {false, true}) {
+        for (const uint8_t matrix : {uint8_t{1}, uint8_t{9}}) {
+          // 83 is prime, so it is no multiple of any lane count (2 to 64 doubles) and every row ends in the tail.
+          const uint32_t w = 83;
+          const uint32_t h = 7;
+          INFO("depth " << int{depth} << " full " << full << " matrix " << int{matrix});
+          const RandomYcc pic = make_random_ycc(w, h, depth, full, matrix, 1234U + depth);
+          std::array<std::vector<float>, 3> want;
+          ycc_scalar_reference(pic.planes, pic.stride_bytes, pic.view.sample_bytes, depth, full, matrix, w, h, want);
+          std::array<std::vector<float>, 3> got;
+          for (auto& g : got) {
+            g.assign(static_cast<size_t>(w) * h, -1.0F);
+          }
+          code_to_rgb_prime(pic.view, {got[0].data(), got[1].data(), got[2].data()});
+          for (size_t p = 0; p < 3; ++p) {
+            CHECK(got.at(p) == want.at(p));  // every float equal, bit for bit
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("metrics_domain_banding: convert_to_domain in bands of rows equals one pass at an odd height",
+          "[metrics][domain][fast]") {
+  const TargetScope scope;
+  const uint32_t w = 61;
+  const uint32_t h = 33;  // two full bands of 16 rows and a band of one
+  const RandomYcc pic = make_random_ycc(w, h, 10, false, 9, 99U);
+  ovt_ColorDescription color{};
+  color.struct_size = sizeof(ovt_ColorDescription);
+  color.primaries = 9;
+  color.transfer = 16;  // PQ
+  color.matrix = 9;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    const size_t n = static_cast<size_t>(w) * h;
+    std::array<std::vector<float>, 3> whole;
+    for (auto& p : whole) {
+      p.assign(n, 0.0F);
+    }
+    code_to_rgb_prime(pic.view, {whole[0].data(), whole[1].data(), whole[2].data()});
+    for (auto& p : whole) {
+      pq_eotf_plane(p.data(), p.data(), n);
+    }
+    std::array<std::vector<float>, 3> banded;
+    REQUIRE(convert_to_domain(pic.view, color, OVT_METRIC_DOMAIN_LINEAR_LIGHT, DisplayModel{}, banded).has_value());
+    for (size_t p = 0; p < 3; ++p) {
+      CHECK(banded.at(p) == whole.at(p));
+    }
+  }
+}
+
+namespace {
+
+// The inputs of the EOTF kernels: 1001 evenly spaced samples (no multiple of any lane count, so the padded tail runs)
+// with the knees of the curves (0.04045 and 0.5) and the end points, then every 8-, 10- and 12-bit code at limited and
+// full range as the pipeline maps a luma code to R' = G' = B' (code_to_rgb_prime: (c - offset) / scale, clamped to
+// [0, 1], as float).
+std::vector<float> eotf_inputs() {
+  std::vector<float> e;
+  for (size_t i = 0; i <= 1000; ++i) {
+    e.push_back(static_cast<float>(i) / 1000.0F);
+  }
+  const std::array<float, 6> knees{0.0F, 0.04045F, 0.5F, 1.0F, 0.5000001F, 0.04044F};
+  std::copy(knees.begin(), knees.end(), e.begin());
+  for (const uint32_t depth : {8U, 10U, 12U}) {
+    const auto s = static_cast<double>(1U << (depth - 8U));
+    const auto peak = static_cast<double>((1U << depth) - 1U);
+    for (const bool full : {false, true}) {
+      for (uint32_t c = 0; c <= (1U << depth) - 1U; ++c) {
+        const double v = full ? static_cast<double>(c) / peak : (static_cast<double>(c) - (16.0 * s)) / (219.0 * s);
+        e.push_back(static_cast<float>(std::clamp(v, 0.0, 1.0)));
+      }
+    }
+  }
+  return e;
+}
+
+// Position of a float on the line of all floats (monotonic in the value), so that the difference of two positions is
+// the number of float steps between them.
+int64_t float_position(float v) {
+  int32_t bits = 0;
+  std::memcpy(&bits, &v, sizeof bits);
+  return bits >= 0 ? int64_t{bits} : -(int64_t{bits} & 0x7FFFFFFF);
+}
+
+// Largest number of float steps between `got` and the float nearest to the double `want` over the samples.
+int64_t eotf_ulps(const std::vector<float>& got, const std::vector<double>& want) {
+  int64_t w = 0;
+  for (size_t i = 0; i < got.size(); ++i) {
+    w = std::max(w, std::abs(float_position(got[i]) - float_position(static_cast<float>(want[i]))));
+  }
+  return w;
+}
+
+// True for the Highway targets with two double lanes or fewer, where the HLG kernel runs the scalar kernels itself
+// (transfer_hwy.cpp HlgEotf: five transcendental calls per sample gain nothing from two lanes) and so equals them
+// exactly. Targets this list does not know keep the one-step bound.
+bool hlg_runs_scalar(int64_t target) {
+  int64_t two_lane = HWY_SSE2 | HWY_SSSE3 | HWY_SSE4 | HWY_NEON | HWY_NEON_WITHOUT_AES | HWY_EMU128;
+#ifdef HWY_NEON_BF16
+  two_lane |= HWY_NEON_BF16;
+#endif
+#ifdef HWY_SVE2_128
+  two_lane |= HWY_SVE2_128;
+#endif
+  return (target & two_lane) != 0;
+}
+
+}  // namespace
+
+TEST_CASE("metrics_domain_eotf_hwy: the BT.1886 and sRGB kernels equal the scalar double ones to one float step",
+          "[metrics][domain][fast]") {
+  const std::vector<float> e = eotf_inputs();
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const auto& [lw, lb] : {std::pair{100.0, 0.1}, std::pair{203.0, 0.0}, std::pair{1000.0, 0.005}}) {
+      std::vector<float> got(e.size());
+      std::vector<double> want(e.size());
+      bt1886_eotf_plane(e.data(), got.data(), e.size(), lw, lb);
+      for (size_t i = 0; i < e.size(); ++i) {
+        want.at(i) = bt1886_eotf(static_cast<double>(e.at(i)), lw, lb);
+      }
+      const int64_t bt1886 = eotf_ulps(got, want);
+      CAPTURE(lw, lb, bt1886);
+      CHECK(bt1886 <= 1);
+      srgb_eotf_plane(e.data(), got.data(), e.size(), lw);
+      for (size_t i = 0; i < e.size(); ++i) {
+        want.at(i) = srgb_eotf(static_cast<double>(e.at(i)), lw);
+      }
+      const int64_t srgb = eotf_ulps(got, want);
+      CAPTURE(srgb);
+      CHECK(srgb <= 1);
+    }
+  }
+}
+
+TEST_CASE("metrics_domain_eotf_hwy: the HLG kernel equals the scalar double one to one float step",
+          "[metrics][domain][fast]") {
+  const std::vector<float> e = eotf_inputs();
+  const TargetScope scope;
+  for (const int64_t target : hwy::SupportedAndGeneratedTargets()) {
+    hwy::SetSupportedTargetsForTest(target);
+    INFO("target " << hwy::TargetName(target));
+    for (const auto& [lw, lb] : {std::pair{1000.0, 0.0}, std::pair{600.0, 0.05}, std::pair{4000.0, 0.0}}) {
+      const double gamma = hlg_gamma_for_peak(lw);
+      const std::array<size_t, 3> strides{1, 11, 13};  // three different permutations of the inputs per plane
+      for (const size_t stride : strides) {
+        REQUIRE(std::gcd(stride, e.size()) == 1);  // a permutation of the inputs, so every sample reaches every plane
+      }
+      std::array<std::vector<float>, 3> in;
+      for (size_t c = 0; c < 3; ++c) {
+        for (size_t i = 0; i < e.size(); ++i) {
+          in.at(c).push_back(e[(i * strides.at(c)) % e.size()]);
+        }
+      }
+      auto got = in;
+      hlg_eotf_planes(got[0].data(), got[1].data(), got[2].data(), e.size(), lw, lb, gamma);
+      std::array<std::vector<double>, 3> want;
+      for (size_t i = 0; i < e.size(); ++i) {
+        double r = hlg_inverse_oetf(static_cast<double>(in[0][i]));
+        double g = hlg_inverse_oetf(static_cast<double>(in[1][i]));
+        double b = hlg_inverse_oetf(static_cast<double>(in[2][i]));
+        hlg_ootf(r, g, b, lw, lb, gamma);
+        want[0].push_back(r);
+        want[1].push_back(g);
+        want[2].push_back(b);
+      }
+      for (size_t c = 0; c < 3; ++c) {
+        const int64_t hlg = eotf_ulps(got.at(c), want.at(c));
+        CAPTURE(lw, lb, c, hlg);
+        CHECK(hlg <= (hlg_runs_scalar(target) ? 0 : 1));
+      }
+    }
+  }
 }

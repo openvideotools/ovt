@@ -16,6 +16,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
@@ -69,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** dp from the bottom inset to the debug handle: the shell's `debugHandleLift` once READY (#1567). */
+    private var debugHandleLiftDp = STATUS_BAR_DP.toDouble()
+
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
 
@@ -97,7 +101,7 @@ class MainActivity : AppCompatActivity() {
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
 
-    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
+    // Spec rc124 (#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
 
     /**
      * §11.5.1 Back (WI-A.453d, #1252). While the shell has something Back closes (`backConsumable`), Back goes to the
@@ -158,6 +162,24 @@ class MainActivity : AppCompatActivity() {
     private var qtWindowHidden = false
 
     /**
+     * Issue #1652: [activityStops] when this instance created its Qt view. A MainActivity stopped since then (this one
+     * or another: any onStop can suspend Qt, process-wide) is what lets a window that never drew rebuild itself.
+     */
+    @Volatile
+    private var stopsAtViewCreation = 0
+
+    /** Issue #1652: true once this instance has asked to rebuild for a lost scene graph (at most once). */
+    @Volatile
+    private var rebuildAsked = false
+
+    /** Issue #1652: the rebuild waits for the next onResume (UI thread). */
+    private var rebuildWhenResumed = false
+
+    /** Issue #1652 test seam: the next MainActivity onStop replayed this Activity's held expose with Qt stopped. */
+    @Volatile
+    private var exposeReplayedForTest = false
+
+    /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
      */
@@ -169,6 +191,9 @@ class MainActivity : AppCompatActivity() {
 
     /** The last system-bar, cutout and keyboard insets (px), applied by [applyInsets]. */
     private var windowInsets = Insets.NONE
+
+    /** #1713: the insets listener has delivered (or the fallback gave up waiting), so the root may show the picture. */
+    private var insetsReceived = false
 
     /**
      * The GUI state to save (WI-A.455): the saved instance state this Activity was created with until the QML root
@@ -192,6 +217,11 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // WI-A.454 (§11.5.5 item 2): the HDR sibling shows through a transparent hole in the Qt picture area only while
+        // Qt draws into a non-opaque TextureView inside this window (Qt 6.8 picks one for an embedded QtQuickView by
+        // a window-count heuristic; a SurfaceView of its own would stack against the sibling in an undefined order).
+        // Asked for explicitly, before Qt reads it once per process. OvtQtSurface (#1386) also relies on it.
+        Os.setenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "1", true)
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
@@ -201,6 +231,7 @@ class MainActivity : AppCompatActivity() {
             Os.setenv("OVT_NO_EXPOSE_FIX", "1", true)
         }
         super.onCreate(savedInstanceState)
+        synchronized(liveInstances) { liveInstances.add(this) }
         if (logKeys && !statesTraced) {
             statesTraced = true
             OvtQtResume.traceStates("OVT_QT")
@@ -239,19 +270,17 @@ class MainActivity : AppCompatActivity() {
             window.colorMode = ActivityInfo.COLOR_MODE_HDR
         }
 
-        // Bottom child: the HDR picture surface with the PQ test pattern of WI-0.052, below the top quarter. The opaque
-        // WI-A.450 shell covers it until WI-A.400 gives it the Picture panel's geometry.
+        // Bottom child: the HDR picture surface with the PQ test pattern of WI-0.052. WI-A.400: it follows the Picture
+        // panel's picture area as the QML root reports it (onShellStatus), and stays GONE until the first report.
         hdrSurface = HdrSurfaceView(this)
         hdrSurface.configure(caps, PATTERN_HEADROOM)
         surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        host.addView(hdrSurface, surfaceParams)
+        host.addView(hdrSurface, surfaceParams) // HdrSurfaceView sets the margins and size from the picture area
         lastFontScale = resources.configuration.fontScale
-        host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
-            if (surfaceParams.topMargin != top) {
-                surfaceParams.topMargin = top
-                view.post { hdrSurface.layoutParams = surfaceParams } // not inside the layout pass
+        host.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                hdrSurface.relayout() // the clip to the window changed
             }
         }
 
@@ -298,11 +327,15 @@ class MainActivity : AppCompatActivity() {
 
         // Re-bind to the handles of the process (WI-A.450). The launch intent is handled on a fresh start only: a
         // recreated Activity gets the same intent again, and opening it would replace (and re-index) the file that
-        // OvtSession still holds. After process death OvtSession is empty, so the intent's file is opened again.
+        // OvtSession still holds, or open it twice while the first open is still running (#1652: the rebuild after
+        // Home during the launch comes that early). A new Activity (no saved state) always opens its intent, also in
+        // a process Android kept after Back. After process death OvtSession is empty and nothing has handled an intent
+        // in the new process, so the intent's file is opened again.
         OvtSession.bind(sessionListener)
-        if (savedInstanceState == null || OvtSession.current == null) {
+        if (savedInstanceState == null || (OvtSession.current == null && !launchIntentHandled)) {
             filePicker.handleIntent(intent)
         }
+        launchIntentHandled = true
 
         Log.i(TAG, "OVT: native ${OvtNative.version()}")
     }
@@ -319,47 +352,73 @@ class MainActivity : AppCompatActivity() {
      * position in device pixels, so with a device pixel ratio of 2.625 and the view 110 px down every tap landed
      * 26 dp above the finger (mouse events, mapped through the platform window, were right). The debug overlay and
      * the HDR surface take the insets as margins. The insets are consumed so that Qt does not shrink its own available
-     * geometry a second time. The area behind the bars shows the window background (black, Theme.OVT), so the bar
-     * icons are drawn light.
+     * geometry a second time. Until the QML root is READY the area behind the bars shows the window background
+     * (black, Theme.OVT), so the bar icons start light; from then on the root paints that area in its theme's window
+     * colour and the icons follow the theme ([followShellTheme], #1864).
      */
     private fun keepInsideSystemBars(host: FrameLayout) {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        setSystemBarIconsDark(false)
         ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
             val bars =
                 insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                         WindowInsetsCompat.Type.ime(),
                 )
-            if (bars != windowInsets) {
+            if (dropInsetsForTest) return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
+            if (bars != windowInsets || !insetsReceived) {
                 Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
                 windowInsets = bars
+                insetsReceived = true // zero insets count too (Chromebook, freeform, immersive)
                 applyInsets()
             }
             WindowInsetsCompat.CONSUMED
         }
     }
 
-    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
-    private fun applyInsets() {
+    /** Puts the debug overlay bottom-end, above the bottom inset by [debugHandleLiftDp] (WI-A.452b, #1567). */
+    private fun placeDebugOverlay() {
         val bars = windowInsets
         overlay?.let { view ->
             val params = view.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            // Bottom-end (WI-A.452b): above the navigation bar and the shell's status bar.
+            // Bottom-end (WI-A.452b): above the navigation bar, the shell's status bar and, in the single-pane layout,
+            // its bottom navigation (#1567: the handle covered the folded Fold's More tab).
             params.leftMargin = bars.left
             params.rightMargin = bars.right
-            params.bottomMargin = bars.bottom + (STATUS_BAR_DP * resources.displayMetrics.density).toInt()
+            params.bottomMargin = bars.bottom + (debugHandleLiftDp * resources.displayMetrics.density).toInt()
             view.layoutParams = params
         }
+    }
+
+    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
+    private fun applyInsets() {
+        val bars = windowInsets
+        placeDebugOverlay()
         if (shellReady) {
             val density = resources.displayMetrics.density.toDouble()
             shell.write(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
             shell.write(SHELL_INSET_TOP_PROPERTY, bars.top / density)
             shell.write(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
             shell.write(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+            // After the insets, which the Qt thread applies first; only real ones, or READY's zeros would jump (#1713).
+            if (insetsReceived) shell.write(SHELL_INSETS_KNOWN_PROPERTY, true)
         }
+    }
+
+    /**
+     * #1713, at READY: when the insets listener has not delivered yet, asks for a dispatch, and after
+     * [INSETS_FALLBACK_MS] shows the picture anyway, so a window that never dispatches insets is not left without it.
+     */
+    private fun awaitInsets() {
+        if (insetsReceived) return
+        val host = findViewById<FrameLayout>(R.id.ovt_host)
+        ViewCompat.requestApplyInsets(host)
+        host.postDelayed({
+            if (!isDestroyed && !isFinishing && !insetsReceived) {
+                Log.w(TAG, "OVT: no window insets after $INSETS_FALLBACK_MS ms; showing the picture without them (#1713)")
+                insetsReceived = true
+                applyInsets()
+            }
+        }, INSETS_FALLBACK_MS)
     }
 
     /**
@@ -391,8 +450,19 @@ class MainActivity : AppCompatActivity() {
                 Os.setenv("QT_LOGGING_RULES", joined, true)
             }
         }
+        stopsAtViewCreation = activityStops
+        // Issue #1652 test seam, debuggable builds only: the native side holds the window's exposes until the next
+        // onStop of any MainActivity (this one at Home, or the previous one finishing after a CLEAR_TASK launch). A
+        // test arms it for the next Qt view only: an intent extra would also arm the Activity that recreate() rebuilds.
+        if (logKeys && holdNextQtExposesForTest) {
+            holdNextQtExposesForTest = false
+            heldExposeOwner = java.lang.ref.WeakReference(this)
+            ShellBridgeNative.holdExposesForTest = true
+            gateFirstDrawForTest()
+        }
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        hdrSurface.qtOrigin = view // the QML window pixels start at the Qt view's corner
         // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
         // extras act in debuggable builds only (QtSurfaceSwitches).
         val surface = QtSurfaceSwitches.from(logKeys) { intent?.getBooleanExtra(it, false) == true }
@@ -400,10 +470,7 @@ class MainActivity : AppCompatActivity() {
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
-        view.setStatusChangeListener { status ->
-            Log.i(TAG, "OVT: QML root status $status receiver=$diagId current=${view === qtView} destroyed=$isDestroyed")
-            if (!isDestroyed && view === qtView) onShellStatus(status)
-        }
+        view.setStatusChangeListener { status -> deliverShellStatus(view, status) }
         // Otherwise Qt's ActivityLifecycleCallbacks set the state at the next onResume.
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) OvtQtResume.activityAlreadyResumed()
         OvtQtResume.whenStartupActionsRan {
@@ -423,6 +490,160 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Issue #1687 test seam (QtViewWindowRaceTest), debuggable builds: when the Qt thread is held just before Qt calls
+     * this Activity's QtView.addQtWindow (the view has no window reference yet), lets it go and waits, 2 s at most,
+     * until addQtWindow has stored the window and posted its runnable. The destroy that follows then detaches the view
+     * before that runnable runs, as when an Activity is destroyed while Qt builds its window.
+     */
+    private fun releaseHeldQtWindowForTest() {
+        if (QtViewNative.windowSeamStateForTest() != QtViewNative.HELD || OvtQtResume.windowReferenceOf(qtView) != 0L) {
+            return
+        }
+        QtViewNative.releaseWindowForTest()
+        val deadline = SystemClock.uptimeMillis() + SEAM_ADD_WINDOW_WAIT_MS
+        while (OvtQtResume.windowReferenceOf(qtView) == 0L && SystemClock.uptimeMillis() < deadline) Thread.sleep(5L)
+        Thread.sleep(30L) // addQtWindow stores the parent's reference and posts its runnable right after
+        val added = OvtQtResume.windowReferenceOf(qtView) != 0L
+        Log.w(TAG, "OVT: test seam: destroying with addQtWindow's runnable pending, window added=$added")
+    }
+
+    /**
+     * Issue #1652 test seam: holds this Activity's first draw until its QML root is ready and its held Qt window is
+     * shown (exposable), DRAW_GATE_CAP_MS at most. Android stops (and destroys) the Activity a CLEAR_TASK launch
+     * replaces only once the new one's window has drawn, so the older Activity's onStop comes after this window can
+     * race, however slowly the machine loads the QML. The UI thread is never blocked: a pre-draw that returns false
+     * only puts the draw off to the next frame.
+     */
+    private fun gateFirstDrawForTest() {
+        val decor = window.decorView
+        val since = SystemClock.uptimeMillis()
+        val gate =
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val waited = SystemClock.uptimeMillis() - since
+                    val ready = isShellReady && ShellBridgeNative.heldWindowReadyForTest()
+                    if (!ready && waited < DRAW_GATE_CAP_MS && !isFinishing) return false
+                    decor.viewTreeObserver.removeOnPreDrawListener(this)
+                    Log.w(TAG, "OVT: test seam: first draw let through after $waited ms, window ready=$ready (#1652)")
+                    return true
+                }
+            }
+        decor.viewTreeObserver.addOnPreDrawListener(gate)
+    }
+
+    /**
+     * A status of [view]'s QML root. Not acted on once this Activity is finishing (#1712): its READY handler writes the
+     * width, insets, recent list and any pending document through [ShellBridge], and those go to the process's one
+     * shell root, which is the NEW Activity's after a relaunch (CLEAR_TASK), not this dying one's.
+     */
+    @VisibleForTesting
+    internal fun deliverShellStatus(
+        view: QtQuickView,
+        status: QtQmlStatus,
+    ) {
+        Log.i(TAG, "OVT: QML root status $status receiver=$diagId current=${view === qtView} destroyed=$isDestroyed")
+        if (isFinishing) {
+            Log.i(TAG, "OVT: QML root status $status ignored, receiver=$diagId is finishing (#1712)")
+        } else if (!isDestroyed && view === qtView) {
+            onShellStatus(status)
+        }
+    }
+
+    /** Test hook (WindowInsetsTest, #1567): the debug overlay of a debuggable build, else null. */
+    @VisibleForTesting
+    internal val debugOverlayForTest: DebugInfoOverlay?
+        get() = overlay
+
+    /** Test hook (FinishingShellStatusTest): [deliverShellStatus] of this Activity's own view. */
+    @VisibleForTesting
+    internal fun deliverShellStatusForTest(status: QtQmlStatus) = deliverShellStatus(qtView, status)
+
+    /** Test hook (FinishingShellStatusTest): the pushes a width change, new insets and a new recent list make. */
+    @VisibleForTesting
+    internal fun pushShellStateForTest() {
+        pushWindowWidth(resources.configuration)
+        applyInsets()
+        pushRecentToShell(recentFiles.entries)
+    }
+
+    /**
+     * Test hook (SiblingSurfaceTest, HdrSurfaceTest; WI-A.454): the display as an HDR PQ display (true), or the real
+     * one again (false), for both the app's DisplayCaps (View ▸ HDR output is then enabled on the SDR emulator) and
+     * the sibling's NativeSurfaceHost backend ([SiblingWindow.forceDisplayForTest], which a display change such as a
+     * rotation does not undo). Debuggable builds only. UI thread.
+     */
+    @VisibleForTesting
+    internal fun forceHdrDisplayForTest(hdr: Boolean) = forceDisplayForTest(if (hdr) "hdr" else "")
+
+    /** Test hook (HdrSurfaceTest): as [forceHdrDisplayForTest], an SDR display, on an HDR panel too. */
+    @VisibleForTesting
+    internal fun forceSdrDisplayForTest() = forceDisplayForTest("sdr")
+
+    private fun forceDisplayForTest(mode: String) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        SiblingWindow.forceDisplayForTest(
+            when (mode) {
+                "hdr" -> true
+                "sdr" -> false
+                else -> null
+            },
+        )
+        shell.write(SHELL_DISPLAY_FOR_TEST, "$mode:${++displayWritesForTest}")
+    }
+
+    private var displayWritesForTest = 0
+
+    /**
+     * Test hook (SiblingSurfaceTest): the main Picture panel shows a synthetic 64x36 PQ picture of [bits] bits and luma
+     * [code], for a picture no file gives. Debuggable builds only; a call with other values shows it again.
+     */
+    @VisibleForTesting
+    internal fun showTestPictureForTest(
+        bits: Int,
+        code: Int,
+    ) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code")
+        }
+    }
+
+    /** Test hook (HdrSurfaceTest, WI-A.454 part b): View ▸ HDR output on or off without a key. Debuggable builds only. */
+    @VisibleForTesting
+    internal fun setHdrOutputForTest(on: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_HDR_OUTPUT_FOR_TEST, "$on:${++hdrOutputWritesForTest}")
+        }
+    }
+
+    private var hdrOutputWritesForTest = 0
+
+    /** Test hook (HdrSurfaceTest): the main Picture panel draws one more frame. Debuggable builds only. */
+    @VisibleForTesting
+    internal fun redrawPictureForTest() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_REDRAW_FOR_TEST, ++redrawsForTest)
+        }
+    }
+
+    private var redrawsForTest = 0
+
+    /**
+     * Test hook (HdrSurfaceTest, WI-A.454 part b, D's P6): the main Picture panel shows the WI-0.052 PQ (or HLG) test
+     * pattern as a decoded picture. Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun showPatternPictureForTest(hlg: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, if (hlg) "pattern:hlg" else "pattern:pq")
+        }
+    }
+
+    /** Test hook (FinishingShellStatusTest): how many property writes this Activity has handed to the shell root. */
+    @VisibleForTesting
+    internal val shellWritesForTest: Int
+        get() = shell.writes
+
     /** Called on the UI thread whenever the QML root's status changes (QtQmlStatusChangeListener). */
     private fun onShellStatus(status: QtQmlStatus) {
         when (status) {
@@ -431,8 +652,13 @@ class MainActivity : AppCompatActivity() {
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
                 applyInsets() // insets that arrived while the QML loaded
+                awaitInsets()
+                bindPictureSurface()
                 bindUiState()
                 bindFiles()
+                pushNightMode(resources.configuration)
+                followShellTheme()
+                followDebugHandleLift()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -472,6 +698,37 @@ class MainActivity : AppCompatActivity() {
             }
         Log.i(TAG, "OVT: QML root ready, title '$title'")
     }
+
+    /** WI-A.400 (§11.5.5 items 1, 3): the HDR surface follows the root's `pictureSurfaceChanged(string)`. */
+    private fun bindPictureSurface() {
+        qtView.connectSignalListener(
+            SHELL_PICTURE_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, text ->
+                val geometry = PictureGeometry.parse(text)
+                if (geometry == null) {
+                    Log.w(TAG, "OVT: bad picture geometry '$text'")
+                } else {
+                    pictureGeometry = geometry
+                    hdrSurface.onPictureGeometry(geometry)
+                }
+            },
+        )
+    }
+
+    /** The last picture area the QML root reported (WI-A.400); written on the Qt thread. */
+    @Volatile
+    private var pictureGeometry: PictureGeometry? = null
+
+    /** Test hook (HdrSurfaceGeometryTest): the last picture area and visibility the QML root reported. */
+    @VisibleForTesting
+    internal val reportedPictureGeometry: PictureGeometry?
+        get() = pictureGeometry
+
+    /** Test hook (HdrSurfaceGeometryTest): the HDR sibling. */
+    @VisibleForTesting
+    internal val hdrSurfaceView: HdrSurfaceView
+        get() = hdrSurface
 
     /**
      * WI-A.455 (§11.5.7): listens to the root's `uiStateSaved(json)` and hands it the saved state. The root publishes
@@ -521,6 +778,78 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * #1872: hands Android's night mode to the shell (`systemNight`), which the "System" theme follows. Qt 6.8.3 reports
+     * the night mode only for a QtActivity, so an embedded QtQuickView's palette stays light. Calling Qt's own native
+     * (QtDisplayManager.handleUiDarkModeChanged) instead also reloads Qt's Android style: on the Pixel Fold the Menu
+     * popups then took the platform's dark palette in the light theme and a font about 2.6 times too large, so Qt's
+     * colour scheme is left alone and only OVT's theme follows.
+     */
+    private fun pushNightMode(config: Configuration) {
+        val night = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        shell.write(SHELL_SYSTEM_NIGHT_PROPERTY, night)
+    }
+
+    /**
+     * #1864: the system bar icons stay readable over the root's inset area, which is light grey in the light theme
+     * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
+     * and followed through `darkThemeReported`.
+     */
+    private fun followShellTheme() {
+        qtView.connectSignalListener(
+            SHELL_DARK_THEME_SIGNAL,
+            Boolean::class.javaObjectType,
+            QtSignalListener<Boolean> { _, dark -> runOnUiThread { onShellTheme(dark) } },
+        )
+        shell.read(SHELL_DARK_THEME_PROPERTY) { value -> runOnUiThread { onShellTheme(value as? Boolean) } }
+    }
+
+    private fun followDebugHandleLift() {
+        if (overlay == null) return // a release build has no debug overlay
+        qtView.connectSignalListener(
+            SHELL_DEBUG_HANDLE_LIFT_SIGNAL,
+            Double::class.javaObjectType,
+            QtSignalListener<Double> { _, lift -> runOnUiThread { onDebugHandleLift(lift) } },
+        )
+        shell.read(SHELL_DEBUG_HANDLE_LIFT_PROPERTY) { value ->
+            runOnUiThread { onDebugHandleLift((value as? Number)?.toDouble()) }
+        }
+    }
+
+    private fun onDebugHandleLift(lift: Double?) {
+        if (isDestroyed || lift == null || lift.isNaN() || lift == debugHandleLiftDp) return
+        debugHandleLiftDp = lift
+        placeDebugOverlay()
+    }
+
+    private fun onShellTheme(dark: Boolean?) {
+        if (isDestroyed || dark == null) return
+        setSystemBarIconsDark(!dark)
+    }
+
+    private fun setSystemBarIconsDark(darkIcons: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = darkIcons
+            isAppearanceLightNavigationBars = darkIcons
+        }
+    }
+
+    /** Test hook (WindowInsetsTest, #1864): whether the status and navigation bars draw dark icons, in that order. */
+    @VisibleForTesting
+    internal fun systemBarIconsDarkForTest(): Pair<Boolean, Boolean> =
+        WindowCompat.getInsetsController(window, window.decorView).let {
+            it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars
+        }
+
+    /** Test hook (WindowInsetsTest, #1864): runs View ▸ Theme ▸ [theme] ("light", "dark", "system"). Debuggable only. */
+    @VisibleForTesting
+    internal fun setThemeForTest(theme: String) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_THEME_FOR_TEST, "")
+            shell.write(SHELL_THEME_FOR_TEST, theme)
+        }
+    }
+
     private fun onBackConsumable(consumable: Boolean) {
         if (isDestroyed) return
         shellBackConsumable = consumable
@@ -553,6 +882,29 @@ class MainActivity : AppCompatActivity() {
      */
     @VisibleForTesting
     internal fun shellValue(name: String): Any? = if (shellReady) shell.refresh(name) else null
+
+    /**
+     * Tests: `root.<name>` as it is now. [shellValue] returns the value of the read before (one poll old, or null
+     * before the first), which is fine in a polling wait but not for a value read once (HdrSurfaceTest, SiblingSurfaceTest).
+     * Not on the UI thread; null after [timeoutMs] or before the shell is READY.
+     */
+    @VisibleForTesting
+    internal fun shellValueNow(
+        name: String,
+        timeoutMs: Long = 5_000,
+    ): Any? {
+        if (!shellReady) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val value =
+            java.util.concurrent.atomic
+                .AtomicReference<Any?>()
+        shell.read(name) {
+            value.set(it)
+            latch.countDown()
+        }
+        latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return value.get()
+    }
 
     /** Tests: [shellValue] of a string property. */
     @VisibleForTesting
@@ -627,6 +979,16 @@ class MainActivity : AppCompatActivity() {
     internal val restoredFromBundle: Boolean
         get() = createdWithState && publishedState
 
+    /** Test hook (DecodePictureTest): `root.<name> = value` on the live QML root. */
+    @VisibleForTesting
+    internal fun writeShellForTest(
+        name: String,
+        value: Any,
+    ) {
+        check(shellReady) { "the QML root is not READY" }
+        shell.write(name, value)
+    }
+
     /** Test hook (StateRestoreTest): applies a GUI state to the live QML root, as a restore does. */
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {
@@ -684,6 +1046,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumedInstance = java.lang.ref.WeakReference(this)
+        if (rebuildWhenResumed) {
+            rebuildWhenResumed = false
+            rebuildForLostSceneGraph()
+        }
         if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
     }
 
@@ -701,10 +1067,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Issue #1712: an Activity that is finishing or being recreated writes no more to the shell. Every write goes to the
+     * process's one shell root, which from here on is the NEW Activity's (a relaunch, a recreation): a late width,
+     * inset, recent-list or document write of this one would land there. Closing the bridge at onPause covers all of
+     * them at once; nothing needs it afterwards: the GUI state is saved from the copy the signal listener keeps
+     * ([onSaveInstanceState]), not read from the root, and the new Activity writes its own state. [onDestroy] closes it
+     * again (a no-op).
+     */
+    private fun closeShellWhenGoingAway() {
+        if (isFinishing || isChangingConfigurations) shell.close()
+    }
+
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
         hideQtWindowWhenGoingAway("pausing")
+        closeShellWhenGoingAway()
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
@@ -717,12 +1096,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        activityStops += 1 // #1652: before super.onStop, where Qt suspends
         dropQtStartupWhenGoingAway("stopping")
         hideQtWindowWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         displayWatcher.stop()
         unwatchHeadroom()
+        // Issue #1652 test seam (debuggable builds, armed by a test): the Qt thread queues the held expose now, while
+        // Qt is Inactive, and processes it only after super.onStop has stopped Qt (see shell_bridge_android.cpp). The
+        // held window may be another Activity's (the newer one of a relaunch): its render thread then fails in the
+        // moment before the #1464 restore below, so the restore waits until the expose has been processed.
+        val heldOwner = heldExposeOwner?.get()
+        var releaseAfterStop = false
+        if (heldOwner != null) {
+            heldExposeOwner = null
+            releaseAfterStop = ShellBridgeNative.armHeldExposeForTest()
+            heldOwner.exposeReplayedForTest = releaseAfterStop
+            Log.i(TAG, "OVT: test seam: held Qt expose queued, Qt thread waiting for onStop: $releaseAfterStop")
+        }
         super.onStop()
+        if (releaseAfterStop) {
+            Log.i(TAG, "OVT: test seam: releasing the Qt thread after super.onStop, ${OvtQtResume.describe()}")
+            ShellBridgeNative.releaseHeldExposeForTest(OvtQtResume.isSuspended())
+            ShellBridgeNative.awaitHeldExposeProcessedForTest()
+        }
         // Issue #1464: Qt's delegate of THIS Activity sets the process-wide Qt state to Suspended in its
         // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
         // the new one resumes before the old one stops) that leaves Qt Suspended under a visible Activity for good: the
@@ -768,6 +1165,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        if (shellReady) pushNightMode(newConfig) // #1872: night mode on or off; uiMode never recreates the Activity
         // WI-0.054: a free-form resize, a split-screen change or a move to another display arrives here, never as a
         // recreation; the Qt view and the HDR surface are MATCH_PARENT children of ovt_host and follow the new size.
         Log.i(
@@ -833,7 +1231,7 @@ class MainActivity : AppCompatActivity() {
                 Log.i(TAG, "OVT: display HDR capability changed ($before -> $now; $reason)")
                 window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
                 val host = findViewById<FrameLayout>(R.id.ovt_host)
-                host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
+                host.removeView(hdrSurface) // surfaceDestroyed -> nativeSurfaceDestroyed
                 hdrSurface.configure(now, PATTERN_HEADROOM)
                 host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
             } else {
@@ -978,6 +1376,63 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * Issue #1652, on the Qt thread: Qt could not create the scene graph of [windowRef], a window that has drawn
+     * nothing. Qt 6.8.3 gives a window no EGL surface while it is suspended, and its render thread asks for its first
+     * one on its own, so a stop that suspends Qt during the launch can come first: Home on this Activity, or the
+     * previous MainActivity stopping while this one starts (a CLEAR_TASK relaunch; Qt is Suspended until the #1464
+     * restore). Qt then never tries again for that window. When this Activity owns the window and a MainActivity has
+     * stopped since it created its Qt view, it rebuilds itself with recreate() (at once when resumed, else at the next
+     * onResume), at most once: the new window is made while Qt runs, and it may rebuild again only after a later stop.
+     * Returns whether the error is taken care of; false leaves it fatal (a genuine graphics failure).
+     *
+     * Issue #1720: Qt 6.8.3 also gives a window no first surface when another thread holds Qt's deadlock protector,
+     * as the UI thread does during an IME call that Qt forwards to its thread, so a window can lose its scene graph
+     * with nothing stopped. That rebuild is allowed once per [UNSTOPPED_REBUILD_SPACING_MS] in the process: a genuine
+     * graphics failure fails again on the rebuilt window within that time, and stays fatal.
+     */
+    private fun onSceneGraphLost(windowRef: Long): Boolean {
+        if (!::qtView.isInitialized || OvtQtResume.windowReferenceOf(qtView) != windowRef) return false
+        if (rebuildAsked) return false
+        if (activityStops == stopsAtViewCreation && !mayRebuildWithoutStop()) return false
+        rebuildAsked = true
+        if (exposeReplayedForTest) forcedSceneGraphLosses += 1
+        runOnUiThread {
+            when {
+                isFinishing || isDestroyed -> Unit // going away: nothing to rebuild
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> rebuildForLostSceneGraph()
+                else -> rebuildWhenResumed = true
+            }
+        }
+        return true
+    }
+
+    // Any thread: QtView.addQtWindow sets the reference on the Qt thread before Qt first shows the window.
+    private fun ownsQtWindow(windowRef: Long): Boolean =
+        windowRef != 0L && ::qtView.isInitialized && OvtQtResume.windowReferenceOf(qtView) == windowRef
+
+    /** Issue #1720, Qt thread: takes the process's one rebuild without a stop per [UNSTOPPED_REBUILD_SPACING_MS]. */
+    private fun mayRebuildWithoutStop(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        synchronized(liveInstances) {
+            val last = lastUnstoppedRebuildAt
+            if (last != 0L && now - last < UNSTOPPED_REBUILD_SPACING_MS) {
+                Log.e(TAG, "OVT: scene graph lost again ${now - last} ms after a rebuild without a stop; fatal (#1720)")
+                return false
+            }
+            lastUnstoppedRebuildAt = now
+            unstoppedSceneGraphRebuilds += 1
+        }
+        Log.w(TAG, "OVT: scene graph lost before the first frame with no Activity stopped; rebuilding (#1720)")
+        return true
+    }
+
+    private fun rebuildForLostSceneGraph() {
+        sceneGraphRebuilds += 1
+        Log.i(TAG, "OVT: the Qt window lost its scene graph before its first frame, recreating the Activity (#1652)")
+        recreate()
+    }
+
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
@@ -997,13 +1452,16 @@ class MainActivity : AppCompatActivity() {
             Log.i(TAG, "OVT: destroyed before Qt started, finishing=$isFinishing")
             OvtQtResume.dropStartupActionsOf(this)
         }
+        if (logKeys && qtStarted && ::qtView.isInitialized) releaseHeldQtWindowForTest()
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
         copyPrompt.cancel()
         recentFiles.removeListener(recentListener)
-        OvtSession.unbind(sessionListener)
-        if (isFinishing) OvtSession.close()
+        // Only the bound Activity's finish closes the file: in a CLEAR_TASK relaunch the old Activity is destroyed after
+        // the new one has bound (and maybe opened its own file), which must stay open (#1677).
+        val wasBound = OvtSession.unbind(sessionListener)
+        if (isFinishing && wasBound) OvtSession.close()
         hideQtWindowWhenGoingAway(DESTROYING)
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
@@ -1015,6 +1473,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
         if (::qtView.isInitialized) releaseQt(qtView)
+        synchronized(liveInstances) { liveInstances.remove(this) }
     }
 
     /**
@@ -1056,6 +1515,68 @@ class MainActivity : AppCompatActivity() {
         /** The MainActivity that is resumed now, if any (UI thread only; #1464). */
         private var resumedInstance: java.lang.ref.WeakReference<MainActivity>? = null
 
+        /** The MainActivity instances between onCreate and onDestroy (#1652; any thread, synchronized on itself). */
+        private val liveInstances: MutableSet<MainActivity> =
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+        /** Issue #1652: how many MainActivity onStop calls this process has had (UI thread writes, Qt thread reads). */
+        @Volatile
+        private var activityStops = 0
+
+        /** Issue #1652 test seam: the Activity whose Qt window holds its exposes for the next onStop (UI thread). */
+        private var heldExposeOwner: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** True once an Activity of this process has handled its launch intent (#1652: opened once, not per rebuild). */
+        private var launchIntentHandled = false
+
+        /** Issue #1652: how many Activities of this process rebuilt themselves for a lost scene graph (tests). */
+        @Volatile
+        @VisibleForTesting
+        var sceneGraphRebuilds = 0
+
+        /** Issue #1720: when (uptime ms) the process last allowed a rebuild without a stop; 0 = never. */
+        private var lastUnstoppedRebuildAt = 0L
+
+        /** Issue #1720: the longest spacing of rebuilds without a stop; a second one within it stays fatal. */
+        const val UNSTOPPED_REBUILD_SPACING_MS = 30_000L
+
+        /** Issue #1720: how many of [sceneGraphRebuilds] came with no Activity stopped (tests). */
+        @Volatile
+        @VisibleForTesting
+        var unstoppedSceneGraphRebuilds = 0
+
+        /** Issue #1652: how many of [sceneGraphRebuilds] were asked by an Activity whose onStop ran the test seam. */
+        @Volatile
+        @VisibleForTesting
+        var forcedSceneGraphLosses = 0
+
+        /**
+         * Issue #1652 test seam (debuggable builds; set by instrumented tests, UI thread): the next MainActivity to
+         * create its Qt view holds that window's exposes until the next MainActivity onStop. Taken once.
+         */
+        @VisibleForTesting
+        var holdNextQtExposesForTest = false
+
+        /** #1713 test seam: the insets listener drops every dispatch, as in a window that never sends insets. */
+        @Volatile
+        @VisibleForTesting
+        var dropInsetsForTest = false
+
+        /** #1713: how long READY waits for the first insets before showing the picture without them. */
+        const val INSETS_FALLBACK_MS = 500L
+
+        /** ShellBridgeNative.windowHasLiveOwner (Qt thread, #1742): whether a live MainActivity's Qt view shows [windowRef]. */
+        fun windowHasLiveOwner(windowRef: Long): Boolean {
+            val owners = synchronized(liveInstances) { liveInstances.toList() }
+            return owners.any { it.ownsQtWindow(windowRef) }
+        }
+
+        /** ShellBridgeNative.sceneGraphLost (Qt thread): asks the Activity that owns [windowRef] to rebuild. */
+        fun sceneGraphLost(windowRef: Long): Boolean {
+            val owners = synchronized(liveInstances) { liveInstances.toList() }
+            return owners.any { it.onSceneGraphLost(windowRef) }
+        }
+
         /**
          * Test seam of StartupRecreationTest (#1464): called on the UI thread right after the QtQuickView is created, so
          * a test can recreate the Activity before Qt's native plugin is ready. Null in production.
@@ -1069,8 +1590,12 @@ class MainActivity : AppCompatActivity() {
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
 
-        /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
-        const val SHELL_HEADER_FRACTION = 0.25f
+        /** Issue #1687 test seam: the longest onDestroy waits for Qt's addQtWindow after letting the Qt thread go. */
+        const val SEAM_ADD_WINDOW_WAIT_MS = 2_000L
+
+        // Issue #1652 test seam: the longest a held window's Activity puts its first draw off (Android itself stops the
+        // replaced Activity after 10 s of waiting).
+        const val DRAW_GATE_CAP_MS = 8_000L
 
         /** Height of the shell's status bar on touch (§11.5.4 hit height), kept clear by the debug overlay. */
         const val STATUS_BAR_DP = 56
@@ -1093,11 +1618,15 @@ class MainActivity : AppCompatActivity() {
         /** Root property of AndroidShell.qml taking Configuration.screenWidthDp (WI-A.451). */
         const val SHELL_WIDTH_PROPERTY = "configurationWidthDp"
 
+        /** Root signal of AndroidShell.qml carrying the picture area and visibility of the HDR sibling (WI-A.400). */
+        const val SHELL_PICTURE_SIGNAL = "pictureSurfaceChanged"
+
         /** Root properties of AndroidShell.qml taking the system-bar insets in dp (WI-A.451, see keepInsideSystemBars). */
         const val SHELL_INSET_LEFT_PROPERTY = "insetLeft"
         const val SHELL_INSET_TOP_PROPERTY = "insetTop"
         const val SHELL_INSET_RIGHT_PROPERTY = "insetRight"
         const val SHELL_INSET_BOTTOM_PROPERTY = "insetBottom"
+        const val SHELL_INSETS_KNOWN_PROPERTY = "insetsKnown"
 
         /** Root signal of AndroidShell.qml carrying the GUI state as JSON after each change (WI-A.455). */
         const val SHELL_STATE_SIGNAL = "uiStateSaved"
@@ -1113,6 +1642,22 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
         const val SHELL_BACK_PROPERTY = "backRequests"
+        const val SHELL_DISPLAY_FOR_TEST = "displayRequestForTest"
+
+        /** AndroidShell.qml's theme (#1864): the property, its change signal and the test hook that sets it. */
+        const val SHELL_DARK_THEME_PROPERTY = "darkTheme"
+        const val SHELL_DARK_THEME_SIGNAL = "darkThemeReported"
+        const val SHELL_SYSTEM_NIGHT_PROPERTY = "systemNight"
+        const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
+        const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
+        const val SHELL_THEME_FOR_TEST = "themeForTest"
+        const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
+
+        /** Root property of AndroidShell.qml: View ▸ HDR output, set by HdrSurfaceTest (WI-A.454 part b). */
+        const val SHELL_HDR_OUTPUT_FOR_TEST = "hdrOutputRequestForTest"
+
+        /** Root property of AndroidShell.qml: one more Picture frame per change (HdrSurfaceTest). */
+        const val SHELL_REDRAW_FOR_TEST = "redrawForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

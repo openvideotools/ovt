@@ -85,14 +85,29 @@ struct Flip {
   Flip& operator=(Flip&&) = delete;
 };
 
+// Sets an environment variable for one scope and unsets it again, also when a REQUIRE throws.
+struct EnvGuard {
+  EnvGuard(const char* name, const std::string& value) : name_(name) {
+    REQUIRE(::setenv(name_, value.c_str(), 1) == 0);  // NOLINT(concurrency-mt-unsafe)
+  }
+  ~EnvGuard() { ::unsetenv(name_); }  // NOLINT(concurrency-mt-unsafe)
+  EnvGuard(const EnvGuard&) = delete;
+  EnvGuard& operator=(const EnvGuard&) = delete;
+  EnvGuard(EnvGuard&&) = delete;
+  EnvGuard& operator=(EnvGuard&&) = delete;
+
+ private:
+  const char* name_;
+};
+
 struct Result {
   int code = -1;
   std::string out;
   std::string err;
 };
 
-// Runs `ovt --no-cache --plugin-dir <planes> --plugin-dir <planes2> --plugin-dir <hevc_planes> analyze <file> <args>`.
-Result analyze(const Stream& s, const std::vector<std::string>& args) {
+// Runs `ovt <globals> --plugin-dir <planes> --plugin-dir <planes2> --plugin-dir <hevc_planes> analyze <file> <args>`.
+Result analyze_with(const Stream& s, const std::vector<std::string>& globals, const std::vector<std::string>& args) {
   std::FILE* out = std::tmpfile();
   std::FILE* err = std::tmpfile();
   REQUIRE((out != nullptr && err != nullptr));
@@ -102,9 +117,11 @@ Result analyze(const Stream& s, const std::vector<std::string>& args) {
   ctx.completions = ovt::cli::embedded_completions();
   ctx.getenv = ovt::cli::testing::isolated_getenv;
   const std::string root(OVT_MOCK_PLUGIN_ROOT);
-  std::vector<std::string> argv = {
-      "--no-cache",          "--plugin-dir", root + "/planes", "--plugin-dir", root + "/planes2", "--plugin-dir",
-      root + "/hevc_planes", "analyze",      s.file,           "--plugin",     "mockplanes"};
+  std::vector<std::string> argv = globals;
+  const std::vector<std::string> rest = {"--plugin-dir", root + "/planes",      "--plugin-dir", root + "/planes2",
+                                         "--plugin-dir", root + "/hevc_planes", "analyze",      s.file,
+                                         "--plugin",     "mockplanes"};
+  argv.insert(argv.end(), rest.begin(), rest.end());
   argv.insert(argv.end(), args.begin(), args.end());
   Result r;
   r.code = ovt::cli::run(argv, ctx);
@@ -113,6 +130,11 @@ Result analyze(const Stream& s, const std::vector<std::string>& args) {
   static_cast<void>(std::fclose(out));
   static_cast<void>(std::fclose(err));
   return r;
+}
+
+// The same with `--no-cache`: a flipped sample must come from the plugin, never from a cached record.
+Result analyze(const Stream& s, const std::vector<std::string>& args) {
+  return analyze_with(s, {"--no-cache"}, args);
 }
 
 json records_of(const Result& r, int expected_code, std::string_view status) {
@@ -149,11 +171,11 @@ TEST_CASE("WI-2.521d AT5: two plugins that agree exit 0 with no VER-* diagnostic
   }
   CHECK(order == std::vector<int>{0, 3, 2, 4, 1, 6});  // --order display holds, frames driven in decode order
   // The verified records equal the unverified ones (a verified frame is a grid-cache hit, nothing else changes).
-  // Only the empty planes[] differs in form: the verified record is repacked, which drops the empty vector.
-  json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
-  for (json& fa : plain) {
-    REQUIRE(fa["planes"].empty());
-    fa.erase("planes");
+  // Neither carries an empty planes[]: the delivered record is in canonical form (#1796), which omits an empty
+  // vector, so the JSON has no "planes" key.
+  const json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
+  for (const json& fa : plain) {
+    CHECK_FALSE(fa.contains("planes"));
   }
   for (const json& fa : result) {
     CHECK_FALSE(fa.contains("planes"));
@@ -223,6 +245,44 @@ TEST_CASE("WI-2.521d AT6: one flipped sample exits 8 and that record carries VER
   CHECK(fa->diagnostics()->Get(0)->code()->string_view() == "VER-0001");
   // A frame that matches exits 0 even while the hook is set for another frame.
   CHECK(analyze(s, {"--frame", "0", "--verify-with", "mockplanes2", "-f", "json"}).code == 0);
+}
+
+// #1792: `--no-cache` must keep the analysis session off the disk cache too. Before the fix, every analyze run above
+// read and wrote frame records under the default cache root, so two processes whose streams hash alike (same bytes,
+// size and mtime, §6.2.8) saw each other's records: AT5's plain run then listed the planes a verify run had stored.
+TEST_CASE("WI-2.521d: --no-cache neither reads nor writes the analysis cache", "[cli][analyze][verify][fast]") {
+  const Stream s;
+  const fs::path cache_dir = s.dir / "cache";
+  fs::create_directories(cache_dir);
+  const EnvGuard env("OVT_CACHE_DIR", cache_dir.string());
+  const json verified =
+      records_of(analyze(s, {"--range", "0-5", "--verify-with", "mockplanes2", "-f", "json"}), 0, "OK");
+  const json plain = records_of(analyze(s, {"--range", "0-5", "-f", "json"}), 0, "OK");
+  REQUIRE(verified.size() == 6);
+  REQUIRE(plain.size() == 6);
+  for (const json& fa : plain) {
+    CHECK_FALSE(fa.contains("planes"));  // no planes: the canonical record (#1796) omits the empty vector
+  }
+  // Nothing under the cache root: no entry directory, no cache.json.
+  CHECK(fs::is_empty(cache_dir));
+}
+
+// #1792: `--cache-dir` reaches the analysis session, and a later run in the same process without it is back on the
+// library's §6.7.1 default (here $OVT_CACHE_DIR of the real environment), not on the earlier run's directory.
+TEST_CASE("WI-2.521d: --cache-dir holds for its own run only", "[cli][analyze][verify][fast]") {
+  const Stream s;
+  const fs::path given = s.dir / "given";
+  const fs::path dflt = s.dir / "default";
+  fs::create_directories(given);
+  fs::create_directories(dflt);
+  const EnvGuard env("OVT_CACHE_DIR", dflt.string());
+  REQUIRE(
+      records_of(analyze_with(s, {"--cache-dir", given.string()}, {"--range", "0-5", "-f", "json"}), 0, "OK").size() ==
+      6);
+  CHECK_FALSE(fs::is_empty(given));
+  CHECK(fs::is_empty(dflt));
+  REQUIRE(records_of(analyze_with(s, {}, {"--range", "0-5", "-f", "json"}), 0, "OK").size() == 6);
+  CHECK_FALSE(fs::is_empty(dflt));
 }
 
 TEST_CASE("WI-2.521d AT6: an unavailable oracle plugin exits 6 with one Error naming it",

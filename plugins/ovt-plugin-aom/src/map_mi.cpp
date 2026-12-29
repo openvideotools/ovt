@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "enums.h"
 #include "map_accounting.hpp"
 #include "map_mi_ext.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 #include "partition_reconstruct.hpp"
 
 namespace ovt::aom {
@@ -201,13 +203,6 @@ struct Mapper {
     return id;
   }
 
-  std::vector<uint8_t> finish_ext() {
-    const std::span<const uint8_t> buf(ext_fbb.GetBufferPointer(), ext_fbb.GetSize());
-    std::vector<uint8_t> out(buf.begin(), buf.end());
-    ext_fbb.Clear();
-    return out;
-  }
-
   // Av1Block of a partition node (a square that was split) or, with @p leaf, of a coded block.
   std::vector<uint8_t> av1_block(const PartNode& n, bool leaf, uint16_t tile) {
     const MiInfo& m = mi(n.mi_row, n.mi_col);
@@ -304,9 +299,9 @@ struct Mapper {
     b.add_is_global(static_cast<uint8_t>(is_global(m, d)));
   }
 
+  // Canonical form (#1809): the host copies the nested buffer as it is (chapter 06 §6.9 V-032, #1803).
   std::vector<uint8_t> finish(fb::Av1BlockBuilder& b) {
-    ext_fbb.Finish(b.Finish());
-    return finish_ext();
+    return ovt::plugin_support::finish_canonical(ext_fbb, b.Finish());
   }
 
   // Luma TXBs of a leaf, in raster order of their origins: the MIs of the block are grouped by the tx_size
@@ -342,7 +337,6 @@ struct Mapper {
         if (d.ext && grid_tx_type(mi(r, c)) != kNotApplicable) {
           t.add_TxType(static_cast<fb::Av1TxType>(grid_tx_type(mi(r, c))));
         }
-        ext_fbb.Finish(t.Finish());
         OutBlock txb;
         txb.parent = static_cast<int32_t>(leaf_id);
         txb.kind = fb::BlockKind::TXB;
@@ -350,7 +344,7 @@ struct Mapper {
         txb.level = static_cast<uint8_t>(blocks[leaf_id].level + 1);
         txb.partition_type = 0;  // plane Y
         txb.ext_type = "Av1Txb";
-        txb.ext = finish_ext();
+        txb.ext = ovt::plugin_support::finish_canonical(ext_fbb, t.Finish());
         add(std::move(txb));
       }
     }
@@ -500,8 +494,7 @@ flatbuffers::Offset<flatbuffers::Vector<uint8_t>> filter_params(flatbuffers::Fla
   if (d.ext) {
     add_filter_ext(p, d, ext);
   }
-  f.Finish(p.Finish());
-  return fbb.CreateVector(f.GetBufferPointer(), f.GetSize());
+  return fbb.CreateVector(ovt::plugin_support::finish_canonical(f, p.Finish()));  // canonical (#1809)
 }
 
 bool block_data_usable(const BlockData& d, uint32_t cells_w, uint32_t cells_h) {
@@ -683,6 +676,12 @@ void serialise_blocks(flatbuffers::FlatBufferBuilder& fbb, const Mapper& mp, con
   blocks.reserve(mp.blocks.size());
   for (size_t id = 0; id < mp.blocks.size(); ++id) {
     const OutBlock& b = mp.blocks[id];
+    if (b.ext.empty() && *b.ext_type != '\0') {
+      // #1816: a Block that announces an extension must carry it; a silent drop would leave the consumer with a
+      // record that looks complete. av1_block() always finishes a table, so this is a plugin bug if it fires.
+      throw std::logic_error("aom plugin: block " + std::to_string(id) + " has ext_type " + b.ext_type +
+                             " and no ext (#1816)");
+    }
     blocks.push_back(fb::CreateBlockDirect(fbb, static_cast<uint32_t>(id), b.parent, &b.children, b.kind, &b.rect,
                                            b.level, b.partition_type, static_cast<fb::PredKind>(b.pred), b.skip,
                                            b.merge, b.qp, bits[id], b.ext_type, b.ext.empty() ? nullptr : &b.ext));
@@ -743,17 +742,29 @@ MappedBlocks map_blocks(flatbuffers::FlatBufferBuilder& fbb, const BlockData& d,
 
   Cells cells(n_cells);
   uint32_t uncovered = 0;
+  std::string first_uncovered;
   for (uint32_t y = 0; y < cells_h; ++y) {
     for (uint32_t x = 0; x < cells_w; ++x) {
       const size_t i = size_t{y} * cells_w + x;
       const auto r = static_cast<int32_t>(y);
       const auto c = static_cast<int32_t>(x);
-      uncovered += mp.block_id[i] == 0 ? 1U : 0U;
+      if (mp.block_id[i] == 0 && uncovered++ == 0) {
+        first_uncovered = "MI (" + std::to_string(r) + ", " + std::to_string(c) + "), bsize " +
+                          std::to_string(mp.mi(r, c).bsize) + ", " + std::to_string(mp.blocks.size()) + " blocks, " +
+                          std::to_string(d.tile_row_starts.size() - 1) + "x" +
+                          std::to_string(d.tile_col_starts.size() - 1) + " tiles, sb_mi " + std::to_string(d.sb_mi);
+      }
       cells.set(i, mp.mi(r, c), d.monochrome, mp.cdef_at(r, c), d.ext);
     }
   }
   if (uncovered > 0) {
-    out.warnings.push_back(std::to_string(uncovered) + " cells are not covered by the reconstructed partition tree");
+    // #1816: such a cell points at the root block (no ext, no mode info), so the record misdescribes the frame.
+    // An Error, not a Warning, so that a reader of the record's diagnostics[] (the CLI JSON, the plugin tests)
+    // cannot take it for a cosmetic note. The validator rules do not read record diagnostics (#1816).
+    out.errors.push_back(std::to_string(uncovered) +
+                         " cells are not covered by the reconstructed partition tree (grid.block_id points at the "
+                         "root block there); first at " +
+                         first_uncovered);
   }
   if (mp.partition_mismatch > 0) {
     out.warnings.push_back(std::to_string(mp.partition_mismatch) +

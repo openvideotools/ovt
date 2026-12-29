@@ -3,7 +3,7 @@
 #
 # The `metrics` module of libovt-core (chapter 0 §0.3, chapter 9 §9.2.1). WI-3.300: the plugin registry, the
 # MetricJob state machine, the NormalizationConfig resolver, the JobSpec parser and the ovt/metrics.h entry
-# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.303: normalize/ working domains. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
+# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.303: normalize/ working domains. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). WI-3.312: export/ (the §9.9 exporters; part a: CSV and FlatBuffers, part b: JSON). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
 # (normalize/, align/, kernels/, vmaf/, uvq/, sidecar/, pool/, bd/, export/).
 
 # The NormalizationConfig JSON Schema (core/schema/normalization_config.schema.json) is embedded as a string
@@ -34,6 +34,9 @@ target_sources(
           host/scene_feed.cpp
           host/score_loop.cpp
           host/sequence_combine.cpp
+          export/csv.cpp
+          export/fb.cpp
+          export/json.cpp
           jobspec_json.cpp
           kernels/de_itp.cpp
           kernels/identity.cpp
@@ -55,6 +58,7 @@ target_sources(
           normalize/frame_pairing.cpp
           normalize/ictcp.cpp
           normalize/matrices.cpp
+          normalize/matrices_hwy.cpp
           normalize/model_rgb.cpp
           normalize/normalization_config.cpp
           normalize/pipeline.cpp
@@ -72,6 +76,10 @@ target_sources(
 # clang contracts a*b+c into an FMA on arm64 by default, which x86_64 without -mfma does not.
 set_source_files_properties(kernels/ssim_hwy.cpp kernels/ssim_scalar.cpp kernels/ssim_x264.cpp TARGET_DIRECTORY
                             ovt_core_objects PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+# The Y'CbCr → R'G'B' kernels (scalar and Highway) promise the same double arithmetic on every architecture: no fused
+# multiply-add (#1737), as for the ssim kernels.
+set_source_files_properties(normalize/matrices.cpp normalize/matrices_hwy.cpp TARGET_DIRECTORY ovt_core_objects
+                            PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 # Google Highway (Apache-2.0, vcpkg port highway, found in core/CMakeLists.txt) for the SIMD kernels (WI-3.306).
 target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:${hwy_TARGET}>")
 # zimg (WTFPL, WI-3.302): resize, chroma, range and colour conversion of the normalisation stage (found in

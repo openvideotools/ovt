@@ -161,6 +161,12 @@ ovt_add_plugin_conformance(
   CORRUPT_COUNT
   1000)
 
+# #1823: a plugin that emits partitions with unit_index and file_span unset; the host's A6 fill makes V-017 hold on
+# the delivered records of a multi-unit (SEI + slice) stream.
+ovt_add_plugin_conformance(
+  mock_h264_partitions PLUGIN_DIR "${OVT_MOCK_PLUGIN_ROOT}/partitions" PLUGIN mockparts STREAMS
+  "${_ovt_seeds}/seed_s_h264_baseline.bin|1|annexb|h264" "${_ovt_seeds}/seed_s_h264_mbaff.bin|1|annexb|h264")
+
 # WI-2.152: the FrameCache adapter (chapter 7 §7.5.5) over a temporary disk cache, and the Session served from it.
 add_executable(ovt_tests_analysis_cache test_analysis_cache.cpp)
 target_include_directories(ovt_tests_analysis_cache PRIVATE "${PROJECT_SOURCE_DIR}/core/src"

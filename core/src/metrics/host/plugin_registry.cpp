@@ -354,9 +354,9 @@ ovt_status PluginRegistry::scan() {
   return OVT_OK;
 }
 
-// SPEC-ASSUMPTION(#1586): manifests in search path order, then file name; invalid manifests, duplicate ids and ids
+// §9.7.1 (#1586, rc126): manifests in search path order, then file name; invalid manifests, duplicate ids and ids
 // already registered are rejected first and take no slot; the rest take slots in that order until none is left.
-// SPEC-ASSUMPTION(#1585): a sidecar is registered with its cached descriptor, else the placeholder, unstarted.
+// §9.7.2 step 1 (#1585, rc126): a sidecar is registered with its cached descriptor, else the placeholder, unstarted.
 void PluginRegistry::scan_sidecars_locked() {
 #if defined(OVT_METRICS_SIDECARS)
   const char* env = sidecar_path_.has_value() ? (sidecar_path_->empty() ? nullptr : sidecar_path_->c_str())

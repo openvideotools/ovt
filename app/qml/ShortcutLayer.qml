@@ -52,13 +52,18 @@ Item {
             // A disabled action's key stays free for the item that has the focus (the arrows for the Timeline until the
             // step actions existed, WI-1.469). The
             // recorder of the tests has no isEnabled(): every action counts as enabled there.
-            // SPEC-ASSUMPTION(#1623): a disabled action with a reason keeps its key, so that pressing it tells why.
+            // Spec rc126 (#1623): a disabled action with a reason keeps its key, so that pressing it tells why.
             enabled: !layer.blocked && (typeof layer.actions.isEnabled !== "function" || layer.actions.isEnabled(
                                             modelData.substring("action.".length))
                                         || (typeof layer.actions.disabledReason === "function"
                                             && layer.actions.disabledReason(modelData.substring("action.".length)) !== ""))
             context: Qt.WindowShortcut
             onActivated: layer.actions.trigger(modelData.substring("action.".length))
+            // #1869: a key the Shortcut did not take reaches the window as a plain key press (ovt.keys); these say why.
+            onEnabledChanged: if (Platform.isDebugBuild && modelData === "action.view.hdrOutput")
+                                  console.info("OVT: Shortcut view.hdrOutput enabled=" + enabled)
+            onActivatedAmbiguously: if (Platform.isDebugBuild)
+                                        console.info("OVT: Shortcut " + modelData + " ambiguous")
         }
     }
 }

@@ -134,6 +134,11 @@ public final class OvtQtResume {
         return QtNative.getStateDetails().isStarted;
     }
 
+    /** Whether Qt's application state is Suspended (its event loops stopped), for the #1652 test seam. */
+    public static boolean isSuspended() {
+        return QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationSuspended;
+    }
+
     /**
      * Called by OvtApplication when Qt has just constructed a QtEmbeddedDelegate (its constructor registers the
      * lifecycle callback, after QtNative.setActivity). Qt 6.8.3 never calls QtNative.updateNativeActivity(), so its

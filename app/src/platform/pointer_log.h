@@ -26,7 +26,7 @@ void watchPointerInput();
 // button or scroll delta, never a position. Qt sends a QContextMenuEvent only after a press the window did not
 // accept, and the Qt Quick items that open the panels' menus take the press, so the press itself is logged as the
 // "context menu request"; a context-menu event, when one follows, gets its own line.
-// SPEC-ASSUMPTION(#1625): that press line is what WI-0.054 AT2 calls "a Qt context menu event is logged".
+// Spec rc126 (#1625): that press line is what WI-0.054 AT2 calls "a Qt context menu event is logged".
 QByteArray pointerLogLine(const QObject* receiver, const QEvent* event);
 
 }  // namespace ovt::app

@@ -5,8 +5,12 @@
 
 #include "native_surface_host.h"
 
+#include "platform/external_window_handover.h"
+#include "popup_rule.h"
+
 #include <QQuickWindow>
 #include <QRectF>
+#include <QString>
 #include <QtGlobal>
 
 #include <cmath>
@@ -22,14 +26,15 @@ constexpr int kRefreshMs = 500;
 bool same_target(const NativeTargetDesc& a, const NativeTargetDesc& b) {
   return a.native == b.native && a.kind == b.kind && a.handle == b.handle && a.handle2 == b.handle2 &&
          a.width == b.width && a.height == b.height && qFuzzyCompare(a.device_pixel_ratio, b.device_pixel_ratio) &&
-         a.hdr_capable == b.hdr_capable && qFuzzyCompare(a.headroom, b.headroom) && a.encoding == b.encoding;
+         a.hdr_capable == b.hdr_capable && qFuzzyCompare(a.headroom, b.headroom) && a.encoding == b.encoding &&
+         a.handover == b.handover;
 }
 
 }  // namespace
 
-#if !defined(__APPLE__) && !defined(OVT_LINUX_NATIVE_HOST)
-// The macOS host is platform/mac_native_host.mm and the Linux one platform/linux_child_window.cpp (WI-4.450b); other
-// platforms (and a Linux Qt without Vulkan) have none.
+#if !defined(__APPLE__) && !defined(OVT_LINUX_NATIVE_HOST) && !defined(OVT_ANDROID_NATIVE_HOST)
+// The macOS host is platform/mac_native_host.mm, the Linux one platform/linux_child_window.cpp (WI-4.450b) and the
+// Android one platform/android_native_host.cpp (WI-A.454); other platforms (and a Linux Qt without Vulkan) have none.
 std::unique_ptr<NativeWindowBackend> make_platform_native_backend() {
   return nullptr;
 }
@@ -41,9 +46,23 @@ NativeSurfaceHost::NativeSurfaceHost(std::unique_ptr<NativeWindowBackend> backen
     : QObject(parent), backend_(std::move(backend)) {
   refresh_.setInterval(kRefreshMs);
   connect(&refresh_, &QTimer::timeout, this, &NativeSurfaceHost::refreshRequested);
+  if (backend_ != nullptr && backend_->external()) {
+    // The window came, went or resized, or the display changed (GUI thread): a new target.
+    backend_->set_listener([this] {
+      Q_EMIT stateChanged();
+      retarget();
+    });
+  }
 }
 
 NativeSurfaceHost::~NativeSurfaceHost() {
+  if (backend_ != nullptr && backend_->external()) {
+    backend_->set_listener({});
+    if (ExternalWindowHandover* const handover = backend_->handover(); handover != nullptr) {
+      static_cast<void>(handover->unclaim(this));
+    }
+    backend_->set_claimed(false);  // tells the other hosts, if this one held the window
+  }
   for (const QMetaObject::Connection& c : std::as_const(item_connections_)) {
     disconnect(c);
   }
@@ -108,7 +127,13 @@ void NativeSurfaceHost::set_hdr_capable(bool on) {
     return;
   }
   hdr_capable_ = on;
-  failed_ = false;
+  // An external backend (Android) takes the display's state from the backend, not from this DisplayCaps value
+  // (want_native()), so a change here is no new display for it and keeps a NATIVE failure: the Picture panel's own
+  // re-probe after a fallback (PictureHost::nativeFellBack) must not make the host claim again. Only the user's
+  // HDR output toggle (set_requested) clears it there (WI-A.454 part b1; §10.4.3 and the RND-0002 row).
+  if (backend_ == nullptr || !backend_->external()) {
+    failed_ = false;
+  }
   Q_EMIT stateChanged();
   retarget();
 }
@@ -244,6 +269,10 @@ void NativeSurfaceHost::update_popup_state() {
         }
       }
     }
+    // Android (§11.5.5 item 3): any popup, a ToolTip only over the picture (popup_rule.h).
+    if (backend_ != nullptr && backend_->external()) {
+      open = popup_hides_picture(overlay_, QRectF(geometry_), /*any_popup=*/true);
+    }
   }
   if (open == popup_open_) {
     return;
@@ -256,11 +285,16 @@ void NativeSurfaceHost::update_popup_state() {
 // ---- Step 1: lifecycle, and the switch ----------------------------------------------------------------------------
 
 bool NativeSurfaceHost::want_native() const {
-  return backend_ != nullptr && requested_ && hdr_capable_ && !failed_ && !suppressed() && !geometry_.isEmpty() &&
+  const bool capable = backend_ != nullptr && backend_->external() ? backend_->display_hdr_capable() : hdr_capable_;
+  return backend_ != nullptr && requested_ && capable && !failed_ && !suppressed() && !geometry_.isEmpty() &&
          parent_window_ != nullptr;
 }
 
 void NativeSurfaceHost::retarget() {
+  if (backend_ != nullptr && backend_->external()) {
+    retarget_external();
+    return;
+  }
   if (want_native()) {
     QString why;
     if (ensure_child(why)) {
@@ -283,6 +317,56 @@ void NativeSurfaceHost::retarget() {
   }
   refresh_.stop();
   publish(false);
+}
+
+// Android (WI-A.454): claims the sibling's window while NATIVE is wanted, and goes NATIVE once the window is there.
+// A popup, a hidden panel or a dropped request publishes EMBEDDED first and then lets the window go, so the renderer
+// leaves it at its next frame; the item asks for that frame (the window is redrawn only when Qt renders).
+// There is one sibling for the process: the first host that wants it owns it (ExternalWindowHandover::claim) and the
+// others (a Dual View panel, the HDR monitor follow host) stay EMBEDDED until it lets go; the backend then tells every
+// host through its listener.
+void NativeSurfaceHost::retarget_external() {
+  const bool want = want_native();
+  ExternalWindowHandover* const handover = backend_->handover();
+  bool owner = false;
+  if (handover != nullptr) {
+    if (want) {
+      owner = handover->claim(this);
+    } else {
+      static_cast<void>(handover->unclaim(this));
+    }
+  }
+  backend_->set_claimed(owner);
+  const bool native =
+      owner && backend_->window_ready() && backend_->window_width() > 0 && backend_->window_height() > 0;
+  // One line per change of the decision, with every input (SiblingSurfaceTest's failures name their cause from it).
+  const auto flag = [](bool on) { return on ? 1 : 0; };
+  const QString decision = QStringLiteral(
+                               "want=%1 owner=%2 native=%3 requested=%4 capable=%5 failed=%6 popup=%7 panel=%8 item=%9 "
+                               "geometry=%10x%11 window=%12 ready=%13 size=%14x%15")
+                               .arg(flag(want))
+                               .arg(flag(owner))
+                               .arg(flag(native))
+                               .arg(flag(requested_))
+                               .arg(flag(backend_->display_hdr_capable()))
+                               .arg(flag(failed_))
+                               .arg(flag(popup_open_))
+                               .arg(flag(panel_visible_))
+                               .arg(flag(item_ != nullptr && item_->isVisible()))
+                               .arg(geometry_.width())
+                               .arg(geometry_.height())
+                               .arg(flag(parent_window_ != nullptr))
+                               .arg(flag(backend_->window_ready()))
+                               .arg(backend_->window_width())
+                               .arg(backend_->window_height());
+  if (decision != last_external_decision_) {
+    last_external_decision_ = decision;
+    qInfo("OVT: native host %s", qUtf8Printable(decision));
+  }
+  publish(native);
+  if (item_ != nullptr) {
+    item_->update();
+  }
 }
 
 // Creates the child window once the parent window is exposed; false while it cannot (yet) be had.
@@ -330,7 +414,16 @@ bool NativeSurfaceHost::ensure_child(QString& why) {
 void NativeSurfaceHost::publish(bool native) {
   NativeTargetDesc next;
   next.native = native;
-  if (native) {
+  if (native && backend_->external()) {
+    next.kind = backend_->target_kind();
+    next.handover = backend_->handover();
+    next.width = backend_->window_width();
+    next.height = backend_->window_height();
+    next.device_pixel_ratio = parent_window_ != nullptr ? parent_window_->devicePixelRatio() : 1.0;
+    next.hdr_capable = true;
+    next.headroom = headroom_;
+    next.encoding = backend_->display_encoding();
+  } else if (native) {
     const double dpr = parent_window_ != nullptr ? parent_window_->devicePixelRatio() : 1.0;
     next.kind = backend_->target_kind();
     next.handle = handle_;

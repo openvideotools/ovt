@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // FrameSource: the one interface through which the metrics host reads the pictures of a reference or distorted
-// input (WI-3.322, chapter 09 §9.12; SPEC-ASSUMPTION(#1389)). Probing, Aligning and Scoring (WI-3.321) take a
+// input (WI-3.322, chapter 09 §9.12; Spec rc123 (#1389)). Probing, Aligning and Scoring (WI-3.321) take a
 // FrameSource and do not care whether the pictures come from a decoder (coded input, prefer_hw = 0) or from the
 // raw / Y4M reader (container/raw_frames.h). WI-3.322 adds this header and the raw implementation; WI-3.321 adds
 // the coded implementation and the factory that picks one. Internal header of the metrics module (not installed).
@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "ovt/color.h"
 #include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/cxx/result.hpp"
@@ -71,6 +72,11 @@ class FrameSource {
   // Display indices of the random access points, ascending (§9.3.1 step 7 realign_per_gop reads them from
   // StreamIndex.frames[].is_rap). Empty for a source without an index (raw and Y4M), so no GOP is re-aligned.
   [[nodiscard]] virtual std::vector<uint32_t> rap_display_indices() const { return {}; }
+
+  // The frame type and temporal id of every shown picture, sorted by display index (pool::frame_tags of the
+  // StreamIndex), for the §9.8.3 `--group-by type,tid` rows (WI-3.312). Empty for a source without an index
+  // (raw and Y4M), so no type or tid row is produced.
+  [[nodiscard]] virtual std::vector<pool::FrameTag> frame_tags() const { return {}; }
 };
 
 // The raw YUV / Y4M source. `raw_format` is the optional `WxH:pix_fmt[:fps]` string (JobSpec ref_raw_format /

@@ -44,6 +44,7 @@
 #include "map_accounting.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace fb = ovt::fb;
@@ -156,7 +157,8 @@ bool expected_finding(const ovt::model::Violation& v, const fb::FrameAnalysis& f
   return false;
 }
 
-void check_valid(std::span<const uint8_t> buf) {
+void check_valid(std::span<const uint8_t> raw) {
+  const std::vector<uint8_t> buf = ovt::test::as_delivered(raw);  // the host's canonical top level (§7.5.3 A6)
   const fb::FrameAnalysis& fa = *fb::GetFrameAnalysis(buf.data());
   for (const auto& v : ovt::model::validate_frame_analysis(buf, fb::Codec::AV1)) {
     INFO(v.rule << " " << v.path << ": " << v.message);

@@ -85,6 +85,9 @@ X(CNT_0108, "CNT-0108", Error, "box exceeds parent/file end (truncated)", "14496
 X(CNT_0109, "CNT-0109", Warning, "non-printable box type", "")
 X(CNT_0110, "CNT-0110", Error, "FullBox shorter than 4 bytes", "14496-12 §4.2")
 X(CNT_0111, "CNT-0111", Error, "more than 1000000 boxes; remaining bytes not walked", "")
+// §8.5 finding cap (#1485): the truncation marker that ends a capped ovt_container_validate list (WI-1.224g).
+X(CNT_0112, "CNT-0112", Warning, "diagnostics list truncated: {kept} shown, {dropped} further findings not listed",
+  "")
 X(CNT_1006, "CNT-1006", Info, "QuickTime-style `meta` without version/flags", "QTFF")
 
 // WI-1.202 (FieldBuilder, §8.2.8 / §8.2.9).
@@ -278,7 +281,7 @@ X(CNT_1004, "CNT-1004", Info, "reserved flag bits set", "")
 X(CNT_1031, "CNT-1031", Warning, "`hdlr.handler_type` unknown (not in `kHandlers`)", "14496-12 §8.4.3")
 X(CNT_1033, "CNT-1033", Warning, "`tkhd.duration` (rescaled) differs from `mdhd.duration` by more than one sample duration and no `elst` explains it", "14496-12 §8.3.2")
 X(CNT_1034, "CNT-1034", Info, "`tkhd.width/height` ≠ `VisualSampleEntry.width/height` after `pasp`/`clap` (anamorphic or scaled presentation)", "14496-12 §12.1.3")
-// SPEC-ASSUMPTION(#1475): Info, not the §8.5 row's Warning: MPEG conformance files write tkhd flags 0x1 and players
+// Spec rc126 (#1475): Info, not the §8.5 row's Warning: MPEG conformance files write tkhd flags 0x1 and players
 // present such tracks anyway.
 X(CNT_1035, "CNT-1035", Info, "`tkhd` not `track_in_movie` for a video/audio track", "14496-12 §8.3.2")
 X(CNT_2016, "CNT-2016", Error, "sample byte ranges overlap (within or across tracks)", "")

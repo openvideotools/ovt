@@ -80,7 +80,7 @@ constexpr std::array<ModePreset, 12> kPresets = {{
     // clang-format on
 }};
 
-// SPEC-ASSUMPTION(#1530): the renderer pass group (ovt::render::OverlayPass, VideoSurface::caps()) that draws a layer.
+// Spec rc126 (#1530): the renderer pass group (ovt::render::OverlayPass, VideoSurface::caps()) that draws a layer.
 std::uint32_t pass_of(std::uint32_t layer) {
   using ovt::render::OverlayPass;
   constexpr std::uint32_t kFill = bit(OverlayLayer::Heatmap) | bit(OverlayLayer::PredFill) |
@@ -334,6 +334,7 @@ void OverlayModes::bind(QObject* host, QObject* selection, QObject* sessions) {
   }
   if (sessions_ != nullptr) {
     connect(sessions_, &StreamSessions::activeChanged, this, [this] { refresh_bindings(); });
+    connect(sessions_, &StreamSessions::analysisAvailabilityChanged, this, [this] { refresh_bindings(); });
   }
   connect_store();
 }
@@ -394,7 +395,7 @@ QString OverlayModes::legendState() const {
     return QStringLiteral("hidden");
   }
   if (preset().needs_analysis && !no_plugin_reason_.isEmpty()) {
-    return QStringLiteral("unavailable");  // SPEC-ASSUMPTION(#1623): no pending state, analysis can never arrive
+    return QStringLiteral("unavailable");  // Spec rc126 (#1623): no pending state, analysis can never arrive
   }
   if (preset().needs_analysis && !has_analysis_) {
     return QStringLiteral("pending");
@@ -637,7 +638,7 @@ QVariantList OverlayModes::legend() const {
     }
     const std::uint32_t rgba = e.rgba;
     QVariantMap m;
-    // SPEC-ASSUMPTION(#1623): block data that can never arrive outranks a pass the renderer cannot run.
+    // Spec rc126 (#1623): block data that can never arrive outranks a pass the renderer cannot run.
     const auto layer = static_cast<std::uint32_t>(e.layer);
     const bool served = no_plugin_reason_.isEmpty() || (layer & kHostLayers) != 0;
     const bool drawable = (renderer_passes_ & pass_of(layer)) == 0;

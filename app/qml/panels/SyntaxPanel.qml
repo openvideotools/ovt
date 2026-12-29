@@ -254,12 +254,12 @@ Item {
                     anchors.leftMargin: cell.column === 0 ? 4 + cell.depth * 14 : 4
                     spacing: 2
 
-                    Label {
-                        width: 14
+                    TreeArrow {
+                        objectName: "syntaxTreeArrow"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: cell.column === 0
-                        text: cell.hasChildren ? (cell.expanded ? "▾" : "▸") : ""
-                        color: OvtStyle.textMuted
+                        opacity: cell.hasChildren ? 1 : 0
+                        expanded: cell.expanded
                         TapHandler {
                             onTapped: cell.treeView.toggleExpanded(cell.row)
                         }
@@ -303,9 +303,8 @@ Item {
                     }
                     onDoubleTapped: cell.treeView.toggleExpanded(cell.row)
                 }
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: panel.openRowMenu(cell.row, cell)
+                ContextMenuArea {
+                    onRequested: (x, y) => panel.openRowMenu(cell.row, cell)
                 }
             }
 
@@ -336,6 +335,8 @@ Item {
 
     Menu {
         id: rowMenu
+
+        palette: OvtStyle.popupPalette
 
         property int row: -1
         property string specRef: ""

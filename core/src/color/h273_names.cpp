@@ -18,9 +18,9 @@ namespace {
 
 constexpr const char* kReserved = "reserved";
 
-// SPEC-ASSUMPTION(#1362): §12.3.12 words the names as "the H.273 short names as ovt info prints them"; `ovt info`
-// prints the codes only, so the strings are the WI-1.514 acceptance test 3 set ("BT.709", "BT.2020", "PQ", "HLG",
-// "BT.2020-NCL", "Chroma-derived NCL", "unspecified", "reserved") extended to the other code points in the same style.
+// §12.3.12 and WI-1.514 AT3 (#1362; Fable ruling on #1636, rc129): the H.273 short names ("BT.709", "BT.2020", "PQ",
+// "HLG", "BT.2020-NCL", "Chroma-derived NCL", "unspecified", "reserved") extended to the other code points in the
+// same style.
 constexpr std::array<std::pair<uint8_t, const char*>, 12> kPrimaries{{
     {1, "BT.709"},
     {2, "unspecified"},

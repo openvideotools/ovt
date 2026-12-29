@@ -386,6 +386,7 @@ void DualViewController::bindSessions(QObject* sessions) {
   if (sessions_ != nullptr) {
     connect(sessions_, &StreamSessions::indexReady, this, [this] { attach_b(); });
     connect(sessions_, &StreamSessions::activeChanged, this, [this] { attach_b(); });
+    connect(sessions_, &StreamSessions::analysisAvailabilityChanged, this, [this] { attach_b(); });  // #1876
   }
   attach_b();
 }
@@ -434,7 +435,8 @@ void DualViewController::choose_b_file() {
 void DualViewController::attach_b() {
   StreamSession* session = sessions_ != nullptr && !b_file_.isEmpty() ? sessions_->session(b_file_) : nullptr;
   const bool separate = session != nullptr && session != sessions_->activeSession();
-  if (b_session_ != nullptr && (!separate || b_session_ != session)) {
+  // #1876: a session whose analysis was turned off (OVT_E_PLUGIN) gives up B's store as well.
+  if (b_session_ != nullptr && (!separate || b_session_ != session || !b_session_->hasAnalysis())) {
     b_session_->releaseAnalysis(&analysis_b_);
     b_session_ = nullptr;
     analysis_b_.detach();
@@ -448,8 +450,11 @@ void DualViewController::attach_b() {
     session->attachAnalysis(&analysis_b_);  // a no-op until the session is Ready (indexReady calls this again)
     if (session->analysisAttached()) {
       b_session_ = session;
+      sessions_->watchAnalysis(analysis_b_.store(), session->fileId());  // B's failures reach Diagnostics (#1876)
     }
   }
+  // B's modes read "n/a (plugin)" like A's when B's stream has no usable analysis (#1623, #1876).
+  modes_b_.setAnalysisUnavailableReason(separate ? session->analysisUnavailableReason() : QString());
   switch (session->codec()) {  // ovt.fb.Codec
     case 1:
       modes_b_.setCodec(QStringLiteral("h264"));

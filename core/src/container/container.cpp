@@ -10,12 +10,14 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -47,19 +49,69 @@ namespace ovt::container {
 namespace {
 constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_bytes: one item at most 1 GiB
 
-// Annex B and OBU elementary streams (§8.6.3, §8.6.4): no container tree yet, and the single TrackInfo of §8.5
-// (#1554): index 0, track_id 1, handler Video, the stream's codec, timescale / duration / sample_count 0 and no
-// codec_string (there is no sample entry). Nothing is decoded and no index is built.
-// SPEC-ASSUMPTION(#1554): the record runs ahead of the §8.6.3 / §8.6.4 text until the ruling is folded in.
+constexpr uint64_t kObuDetectWindow = uint64_t{64} * 1024;  // obu_detect() looks at the first 64 KiB (§8.6.4)
+
+// Serialises an empty ContainerTree for the format (no root boxes, no tracks, no diagnostics): the tree of a reader
+// that has none of its own.
+std::vector<uint8_t> empty_tree(Format f) {
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto name = fbb.CreateString(std::string(format_name(f)));
+  fbb.Finish(ovt::fb::CreateContainerTree(fbb, name, 0, 0, 0));
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return {bytes.begin(), bytes.end()};
+}
+
+// The detection finding of a raw OBU stream (§8.6.4 step 3): CNT-OBU-0002 when both framings parse. It reads only the
+// first 64 KiB, so the open stays cheap; the OBU reader is still the elementary-stream stub, so it is the tree's
+// root-level diagnostic (#1484). The walk's CNT-OBU-0001/0003/0004 read every OBU header of the file and are not
+// raised here.
+std::vector<Finding> obu_findings(const io::RandomAccessFile& file) {
+  std::vector<Finding> found;
+  const FindingSink sink = [&found](const Finding& x) { found.push_back(x); };
+  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kObuDetectWindow)));
+  static_cast<void>(obu_detect(head.bytes, file.size(), sink));
+  return found;
+}
+
+// Annex B and OBU elementary streams (§8.6.3, §8.6.4): a ContainerTree without boxes (no walk yet), and the single
+// TrackInfo of §8.5 (#1554): index 0, track_id 1, handler Video, the stream's codec, timescale / duration /
+// sample_count 0 and no codec_string (there is no sample entry). The tree lists that same track, so
+// ovt_container_track_count() and tree.tracks agree as they do for every other reader (fuzz_isobmff_tree checks it;
+// the stub that listed the track but not the tree aborted the fuzz-smoke lane). Nothing is decoded and no index is
+// built.
+// §8.6.3 / §8.6.4 (#1554, rc126): the single record of an elementary stream.
 class ElementaryReader final : public Reader {
  public:
-  explicit ElementaryReader(fb::Codec codec) : codec_(codec) {}
+  ElementaryReader(Format format, fb::Codec codec, std::vector<Finding> findings)
+      : format_(format), codec_(codec), findings_(std::move(findings)) {}
   [[nodiscard]] int track_count() const noexcept override { return 1; }
+  [[nodiscard]] std::vector<uint8_t> tree() const override {
+    flatbuffers::FlatBufferBuilder fbb;
+    const auto name = fbb.CreateString(std::string(format_name(format_)));
+    const std::array<flatbuffers::Offset<fb::TrackInfo>, 1> one = {track(fbb)};
+    const auto tracks = fbb.CreateVector(one.data(), one.size());
+    std::vector<flatbuffers::Offset<fb::Diagnostic>> diagnostics;
+    diagnostics.reserve(findings_.size());
+    for (const Finding& x : findings_) {
+      diagnostics.push_back(treefb::diagnostic(fbb, x.code, x.message, x.file_offset));
+    }
+    const auto diags = diagnostics.empty() ? 0 : fbb.CreateVector(diagnostics);
+    fbb.Finish(fb::CreateContainerTree(fbb, name, 0, tracks, diags));
+    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+    return {bytes.begin(), bytes.end()};
+  }
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
     if (track_index != 0) {
       return {};
     }
     flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(track(fbb));
+    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+    return {bytes.begin(), bytes.end()};
+  }
+
+ private:
+  [[nodiscard]] flatbuffers::Offset<fb::TrackInfo> track(flatbuffers::FlatBufferBuilder& fbb) const {
     const auto handler_fourcc = fbb.CreateString("vide");
     fb::TrackInfoBuilder tb(fbb);
     tb.add_index(0);
@@ -67,15 +119,15 @@ class ElementaryReader final : public Reader {
     tb.add_handler(fb::HandlerType::Video);
     tb.add_handler_fourcc(handler_fourcc);
     tb.add_codec(codec_);
+    tb.add_duration_seconds(-1.0);  // no container clock: unknown, not zero (#1669; the schema's -1)
     tb.add_enabled(true);
     tb.add_in_movie(true);
-    fbb.Finish(tb.Finish());
-    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
-    return {bytes.begin(), bytes.end()};
+    return tb.Finish();
   }
 
- private:
+  Format format_;
   fb::Codec codec_;
+  std::vector<Finding> findings_;
 };
 }  // namespace
 
@@ -90,7 +142,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
     // WI-4.215b).
     case Format::Ebml:
       return true;
@@ -116,10 +168,10 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
       return isobmff::make_reader(file, why);
     case Format::Ebml:
       return ebml::make_reader(file, why);
-    case Format::AnnexB:  // the tree stays empty until the format's reader lands; the track is there (#1554)
-      return std::make_unique<ElementaryReader>(annexb_stream_codec(file));
+    case Format::AnnexB:  // a tree without boxes until the format's reader lands; the track is there (#1554)
+      return std::make_unique<ElementaryReader>(f, annexb_stream_codec(file), std::vector<Finding>{});
     case Format::Obu:
-      return std::make_unique<ElementaryReader>(fb::Codec::AV1);
+      return std::make_unique<ElementaryReader>(f, fb::Codec::AV1, obu_findings(file));
     case Format::Raw:
       if (why != nullptr) {
         *why = OVT_E_INVALID_ARG;  // headerless: the reader needs a format description (rawyuv.hpp)
@@ -131,35 +183,6 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
 }
 
 namespace {
-
-constexpr uint64_t kObuDetectWindow = uint64_t{64} * 1024;  // obu_detect() looks at the first 64 KiB (§8.6.4)
-
-// Serialises an empty ContainerTree for the format (no root boxes, no tracks), with `findings` as its root-level
-// diagnostics.
-std::vector<uint8_t> empty_tree(Format f, const std::vector<Finding>& findings = {}) {
-  flatbuffers::FlatBufferBuilder fbb;
-  const auto name = fbb.CreateString(std::string(format_name(f)));
-  std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> diagnostics;
-  diagnostics.reserve(findings.size());
-  for (const Finding& x : findings) {
-    diagnostics.push_back(treefb::diagnostic(fbb, x.code, x.message, x.file_offset));
-  }
-  const auto vec = diagnostics.empty() ? 0 : fbb.CreateVector(diagnostics);
-  fbb.Finish(ovt::fb::CreateContainerTree(fbb, name, 0, 0, vec));
-  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
-  return {bytes.begin(), bytes.end()};
-}
-
-// The detection finding of a raw OBU stream (§8.6.4 step 3): CNT-OBU-0002 when both framings parse. It reads only the
-// first 64 KiB, so the open stays cheap; the OBU reader is still the empty-tree stub, so it is the tree's root-level
-// diagnostic (#1484). The walk's CNT-OBU-0001/0003/0004 read every OBU header of the file and are not raised here.
-std::vector<Finding> obu_findings(const io::RandomAccessFile& file) {
-  std::vector<Finding> found;
-  const FindingSink sink = [&found](const Finding& x) { found.push_back(x); };
-  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kObuDetectWindow)));
-  static_cast<void>(obu_detect(head.bytes, file.size(), sink));
-  return found;
-}
 
 // A file the sniffer did not recognise whose first OBU is valid but for obu_has_size_field == 0 (and that no Annex B
 // parse explains): rejected with CNT-OBU-0001 (Error) and OVT_E_UNSUPPORTED (§8.6.4 step 1, FR-CNT-012). The code
@@ -175,8 +198,8 @@ void report_obu_without_size_field(const io::RandomAccessFile& file) {
 
 ovt_status finish_container(ovt_File* file, Format f, std::unique_ptr<Reader> reader, ovt_Container** out) {
   auto tree = reader->tree();
-  if (tree.empty()) {
-    tree = f == Format::Obu ? empty_tree(f, obu_findings(*file->file)) : empty_tree(f);
+  if (tree.empty()) {  // a reader without a tree of its own (none today: the elementary readers build theirs)
+    tree = empty_tree(f);
   }
   *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false, {}, nullptr};
   return OVT_OK;
@@ -196,6 +219,34 @@ ovt_status make_container(ovt_File* file, Format f, ovt_Container** out) {
 }
 
 }  // namespace
+
+std::optional<uint64_t> Reader::sample_count(int track_index) const {
+  const std::vector<uint8_t> info = track_info(track_index);
+  if (info.empty()) {
+    return std::nullopt;
+  }
+  flatbuffers::Verifier v(info.data(), info.size());
+  if (!v.VerifyBuffer<fb::TrackInfo>(nullptr)) {
+    return std::nullopt;
+  }
+  return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
+}
+
+// The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (Spec rc129 (#1671), ruled
+// option A): `first` > the track's sample count is OVT_E_INVALID_ARG with the last error naming both numbers;
+// `first` == the count is an empty view and OVT_OK; `count` past the end is clamped by the reader. Checked once,
+// here, after the reader has answered, so that OVT_E_UNSUPPORTED (the format has no such view) keeps its one meaning
+// and comes first.
+ovt_status check_slice_start(const Reader& reader, int track_index, uint64_t first) {
+  const std::optional<uint64_t> n = reader.sample_count(track_index);
+  if (n && first > *n) {
+    ovt::api::set_last_error(
+        "", "first " + std::to_string(first) + " is past the track's " + std::to_string(*n) + " samples",
+        "chapter 12 §12.3.7");
+    return OVT_E_INVALID_ARG;
+  }
+  return OVT_OK;
+}
 
 ovt_status status_of_current_exception() noexcept {
   // Also records the exception as the thread's last error (chapter 12 §12.3.3, WI-1.511).
@@ -376,8 +427,13 @@ OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int trac
       return OVT_E_INVALID_ARG;
     }
     const std::vector<uint8_t> table = container->reader->sample_table(track_index, first, count);
-    return table.empty() ? OVT_E_UNSUPPORTED  // other formats: later
-                         : ovt::api::make_buffer(table.data(), table.size(), out);
+    if (table.empty()) {
+      return OVT_E_UNSUPPORTED;  // the format has no sample table (#1671 rule 2)
+    }
+    if (const ovt_status st = ovt::container::check_slice_start(*container->reader, track_index, first); st != OVT_OK) {
+      return st;
+    }
+    return ovt::api::make_buffer(table.data(), table.size(), out);
   } catch (...) {
     return ovt::container::status_of_current_exception();
   }
@@ -425,8 +481,13 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
     }
     const std::vector<uint8_t> info =
         container->reader->encryption(track_index, first, count, ovt::jobs::Cancel::never());
-    return info.empty() ? OVT_E_UNSUPPORTED  // other formats: later
-                        : ovt::api::make_buffer(info.data(), info.size(), out);
+    if (info.empty()) {
+      return OVT_E_UNSUPPORTED;  // the format has no encryption view (#1671 rule 2)
+    }
+    if (const ovt_status st = ovt::container::check_slice_start(*container->reader, track_index, first); st != OVT_OK) {
+      return st;
+    }
+    return ovt::api::make_buffer(info.data(), info.size(), out);
   } catch (...) {
     return ovt::container::status_of_current_exception();
   }
@@ -609,11 +670,6 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
   }
 }
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
-  ovt::api::clear_last_error();
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (out == nullptr) {
@@ -755,13 +811,14 @@ ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::
     if (todo.empty() || todo == previous) {
       return OVT_OK;
     }
+    const uint64_t total = done + todo.size();  // the boxes known so far; a later pass can raise it
     for (const uint64_t offset : todo) {
       cancel.throw_if_requested();  // one box per check: a single expand is far below 50 ms
       const ovt_status st = expand_box(c, offset);
       if (st != OVT_OK) {
         return st;
       }
-      sink(jobs::Progress{++done, 0, "expand"});
+      sink(jobs::Progress{++done, total, "expand"});
     }
     previous = todo;
   }

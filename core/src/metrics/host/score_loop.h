@@ -38,8 +38,8 @@ struct ScoredMetric {
   // each the position in ScoreInput::pairs of the pair it belongs to.
   std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> frames;
   std::vector<uint32_t> pair_of;
-  // The sequence-level FrameScore of finish() (one without `frame`), if the plugin has one.
-  // SPEC-ASSUMPTION(#1394): MetricsResult has no field for it; the job keeps it beside the result.
+  // The sequence-level FrameScore of finish() (one without `frame`), if the plugin has one; the job moves it to
+  // MetricsResult.sequence.
   std::unique_ptr<ovt::fb::FrameScoreT> sequence;
   // The planes the metric was given (its working bit depth and plane count), from the first pair; 0 before.
   uint8_t bit_depth = 0;

@@ -158,9 +158,40 @@
         },
         "ref_frame": {
           "$ref": "#/$defs/FrameId"
+        },
+        "frame_type": {
+          "$ref": "#/$defs/FrameType"
+        },
+        "temporal_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "pts_seconds": {
+          "$ref": "#/$defs/_Float"
         }
       },
       "additionalProperties": false
+    },
+    "FrameType": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "I",
+            "P",
+            "B",
+            "Key",
+            "Inter",
+            "IntraOnly",
+            "Switch",
+            "Unknown"
+          ]
+        },
+        {
+          "type": "integer"
+        }
+      ]
     },
     "MapBlob": {
       "type": "object",

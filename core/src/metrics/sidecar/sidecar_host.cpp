@@ -714,7 +714,7 @@ Result<void> SidecarHost::configure(const Configure& c) {
       }
     }
   }
-  // SPEC-ASSUMPTION(#1351): geometry also carries bit_depth and chroma_format (ruled), so that a code_value sidecar
+  // Spec rc121 (#1351): geometry also carries bit_depth and chroma_format (ruled), so that a code_value sidecar
   // can find its chroma planes; "map" in the score message names the map object to fill.
   json geometry = {{"width", c.width},
                    {"height", c.height},
@@ -731,7 +731,7 @@ Result<void> SidecarHost::configure(const Configure& c) {
                      {"full_range", c.color.full_range}}}};
   const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                            std::chrono::duration<double>(manifest_.handshake_timeout_s));
-  // SPEC-ASSUMPTION(#1351): configure waits handshake_timeout_s; a miss is VQ-SIDE-0001 (ruled template).
+  // Spec rc121 (#1351): configure waits handshake_timeout_s; a miss is VQ-SIDE-0001 (ruled template).
   const std::string late = "no configure reply within " + seconds(manifest_.handshake_timeout_s) + " s";
   if (auto r =
           send({{"cmd", "configure"}, {"options", options}, {"display_model", c.display_model}, {"geometry", geometry}},
@@ -833,7 +833,7 @@ Result<FrameResult> SidecarHost::collect_oldest() {
     diagnostics_.push_back(
         {"VQ-SIDE-0005", 1,
          "sidecar " + id() + ": frame " + std::to_string(f.id.decode_index) + " scored NaN (" + text + ")"});
-    // SPEC-ASSUMPTION(#1351): the third consecutive error abandons the metric with VQ-SIDE-0006 (Error, ruled).
+    // Spec rc121 (#1351): the third consecutive error abandons the metric with VQ-SIDE-0006 (Error, ruled).
     if (++consecutive_errors_ >= kMaxConsecutiveFrameErrors) {
       auto x = fail("VQ-SIDE-0006", std::to_string(consecutive_errors_) +
                                         " consecutive frame errors, metric abandoned (last: " + text + ")");
@@ -851,7 +851,7 @@ Result<FrameResult> SidecarHost::collect_oldest() {
   for (const json& v : values) {
     out.values.push_back(v.is_null() ? std::numeric_limits<double>::quiet_NaN() : v.get<double>());
   }
-  // SPEC-ASSUMPTION(#1351): a map reply names the object it was given (ruled); the object is checked with fstat
+  // Spec rc121 (#1351): a map reply names the object it was given (ruled); the object is checked with fstat
   // and read with pread() (ShmObject::read), never through the mapping.
   out.map = at_or_null(m, "map");
   if (!out.map.is_null()) {
@@ -984,7 +984,7 @@ std::optional<Result<json>> SidecarHost::buffered_message() {
     if (m.contains("status") && m.size() <= 2 && (m.size() == 1 || m.contains("message"))) {
       OVT_LOG(ovt::log::Level::Debug, kModule, "sidecar {}: {} {}", id(), m["status"].dump(),
               at_or_null(m, "message").dump());
-      continue;  // a heartbeat (§9.7.2): proof of life, not an answer; SPEC-ASSUMPTION(#1351): extends no deadline
+      continue;  // a heartbeat (§9.7.2): proof of life, not an answer; Spec rc121 (#1351): extends no deadline
     }
     return {std::move(msg)};
   }

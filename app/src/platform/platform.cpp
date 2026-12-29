@@ -22,10 +22,12 @@
 #include <utility>
 
 #include "platform/shell_bridge.h"
+#include "popup_rule.h"
 
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
 
+#include <cstdint>
 #include <memory>
 
 #include "platform/qt_android_pin.h"
@@ -51,6 +53,7 @@ void reportFirstFrame(QQuickWindow* window) {
       window, &QQuickWindow::frameSwapped, window,
       [connection, window] {
         QObject::disconnect(*connection);
+        windowDrew(window);  // #1652: from now on a scene graph error is never taken for the launch race
         // winId() is the window's Java QtWindow, the key of OvtQtSurface's watches.
         QJniObject::callStaticMethod<void>(
             "org/qtproject/qt/android/OvtQtSurface", "qtFrameSwapped", "(Ljava/lang/Object;)V",
@@ -60,31 +63,99 @@ void reportFirstFrame(QQuickWindow* window) {
       Qt::DirectConnection);
 }
 
-// #1650: a Qt Quick window whose first expose comes after Qt has suspended (its Activity recreated or finished right
-// after its QML root was ready, the expose still queued behind a busy Qt thread) gets no EGL surface, so Qt cannot
-// create its QRhi and, with no handler connected, aborts with "Failed to initialize graphics backend for OpenGL". For
-// a window whose Activity is going away (ShellBridgeNative.hideWindow ran for it) that window is never shown again, so
-// the error is logged and passed over; for any other window it stays fatal, with Qt's own message.
-void tolerateGoingAwayErrors(QQuickWindow* window) {
-  QObject::connect(window, &QQuickWindow::sceneGraphError, window,
-                   [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
-                     if (windowGoingAway(window)) {
-                       qWarning(
-                           "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
-                           "(#1650): %s",
-                           static_cast<const void*>(window), qPrintable(message));
-                       return;
-                     }
-                     qFatal("%s", qPrintable(message));
-                   });
+// #1650, #1652: a Qt Quick window whose first expose comes after Qt has suspended gets no EGL surface (Qt 6.8.3's
+// eglSurface() returns none on purpose while its dispatcher is stopped or the app is Suspended), so Qt cannot create
+// its QRhi, never tries again for that window (QSGRenderThread's rhiDoomed), and, with no handler connected, aborts
+// with "Failed to initialize graphics backend for OpenGL". The render thread meets that by chance: onStop suspends Qt
+// from the UI thread while the render thread asks for its first surface on its own.
+// - The window's Activity is going away (ShellBridgeNative.hideWindow ran, #1650): it is never shown again, so the
+//   error is logged and passed over.
+// - The window has drawn no frame and its Activity has been stopped since it was created (Home during the launch,
+//   #1652): the window can never draw, so the Activity rebuilds itself (MainActivity.sceneGraphLost answers whether
+//   it will: recreate(), once per Activity).
+// - The window has drawn no frame and nothing stopped (#1720): Qt 6.8.3 also gives a window no first surface when
+//   another thread holds its deadlock protector, as the UI thread does during an IME call it forwards to Qt. The
+//   Activity rebuilds itself too, but this way at most once per 30 s in the process, so that a genuine graphics
+//   failure, which fails again on the rebuilt window, stays fatal.
+// - No live MainActivity owns the window (#1742): its Activity was destroyed before Qt had even created the window (a
+//   finish or recreation while the Qt thread was behind, so the window never got the going-away mark), and it is
+//   never shown. Logged and passed over.
+// - Anything else (a genuine graphics failure, one after the first frame, or a second unstopped one within 30 s) stays
+//   fatal, with Qt's own message, after one line that names the window and why no rule took it.
+void handleSceneGraphErrors(QQuickWindow* window) {
+  QObject::connect(
+      window, &QQuickWindow::sceneGraphError, window,
+      [window](QQuickWindow::SceneGraphError /*error*/, const QString& message) {
+        noteSceneGraphError();
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto window_ref = static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window));
+        if (windowGoingAway(window)) {
+          qWarning(
+              "OVT: scene graph error on the window %p of an Activity that is going away, passed over "
+              "(#1650): %s",
+              static_cast<const void*>(window), qPrintable(message));
+          return;
+        }
+        const bool live_owner = QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                                                       "windowHasLiveOwner", "(J)Z", window_ref);
+        if (!live_owner) {
+          qWarning(
+              "OVT: scene graph error on the window %p, which no live Activity owns (its Activity was destroyed "
+              "before the window was made), passed over (#1742%s): %s",
+              static_cast<const void*>(window), windowForcedByTestSeam(window) ? ", forced by the test seam" : "",
+              qPrintable(message));
+          return;
+        }
+        const bool drawn = windowDrawn(window);
+        if (!drawn && QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                                             "sceneGraphLost", "(J)Z", window_ref)) {
+          qWarning(
+              "OVT: scene graph error on the window %p, which drew nothing; the Activity rebuilds it "
+              "(#1652, #1720%s): %s",
+              static_cast<const void*>(window), windowForcedByTestSeam(window) ? ", forced by the test seam" : "",
+              qPrintable(message));
+          return;
+        }
+        qCritical(
+            "OVT: scene graph error on the window %p of a live Activity, drawn=%d, no rebuild taken (#1652, #1720, "
+            "#1742); fatal",
+            static_cast<const void*>(window), static_cast<int>(drawn));
+        qFatal("%s", qPrintable(message));
+      });
+}
+
+// Issue #1742 test seam (debuggable builds, armed by QtViewWindowRaceTest through ShellBridgeNative, once): the next
+// shell window reports a scene graph error as soon as the Qt thread gets back to its event loop, as Qt does when the
+// window's render thread cannot create its QRhi. The test arms it for the window of an Activity destroyed before Qt
+// made that window.
+void failSceneGraphIfAsked(QQuickWindow* window) {
+  if (!QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
+                                              "takeFailSceneGraphForTest", "()Z")) {
+    return;
+  }
+  markForcedByTestSeam(window);
+  QMetaObject::invokeMethod(
+      window,
+      [window] {
+        qWarning("OVT: test seam: forcing a scene graph error on the window %p (#1742)",
+                 static_cast<const void*>(window));
+        Q_EMIT window->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                       QStringLiteral("Failed to initialize graphics backend for OpenGL."));
+        // Reached only when the handler did not abort.
+        QJniObject::callStaticMethod<void>("org/openvideotools/studio/ShellBridgeNative",
+                                           "forcedSceneGraphErrorSurvivedForTest", "()V");
+      },
+      Qt::QueuedConnection);
 }
 
 void watchShellWindow(QQuickWindow* window) {
   if (window == nullptr) {
     return;
   }
-  tolerateGoingAwayErrors(window);
+  handleSceneGraphErrors(window);
   reportFirstFrame(window);
+  holdExposesIfAsked(window);
+  failSceneGraphIfAsked(window);
 }
 #endif
 
@@ -160,6 +231,10 @@ void Platform::setWindowingMode(const QString& value) {
 
 void Platform::attachShell(QObject* root) {
   shell_bridge::attach(root);
+  // #1869: the ovt.keys lines name the root of the window a key reached; this line names the live shell's.
+  if (isDebugBuild()) {
+    qInfo("OVT: shell root %p", static_cast<const void*>(root));
+  }
 #if defined(Q_OS_ANDROID)
   if (auto* item = qobject_cast<QQuickItem*>(root)) {
     if (item->window() != nullptr) {
@@ -227,6 +302,10 @@ bool Platform::closeTopmostPopup(QQuickItem* overlay) {
     }
   }
   return top != nullptr && QMetaObject::invokeMethod(top, "close");
+}
+
+bool Platform::popupHidesPicture(QQuickItem* overlay, const QRectF& picture) {
+  return popup_hides_picture(overlay, picture, /*any_popup=*/true);
 }
 
 int Platform::closeOnReleaseOutside(QQuickItem* overlay) {

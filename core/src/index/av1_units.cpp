@@ -37,7 +37,7 @@ constexpr std::string_view kDiagNotInOperatingPoint = "SYN-AV1-0002";  // Info, 
 // (num_ticks_per_picture_minus_1 + 1) with equal_picture_interval, else 1/1. With equal_picture_interval, values
 // that fail the plausibility check give no timing (the 1/1 fallback with SYN-GEN-0104) and are recorded in
 // `implausible` for Warning SYN-GEN-0106.
-// SPEC-ASSUMPTION(#1539): §6.2.6 names no plausibility range until the ruling is folded in.
+// §6.2.6 (#1539, rc126): timing is used only when plausible (nonzero, [1, 1000] fps), else SYN-GEN-0106.
 std::optional<StreamTiming> stream_timing(const SequenceHeader& seq, std::optional<ImplausibleTiming>& implausible) {
   if (!seq.timing_info_present_flag) {
     return std::nullopt;

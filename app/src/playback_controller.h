@@ -11,7 +11,7 @@
 // Slower than real time: the schedule does not wait for the decoder. The selection (Timeline cursor, panels) keeps the
 // clock; the feed shows the newest requested picture when its decode in flight ends, skipping the frames in between
 // (§11.3.2 loading), and the status bar counts them: a frame is dropped when a later frame of the run reached the
-// screen and it did not. SPEC-ASSUMPTION(#1368): that reading of "dropping frames only when decoding falls behind"; the
+// screen and it did not. Spec rc122 (#1368): that reading of "dropping frames only when decoding falls behind"; the
 // selection updates at most every 16 ms (above 60 fps frames are skipped in the selection and count as dropped).
 
 // Playback pauses by itself at the last frame, on any change of the selected frame that it did not make (a step, a

@@ -45,7 +45,8 @@ constexpr std::string_view kReaderOverrun = "BR-0001";             // a read pas
 // timing, the vps_timing_info() of the SPS's VPS is used with the same rule, the ticks taken from the VPS
 // hrd_parameters() of layer set 0. Values that fail the plausibility check are recorded in `implausible` for Warning
 // SYN-GEN-0106.
-// SPEC-ASSUMPTION(#1539): §6.2.6 names no VPS fallback and no plausibility range until the ruling is folded in.
+// §6.2.6 (#1539, rc126): vps_timing_info is the fallback when the SPS VUI has no timing; timing is used only when
+// plausible.
 std::optional<StreamTiming> stream_timing(const Sps& sps, const Vps* vps,
                                           std::optional<ImplausibleTiming>& implausible) {
   uint32_t num = 0;

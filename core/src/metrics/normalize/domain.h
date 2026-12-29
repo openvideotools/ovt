@@ -61,6 +61,12 @@ void hlg_ootf(double& r, double& g, double& b, double lw, double lb, double gamm
 // the scalar ones within float32 precision (1e-4 relative at worst, see transfer_hwy.cpp).
 void pq_eotf_plane(const float* in, float* out, size_t n) noexcept;
 void pq_inverse_eotf_plane(const float* in, float* out, size_t n) noexcept;
+// The BT.1886, sRGB and HLG EOTFs of a plane (HLG: inverse OETF and OOTF on three planes in place), on double lanes
+// of the same Highway dispatch (#1767). Each sample is the result of bt1886_eotf(), srgb_eotf() or
+// hlg_inverse_oetf() + hlg_ootf() above, up to one float ulp on the rare sample near a rounding boundary.
+void bt1886_eotf_plane(const float* in, float* out, size_t n, double lw, double lb) noexcept;
+void srgb_eotf_plane(const float* in, float* out, size_t n, double lw) noexcept;
+void hlg_eotf_planes(float* r, float* g, float* b, size_t n, double lw, double lb, double gamma) noexcept;
 void pq_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept;
 void pq_inverse_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept;
 
@@ -103,6 +109,15 @@ struct CodePlanes {
 // (a) + (b): code values → R'G'B' ∈ [0,1] (clamped, as for every RGB-like domain), written as three tightly packed
 // float planes of width·height samples. A 4:0:0 picture gives R' = G' = B' = Y'; float_rgb planes are only clamped.
 void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept;
+
+// The Y'CbCr → R'G'B' constants of one picture (range map of §9.2.5 (a) and the H.273 Eq. 38-40 coefficients) and the
+// Highway row kernel of matrices_hwy.cpp that code_to_rgb_prime uses for 8- and 16-bit three-plane pictures (#1737);
+// `sample_bytes` is 1 or 2. Same results as the scalar loop in matrices.cpp.
+struct YccParams {
+  double y_off, y_scale, c_off, c_scale, cr_r, cb_g, cr_g, cb_b;
+};
+void ycc_row_hwy(const uint8_t* y, const uint8_t* cb, const uint8_t* cr, uint8_t sample_bytes, float* r, float* g,
+                 float* b, size_t width, const YccParams& params) noexcept;
 
 // ---- (f) ICtCp (ictcp.cpp) --------------------------------------------------------------------------------
 
