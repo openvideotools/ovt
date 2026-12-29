@@ -96,6 +96,37 @@ std::vector<ColorVertex> build_mean_line(std::span<const SeriesColumn> columns, 
   return out;
 }
 
+std::vector<ColorVertex> thick_lines(std::span<const ColorVertex> segments, float width) {
+  std::vector<ColorVertex> out;
+  out.reserve(segments.size() / 2 * 6);
+  const float half = width / 2.0F;
+  for (std::size_t i = 0; i + 1 < segments.size(); i += 2) {
+    const ColorVertex& a = segments[i];
+    const ColorVertex& b = segments[i + 1];
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float length = std::hypot(dx, dy);
+    if (!(length > 0.0F)) {
+      continue;
+    }
+    // The unit normal times half the width.
+    const float nx = -dy / length * half;
+    const float ny = dx / length * half;
+    const auto at = [](const ColorVertex& v, float x, float y) {
+      ColorVertex c = v;
+      c.x = x;
+      c.y = y;
+      return c;
+    };
+    const ColorVertex a0 = at(a, a.x + nx, a.y + ny);
+    const ColorVertex a1 = at(a, a.x - nx, a.y - ny);
+    const ColorVertex b0 = at(b, b.x + nx, b.y + ny);
+    const ColorVertex b1 = at(b, b.x - nx, b.y - ny);
+    out.insert(out.end(), {a0, a1, b0, b0, a1, b1});
+  }
+  return out;
+}
+
 std::vector<ColorVertex> build_hatch(float x0, float y0, float x1, float y1, Rgba color, float spacing) {
   std::vector<ColorVertex> out;
   const float rect_height = y1 - y0;

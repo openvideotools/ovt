@@ -33,6 +33,8 @@ Item {
     readonly property alias layoutClass: compactLayout.layoutClass
     // The dock workspace, for tests.
     readonly property alias dockWorkspace: compactLayout.workspace
+    // The single-pane bottom navigation's height, 0 when hidden (AndroidShell's debugHandleLift).
+    readonly property alias bottomNavHeight: compactLayout.bottomNavHeight
     // The central Actions object that the menu bar, the shortcuts and the panels share.
     readonly property alias actions: actions
     // The Open-as dialog, for tests.

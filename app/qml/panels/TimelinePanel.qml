@@ -24,6 +24,14 @@ Item {
     Accessible.role: Accessible.Pane
     Accessible.name: "Timeline"
 
+    // Decode or display order on the x axis (the Order box, or the More menu on a narrow panel, #1702).
+    function setDisplayOrder(display) {
+        if (!panel.index)
+            return
+        panel.index.displayOrder = display
+        Selection.selectDisplayOrder(display, panel.panelId)
+    }
+
     function rangeText() {
         const s = panel.index ? panel.index.rangeStats : ({})
         if (s.frames === undefined)
@@ -39,65 +47,182 @@ Item {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        // The controls wrap onto more lines when the panel is narrow (a phone, WI-A.453b). As a RowLayout their
-        // preferred widths set the column's minimum width, so on a 246 dp panel the chart was laid out 592 dp wide
-        // and the panel clipped it: the bars on screen were the left part of a wider chart (#1568).
-        Flow {
+        // The controls (#1702, coordinator ruling): one row whatever the panel's width, so that the bars get the rest
+        // of the height and nothing draws under a control. When the whole row does not fit the panel (the two-pane strip
+        // of the unfolded Pixel Fold, about 446 dp; a phone; a narrow desktop dock), Series stays and Mean line,
+        // Reference arrows and Order move into the "More" menu. It used to be a Flow that wrapped onto two or three rows
+        // (#1568), which left a 120 dp strip no room for bars. The row never sets the panel's minimum width: as a
+        // RowLayout of fixed widths it made the chart wider than a 246 dp panel (#1568).
+        RowLayout {
+            id: toolRow
+
             objectName: "timelineToolRow"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: OvtStyle.spacing
 
-            Row {
-                spacing: OvtStyle.spacing
+            // The width the whole row needs; below it the row is compact. Implicit widths hold for hidden items too.
+            readonly property real fullWidth: seriesLabel.implicitWidth + seriesBox.implicitWidth + meanBox.implicitWidth
+                                              + arrowsBox.implicitWidth + orderLabel.implicitWidth
+                                              + orderBox.implicitWidth + 5 * spacing
+            readonly property bool compact: panel.width < fullWidth
 
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Series"
-                    color: OvtStyle.text
-                }
-                ComboBox {
-                    id: seriesBox
+            Label {
+                id: seriesLabel
 
-                    implicitHeight: OvtStyle.hitHeight(this)
-                    objectName: "seriesBox"
-                    model: ["Bits", "QP", "Temporal id"]
-                    Accessible.name: "Series"
-                    onActivated: chart.series = currentIndex
-                }
+                text: "Series"
+                color: OvtStyle.text
+            }
+            ComboBox {
+                id: seriesBox
+
+                implicitHeight: OvtStyle.hitHeight(this)
+                objectName: "seriesBox"
+                Layout.fillWidth: toolRow.compact
+                Layout.minimumWidth: Math.min(implicitWidth, 96)
+                Layout.maximumWidth: implicitWidth
+                model: ["Bits", "QP", "Temporal id"]
+                Accessible.name: "Series"
+                onActivated: chart.series = currentIndex
             }
             CheckBox {
+                id: meanBox
+
+                objectName: "meanLineBox"
+                visible: !toolRow.compact
                 implicitHeight: OvtStyle.hitHeight(this)
                 implicitWidth: OvtStyle.hitWidth(this)
                 text: "Mean line"
                 checked: chart.meanLine
-                onToggled: chart.meanLine = checked
+                // The row and the More menu write the same state, so a toggle must not leave this box's binding broken
+                // (Reviewer D, #1702): the chart is the source, and the binding comes back after each toggle.
+                onToggled: {
+                    chart.meanLine = checked
+                    checked = Qt.binding(() => chart.meanLine)
+                }
             }
             CheckBox {
+                id: arrowsBox
+
+                objectName: "refArrowsBox"
+                visible: !toolRow.compact
                 implicitHeight: OvtStyle.hitHeight(this)
                 implicitWidth: OvtStyle.hitWidth(this)
                 text: "Reference arrows"
                 checked: chart.refArrows
-                onToggled: chart.refArrows = checked
-            }
-            Row {
-                spacing: OvtStyle.spacing
-
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Order"
-                    color: OvtStyle.text
+                onToggled: {
+                    chart.refArrows = checked
+                    checked = Qt.binding(() => chart.refArrows)
                 }
-                ComboBox {
-                    id: orderBox
+            }
+            Label {
+                id: orderLabel
 
-                    implicitHeight: OvtStyle.hitHeight(this)
-                    objectName: "orderBox"
-                    model: ["Decode", "Display"]
-                    currentIndex: panel.index && panel.index.displayOrder ? 1 : 0
-                    Accessible.name: "Frame order"
-                    onActivated: {
-                        panel.index.displayOrder = currentIndex === 1
-                        Selection.selectDisplayOrder(currentIndex === 1, panel.panelId)
+                visible: !toolRow.compact
+                text: "Order"
+                color: OvtStyle.text
+            }
+            ComboBox {
+                id: orderBox
+
+                visible: !toolRow.compact
+                implicitHeight: OvtStyle.hitHeight(this)
+                objectName: "orderBox"
+                model: ["Decode", "Display"]
+                currentIndex: panel.index && panel.index.displayOrder ? 1 : 0
+                Accessible.name: "Frame order"
+                onActivated: {
+                    panel.setDisplayOrder(currentIndex === 1)
+                    currentIndex = Qt.binding(() => panel.index && panel.index.displayOrder ? 1 : 0)
+                }
+            }
+            // The range status takes the row's free width (#1702: on its own line under the bars it took 20 dp of a
+            // 120 dp strip, and the Fold's bars came out at 39 dp). It shortens with an ellipsis, the tooltip has it all.
+            Label {
+                id: rangeLabel
+
+                objectName: "rangeLabel"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
+                text: panel.rangeText()
+                color: OvtStyle.text
+                elide: Text.ElideRight
+
+                HoverHandler {
+                    id: rangeHover
+                }
+                ToolTip.visible: rangeLabel.truncated && rangeHover.hovered
+                ToolTip.text: rangeLabel.text
+            }
+            ToolButton {
+                id: moreButton
+
+                objectName: "timelineMoreButton"
+                visible: toolRow.compact
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
+                text: qsTr("More")
+                Accessible.name: qsTr("More timeline options")
+                onClicked: moreMenu.open()
+
+                Menu {
+                    id: moreMenu
+
+                    objectName: "timelineMoreMenu"
+                    y: moreButton.height
+                    // Inside the window minus the system bars, like OvtMenu.
+                    leftMargin: OvtStyle.safeLeft
+                    topMargin: OvtStyle.safeTop
+                    rightMargin: OvtStyle.safeRight
+                    bottomMargin: OvtStyle.safeBottom
+
+                    MenuItem {
+                        objectName: "timelineMoreMeanLine"
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        text: "Mean line"
+                        checkable: true
+                        checked: chart.meanLine
+                        onTriggered: {
+                            // A click toggled `checked` already; the chart's value is the source, so flip that.
+                            chart.meanLine = !chart.meanLine
+                            checked = Qt.binding(() => chart.meanLine)
+                        }
+                    }
+                    MenuItem {
+                        objectName: "timelineMoreRefArrows"
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        text: "Reference arrows"
+                        checkable: true
+                        checked: chart.refArrows
+                        onTriggered: {
+                            chart.refArrows = !chart.refArrows
+                            checked = Qt.binding(() => chart.refArrows)
+                        }
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "timelineMoreDecodeOrder"
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        text: "Decode order"
+                        checkable: true
+                        checked: !(panel.index && panel.index.displayOrder)
+                        // The binding is the only source of the mark (a click toggles `checked`).
+                        onTriggered: {
+                            checked = Qt.binding(() => !(panel.index && panel.index.displayOrder))
+                            panel.setDisplayOrder(false)
+                        }
+                    }
+                    MenuItem {
+                        objectName: "timelineMoreDisplayOrder"
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        text: "Display order"
+                        checkable: true
+                        checked: !!(panel.index && panel.index.displayOrder)
+                        onTriggered: {
+                            checked = Qt.binding(() => !!(panel.index && panel.index.displayOrder))
+                            panel.setDisplayOrder(true)
+                        }
                     }
                 }
             }
@@ -124,6 +249,8 @@ Item {
                 anchors.margins: 1
                 model: panel.index
                 selectedFrame: Selection.frameDecodeIndex
+                // #1873: the theme's text colour shows on the chart in either theme (a fixed white vanished on light).
+                meanColor: OvtStyle.text
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Chart
                 Accessible.name: "Frame timeline"
@@ -238,14 +365,6 @@ Item {
                 color: OvtStyle.textMuted
                 font.pixelSize: OvtStyle.fontSize - 2
             }
-        }
-
-        Label {
-            objectName: "rangeLabel"
-            Layout.fillWidth: true
-            text: panel.rangeText()
-            color: OvtStyle.text
-            elide: Text.ElideRight
         }
     }
 }

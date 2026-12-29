@@ -529,6 +529,32 @@ TestCase {
         return item.visible && top >= -0.5 && top + item.height <= banners.height + 0.5
     }
 
+    // #1567: the debug handle (DebugInfoOverlay, debuggable builds) sits `debugHandleLift` dp above the bottom inset:
+    // clear of the status bar everywhere, and of the bottom navigation in the single-pane layout, where it covered the
+    // More tab on the folded Fold. The bottom inset itself is not part of the lift (MainActivity adds it).
+    function test_debugHandleLiftClearsTheBottomChrome() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        const shell = createPhone(411, 900)
+        try {
+            Platform.widthDp = 411
+            tryCompare(shell.shellItem, "layoutClass", "single")
+            const nav = findChild(shell, "bottomNav")
+            tryVerify(() => nav.visible && nav.height > 0)
+            const footer = shell.footer
+            tryCompare(shell, "debugHandleLift", footer.height - shell.insetBottom + nav.height)
+            // The handle's bottom edge is at or above the navigation's top edge.
+            tryVerify(() => Math.abs(shell.height - shell.insetBottom - shell.debugHandleLift
+                                     - nav.mapToItem(shell, 0, 0).y) < 0.5, 2000,
+                      "handle bottom " + (shell.height - shell.insetBottom - shell.debugHandleLift)
+                      + " vs navigation top " + nav.mapToItem(shell, 0, 0).y)
+            Platform.widthDp = 1280
+            tryCompare(shell.shellItem, "layoutClass", "three")
+            tryCompare(shell, "debugHandleLift", footer.height - shell.insetBottom)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
     function test_phoneLandscapeKeepsThePicture_data() {
         return [{"tag": "two-pane", "width": 914, "height": 411}, {"tag": "vertical", "width": 700, "height": 411}]
     }
