@@ -16,10 +16,23 @@ Popup {
     palette: OvtStyle.popupPalette
 
     objectName: "jobsPopover"
+    // #1884: the model's own row count. A ListView applies model changes when it next lays out, so rows removed while
+    // the popover was closed (cleared, or expired after 5 minutes) left `list.count` stale until a later change.
+    property int rows: JobsModel.rowCount()
+    Connections {
+        target: JobsModel
+        function onRowsInserted() { popup.rows = JobsModel.rowCount() }
+        function onRowsRemoved() { popup.rows = JobsModel.rowCount() }
+        function onModelReset() { popup.rows = JobsModel.rowCount() }
+    }
     width: 480
-    height: Math.min(360, header.implicitHeight + Math.max(1, list.contentHeight) + 2 * padding + OvtStyle.spacing)
+    height: Math.min(360, header.implicitHeight + (popup.rows === 0 ? noJobs.implicitHeight : list.contentHeight)
+                     + 2 * padding + OvtStyle.spacing)
     padding: OvtStyle.spacing
     modal: false
+    // #1884: CloseOnEscape needs the popup to take the key focus when shown (a Popup does not by default, unlike a
+    // Menu or Dialog); without it Escape, and a Back key reaching Qt, did nothing and only a second tap on Jobs closed it.
+    focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
     background: Rectangle {
@@ -49,22 +62,28 @@ Popup {
             }
         }
 
+        // #1884: a line of the column, not a child of the list: in a ListView it went into the list's content item,
+        // 0 px tall, so the 1 px list cut it to the tops of its letters on the Fold.
+        Label {
+            id: noJobs
+
+            objectName: "jobsEmpty"
+            Layout.alignment: Qt.AlignHCenter
+            visible: popup.rows === 0
+            text: "No jobs"
+            color: OvtStyle.textMuted
+        }
+
         ListView {
             id: list
 
             objectName: "jobsList"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: popup.rows > 0
             clip: true
             model: JobsModel
             spacing: OvtStyle.spacing
-
-            Label {
-                anchors.centerIn: parent
-                visible: list.count === 0
-                text: "No jobs"
-                color: OvtStyle.textMuted
-            }
 
             delegate: ColumnLayout {
                 id: row
