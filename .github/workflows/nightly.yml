@@ -202,6 +202,52 @@ jobs:
             echo "::warning::no generated syn_* streams from corpora-linux in this run"
           fi
 
+      # The syn_metrics_* pairs are several GB of Y4M, too large to hand over as an artifact (#1026 A1). corpora-linux
+      # hands over only the encoded files their encoder steps made, plus the image's src_1080p_10bit.y4m (xz), whose
+      # lavfi bytes depend on the FFmpeg version; the rest of the same recipes runs here with the Mini's own ffmpeg,
+      # and every rebuilt file is checked against its manifest sha256 before the tests see it
+      # (tools/ci/rebuild_metrics_pairs.py). Everything lives in ${RUNNER_TEMP}/ovt-metrics-pairs, which this job
+      # empties first (leftovers of a cancelled run) and removes in an always() step at the end; build/corpora only
+      # gets a symlink per entry. A failure is an error, and the job goes on: the tests that cite a pair then fail.
+      - name: Clear leftovers of the rebuilt syn_metrics_* pairs
+        run: rm -rf "${RUNNER_TEMP}/ovt-metrics-pairs"
+
+      - name: Download the syn_metrics_* encoded files
+        id: metrics-download
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: metrics-encoded
+          path: ${{ runner.temp }}/ovt-metrics-pairs/handover
+
+      - name: Rebuild the syn_metrics_* pairs
+        continue-on-error: true
+        env:
+          MIN_FREE_GB: "10"
+        run: |
+          dir="${RUNNER_TEMP}/ovt-metrics-pairs"
+          mkdir -p "${dir}/handover"
+          free_gb=$(( $(df -Pk "${dir}" | awk 'NR == 2 { print $4 }') / 1048576 ))
+          if [ "${free_gb}" -lt "${MIN_FREE_GB}" ]; then
+            echo "::error::only ${free_gb} GB free in ${dir}, the syn_metrics_* pairs need ${MIN_FREE_GB} GB; not rebuilt"
+            exit 1
+          fi
+          if [ "${{ steps.metrics-download.outcome }}" != "success" ]; then
+            echo "::warning::no syn_metrics_* encoded files from corpora-linux; only the pairs without them are rebuilt"
+          fi
+          rc=0
+          python -I tools/ci/rebuild_metrics_pairs.py --handover "${dir}/handover" --corpora build/corpora \
+            --work "${dir}/work" --out "${dir}/out" || rc=$?
+          rm -rf "${dir}/work"
+          for entry in "${dir}"/out/*/; do
+            if [ -f "${entry}.ok" ]; then ln -sfn "${entry%/}" "build/corpora/$(basename "${entry}")"; fi
+          done
+          df -h "${dir}" | tail -1
+          if [ "${rc}" != 0 ]; then
+            echo "::error::rebuild_metrics_pairs.py exited ${rc}. The tests that cite a missing pair fail below"
+            exit 1
+          fi
+
       - name: Configure and build
         run: |
           cmake --preset macos-arm64-release
@@ -218,6 +264,14 @@ jobs:
           name: junit-corpora-macos
           path: build/macos-arm64-release/junit-corpora.xml
           if-no-files-found: warn
+
+      - name: Remove the rebuilt syn_metrics_* pairs
+        if: always()
+        run: |
+          for link in build/corpora/syn_metrics_*; do
+            if [ -L "${link}" ]; then rm "${link}"; fi
+          done
+          rm -rf "${RUNNER_TEMP}/ovt-metrics-pairs"
 
   # The syn_* streams are not downloadable: tests/corpora/synthetic/generate.py makes them with the pinned encoders
   # of the oracle image (chapter 14 §14.3.3), as the goldens workflows do. This job generates them (or restores them
@@ -370,9 +424,9 @@ jobs:
           fi
 
       # The syn_metrics_* pairs are not part of the cached build/syn (several GB of raw video would crowd the 10 GB cache
-      # allowance, #1009): generated here every night, straight into build/corpora, and not handed to corpora-macos
-      # (#1026: the macOS metrics corpus tests still lack them). Cited by WI-3.592 AT3 (scale_range_pair) and by the
-      # psnr / ssim / ssim_x264 golden suites and the identity bitflip test (the other three). After the always-on GHCR
+      # allowance, #1009): generated here every night, straight into build/corpora. corpora-macos gets only their
+      # encoded files (and one source) and rebuilds the raw ones (#1026 A1). Cited by WI-3.592 AT3 (scale_range_pair)
+      # and by the psnr / ssim / ssim_x264 golden suites and the identity bitflip test (the other three). After the always-on GHCR
       # login above. A low disk or a failed generation fails this step with an error, and the job goes on
       # (continue-on-error), so the other corpora tests still run and the tests that cite a missing pair fail below.
       - name: Generate the syn_metrics_* pairs (not cached)
@@ -392,6 +446,18 @@ jobs:
           docker pull "${IMAGE}" &&
             docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
               -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora --only "${IDS}" || rc=$?
+          # The encoded files the pairs' encoder steps made, a few MB, for corpora-macos to rebuild the raw Y4Ms from
+          # (tools/ci/rebuild_metrics_pairs.py). syn_metrics_scale_range_dist.264 is an intermediate: only .work has it.
+          mkdir -p build/metrics-handover
+          for f in build/corpora/syn_metrics_1080p_pair/syn_metrics_1080p_dist.264 \
+                   build/corpora/syn_metrics_1080p_pair/syn_metrics_1080p_dist.mp4 \
+                   build/corpora/.work/syn_metrics_scale_range_dist.264; do
+            if [ -f "${f}" ]; then cp "${f}" build/metrics-handover/; fi
+          done
+          # The pq reference is a copy of src_1080p_10bit.y4m, whose lavfi mandelbrot bytes differ between FFmpeg
+          # versions: handed over as the image's bytes, xz-compressed (373 MB -> about 53 MB).
+          ref=build/corpora/syn_metrics_pq_1080p_pair/syn_metrics_pq_1080p_ref.y4m
+          if [ -f "${ref}" ]; then xz -T0 -6 -c "${ref}" > build/metrics-handover/src_1080p_10bit.y4m.xz; fi
           rm -rf build/corpora/.work
           df -h build | tail -1
           missing=""
@@ -402,6 +468,16 @@ jobs:
             echo "::error::generate.py exited ${rc}; missing:${missing:- none}. The tests that cite them fail below"
             exit 1
           fi
+
+      - name: Hand the syn_metrics_* encoded files to corpora-macos
+        if: hashFiles('build/metrics-handover/**') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: metrics-encoded
+          path: build/metrics-handover
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: warn
 
       # mkvinfo and mediainfo come the same way (WI-4.202 AT3 and AT2): the runner has no mkvinfo, so the tests that
       # need it skipped in the nightly (tool_exists() was false), and its own mediainfo is not the pinned 24.01.
