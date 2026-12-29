@@ -118,8 +118,6 @@ Page {
                      + " " + pictureStateForTest)
     }
     readonly property bool hdrOutputForTest: HdrView.hdrOutput
-    // QtViewWindowRaceTest (#1869): whether this shell's window has the key focus, i.e. gets the hardware keys.
-    readonly property bool keyFocusForTest: Window.active
     // HdrSurfaceTest (WI-A.454 part b): View ▸ HDR output set without a key (the CI emulator's key injection is not
     // shown to work, HardwareKeysTest), as Ctrl+H sets it. Debuggable builds write it (MainActivity.setHdrOutputForTest).
     // "<true|false>:<sequence>", so that each write applies, whatever HdrView.hdrOutput became since.

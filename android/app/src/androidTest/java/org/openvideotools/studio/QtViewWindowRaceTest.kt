@@ -153,7 +153,7 @@ class QtViewWindowRaceTest {
         }
         val main = onMain { resumedActivity()!! }
         val deadline = System.nanoTime() + FOCUS_TIMEOUT_MS * 1_000_000L
-        while (main.shellValueNow("keyFocusForTest") != true) {
+        while (main.shellValueNow("windowActive") != true) {
             check(System.nanoTime() < deadline) { "the new MainActivity's window never got the key focus" }
             Thread.sleep(POLL_MS)
         }
