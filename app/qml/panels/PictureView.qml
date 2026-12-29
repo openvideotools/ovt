@@ -302,7 +302,7 @@ Item {
         DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
     // Android (WI-A.454 part b1): a NATIVE start that went back to EMBEDDED for a Warning (RND-0050, a refused HDR
-    // dataspace) makes one Diagnostics row and no badge (§11.7, #1533). The monitor window adds nothing, as above.
+    // dataspace; RND-0051, no 10-bit window config) makes one Diagnostics row and no badge (§11.7, #1533). The monitor window adds nothing, as above.
     property string reportedFallbackWarning: ""
     function reportFallbackWarning() {
         const code = host.nativeFallbackWarningCode

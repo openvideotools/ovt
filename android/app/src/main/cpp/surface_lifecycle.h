@@ -19,21 +19,21 @@ class SurfaceLifecycle {
   // What nativeSurfaceCreated must do with the window it was given.
   struct Created {
     Window release = nullptr;   // drop this reference now (the extra one of a window that is already attached)
-    Window teardown = nullptr;  // tear down this previous window's EGL state, then release it
-    bool init = false;          // initialise the new window (false: the same window, only redraw)
+    Window teardown = nullptr;  // release this previous window
+    bool init = false;          // take the new window (false: the same window again)
   };
 
   struct Stats {
     int held = 0;                // window references held now (0 or 1)
     std::uint64_t acquired = 0;  // references taken over by created()
     std::uint64_t released = 0;  // references handed back for release
-    std::uint64_t inits = 0;     // successful initialisations (init_result(true))
+    std::uint64_t inits = 0;     // successful initialisations (init_result(true); since WI-A.454 b2: attaches)
     std::uint64_t failures = 0;  // failed initialisations
     std::uint64_t resizes = 0;   // nativeSurfaceChanged calls on an attached window
     int width = 0;               // last size from nativeSurfaceChanged (0 before the first)
     int height = 0;
     bool visible = true;  // nativeSetVisible; the sibling starts visible as a fresh View does
-    bool ready = false;   // the current window was initialised successfully
+    bool ready = false;   // the current window was initialised successfully (since WI-A.454 b2: is attached)
   };
 
   // surfaceCreated (and the redraw of an attached window). `window` carries one reference; null is ignored.

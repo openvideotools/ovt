@@ -50,10 +50,9 @@ object OvtNative {
     external fun infoJson(session: Long): String?
 
     /**
-     * `ovt_jni_surface_attach` (WI-A.400 `nativeSurfaceCreated`, per #849): tags [surface] with the
-     * dataspace of the display's encoding, logs `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` and draws into it while
-     * the sibling is visible. The attached surface again only redraws it; a new surface releases the old window first.
-     * False when the surface could not be initialised (the reason is in logcat, tag OVT).
+     * `ovt_jni_surface_attach` (WI-A.400 `nativeSurfaceCreated`, per #849): takes [surface]'s window into the
+     * bookkeeping; nothing draws into it until PictureHost claims it (WI-A.454 part b2). The attached surface again
+     * only drops the extra reference; a new surface releases the old window first. False only without a window.
      */
     @JvmStatic
     external fun nativeSurfaceCreated(
@@ -61,7 +60,7 @@ object OvtNative {
         surface: Surface,
     ): Boolean
 
-    /** `ovt_jni_surface_resize` (WI-A.400): redraws at the new size; false if detached, hidden or failed. */
+    /** `ovt_jni_surface_resize` (WI-A.400): records the new size; false if no window is attached. */
     @JvmStatic
     external fun nativeSurfaceChanged(
         session: Long,
@@ -73,7 +72,7 @@ object OvtNative {
     @JvmStatic
     external fun nativeSurfaceDestroyed(session: Long)
 
-    /** `ovt_jni_set_visible` (WI-A.400): shown or hidden by the popup rule (R-ARCH-3); hidden draws nothing. */
+    /** `ovt_jni_set_visible` (WI-A.400): shown or hidden by the popup rule (R-ARCH-3), recorded for the tests. */
     @JvmStatic
     external fun nativeSetVisible(
         session: Long,

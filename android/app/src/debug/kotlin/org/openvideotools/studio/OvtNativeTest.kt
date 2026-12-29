@@ -66,7 +66,7 @@ object OvtNativeTest {
     /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
      * through a VideoSurface of the hook's own, EMBEDDED on a GLES context of its own (WI-A.454 part b2: the sibling
-     * loses its own), with the R16F fallback forced when [forceHalf]. Call on the main thread.
+     * has no VideoSurface any more), with the R16F fallback forced when [forceHalf]. Call on the main thread.
      */
     @JvmStatic
     external fun timeHdrUpload(
@@ -75,23 +75,18 @@ object OvtNativeTest {
     ): String?
 }
 
-/** The HDR sibling's producer state (`OvtNativeTest.hdrSurfaceState`, WI-A.401b part 2). */
+/**
+ * The HDR sibling's native state (`OvtNativeTest.hdrSurfaceState`): since WI-A.454 part b2 only the bookkeeping and
+ * libovt-render's process-wide HDR state; nothing in it draws (PictureHost is the window's only producer).
+ */
 data class HdrSurfaceState(
     val fields: Map<String, String>,
-    val nativeError: String,
     val hdrReason: String,
-    val renderError: String,
 ) {
-    val producer get() = fields["producer"] ?: "none"
-    val encoding get() = fields["encoding"] ?: "SRGB"
     val nativeBuild get() = fields["native_build"] == "1"
-    val nativeFailures get() = fields["native_failures"]?.toIntOrNull() ?: 0
-    val eglSurface get() = fields["egl_surface"] == "1"
-    val video get() = fields["video"] == "1"
-    val presented get() = fields["presented"]?.toLongOrNull() ?: 0L
-
-    /** The frame was refused because the GPU has no sampleable r16 (#1736): the output path ran, nothing presented. */
-    val frameRejectedNoR16 get() = renderError.contains("no sampleable r16")
+    val hdrDisabled get() = fields["hdr_disabled"] == "1"
+    val held get() = fields["held"]?.toIntOrNull() ?: 0
+    val ready get() = fields["ready"] == "1"
 
     companion object {
         fun read(): HdrSurfaceState {
@@ -105,9 +100,8 @@ data class HdrSurfaceState(
                         val at = it.indexOf('=')
                         if (at > 0) it.substring(0, at) to it.substring(at + 1) else null
                     }.toMap()
-
-            fun line(key: String) = lines.firstOrNull { it.startsWith("$key=") }?.removePrefix("$key=").orEmpty()
-            return HdrSurfaceState(fields, line("native_error"), line("hdr_reason"), line("render_error"))
+            val reason = lines.firstOrNull { it.startsWith("hdr_reason=") }?.removePrefix("hdr_reason=").orEmpty()
+            return HdrSurfaceState(fields, reason)
         }
     }
 }

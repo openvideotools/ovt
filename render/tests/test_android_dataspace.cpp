@@ -321,7 +321,7 @@ TEST_CASE("render_android_dataspace: no 10-bit config means SDR output, never 8-
   CHECK(out->config_bits() == 8);
   CHECK(android_hdr_disabled());
   CHECK(android_hdr_disabled_reason() == d::kHdrReason10Bit);
-  CHECK(r.count_log(d::kHdrReason10Bit) == 1);
+  CHECK(r.count_log(d::kRnd0051Message) == 1);
   CHECK(r.calls.back() == ds(Enc::Srgb8));
   CHECK(r.count_log("RND-0050") == 0);
   out->set_content_metadata(hdr10_metadata());
@@ -334,7 +334,7 @@ TEST_CASE("render_android_dataspace: no 10-bit config means SDR output, never 8-
     REQUIRE(out->configure(Enc::Hlg10, 200, 200, error));
     CHECK(r.count_call("context") == contexts);
     CHECK(r.count_call("surface") == surfaces);
-    CHECK(r.count_log(d::kHdrReason10Bit) == 1);
+    CHECK(r.count_log(d::kRnd0051Message) == 1);
     CHECK(out->active_encoding() == Enc::Srgb8);
   }
   android_reset_hdr_disabled_for_test();

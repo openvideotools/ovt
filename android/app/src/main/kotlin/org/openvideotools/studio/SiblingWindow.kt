@@ -14,7 +14,7 @@ import androidx.annotation.VisibleForTesting
  * surfaceCreated; nothing here calls them before [onNativesRegistered].
  *
  * The Qt side claims the window ([setClaimed], any thread) while it wants NATIVE; [HdrSurfaceView] then takes it from
- * its WI-0.052 pattern producer and hands it over with [nativeAttach], and gives it back with [nativeDetach]
+ * its native bookkeeping (hdr_surface.cpp) and hands it over with [nativeAttach], and gives it back with [nativeDetach]
  * (surfaceDestroyed, or the claim dropped). All of that happens on the UI thread.
  */
 object SiblingWindow {
@@ -112,6 +112,10 @@ object SiblingWindow {
     /** The renderer's last NATIVE render into the window presented without an error (the hole is cut only then). */
     @JvmStatic
     external fun nativeRendererPresented(): Boolean
+
+    /** The renderer holds no withdrawn window: none, or only the one published now (HdrSurfaceTest C2). */
+    @JvmStatic
+    external fun nativeRendererHoldsOnlyPublished(): Boolean
 
     /** Sends the last display state from [setDisplay] again, or the one a test forced. */
     fun pushDisplayAgain() {

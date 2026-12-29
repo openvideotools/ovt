@@ -152,6 +152,15 @@ bool ExternalWindowHandover::renderer_holds() const {
   return renderer_window_ != nullptr;
 }
 
+bool ExternalWindowHandover::renderer_holds_only_published() const {
+  const std::scoped_lock lock(mutex_);
+  if (leaving_ != nullptr || renderer_window_ == nullptr) {
+    return leaving_ == nullptr;
+  }
+  // withdrawn_: the window it holds was withdrawn since it took it (also when the same address came back).
+  return !withdrawn_ && renderer_window_ == published_.window;
+}
+
 bool ExternalWindowHandover::in_frame() const {
   const std::scoped_lock lock(mutex_);
   return in_frame_;
