@@ -32,6 +32,8 @@ class StreamIndexModel : public QObject {
   QML_NAMED_ELEMENT(StreamIndexModel)
   QML_UNCREATABLE("Owned by the application")
   Q_PROPERTY(int frameCount READ frame_count NOTIFY indexChanged)
+  // Frames decoded but never shown (AV1 show_frame = 0, e.g. an alt-ref later shown through show_existing_frame).
+  Q_PROPERTY(int hiddenFrameCount READ hidden_frame_count NOTIFY indexChanged)
   Q_PROPERTY(bool displayOrder READ display_order WRITE set_display_order NOTIFY orderChanged)
   // Valid when a range is set: first and last position (inclusive) in the current order.
   Q_PROPERTY(bool hasRange READ has_range NOTIFY rangeChanged)
@@ -54,6 +56,7 @@ class StreamIndexModel : public QObject {
   [[nodiscard]] const FrameTable& frames() const noexcept { return table_; }
 
   [[nodiscard]] int frame_count() const noexcept { return static_cast<int>(table_.size()); }
+  [[nodiscard]] int hidden_frame_count() const;
   [[nodiscard]] bool display_order() const noexcept { return table_.order() == FrameOrder::Display; }
   void set_display_order(bool display);
 

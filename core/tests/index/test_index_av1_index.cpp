@@ -306,6 +306,43 @@ TEST_CASE("index_av1_slots_in_frameinfo: altref GOP declared_refs and dpb_after"
   CHECK(count_code(si, kNotInOperatingPoint) == 0);
 }
 
+// The in-tree stand-in of syn_av1_hidden_altref_showexisting for WI-1.576 script 2 (app/tests/scripts/
+// test_timeline_scrub.py): core/tests/data/av1/make_av1_fixtures.sh (libaom 3.8.2 through FFmpeg 6.1.1, 64x48, 48 shown
+// frames, -lag-in-frames 19 -auto-alt-ref 1). It must keep hidden alt-ref frames and show_existing_frame headers.
+TEST_CASE("index_av1_hidden_altref_64x48: hidden alt-ref frames shown later through show_existing_frame",
+          "[index][av1][fast]") {
+  const auto tus =
+      ivf_temporal_units(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/av1/hidden_altref_64x48.ivf");
+  REQUIRE(tus.size() == 48);
+  const Bytes index = index_section5(concat(tus));
+  check_valid(index);
+  const fb::StreamIndex& si = root(index);
+  REQUIRE(si.frames()->size() == 60);
+  CHECK(count_shown(si) == 48);
+  size_t hidden = 0;
+  size_t existing = 0;
+  for (const fb::FrameInfo* f : *si.frames()) {
+    if (!f->shown()) {
+      ++hidden;
+      CHECK(f->id()->display_index() == -1);
+    }
+    if (f->show_existing_of() >= 0) {
+      ++existing;
+      CAPTURE(f->id()->decode_index());
+      CHECK(f->shown());
+      // It shows a frame decoded earlier and kept hidden until now.
+      const fb::FrameInfo& shown = *si.frames()->Get(static_cast<flatbuffers::uoffset_t>(f->show_existing_of()));
+      CHECK(shown.id()->decode_index() < f->id()->decode_index());
+      CHECK_FALSE(shown.shown());
+    }
+  }
+  CHECK(hidden == 12);
+  CHECK(existing == 10);
+  // The frame script 2 clicks: display 37 is decode 48.
+  CHECK(si.frames()->Get(48)->id()->display_index() == 37);
+  CHECK(count_code(si, kNotInOperatingPoint) == 0);
+}
+
 TEST_CASE("index_av1_slots_in_frameinfo: deterministic", "[index][av1][fast]") {
   const Bytes s = seed("seed_1_split_frames_metadata.bin");
   CHECK(index_section5(s) == index_section5(s));
