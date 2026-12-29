@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt/log.h entry points (chapter 12 §12.3.4, WI-1.512): the C logger is an ovt::log sink.
+// ovt/log.h entry points (chapter 12 §12.3.4, WI-1.512): the C logger is an ovt::log sink. WI-1.513 (#1362) adds
+// ovt_log_write, the emitter for libovt-render and plugins: one ovt::log::write() call, so the installed logger
+// sees the line exactly as the core's own.
 // SPEC-ASSUMPTION(#69): NULL restores the silent default; a diagnostic code starts msg as "[CODE] ".
 
 #include <string>
@@ -52,6 +54,18 @@ OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) noexcept {
   } catch (...) {  // out of memory; the previous logger stays installed
     (void)ovt::api::record_current_exception("log");
   }
+}
+
+OVT_API void ovt_log_write(int level, const char* module, const char* code, const char* msg) noexcept {
+  (void)ovt::api::guarded("log", [&] {
+    // A required argument that is NULL drops the line (§12.3.1 rule 8: never a crash); the level is clamped by
+    // to_level(), and write() drops a line below the threshold or at Off without formatting it.
+    if (module != nullptr && msg != nullptr) {
+      ovt::log::write(ovt::log::detail::to_level(level), module,
+                      code != nullptr ? std::string_view(code) : std::string_view{}, msg);
+    }
+    return OVT_OK;
+  });
 }
 
 OVT_API void ovt_set_log_level(int level) noexcept {

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "map_grid.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 
 namespace ovt::de265 {
 
@@ -205,13 +206,10 @@ class Mapper {
            static_cast<std::size_t>(x >> d_.ctb_log2);
   }
 
+  // Canonical form (#1809): the host copies the nested buffer as it is (chapter 06 §6.9 V-032, #1803).
   template <typename Builder>
   std::vector<uint8_t> finish(Builder& b) {
-    ext_fbb_.Finish(b.Finish());
-    const std::span<const uint8_t> buf(ext_fbb_.GetBufferPointer(), ext_fbb_.GetSize());
-    std::vector<uint8_t> out(buf.begin(), buf.end());
-    ext_fbb_.Clear();
-    return out;
+    return ovt::plugin_support::finish_canonical<typename Builder::Table>(ext_fbb_, b.Finish());
   }
 
   std::vector<uint8_t> hevc_ctu(int32_t rs, int32_t ts, uint16_t slice, uint16_t tile_idx, bool end_of_segment,
@@ -599,8 +597,7 @@ flatbuffers::Offset<flatbuffers::Vector<uint8_t>> filter_params(flatbuffers::Fla
   p.add_slice_tc_offset_div2(tc_v);
   p.add_slice_sao_luma_flag(sao_luma_v);
   p.add_slice_sao_chroma_flag(sao_chroma_v);
-  f.Finish(p.Finish());
-  return fbb.CreateVector(f.GetBufferPointer(), f.GetSize());
+  return fbb.CreateVector(ovt::plugin_support::finish_canonical(f, p.Finish()));  // canonical (#1809)
 }
 
 fb::Rect ctb_box(const BlockData& d, const PictureFormat& fmt, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {

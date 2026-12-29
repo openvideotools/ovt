@@ -107,3 +107,29 @@ TEST_CASE("test_support/corpus: a missing corpus file skips or fails", "[.][need
   const auto path = ovt::test::corpus_or_skip("syn_wi0550_absent");
   CHECK(path.empty());  // not reached
 }
+
+TEST_CASE("test_support/corpus: the input report hashes the file and compares with the .ok record (#1816)",
+          "[test_support][fast]") {
+  const ScratchCorpora corpora;
+  // sha256("payload"), the bytes ScratchCorpora::add writes.
+  const std::string payload_sha = "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5";
+  corpora.add("syn_hashed", "a.ivf", true, R"({"primary": "a.ivf", "sha256": ")" + payload_sha + R"("})");
+  corpora.add("syn_changed", "b.ivf", true, R"({"primary": "b.ivf", "sha256": "00"})");
+  corpora.add("syn_by_name", "c.ivf", true,
+              R"({"primary": "c.ivf", "sha256": "00", "files": {"c.ivf": ")" + payload_sha + R"("}})");
+  corpora.add("syn_no_hash", "d.ivf", true, R"({"primary": "d.ivf"})");
+
+  const std::string hashed = ovt::test::corpus_input_report("syn_hashed");
+  CHECK(hashed.find("corpus input syn_hashed: ") == 0);
+  CHECK(hashed.find((corpora.dir() / "syn_hashed" / "a.ivf").string()) != std::string::npos);
+  CHECK(hashed.find("7 bytes") != std::string::npos);
+  CHECK(hashed.find("sha256 " + payload_sha) != std::string::npos);
+  CHECK(hashed.find("; equals the .ok record") != std::string::npos);
+
+  CHECK(ovt::test::corpus_input_report("syn_changed").find("; DIFFERS from the .ok record 00") != std::string::npos);
+  CHECK(ovt::test::corpus_input_report("syn_by_name").find("; equals the .ok record") != std::string::npos);
+  CHECK(ovt::test::corpus_input_report("syn_no_hash").find("; the .ok record carries no hash for it") !=
+        std::string::npos);
+  CHECK(ovt::test::corpus_input_report("syn_absent") ==
+        "corpus input syn_absent: entry absent or unverified (no .ok record naming an existing primary file)");
+}

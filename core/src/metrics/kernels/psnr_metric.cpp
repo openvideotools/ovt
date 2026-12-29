@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "metrics/host/plugin_registry.h"
+#include "metrics/kernels/de_itp.h"
 #include "metrics/kernels/identity.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_kernels.h"
@@ -461,7 +462,7 @@ std::optional<std::vector<double>> psnr_sequence(const std::string& options_json
   if (frame_values.empty() || planes == 0 || !parse_options(options_json.c_str(), opt)) {
     return std::nullopt;
   }
-  // SPEC-ASSUMPTION(#1394) rulings (a) and (b): the kernel exposes the per-frame MSE as a double, so the sums are
+  // Spec rc120 (#1394) rulings (a) and (b): the kernel exposes the per-frame MSE as a double, so the sums are
   // plain left-to-right double additions in pair order, exactly psnr_score()'s accumulation; the three plane means
   // are combined first and psnr_max and the JVET weighting applied once.
   std::array<double, 3> mse_sum = {0.0, 0.0, 0.0};
@@ -490,6 +491,7 @@ void register_builtin_kernels(PluginRegistry& registry) {
   (void)registry.register_builtin(si_ti_metric_api(), "(built-in)");
   (void)registry.register_builtin(pu21_psnr_metric_api(), "(built-in)");
   (void)registry.register_builtin(pu21_ssim_metric_api(), "(built-in)");
+  (void)registry.register_builtin(de_itp_metric_api(), "(built-in)");
 }
 
 }  // namespace ovt::metrics

@@ -15,6 +15,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "preferencesDialog"
     signal keymapRequested
 
@@ -31,7 +33,7 @@ Dialog {
         {"group": "picture", "key": "default_zoom", "label": qsTr("Default zoom"), "type": "choice", "def": "fit", "choices": ["fit", "100", "200", "400"]},
         {"group": "picture", "key": "chroma_upscale", "label": qsTr("Chroma upscale"), "type": "choice", "def": "bilinear", "choices": ["nearest", "bilinear", "bicubic"]},
         {"group": "picture", "key": "downscale_filter", "label": qsTr("Downscale filter"), "type": "choice", "def": "bilinear", "choices": ["nearest", "bilinear", "lanczos"]},
-        // SPEC-ASSUMPTION(#1505): picture.background replaces the unread free-text background_colour row (FR-GUI-025).
+        // Spec rc126 (#1505): picture.background replaces the unread free-text background_colour row (FR-GUI-025).
         {"group": "picture", "key": "background", "label": qsTr("Picture background"), "type": "choice", "def": "black", "choices": ["black", "grey18", "checkerboard"], "labels": [qsTr("Black"), qsTr("18 % grey"), qsTr("Checkerboard")]},
         {"group": "overlays", "key": "default_mode", "label": qsTr("Default overlay mode (1 to 12)"), "type": "int", "def": 1, "min": 1, "max": 12},
         {"group": "overlays", "key": "colour_blind_safe", "label": qsTr("Colour-blind-safe palette"), "type": "bool", "def": false},
@@ -160,6 +162,7 @@ Dialog {
         id: choiceEditor
 
         ComboBox {
+            popup.palette: OvtStyle.popupPalette
             objectName: "pref_" + setting.group + "_" + setting.key
             model: setting.labels || setting.choices
             currentIndex: Math.max(0, setting.choices.indexOf(String((Settings.revision, Settings.value(setting.group, setting.key, setting.def)))))

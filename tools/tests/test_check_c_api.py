@@ -192,3 +192,84 @@ def test_sources_name_a_declared_function_without_definition(tmp_path: Path) -> 
 def test_repository_sources_follow_rule_8() -> None:
     result = _run("--source-dir", str(REPO), "--sources")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --spec (WI-1.513, #1362, #1615): every §12.3 declaration has a header or an owning work-item block.
+SPEC_API = """# Chapter 12
+
+## 12.3 The C API
+
+### 12.3.1 Header set and conventions
+
+Prose. `ovt_prose_only(void)` is mentioned here but declared nowhere: prose is not checked.
+
+### 12.3.6 `ovt/io.h`
+
+```c
+ovt_status ovt_alpha(int a,
+                     int b);
+/* Reserved for a phase-3 item: ovt_reserved_mapped(const char* path, ovt_File** out) stays in prose. */
+const char* ovt_beta(void); const char* ovt_gamma(const ovt_File*), *ovt_delta(const ovt_File*);
+{{EXTRA}}
+```
+
+### 12.3.15 Minimal C example
+
+```c
+int main(void) {
+  ovt_File* f;
+  if (ovt_not_a_declaration("x", &f) != OVT_OK) return 1;
+  return 0;
+}
+```
+
+## 12.4 Python
+
+```c
+ovt_status ovt_outside_12_3(void);
+```
+"""
+SPEC_WORK_ITEM = """# Chapter 7
+
+### WI-9.001 — an item that will add ovt_delta
+**Goal:** declare `ovt_delta`.
+
+### WI-9.002 — another item
+**Goal:** nothing about the functions above.
+"""
+
+
+def _mini_spec(root: Path, extra: str = "") -> Path:
+    _mini(root)
+    spec = root / "docs" / "spec"
+    spec.mkdir(parents=True)
+    (spec / "12-cli-and-api.md").write_text(SPEC_API.replace("{{EXTRA}}", extra), encoding="utf-8")
+    (spec / "07-bitstream.md").write_text(SPEC_WORK_ITEM, encoding="utf-8")
+    return root
+
+
+def test_spec_passes_when_each_declaration_has_a_header_or_an_owning_work_item(tmp_path: Path) -> None:
+    # ovt_alpha, ovt_beta, ovt_gamma are declared in the mini header; ovt_delta is owned by WI-9.001 (owned-missing);
+    # ovt_reserved_mapped is in a comment, ovt_prose_only in prose, ovt_not_a_declaration a call in the example and
+    # ovt_outside_12_3 outside §12.3 (reserved-in-prose and the non-declarations).
+    root = _mini_spec(tmp_path)
+    result = _run("--source-dir", str(root), "--spec")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "4 §12.3 declarations" in result.stdout
+
+
+def test_spec_names_a_declaration_with_neither_header_nor_owner(tmp_path: Path) -> None:
+    root = _mini_spec(tmp_path, extra="void ovt_orphan(int level, const char* module);")
+    result = _run("--source-dir", str(root), "--spec")
+    assert result.returncode == 1
+    assert "12-cli-and-api.md:16: ovt_orphan: declared in §12.3.6, no header, no owning work item" in result.stdout
+    assert "ovt_delta" not in result.stdout  # owned-missing passes
+
+
+def test_spec_reserved_function_in_prose_is_not_a_declaration(tmp_path: Path) -> None:
+    # The same reserved function as a real declaration in the code block is a finding; in prose it is not.
+    root = _mini_spec(tmp_path, extra="ovt_status ovt_reserved_mapped(const char* path, ovt_File** out);")
+    assert _run("--source-dir", str(root), "--spec").returncode == 1
+    root2 = _mini_spec(tmp_path / "prose")
+    result = _run("--source-dir", str(root2), "--spec")
+    assert result.returncode == 0, result.stdout

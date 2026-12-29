@@ -63,6 +63,45 @@ else()
   set(_profile "default")
 endif()
 
+# Third-party versions the build carries (FR-GEN-010, chapter 13 §13.3.7), written at configure time as the JSON
+# array "third_party" of ovt_build_info_json(). A dependency built from third_party/<dep>.cmake reports its
+# VERSIONS.md pin (ovt_tp_declare() set OVT_TP_VERSION_tp_<dep>); one taken from the system (OVT_SYSTEM_<DEP>=ON)
+# reports the version pkg-config found, as "<version> (system)"; one the build does not contain (a plugin or
+# render option OFF) is left out. Qt is not linked by core: the GUI adds its own entry (WI-1.515).
+# Spec rc123 (#1369): the array is the build's own list, not the libraries a plugin loaded at run time uses.
+set(_ovt_tp_json "")
+set(_ovt_tp_sep "")
+foreach(_ovt_tp_entry
+        "ffmpeg|ovt_system_ffmpeg_libavformat_VERSION" "libaom|ovt_system_aom_VERSION" "dav1d|ovt_system_dav1d_VERSION"
+        "libde265|ovt_system_de265_VERSION" "libvmaf|ovt_system_vmaf_VERSION" "libplacebo|ovt_system_placebo_VERSION")
+  string(REPLACE "|" ";" _ovt_tp_entry "${_ovt_tp_entry}")
+  list(GET _ovt_tp_entry 0 _dep)
+  list(GET _ovt_tp_entry 1 _ovt_tp_sysvar)
+  set(_ovt_tp_ver "")
+  get_property(_ovt_tp_declared GLOBAL PROPERTY OVT_TP_VERSION_tp_${_dep} SET)
+  if(_ovt_tp_declared AND OVT_TP_${_dep}_VERSION MATCHES "^[A-Za-z0-9._+-]+")
+    set(_ovt_tp_ver "${CMAKE_MATCH_0}")
+  elseif(NOT "${${_ovt_tp_sysvar}}" STREQUAL "")
+    string(REGEX REPLACE "[^A-Za-z0-9._+~:-]" "" _ovt_tp_clean "${${_ovt_tp_sysvar}}")
+    set(_ovt_tp_ver "${_ovt_tp_clean} (system)")
+  endif()
+  if(NOT _ovt_tp_ver STREQUAL "")
+    string(APPEND _ovt_tp_json "${_ovt_tp_sep}{\\\"name\\\":\\\"${_dep}\\\",\\\"version\\\":\\\"${_ovt_tp_ver}\\\"}")
+    set(_ovt_tp_sep ",")
+  endif()
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/ovt_build_third_party.h" CONTENT
+     "#define OVT_BUILD_THIRD_PARTY_JSON \"[${_ovt_tp_json}]\"\n" @ONLY)
+target_include_directories(ovt_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+unset(_ovt_tp_json)
+unset(_ovt_tp_sep)
+unset(_ovt_tp_entry)
+unset(_ovt_tp_sysvar)
+unset(_ovt_tp_ver)
+unset(_ovt_tp_clean)
+unset(_ovt_tp_declared)
+unset(_dep)
+
 target_compile_definitions(
   ovt_core
   PRIVATE OVT_VERSION_MAJOR_VALUE=${PROJECT_VERSION_MAJOR}
@@ -165,6 +204,11 @@ target_compile_definitions(ovt_core_objects PUBLIC "$<$<PLATFORM_ID:Linux>:_FILE
 # The fuzz build lowers the container sample-count bound (core/src/container/isobmff/sample_table.h, WI-1.238).
 if(OVT_ENABLE_FUZZ)
   target_compile_definitions(ovt_core_objects PUBLIC OVT_ENABLE_FUZZ=1)
+  # The libFuzzer executables share these objects through one shared library, ovt_fuzz_core
+  # (core/tests/fuzz/CMakeLists.txt), so its C++ symbols need default visibility. libovt_core still exports only the
+  # C API: its version script (cmake/OvtExport.cmake) hides the rest.
+  set_target_properties(ovt_core_objects PROPERTIES OVT_DEFAULT_VISIBILITY ON C_VISIBILITY_PRESET default
+                                                    CXX_VISIBILITY_PRESET default VISIBILITY_INLINES_HIDDEN OFF)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(ovt_core_objects PUBLIC Threads::Threads PRIVATE ovt::flags)

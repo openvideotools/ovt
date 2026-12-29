@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -31,11 +32,13 @@
 #include "metrics/host/sequence_combine.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
+#include "metrics/pool/grouping.h"
 #include "metrics/pool/pooling.h"
 #include "metrics/pool/scene_cut.h"
 #include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
@@ -252,12 +255,12 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   if (!rt || !dt) {
     return fail(!rt ? rt.status() : dt.status(), !rt ? rt.message() : dt.message());
   }
-  // SPEC-ASSUMPTION(#1394) point 5d: the frame-rate policy never runs on an assumed rate. When either input's rate
+  // Spec rc120 (#1394) point 5d: the frame-rate policy never runs on an assumed rate. When either input's rate
   // is assumed, both are timed by index at one rate, so the pairing is by display index plus the offset.
   if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
     for (StreamTiming* t : {&rt.value(), &dt.value()}) {
       for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
-        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+        t->pts_seconds[i] = static_cast<double>(i) / ovt::model::kAssumedFrameRate.fps();
       }
     }
   }
@@ -279,7 +282,7 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
   pairs_ = std::move(plan.value().pairs);
   // A drift or per-GOP segments (§9.3.1 steps 4 and 7) change the offset along the stream, which plan_frame_pairs
   // does not model: the pairs then come from the alignment by display index (§9.3.3 "plus per-segment offsets").
-  // SPEC-ASSUMPTION(#1389): this index pairing replaces the frame-rate policy, as drift forces match_timestamps
+  // Spec rc123 (#1389): this index pairing replaces the frame-rate policy, as drift forces match_timestamps
   // semantics and both inputs have one rate per segment.
   if (alignment_.drift_per_1000 != 0.0 || alignment_.segments.size() > 1) {
     pairs_ = pair_by_segments(static_cast<uint32_t>(rt.value().pts_seconds.size()),
@@ -357,7 +360,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
                               nlohmann::json& resolved) {
   // MetricsResult.normalization (§9.2.4): the resolved configuration with the alignment written back, what the
   // pipeline actually did (`applied`), the resolved display model and the AlignmentReport.
-  // SPEC-ASSUMPTION(#1394) point 5a: `applied` and `alignment` are keys of the canonical string, as the export-level
+  // Spec rc120 (#1394) point 5a: `applied` and `alignment` are keys of the canonical string, as the export-level
   // object of §9.9.2 has them.
   if (pipeline.has_value()) {
     if (plan_) {
@@ -370,7 +373,9 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
   resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
   const std::string normalization = resolved.dump();
   results_.clear();
-  sequences_.clear();
+  groups_.clear();
+  const std::vector<pool::FrameTag> tags =
+      spec_.group_by != 0 && dist_ ? dist_->frame_tags() : std::vector<pool::FrameTag>{};
   for (ScoredMetric& m : scored) {
     ovt::fb::MetricsResultT r;
     r.descriptor.reset(m.plugin->descriptor()->UnPack());
@@ -378,9 +383,9 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.frames = std::move(m.frames);
     r.alignment_offset_frames = alignment_.offset_frames;
     r.alignment_confidence = alignment_.confidence;
-    r.engine = engine_of(*m.plugin);
+    r.engine = m.engine.empty() ? engine_of(*m.plugin) : m.engine;  // a sidecar's own (#1520)
     r.schema_version = 1;
-    // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
+    // Spec rc120 (#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
     // frames_scored < frames_total only when frames were lost.
     r.frames_total = static_cast<uint32_t>(pairs_.size());
     r.frames_scored = static_cast<uint32_t>(r.frames.size());
@@ -390,14 +395,19 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }
-    // SPEC-ASSUMPTION(#1389): the segments are in reference display indices (§9.8.2) while FrameScore.frame is the
-    // distorted picture; per-scene pooling by the exporters matches them once WI-3.323 adds FrameScore.ref_frame.
+    // The segments are in reference display indices (§9.8.2), like FrameScore.ref_frame; FrameScore.frame is the
+    // distorted picture.
     for (const auto& s : scenes_) {
       r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
     }
     pool::pool_result(r);  // §9.8.1 fixed statistics
+    if (spec_.group_by != 0) {
+      auto rows = pool::pooling_groups(r, static_cast<uint32_t>(results_.size()), tags, r.scenes, spec_.group_by);
+      std::move(rows.begin(), rows.end(), std::back_inserter(groups_));
+    }
+    // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
+    r.sequence = std::move(m.sequence);
     results_.push_back(std::move(r));
-    sequences_.push_back(std::move(m.sequence));
   }
 }
 
@@ -481,7 +491,7 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
 
 ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::vector<ScoredMetric>& scored,
                             std::optional<NormalizationPipeline>& pipeline) {
-  // §9.2.3 Parallelism: ceil(pairs / 240) chunks whatever `threads` is. SPEC-ASSUMPTION(#1394) ruling (e): a metric
+  // §9.2.3 Parallelism: ceil(pairs / 240) chunks whatever `threads` is. Spec rc120 (#1394) ruling (e): a metric
   // whose overlap the host does not know (a loaded plugin) cannot be chunked, so the job then runs as one chunk and
   // the Scoring event says why; threads = 1 and threads = 8 still give the same result.
   ChunkOverlap overlap;
@@ -578,8 +588,8 @@ const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexc
   return maps_;
 }
 
-const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
-  return sequences_;
+const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& MetricJob::groups() const noexcept {
+  return groups_;
 }
 
 const std::vector<ovt::fb::MetricsResultT>& MetricJob::results() const noexcept {

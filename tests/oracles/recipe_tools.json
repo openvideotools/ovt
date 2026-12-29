@@ -98,15 +98,18 @@
       "hevc_metadata"
     ],
     "filters": [
+      "blend",
       "cellauto",
       "color",
       "concat",
       "crop",
       "format",
       "fps",
+      "geq",
       "life",
       "lutyuv",
       "mandelbrot",
+      "nullsrc",
       "scale",
       "select",
       "setpts",

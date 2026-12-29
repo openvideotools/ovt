@@ -17,6 +17,7 @@ add_executable(
   models/test_selection_model.cpp
   models/test_log_sink.cpp
   models/test_diagnostics_model.cpp
+  models/test_file_diagnostics.cpp
   models/test_project.cpp
   models/test_series_aggregator.cpp
   models/test_stream_index_model.cpp
@@ -26,7 +27,10 @@ add_executable(
   ../src/project.cpp
   models/test_keymap.cpp
   models/test_goto_parser.cpp
+  models/test_file_open_relay.cpp
   models/test_spec_ref.cpp
+  models/test_about_info.cpp
+  ../src/about_info.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
   models/test_frame_analysis_store.cpp
@@ -43,7 +47,11 @@ add_executable(
   ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
+  models/test_stats_csv_identity.cpp
   models/test_fb_reflection.cpp
+  models/test_stream_summary.cpp
+  ../src/models/stream_summary.cpp
+  ../src/models/stream_summary_model.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
@@ -97,6 +105,7 @@ add_executable(
   ../src/settings.cpp
   ../src/keymap.cpp
   ../src/goto_parser.cpp
+  ../src/file_open_relay.cpp
   ../src/spec_ref.cpp
   ../src/platform/platform.cpp
   ../src/platform/shell_bridge.cpp
@@ -106,6 +115,7 @@ add_executable(
   ../src/models/selection_model.cpp
   ../src/models/log_sink.cpp
   ../src/models/diagnostics_model.cpp
+  ../src/models/file_diagnostics.cpp
   ../src/models/series_aggregator.cpp
   ../src/models/frame_table.cpp
   ../src/models/stream_index_adapter.cpp
@@ -117,6 +127,7 @@ add_executable(
   ../src/models/bookmarks_model.cpp
   ../src/models/frame_analysis_store.cpp
   ../src/models/stats_aggregator.cpp
+  ../../core/src/analysis/stats_csv.cpp
   ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
@@ -176,9 +187,24 @@ endif()
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
-# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
-ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
-                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed. OVT_CACHE_DIR: the analyses these
+# tests open use a cache folder of the build tree, not the runner user's cache (#1539: the Mini keeps that one).
+# The mock analysis plugin (core/tests/analysis/mock_plugin) is on the path too: the About tests (FR-GEN-010) need a
+# known plugin in the list.
+get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
+if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
+  add_dependencies(ovt_tests_app_models ${_ovt_mock_plugins})
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_MOCK_PLUGIN=1)
+endif()
+# about_info.cpp prints the product name (app/CMakeLists.txt defines it for ovt_studio only).
+target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
+add_dependencies(ovt_tests_app_models ovt_version_header)
+set(_ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib"
+                    "OVT_CACHE_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/ovt_test_cache")
+if(OVT_MOCK_PLUGIN_ROOT)
+  list(APPEND _ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${OVT_MOCK_PLUGIN_ROOT}/mock")
+endif()
+ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION ${_ovt_models_env})
 
 # ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
 # Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.
@@ -202,13 +228,76 @@ ovt_studio_add_qml_module(ovt_tests_app_qml)
 # core/tests: the in-memory MP4 builder of the Container panel test (header only).
 target_include_directories(ovt_tests_app_qml PRIVATE . ../../core/tests)
 target_link_libraries(ovt_tests_app_qml PRIVATE Qt6::QuickTest)
-target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\"")
+target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\""
+                                                     "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_qml "GPL-3.0-or-later")
 qt_finalize_executable(ovt_tests_app_qml)
 ovt_studio_silence_generated(ovt_tests_app_qml)
 _ovt_studio_describe_qt(ovt_tests_app_qml)
 add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
-set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
+  add_dependencies(ovt_tests_app_qml ${_ovt_mock_plugins})
+  set(_ovt_qml_plugin_env "OVT_PLUGIN_PATH=${OVT_MOCK_PLUGIN_ROOT}/mock")
+endif()
+# TIMEOUT: the whole suite is one binary and needs 42 to 50 s in CI (build-linux-x64 47 s, gui 49.5 s, macOS 42 s on
+# 12-26), and timed out at 60.03 s on #1659 with every case passing, so 60 s leaves no room for runner variance.
+# Splitting the suite per file is the follow-up on #1666: until then 180 s, and the limit goes back down with that
+# split.
+set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 180 ENVIRONMENT
+                                                  "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
+
+# ---- The pixel tests again under OpenGL (#1875) -----------------------------------------------------------------
+# The suite above runs offscreen, which is Qt's software scene graph. Some drawing works there and not on a GPU: a
+# filled QtQuick.Shapes triangle (GeometryRenderer) drew under software and drew nothing under OpenGL or on the Pixel
+# Fold (#1863). So every QML test file that checks pixels (it calls grabImage or grabToImage) runs a second time on a
+# real RHI: OpenGL under xvfb with Mesa's llvmpipe (xvfb and libgl1-mesa-dri: tools/apt-packages.txt). A new pixel
+# test joins this lane by itself. gl_backend_check.qml fails if Qt fell back to another backend. Linux only, and
+# only where xvfb-run exists; macOS (Metal) and Android are not covered here.
+set(_ovt_qml_gl_not_pixel_tests
+    # It checks that the runner is offscreen, which this lane is not; its grab only checks a size.
+    tst_Smoke.qml)
+if(NOT APPLE AND NOT ANDROID)
+  find_program(OVT_XVFB_RUN xvfb-run)
+  if(NOT OVT_XVFB_RUN AND DEFINED ENV{CI})
+    # Fail, don't vanish: a CI runner without xvfb-run would drop the whole lane silently. Locally the lane is
+    # optional; CI (GitHub Actions sets CI=true) installs xvfb from tools/apt-packages.txt.
+    message(WARNING "OpenGL QML lane (#1875): xvfb-run not found on a CI runner")
+    add_test(NAME "ovt_tests_app_qml_gl:xvfb_run_missing" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml_gl:xvfb_run_missing" PROPERTIES LABELS "fast;gui;gl")
+  endif()
+endif()
+if(OVT_XVFB_RUN)
+  file(GLOB _ovt_qml_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
+  set(_ovt_qml_gl_files "${CMAKE_CURRENT_SOURCE_DIR}/qml/gl_backend_check.qml")
+  foreach(_ovt_qml_file IN LISTS _ovt_qml_files)
+    get_filename_component(_name "${_ovt_qml_file}" NAME)
+    file(STRINGS "${_ovt_qml_file}" _grabs REGEX "grab(To)?Image\\(")
+    if(_grabs AND NOT _name IN_LIST _ovt_qml_gl_not_pixel_tests)
+      list(APPEND _ovt_qml_gl_files "${_ovt_qml_file}")
+    endif()
+  endforeach()
+  list(LENGTH _ovt_qml_gl_files _ovt_qml_gl_count)
+  if(_ovt_qml_gl_count LESS 2)
+    # Fail, don't vanish: only gl_backend_check.qml was found, so the grab search above broke (#1875).
+    message(WARNING "OpenGL QML lane (#1875): no tst_*.qml file calls grabImage or grabToImage")
+    add_test(NAME "ovt_tests_app_qml_gl:no_pixel_tests_found" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml_gl:no_pixel_tests_found" PROPERTIES LABELS "fast;gui;gl")
+  endif()
+  list(TRANSFORM _ovt_qml_gl_files REPLACE ".*/" "" OUTPUT_VARIABLE _ovt_qml_gl_names)
+  message(STATUS "OpenGL QML lane (#1875): ${_ovt_qml_gl_names}")
+  foreach(_ovt_qml_file IN LISTS _ovt_qml_gl_files)
+    get_filename_component(_name "${_ovt_qml_file}" NAME_WE)
+    add_test(NAME "ovt_tests_app_qml_gl:${_name}" COMMAND "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24"
+                                                          "$<TARGET_FILE:ovt_tests_app_qml>" -input "${_ovt_qml_file}")
+    set_tests_properties(
+      "ovt_tests_app_qml_gl:${_name}"
+      PROPERTIES
+        LABELS "fast;gui;gl" TIMEOUT 120 ENVIRONMENT
+        "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1;${_ovt_qml_plugin_env}"
+    )
+  endforeach()
+endif()
+unset(_ovt_qml_gl_not_pixel_tests)
 
 # ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
 # Its own directory, because a QML module needs its own output directory.
@@ -251,6 +340,20 @@ _ovt_studio_describe_qt(ovt_tests_app_display_density)
 ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
                          "QT_QPA_PLATFORM=set:offscreen")
 
+# ---- Pointer input log (WI-0.054): the right-click and wheel lines a window logs (Android reads them from logcat) --
+add_executable(ovt_tests_app_pointer_log models/test_pointer_log.cpp ../src/platform/pointer_log.cpp
+                                         ../src/platform/pointer_log.h)
+target_include_directories(ovt_tests_app_pointer_log PRIVATE ../src)
+target_link_libraries(ovt_tests_app_pointer_log PRIVATE Qt6::Core Qt6::Gui Qt6::Test ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_pointer_log PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_pointer_log "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_pointer_log)
+ovt_catch_discover_tests(ovt_tests_app_pointer_log EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
+# The external window handover test (WI-A.454) needs no Qt: app/tests/platform/, added from tests/CMakeLists.txt so
+# that the Qt-free lanes (ASan+UBSan, nightly TSan) build and run it too.
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
@@ -263,6 +366,7 @@ if(OVT_STUDIO_PICTURE_HOST)
     ../src/picture_host.cpp
     ../src/picture_host.h
     ../src/picture_overlays.cpp
+    ../src/platform/external_window_handover.cpp
     ../src/render_stub.cpp
     ../src/color_override.cpp
     ../src/render_error.cpp

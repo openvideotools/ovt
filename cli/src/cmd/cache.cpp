@@ -30,6 +30,7 @@
 #include "output/json_writer.h"
 #include "output/text_writer.h"
 #include "ovt/cache.h"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
@@ -560,7 +561,7 @@ std::optional<Hash> record_hash(const Record& r, bool& conflict) {
 }
 
 bool verifies(const Record& r) {
-  flatbuffers::Verifier v(r.fb.data(), r.fb.size());
+  flatbuffers::Verifier v(r.fb.data(), r.fb.size(), ovt::model::verifier_options(r.fb.size()));
   if (r.kind == RecordKind::StreamIndex) {
     return v.VerifyBuffer<ovt::fb::StreamIndex>("OVTI");
   }

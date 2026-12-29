@@ -119,7 +119,7 @@ double round2(double v) {
 
 }  // namespace
 
-// WI-3.321 acceptance test 1 (SPEC-ASSUMPTION(#1389): the ruling's corpus pair is this committed coded pair, so that
+// WI-3.321 acceptance test 1 (Spec rc123 (#1389): the ruling's corpus pair is this committed coded pair, so that
 // the test runs in every CI lane).
 TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kernel and the FFmpeg oracle",
           "[metrics][job][run][fast]") {
@@ -233,9 +233,8 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
     sum += s->values[0];
   }
   CHECK(std::fabs(r.pooled_mean[0] - sum / kFrames) <= 1e-12);
-  REQUIRE(job->sequence_scores().size() == 1);
-  REQUIRE(job->sequence_scores().front());
-  CHECK(job->sequence_scores().front()->values.size() == 4);
+  REQUIRE(r.sequence);
+  CHECK(r.sequence->values.size() == 4);
 
   // The normalisation echo: the default (auto) alignment ran and found the offset 0. testsrc2 moves slowly, so
   // neighbouring offsets score almost as well and §9.3.1 step 6 may call the match low-confidence (VQ-ALIGN-0001).
@@ -436,7 +435,7 @@ TEST_CASE("WI-3.321b: spatial search finds a 2-sample shift and crop detection r
   const nlohmann::json crop = nlohmann::json::parse(applied_r.normalization).at("crop");
   CHECK(crop.at("ref") == nlohmann::json{{"h", 64}, {"w", 160}, {"x", 0}, {"y", 16}});
   CHECK(crop.at("dist") == nlohmann::json{{"h", 64}, {"w", 158}, {"x", 2}, {"y", 16}});
-  // SPEC-ASSUMPTION(#1444): the two windows now differ, so Scoring rescales the distorted picture, and the job says so.
+  // Spec rc126 (#1444): the two windows now differ, so Scoring rescales the distorted picture, and the job says so.
   const auto it = std::find_if(applied_r.diagnostics.begin(), applied_r.diagnostics.end(),
                                [](const auto& d) { return d->code == "VQ-ALIGN-0005"; });
   REQUIRE(it != applied_r.diagnostics.end());
@@ -699,6 +698,11 @@ void check_same(const std::vector<double>& a, const std::vector<double>& b) {
 
 void check_same(const ovt::fb::FrameScoreT& a, const ovt::fb::FrameScoreT& b, bool map_ids = true) {
   check_same(a.values, b.values);
+  REQUIRE((a.ref_frame == nullptr) == (b.ref_frame == nullptr));
+  if (a.ref_frame) {
+    CHECK(a.ref_frame->decode_index() == b.ref_frame->decode_index());
+    CHECK(a.ref_frame->display_index() == b.ref_frame->display_index());
+  }
   if (map_ids) {
     CHECK(a.map_blob_id == b.map_blob_id);
   }
@@ -743,8 +747,8 @@ TEST_CASE("WI-3.321 AT2: threads=1 and threads=8 give identical results over thr
     for (size_t s = 0; s < a.scenes.size(); ++s) {
       CHECK(a.scenes[s]->first_display_index == b.scenes[s]->first_display_index);
     }
-    const auto& sa = one->sequence_scores()[m];
-    const auto& sb = eight->sequence_scores()[m];
+    const auto& sa = a.sequence;
+    const auto& sb = b.sequence;
     REQUIRE((sa == nullptr) == (sb == nullptr));
     if (sa) {
       check_same(*sa, *sb);
@@ -803,8 +807,8 @@ TEST_CASE("WI-3.321c: chunked si_ti, psnr and identity equal one unchunked run, 
     }
     // The host's sequence score equals the kernel's own finish() over the whole range (pass 92: within 1e-12).
     REQUIRE(ref[m].sequence);
-    REQUIRE(job->sequence_scores()[m]);
-    const auto& host = job->sequence_scores()[m]->values;
+    REQUIRE(job->results()[m].sequence);
+    const auto& host = job->results()[m].sequence->values;
     const auto& kernel = ref[m].sequence->values;
     REQUIRE(host.size() == kernel.size());
     for (size_t v = 0; v < host.size(); ++v) {
@@ -839,6 +843,12 @@ TEST_CASE("WI-3.321c: two pairs that repeat a distorted frame keep two maps, als
   CHECK(r.frames[239]->frame->display_index() == 80);
   CHECK(r.frames[240]->frame->display_index() == 80);
   CHECK(r.frames[241]->frame->display_index() == 80);
+  // FrameScore.ref_frame (#1394): frames[] follows the reference, one entry per reference frame, while `frame` repeats.
+  for (size_t k = 0; k < r.frames.size(); ++k) {
+    CAPTURE(k);
+    REQUIRE(r.frames[k]->ref_frame);
+    CHECK(r.frames[k]->ref_frame->display_index() == static_cast<int32_t>(k));
+  }
   // One map per reference frame, keyed by the reference display index.
   const std::array<std::string, 3> keys = {"psnr/y/000239/16", "psnr/y/000240/16", "psnr/y/000241/16"};
   for (size_t k = 0; k < keys.size(); ++k) {
@@ -987,7 +997,7 @@ JobSpec raw_spec(const TempInput& ref, const char* ref_fmt, const TempInput& dis
   return spec;
 }
 
-TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit depth rule, or stays unset",
+TEST_CASE("WI-3.321d: normalization_config records the applied kernel and the bit depth rule",
           "[metrics][job][run][fast]") {
   const TempInput small(".yuv", yuv420(4, 60));
   const TempInput big(".yuv", noise420(4, 3, 40));
@@ -1001,12 +1011,12 @@ TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit de
     return ovt::fb::MetricsResultT(job->results().front());
   };
   constexpr const char* kFixed = R"({"temporal":{"mode":"fixed"}})";
-  SECTION("area applied on a 2:1 downscale: no ScaleFilter value yet, so the table is unset") {
-    // SPEC-ASSUMPTION(#1435) interim: the JSON is the only description.
+  SECTION("area applied on a 2:1 downscale") {
     const auto r = run(raw_spec(small, "16x16:yuv420p:25", big, "32x32:yuv420p:25",
                                 R"({"temporal":{"mode":"fixed"},"scale":{"kernel":"area"}})"));
     CHECK(nlohmann::json::parse(r.normalization).at("applied").at("scale").at("kernel") == "area");
-    CHECK_FALSE(r.normalization_config);
+    REQUIRE(r.normalization_config);
+    CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Area);
   }
   SECTION("area requested on an upscale falls back to bicubic, which the table records") {
     const auto r = run(raw_spec(big, "32x32:yuv420p:25", small, "16x16:yuv420p:25",
@@ -1021,10 +1031,16 @@ TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit de
     CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Lanczos);
     CHECK(r.normalization_config->engine_options_json == R"({"planes":["y"]})");  // canonical
   }
-  SECTION("bit_depth fixed at 10: no BitDepthPolicy value yet, so the table is unset") {
-    const auto r = run(raw_spec(small, "16x16:yuv420p:25", small, "16x16:yuv420p:25",
-                                R"({"temporal":{"mode":"fixed"},"bit_depth":{"rule":"fixed","fixed_depth":10}})"));
-    CHECK_FALSE(r.normalization_config);
+  SECTION("bit_depth fixed at 10 and at 16: always Fixed, bit_depth_out the depth") {
+    for (const int depth : {10, 16}) {
+      CAPTURE(depth);
+      const std::string norm =
+          R"({"temporal":{"mode":"fixed"},"bit_depth":{"rule":"fixed","fixed_depth":)" + std::to_string(depth) + "}}";
+      const auto r = run(raw_spec(small, "16x16:yuv420p:25", small, "16x16:yuv420p:25", norm.c_str()));
+      REQUIRE(r.normalization_config);
+      CHECK(r.normalization_config->bit_depth_policy == ovt::fb::BitDepthPolicy::Fixed);
+      CHECK(r.normalization_config->bit_depth_out == depth);
+    }
   }
   SECTION("promote_lower towards a deeper distorted stream") {
     const auto r = run(raw_spec(small, "16x16:yuv420p:25", deep, "16x16:yuv420p10le:25", kFixed));
@@ -1048,6 +1064,55 @@ TEST_CASE("WI-3.321d: a no-reference job's normalization_config has no alignment
   CHECK(r.normalization_config->alignment == ovt::fb::AlignmentMode::NoAlignment);
   CHECK(r.reference_source_hash.empty());
   CHECK(r.distorted_source_hash.size() == 32);
+}
+
+TEST_CASE("WI-3.321g: frames carry their reference picture and the result carries the sequence score",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto job = f.make(pair_spec("psnr"));
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == kFrames);
+  // The reference's own ids, in display order: the fixture has B-frames, so decode and display order differ.
+  auto ref = ovt::metrics::open_coded_frame_source(fixture("ref_h264.mp4"), -1, nullptr);
+  REQUIRE(ref);
+  bool decode_differs = false;
+  for (uint32_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    auto pic = ref.value()->picture(k);
+    REQUIRE(pic);
+    const auto& fs = *r.frames[k];
+    REQUIRE(fs.ref_frame);
+    CHECK(fs.ref_frame->display_index() == static_cast<int32_t>(k));  // ordered by the reference display index
+    CHECK(fs.ref_frame->decode_index() == pic.value().id.decode_index);
+    decode_differs = decode_differs || fs.ref_frame->decode_index() != fs.ref_frame->display_index();
+  }
+  CHECK(decode_differs);
+  // MetricsResult.sequence is the finish() score (APSNR here), without `frame` or `ref_frame`.
+  REQUIRE(r.sequence);
+  CHECK(r.sequence->values.size() == 4);
+  CHECK_FALSE(r.sequence->frame);
+  CHECK_FALSE(r.sequence->ref_frame);
+}
+
+TEST_CASE("WI-3.321g: a no-reference job leaves ref_frame absent", "[metrics][job][run][fast]") {
+  const TempInput dist(".yuv", yuv420(4, 60));
+  Fixture f;
+  JobSpec spec;
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "16x16:yuv420p:25";
+  spec.metrics.push_back({"si_ti", "{}"});
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == 4);
+  for (size_t k = 0; k < r.frames.size(); ++k) {
+    CAPTURE(k);
+    CHECK(r.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    CHECK_FALSE(r.frames[k]->ref_frame);
+  }
+  REQUIRE(r.sequence);  // si_ti's sequence score, combined by the host
+  CHECK_FALSE(r.sequence->frame);
 }
 
 TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of a frame", "[metrics][job][run][fast]") {

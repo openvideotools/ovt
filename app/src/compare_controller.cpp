@@ -428,7 +428,7 @@ int CompareController::b_frame_index() const {
   return selectionBFrame(selection_ != nullptr ? selection_->frame_display_index() : -1);
 }
 
-// SPEC-ASSUMPTION(#1493): the pair-validity rule of the ruling on #1493 (8049512435), not yet in docs/spec/ §11.3.2:
+// §11.3.2 Pair validity (#1493, ruling 8049512435, rc126):
 // slot B holds exactly SelectionB's frame, or the modes show no B and Selection Info B reads "—".
 bool CompareController::b_pair_exact() const {
   if (b_source_ != BSource::File || b_file_.isEmpty()) {
@@ -445,7 +445,7 @@ void CompareController::setHeldB(int display_index) {
   }
 }
 
-// SPEC-ASSUMPTION(#1493): "—" until the pair is exact (see b_pair_exact).
+// Spec rc126 (#1493): "—" until the pair is exact (see b_pair_exact).
 QString CompareController::b_column_text() const {
   const int b = b_frame_index();
   return b < 0 || !b_pair_exact() ? QStringLiteral("—") : QString::number(b);

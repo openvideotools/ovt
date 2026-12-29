@@ -94,7 +94,7 @@ ToolBar {
             onClicked: Playback.toggle()
         }
         // Step ◁ / ▷ and the frame box (WI-1.469): one frame in the current order, like ← / →; the box shows the
-        // selected frame's position in that order (0-based, SPEC-ASSUMPTION(#1368)) and goes to the one typed.
+        // selected frame's position in that order (0-based, Spec rc122 (#1368)) and goes to the one typed.
         HitButton {
             objectName: "stepBackButton"
             text: "Step ◁"
@@ -143,6 +143,7 @@ ToolBar {
         HitButton { objectName: "zoomFitButton"; text: "Fit"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.fit") }
         HitButton { objectName: "zoomInButton"; text: "+"; Accessible.name: "Zoom in"; visible: !toolBar.compact; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.in") }
         ComboBox {
+            popup.palette: OvtStyle.popupPalette
             objectName: "planeCombo"
             model: ["YUV", "Y", "U", "V", "Gray"]
             readonly property var ids: ["view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray"]
@@ -159,6 +160,7 @@ ToolBar {
         ToolSeparator { visible: !toolBar.compact }
         // F1–F12 (§11.4.2); a mode the plugin cannot serve is listed as n/a and does nothing.
         ComboBox {
+            popup.palette: OvtStyle.popupPalette
             objectName: "overlayModeCombo"
             model: {
                 const names = []
@@ -186,6 +188,8 @@ ToolBar {
             Layout.preferredWidth: 110
             ComboBox {
                 id: compareCombo
+
+                popup.palette: OvtStyle.popupPalette
 
                 objectName: "toolbarCompareCombo"
                 anchors.fill: parent
@@ -263,6 +267,8 @@ ToolBar {
     Menu {
         id: overflowMenu
 
+        palette: OvtStyle.popupPalette
+
         objectName: "toolOverflowMenu"
         cascade: true  // as OvtMenu: a submenu opens beside its item, on Android too
         leftMargin: OvtStyle.safeLeft
@@ -324,6 +330,8 @@ ToolBar {
         }
         Menu {
             id: compareMenu
+
+            palette: OvtStyle.popupPalette
 
             objectName: "toolOverflowCompare"
             // Touch has no tooltip, so the title says why the submenu is off (#1468).

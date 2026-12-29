@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QLatin1Char>
 #include <QMetaObject>
+#include <QScopeGuard>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -19,6 +20,7 @@
 
 #include "flatbuffers/flatbuffers.h"
 #include "models/container_tree_model.h"
+#include "models/file_diagnostics.h"
 #include "ovt_container_generated.h"
 #include "platform/android_content.h"
 
@@ -97,6 +99,10 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container) override {
+    const ovt_Buffer tree = ovt_container_tree(container);  // owned by the handle: not freed here
+    return ovt::app::container_diagnostics(tree.data, tree.size);
+  }
   ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
                           std::vector<std::uint8_t>& out) override {
     ovt_Buffer buffer{nullptr, 0};
@@ -129,6 +135,43 @@ class CoreApi final : public StreamCoreApi {
     }
     const std::span<const std::uint8_t> view(tree.data, tree.size);
     out.assign(view.begin(), view.end());
+    return OVT_OK;
+  }
+  ovt_status container_brief(ovt_Container* container, ContainerBrief& out) override {
+    out = ContainerBrief{};
+    const char* format = ovt_container_format(container);
+    out.format = format != nullptr ? QString::fromUtf8(format) : QString();
+    out.track_count = ovt_container_track_count(container);
+    const ovt_Buffer tree_buf = ovt_container_tree(container);
+    if (tree_buf.data == nullptr || tree_buf.size == 0) {
+      out.valid = true;
+      return OVT_OK;
+    }
+    const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(tree_buf.data);
+    if (tree->root() != nullptr) {
+      for (const fb::BoxNode* box : *tree->root()) {
+        if (box->fourcc() == nullptr || box->fourcc()->string_view() != "ftyp" || box->file_span() == nullptr) {
+          continue;
+        }
+        constexpr std::uint64_t kMaxFtypBytes = 4096;
+        const auto len = static_cast<std::uint32_t>(std::min<std::uint64_t>(box->file_span()->length(), kMaxFtypBytes));
+        ovt_Buffer b{nullptr, 0};
+        if (ovt_container_bytes(container, box->file_span()->offset(), len, &b) == OVT_OK) {
+          const std::vector<std::uint8_t> bytes = take(b);
+          // size(4) type(4) major(4) minor(4) compatible(4 each)
+          const QByteArray raw(reinterpret_cast<const char*>(bytes.data()),  // NOLINT(*-reinterpret-cast)
+                               static_cast<qsizetype>(bytes.size()));
+          if (raw.size() >= 16) {
+            out.brands << QString::fromLatin1(raw.mid(8, 4));
+            for (qsizetype at = 16; at + 4 <= raw.size(); at += 4) {
+              out.brands << QString::fromLatin1(raw.mid(at, 4));
+            }
+          }
+        }
+        break;
+      }
+    }
+    out.valid = true;
     return OVT_OK;
   }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
@@ -165,6 +208,7 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
       info->sample_entry_fourcc() != nullptr ? QString::fromStdString(info->sample_entry_fourcc()->str()) : QString();
   entry.width = static_cast<int>(info->coded_width());
   entry.height = static_cast<int>(info->coded_height());
+  entry.elementary = info->timescale() == 0;  // the single record of an Annex B or OBU stream (#1554)
   return true;
 }
 
@@ -173,6 +217,10 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
                                                           const std::shared_ptr<std::timed_mutex>& /*stream_lock*/) {
   return nullptr;
+}
+
+std::vector<DiagnosticEntry> StreamCoreApi::container_diagnostics(ovt_Container* /*container*/) {
+  return {};
 }
 
 ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
@@ -203,6 +251,10 @@ ovt_status StreamCoreApi::container_tree(ovt_Container* /*container*/, std::vect
   return OVT_E_UNSUPPORTED;
 }
 
+ovt_status StreamCoreApi::container_brief(ovt_Container* /*container*/, ContainerBrief& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
 std::shared_ptr<StreamCoreApi> coreStreamApi() {
   return std::make_shared<CoreApi>();
 }
@@ -225,6 +277,19 @@ QString codecName(std::uint8_t codec) {
       return QStringLiteral("MPEG-2");
     default:
       return QStringLiteral("unknown codec");
+  }
+}
+
+QString codecSlug(std::uint8_t codec) {
+  switch (static_cast<fb::Codec>(codec)) {
+    case fb::Codec::H264:
+      return QStringLiteral("h264");
+    case fb::Codec::H265:
+      return QStringLiteral("h265");
+    case fb::Codec::AV1:
+      return QStringLiteral("av1");
+    default:
+      return QStringLiteral("unknown");
   }
 }
 
@@ -320,9 +385,13 @@ struct StreamSession::Result {
   std::vector<TrackEntry> tracks;
   int track = -1;
   std::vector<std::uint8_t> index;
+  std::vector<DiagnosticEntry> container_diagnostics;
   std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
   std::optional<ovt_ColorDescription> stream_color;  // ovt_stream_color where there is no HdrMetadata (WI-1.240b)
   QString hdr_unavailable;
+  std::vector<std::uint8_t> track_info;  // TrackInfo of the chosen track; empty for an elementary stream
+  ContainerBrief brief;
+  QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (Spec rc126 (#1623))
   QString error;
 };
 
@@ -364,6 +433,22 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
   return OVT_OK;
 }
 
+// Spec rc126 (#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that cannot be used (OVT_E_PLUGIN): the
+// session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states (empty result).
+QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status status) {
+  if (status != OVT_E_UNSUPPORTED && status != OVT_E_PLUGIN) {
+    return {};
+  }
+  QString reason = api.last_error();
+  if (!reason.isEmpty()) {
+    return reason;
+  }
+  const QString codec = codecSlug(api.stream_codec(stream));
+  return status == OVT_E_UNSUPPORTED
+             ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)").arg(codec)
+             : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)").arg(codec);
+}
+
 // Steps 1, 2 and the open half of step 4, on the job's worker thread.
 ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
                     StreamSession::Result& result) {
@@ -377,21 +462,30 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (const ovt_status status = api.container_open(handles.file, &handles.container); status != OVT_OK) {
     return fail(status);
   }
+  result.container_diagnostics = api.container_diagnostics(handles.container);
+  (void)api.container_brief(handles.container, result.brief);
   const int count = api.track_count(handles.container);
+  std::vector<std::vector<std::uint8_t>> infos;  // TrackInfo bytes, parallel to result.tracks
   for (int i = 0; i < count; ++i) {
     std::vector<std::uint8_t> bytes;
     TrackEntry entry;
     if (api.track_info(handles.container, i, bytes) == OVT_OK && parse_track(bytes, i, entry)) {
       result.tracks.push_back(std::move(entry));
+      infos.push_back(std::move(bytes));
     }
   }
-  if (result.tracks.empty()) {  // an elementary stream: its single track 0 (no TrackInfo)
+  if (result.tracks.empty()) {  // a reader without track records: track 0
     TrackEntry entry;
     entry.video = true;
     entry.elementary = true;
     result.tracks.push_back(entry);
   }
   result.track = chooseTrack(result.tracks, stored);
+  for (std::size_t k = 0; k < infos.size() && k < result.tracks.size(); ++k) {
+    if (result.tracks[k].index == result.track) {
+      result.track_info = std::move(infos[k]);
+    }
+  }
   if (result.track < 0) {
     result.error = QStringLiteral("no H.264, H.265 or AV1 video track (FR-GEN-005)");
     return OVT_E_UNSUPPORTED;
@@ -419,10 +513,11 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
-  if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
+  if (const ovt_status status = api.analysis_open(handles.stream, &handles.analysis); status == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
   } else {
     handles.analysis = nullptr;
+    result.analysis_unavailable = analysis_unavailable(api, handles.stream, status);
   }
   return OVT_OK;
 }
@@ -544,6 +639,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   tracks_ = result_->tracks;
   track_ = result_->track;
+  container_diagnostics_ = std::move(result_->container_diagnostics);
   if (status == OVT_OK) {
     index_ = StreamIndexHandle::adopt(std::move(result_->index));
     if (!index_) {
@@ -568,6 +664,10 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
+  track_info_ = QByteArray(reinterpret_cast<const char*>(result_->track_info.data()),  // NOLINT(*-reinterpret-cast)
+                           static_cast<qsizetype>(result_->track_info.size()));
+  brief_ = result_->brief;
+  analysis_unavailable_ = result_->analysis_unavailable;
   stream_color_ = result_->stream_color;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
@@ -613,8 +713,28 @@ FrameDecoder* StreamSession::second_decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder_b.get() : nullptr;
 }
 
+QString StreamSession::analysisUnavailableReason() const {
+  if (analysis_unavailable_.isEmpty()) {
+    return {};
+  }
+  if (analysis_unavailable_.startsWith(QStringLiteral("DEC-PLUGIN-0001"))) {
+    return tr("No analysis plugin for %1 is installed").arg(codecName(codec()));
+  }
+  if (analysis_unavailable_.startsWith(QStringLiteral("ANA-PLG-"))) {
+    return tr("The analysis plugin for %1 could not be used").arg(codecName(codec()));
+  }
+  const qsizetype colon = analysis_unavailable_.indexOf(QStringLiteral(": "));
+  return colon > 0 ? analysis_unavailable_.mid(colon + 2) : analysis_unavailable_;
+}
+
 bool StreamSession::hasAnalysis() const {
-  return handles_ && handles_->analyzer;
+  return handles_ && handles_->analyzer && analysis_unavailable_.isEmpty();
+}
+
+void StreamSession::disableAnalysis(const QString& reason) {
+  if (analysis_unavailable_.isEmpty()) {
+    analysis_unavailable_ = reason;
+  }
 }
 
 void StreamSession::attachAnalysis(AnalysisHost* host) {
@@ -740,7 +860,33 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   }
   connect(project_, &Project::fileOpened, this, &StreamSessions::on_file_opened);
   connect(project_, &Project::fileClosing, this, &StreamSessions::on_file_closing);
+  connect(project_, &Project::filesClosing, this, &StreamSessions::on_files_closing);
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
+  connect_project_diagnostics();  // setDiagnostics() may have come first
+}
+
+void StreamSessions::setDiagnostics(QObject* diagnostics) {
+  diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+  connect_project_diagnostics();
+}
+
+void StreamSessions::connect_project_diagnostics() {
+  disconnect(diagnostics_connection_);  // a second call must not double the GUI-PROJ rows
+  if (diagnostics_ != nullptr && project_ != nullptr) {
+    diagnostics_connection_ =
+        connect(project_, &Project::diagnosticRaised, this,
+                [this](const QString& code, const QString& severity, const QString& message) {
+                  if (diagnostics_ != nullptr) {
+                    diagnostics_->addGui(severity == QLatin1String("Warning") ? 1 : 2, code, message);
+                  }
+                });
+  }
+}
+
+void StreamSessions::publish_container(const StreamSession* session) {
+  if (diagnostics_ != nullptr && session != nullptr) {  // an empty list clears the source too
+    diagnostics_->setSource(session->owner() + QStringLiteral("/container"), session->containerDiagnostics());
+  }
 }
 
 void StreamSessions::on_file_opened(const QString& id) {
@@ -758,9 +904,17 @@ void StreamSessions::on_file_opened(const QString& id) {
 }
 
 void StreamSessions::on_file_closing(const QString& id) {
+  analysis_failures_.remove(id);
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));
+  }
   StreamSession* session = sessions_.take(id);
   if (session == nullptr) {
     return;
+  }
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/container"));
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/index"));
   }
   if (session == active_) {
     active_ = nullptr;
@@ -771,6 +925,20 @@ void StreamSessions::on_file_closing(const QString& id) {
   }
   session->close();
   session->deleteLater();
+}
+
+void StreamSessions::on_files_closing(const QStringList& ids) {
+  // Close All Files (WI-1.454e): every closing file's jobs are asked to stop before the first close waits, so the GUI
+  // waits about one JobsModel::kCancelWait in all rather than one per file.
+  if (jobs_ == nullptr) {
+    return;
+  }
+  for (const QString& id : ids) {
+    const StreamSession* session = sessions_.value(id);
+    if (session != nullptr) {
+      jobs_->requestCancelOwner(session->owner());
+    }
+  }
 }
 
 void StreamSessions::on_index_ready(const QString& id) {
@@ -792,6 +960,23 @@ void StreamSessions::on_index_ready(const QString& id) {
       project_->setTrackIndex(id, session->trackIndex());
     }
   }
+  publish_container(session);
+  if (diagnostics_ != nullptr) {
+    diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
+  }
+  // Spec rc126 (#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
+  // ("decoder plugin not installed (h264)"), downgraded from Error because the picture still plays.
+  if (const QString& unavailable = session->analysisUnavailable(); diagnostics_ != nullptr && !unavailable.isEmpty()) {
+    const qsizetype colon = unavailable.indexOf(QStringLiteral(": "));
+    DiagnosticEntry entry;
+    entry.severity = DiagSeverity::Warning;
+    entry.code = colon > 0 ? unavailable.left(colon) : QStringLiteral("DEC-PLUGIN-0001");
+    entry.message = colon > 0 ? unavailable.mid(colon + 2) : unavailable;
+    diagnostics_->setSource(id + QStringLiteral("/analysis"), {entry});
+  } else if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));  // a re-ready with analysis leaves no stale row
+  }
+  analysis_failures_.remove(id);
   Q_EMIT indexReady(id);
   update_active();
 }
@@ -801,9 +986,11 @@ void StreamSessions::on_failed(const QString& id, int code) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   if (file != nullptr && session != nullptr && code != OVT_E_CANCELLED) {
     // §11.7: the file chip shows the error with the core diagnostic; the project stays open.
+    // Spec rc129 (#1660): one GUI-PROJ-0003 row carries the core's "CODE: message"; no second row of its own.
     project_->setFileError(id, QStringLiteral("GUI-PROJ-0003"),
                            QStringLiteral("cannot open %1: %2").arg(file->path, session->errorMessage()));
   }
+  publish_container(session);  // what the container reported before the failing step
   Q_EMIT failed(id, code);
   update_active();
 }
@@ -813,6 +1000,8 @@ void StreamSessions::update_active() {
   if (wanted != nullptr && wanted->state() != StreamSession::State::Ready) {
     wanted = nullptr;
   }
+  // Every caller is a change of some file's state (opened, closed, failed, ready, the active file switched).
+  const QScopeGuard state_changed([this] { Q_EMIT filesStateChanged(); });
   if (wanted == active_) {
     return;
   }
@@ -826,11 +1015,124 @@ void StreamSessions::update_active() {
   if (host_ != nullptr) {
     if (active_ != nullptr && active_->hasAnalysis()) {
       active_->attachAnalysis(host_);
+      // A new store per attach; the old connection is dropped anyway so no stale file id is ever used (D, S1).
+      disconnect(analysis_connection_);
+      analysis_connection_ = watchAnalysis(host_->store(), active_->fileId());
     } else {
       host_->detach();
     }
   }
   Q_EMIT activeChanged();
+}
+
+QMetaObject::Connection StreamSessions::watchAnalysis(FrameAnalysisStore* store, const QString& id) {
+  if (store == nullptr) {
+    return {};
+  }
+  return connect(store, &FrameAnalysisStore::failed, this,
+                 [this, id](FrameId frame, int status, const QString& code, const QString& message) {
+                   on_analysis_failed(id, frame.decode_index, status, code, message);
+                 });
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed frame analysis. Per file and status, the first
+// kAnalysisFailureRows failed frames are a GUI-ANA-0001 Error row each, and the rest one summary row whose count is
+// updated in place; a retry that fails the same way adds nothing. OVT_E_PLUGIN turns block analysis off for the stream
+// (the #1623 no-plugin state, "Analysis plugin failed (CODE); playback continues") instead of failing frame after
+// frame.
+void StreamSessions::on_analysis_failed(const QString& id, int decode_index, int status, const QString& code,
+                                        const QString& /*message*/) {
+  const QString name = QString::fromLatin1(ovt_status_string(static_cast<ovt_status>(status)));
+  const QString shown = code.isEmpty() ? name : code;
+  if (diagnostics_ != nullptr) {
+    record_analysis_failure(id, decode_index, status, shown);
+  }
+  if (status == OVT_E_PLUGIN) {
+    switch_off_analysis(id, shown);
+  }
+}
+
+void StreamSessions::record_analysis_failure(const QString& id, int decode_index, int status, const QString& shown) {
+  AnalysisFailures& failures = analysis_failures_[id];
+  StatusFailures& same = failures.by_status[status];
+  if (!same.frames.insert(decode_index).second) {
+    return;  // a retry that failed the same way: the row is there already
+  }
+  if (same.code.isEmpty()) {
+    same.code = shown;
+  }
+  DiagnosticEntry entry;
+  entry.severity = DiagSeverity::Error;
+  entry.code = QStringLiteral("GUI-ANA-0001");
+  entry.spec_ref = QStringLiteral("§11.7");
+  const int count = static_cast<int>(same.frames.size());
+  if (count <= kAnalysisFailureRows) {
+    // The code only: the core's message is in the ovt.analysis log line.
+    entry.message = QStringLiteral("analysis of frame %1 failed (%2)").arg(decode_index).arg(shown);
+    entry.location.kind = DiagnosticLocation::Kind::FrameProbe;  // the frame itself: a click jumps there
+    entry.location.decode_index = decode_index;
+    const StreamSession* session = sessions_.value(id);
+    entry.location.display_index = session != nullptr && session->indexModel() != nullptr
+                                       ? session->indexModel()->displayIndexOf(decode_index)
+                                       : -1;
+    failures.rows.push_back(entry);
+  } else {
+    entry.message =
+        QStringLiteral("Analysis of %1 more frames failed (%2)").arg(count - kAnalysisFailureRows).arg(same.code);
+    if (same.summary_row < 0) {
+      same.summary_row = static_cast<int>(failures.rows.size());
+      failures.rows.push_back(entry);
+    } else {
+      failures.rows[static_cast<std::size_t>(same.summary_row)] = entry;
+    }
+  }
+  diagnostics_->setSource(id + QStringLiteral("/analysis"), failures.rows);
+}
+
+void StreamSessions::switch_off_analysis(const QString& id, const QString& shown) {
+  StreamSession* session = sessions_.value(id);
+  if (session == nullptr || !session->hasAnalysis()) {
+    return;
+  }
+  session->disableAnalysis(QStringLiteral("GUI-ANA-0001: ") +
+                           tr("Analysis plugin failed (%1); playback continues").arg(shown));
+  // The store that emitted this is still on the stack: drop it from the event loop. By name: the functor overload
+  // trips clang-analyzer's NewDeleteLeaks inside Qt's header (as in hex_model.cpp).
+  QMetaObject::invokeMethod(this, "finish_analysis_switch_off", Qt::QueuedConnection, Q_ARG(QString, id));
+}
+
+// Slot B's host follows the signal (DualViewController::attach_b).
+void StreamSessions::finish_analysis_switch_off(const QString& id) {
+  if (host_ != nullptr && active_ != nullptr && active_->fileId() == id && !active_->hasAnalysis()) {
+    host_->detach();
+  }
+  Q_EMIT analysisAvailabilityChanged();
+}
+
+QString StreamSessions::pictureUnavailable(const QString& file_id) const {
+  const QString id = file_id.isEmpty() && project_ != nullptr ? project_->activeFile() : file_id;
+  if (id.isEmpty()) {
+    return {};
+  }
+  if (const StreamSession* session = sessions_.value(id); session != nullptr) {
+    if (session->state() != StreamSession::State::Failed) {
+      return {};  // opening (the loading text is right), ready (the decode feed reports its own errors) or closing
+    }
+    const QString error = session->errorMessage();
+    return error.isEmpty() ? tr("No picture: the file could not be opened.") : tr("No picture: %1").arg(error);
+  }
+  const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
+  if (file == nullptr) {
+    return {};
+  }
+  if (!file->error_code.isEmpty()) {
+    return tr("No picture: %1").arg(file->error_message);  // GUI-PROJ-0003: the file is missing
+  }
+  if (file->raw_format.has_value()) {
+    // Placeholder text until the raw-video work item can show raw YUV files (#1771).
+    return tr("No picture: raw YUV files cannot be shown yet.");
+  }
+  return {};  // a session is about to open
 }
 
 std::function<std::vector<std::uint8_t>(int)> StreamSessions::activeSyntaxSource() const {

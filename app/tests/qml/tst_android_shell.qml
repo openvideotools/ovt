@@ -8,6 +8,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import QtTest
 import OvtStudio
 
@@ -27,12 +28,36 @@ TestCase {
         visible: true
     }
 
+    // A popup over the middle of the window, where the Picture panel sits (WI-A.400 popup rule).
+    Component {
+        id: popupComponent
+
+        Popup {
+            x: 400
+            y: 300
+            width: 200
+            height: 150
+        }
+    }
+
+    // A tooltip (a Popup too) whose position the test sets (WI-A.454, §11.5.5 item 3).
+    Component {
+        id: toolTipComponent
+
+        ToolTip {
+            text: "tip"
+            delay: 0
+            timeout: -1
+        }
+    }
+
     Component {
         id: shellComponent
 
         AndroidShell {
             width: 1280
             height: 800
+            insetsKnown: true // MainActivity's first insets
         }
     }
 
@@ -59,8 +84,8 @@ TestCase {
         return null
     }
 
-    function createShell() {
-        const shell = createTemporaryObject(shellComponent, host.contentItem)
+    function createShell(properties) {
+        const shell = createTemporaryObject(shellComponent, host.contentItem, properties || {})
         verify(shell !== null)
         // AndroidShell is an Item, not a Window: QtQuickView accepts nothing else.
         verify(shell instanceof Item)
@@ -145,6 +170,159 @@ TestCase {
         }
     }
 
+    // WI-A.400 AT1, desktop half: the report follows the picture area and a resize, and hides the sibling under a
+    // popup. The emulator half is HdrSurfaceGeometryTest.
+    function expectedGeometry(shell) {
+        const panel = shell.picturePanel()
+        verify(panel !== null, "the Picture panel exists")
+        const area = panel.pictureArea
+        const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+        const p = area.mapToItem(null, 0, 0)
+        const x = Math.round(p.x * dpr)
+        const y = Math.round(p.y * dpr)
+        return [x, y, Math.round((p.x + area.width) * dpr) - x, Math.round((p.y + area.height) * dpr) - y]
+    }
+
+    function reported(shell) {
+        return shell.pictureGeometry.split(",").map(Number)
+    }
+
+    function test_pictureSurfaceFollowsThePanel() {
+        const shell = createShell()
+        const spy = createTemporaryObject(signalSpyComponent, testCase, {"target": shell})
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        verify(spy.count > 0)
+        compare(spy.signalArguments[spy.count - 1][0], shell.pictureGeometry)
+        let r = reported(shell)
+        compare(r.slice(0, 4), expectedGeometry(shell))
+        verify(r[2] > 0 && r[3] > 0)
+        // The area lies inside the window.
+        verify(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= shell.width && r[1] + r[3] <= shell.height)
+
+        // A narrower root moves or shrinks the panel; the report follows.
+        const before = shell.pictureGeometry
+        shell.width = 1000
+        tryVerify(function () { return shell.pictureGeometry !== before }, 5000, "a new geometry after the resize")
+        tryVerify(function () {
+            const now = reported(shell)
+            return JSON.stringify(now.slice(0, 4)) === JSON.stringify(expectedGeometry(shell))
+        }, 5000, "the reported rect equals the panel's")
+        verify(reported(shell)[0] + reported(shell)[2] <= 1000)
+        shell.width = 1280
+    }
+
+    // #1713: until MainActivity's first insets reach the root, its layout is not final, so the sibling stays hidden.
+    function test_siblingStaysHiddenUntilTheInsetsAreKnown() {
+        const shell = createShell({"insetsKnown": false})
+        wait(200)
+        verify(shell.pictureGeometry === "" || reported(shell)[4] === 0, "hidden before the insets")
+        shell.insetTop = 24
+        shell.insetsKnown = true
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "visible once the insets are known")
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
+        shell.insetTop = 0
+    }
+
+    // #1713: with zero insets (Chromebook, freeform, immersive) only the flag flips, and that alone shows the sibling.
+    function test_siblingShowsWhenOnlyTheFlagFlips() {
+        const shell = createShell({"insetsKnown": false})
+        wait(200)
+        verify(shell.pictureGeometry === "" || reported(shell)[4] === 0, "hidden before the insets")
+        shell.insetsKnown = true
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "visible with zero insets once the flag flips")
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
+    }
+
+    // Dragging the splitter on the picture's right edge resizes the picture area, and the report follows each move.
+    function test_splitterDragMovesThePictureSurface() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        // The handle sits beyond the group's 1-unit border: DockWorkspace.handleSize wide (6 here, 12 on Android).
+        const x = r[0] + r[2] + 1 + shell.shellItem.dockWorkspace.handleSize / 2
+        const y = r[1] + r[3] / 2
+        const spy = createTemporaryObject(signalSpyComponent, testCase, {"target": shell})
+        mousePress(host.contentItem, x, y)
+        for (let i = 1; i <= 12; ++i) {
+            mouseMove(host.contentItem, x - 10 * i, y)
+            wait(20)
+        }
+        mouseRelease(host.contentItem, x - 120, y)
+        tryVerify(function () { return reported(shell)[2] < r[2] - 60 }, 5000,
+                  "the picture area narrowed: " + shell.pictureGeometry + " from " + r)
+        verify(spy.count >= 2, "one report per move, got " + spy.count)
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
+    }
+
+    function test_popupOverThePictureHidesTheSibling() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const popup = createTemporaryObject(popupComponent, shell, {
+            "x": r[0] + r[2] / 4, "y": r[1] + r[3] / 4, "width": r[2] / 2, "height": r[3] / 2
+        })
+        popup.open()
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while the popup is open")
+        compare(reported(shell).slice(0, 4), r.slice(0, 4))  // the rect is kept for when it shows again
+        popup.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
+    }
+
+    // WI-A.454 (§11.5.5 item 3): on Android any popup hides the sibling, also one away from the picture. This replaces
+    // WI-A.400's desktop overlap rule, which kept the sibling for a popup that did not overlap it.
+    function test_anyPopupHidesTheSibling() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const popup = createTemporaryObject(popupComponent, shell, {"x": 0, "y": 0, "width": 8, "height": 8})
+        popup.open()
+        const corner = popup.contentItem.parent.mapToItem(null, 0, 0)
+        verify(corner.x + 8 < r[0] || corner.y + 8 < r[1], "the popup is away from the picture")
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while a popup elsewhere is open")
+        popup.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
+    }
+
+    // §11.5.5 item 3: a tooltip away from the picture keeps the sibling (no brightness flicker on hover); one
+    // over the picture hides it like any popup.
+    function test_toolTipHidesTheSiblingOnlyOverThePicture() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+        const away = createTemporaryObject(toolTipComponent, shell, {"x": 0, "y": 0})
+        away.open()
+        tryVerify(function () { return away.opened }, 5000, "the tooltip is shown")
+        const tip = away.contentItem.parent.mapToItem(null, 0, 0)
+        verify(tip.y + away.height < r[1] / dpr, "the tooltip is above the picture")
+        wait(100)  // a few frames: the report is checked on every frame
+        compare(reported(shell)[4], 1, "a tooltip away from the picture keeps the sibling")
+        away.close()
+
+        const over = createTemporaryObject(toolTipComponent, shell, {
+            "x": r[0] / dpr + r[2] / dpr / 2, "y": r[1] / dpr + r[3] / dpr / 2
+        })
+        over.open()
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while a tooltip is over the picture")
+        over.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the tooltip closed")
+    }
+
+    Component {
+        id: signalSpyComponent
+
+        SignalSpy {
+            signalName: "pictureSurfaceChanged"
+        }
+    }
+
     // WI-A.453d (§11.5.1 Back, #1252): backConsumable follows open popups and the drawer, and handleBack() closes the
     // topmost popup (a popover before the menu under it), else the drawer; MainActivity's callback follows the reports.
     SignalSpy {
@@ -169,6 +347,54 @@ TestCase {
         verify(menu.opened, "a press outside alone leaves the menu open")
         mouseRelease(host.contentItem, 5, host.height - 5)
         tryVerify(() => !menu.opened)
+    }
+
+    // #1884 (Pixel Fold): the idle Jobs popup shows its "No jobs" line whole, and Escape and Back close it, as a second
+    // tap on Jobs does; the shell's Back route then has nothing left to consume, so a further Back goes to the system.
+    function test_jobsPopupShowsNoJobsAndClosesOnEscapeAndBack() {
+        const touchWas = OvtStyle.touch
+        OvtStyle.touch = true  // the device's chrome sizes
+        try {
+            const shell = createShell()
+            const button = findChild(shell, "jobsButton")
+            tryVerify(() => button.visible && button.width > 0)
+            const jobs = shell.shellItem.jobsPopoverItem
+            host.requestActivate()  // the key window, as the device's is after a tap
+            tryVerify(() => host.active)
+            JobsModel.cancelAll()  // earlier tests' jobs: the idle popup is the one that was cut
+            tryVerify(() => JobsModel.activeCount === 0)
+            JobsModel.clearFinished()
+            // Escape (a hardware keyboard, adb's KEYCODE_ESCAPE), then the system Back that MainActivity's callback sends
+            // while the popup is open. A Key_Back reaching Qt closes a focused popup only in Android builds of Qt.
+            for (const how of ["Escape", "Back"]) {
+                mouseClick(button)
+                tryVerify(() => jobs.opened)
+                const empty = findChild(jobs.contentItem, "jobsEmpty")
+                compare(JobsModel.rowCount(), 0)
+                tryVerify(() => empty.visible, 2000, "\"No jobs\" shows")
+                verify(empty.height >= empty.implicitHeight - 0.5, "\"No jobs\" at its full height")
+                // Whole inside the popup and inside every clipping item on the way (the list clips its rows).
+                for (let item = empty.parent; item; item = item.parent) {
+                    const r = empty.mapToItem(item, 0, 0)
+                    if (item.clip || item === jobs.contentItem)
+                        verify(r.y >= -0.5 && r.y + empty.height <= item.height + 0.5,
+                               "\"No jobs\" whole in " + item + ": y " + r.y + ", height " + item.height)
+                    if (item === jobs.contentItem)
+                        break
+                }
+                tryVerify(() => shell.backConsumable)
+                if (how === "Escape") {
+                    tryVerify(() => jobs.activeFocus, 2000, "the Jobs popup has the key focus")
+                    verify(testSetup.keyClickIn(host, Qt.Key_Escape))
+                } else {
+                    shell.backRequests += 1  // what MainActivity writes
+                }
+                tryVerify(() => !jobs.visible, 2000, how + " closes the Jobs popup")
+                tryVerify(() => !shell.backConsumable)
+            }
+        } finally {
+            OvtStyle.touch = touchWas
+        }
     }
 
     function test_backClosesTheTopmostPopupThenTheDrawer() {
@@ -316,6 +542,277 @@ TestCase {
             shell.insetBottom = 0
             shell.insetLeft = 0
             shell.insetRight = 0
+        }
+    }
+
+    // #1616: a phone in landscape (2400 x 1080 px at 420 dpi, 914 x 411 dp). The toolbar, both first-run banners, the
+    // compact bar and the 120 dp timeline strip filled the height and the Picture came out at -131 px. The banners now
+    // take at most a quarter of the shell and scroll, the privacy notice stays whole and dismissible, and the strip
+    // gives way so the Picture keeps its minimum height.
+    function createPhone(width, height) {
+        const shell = createTemporaryObject(shellComponent, host.contentItem, {"width": width, "height": height})
+        verify(shell !== null)
+        // The 48 dp touch targets of the device (§11.5.4), so the chrome is as tall as on the phone.
+        OvtStyle.touch = true
+        shell.shellItem.compactEnabled = true
+        shell.insetTop = 24
+        shell.insetBottom = 16
+        findChild(shell, "firstRunBanners").androidPlatform = true
+        shell.configurationWidthDp = width
+        return shell
+    }
+
+    function resetPhone(shell, privacyWas) {
+        OvtStyle.touch = Qt.platform.os === "android"
+        Platform.widthDp = 1280
+        shell.insetTop = 0
+        shell.insetBottom = 0
+        Settings.setValue("privacy", "first_run_banner_dismissed", privacyWas)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+    }
+
+    // The item lies whole inside the visible part of the banner column.
+    function wholeInBanners(banners, item) {
+        const top = item.mapToItem(banners, 0, 0).y
+        return item.visible && top >= -0.5 && top + item.height <= banners.height + 0.5
+    }
+
+    // #1872: with the "System" theme the shell follows the night mode MainActivity reports (`systemNight`), not
+    // Qt's palette, which stays light in an embedded QtQuickView. The Light and Dark settings win over it, and without
+    // a report the palette decides, as on the desktop.
+    function test_systemThemeFollowsTheReportedNightMode() {
+        const themeWas = Settings.theme
+        const shell = createShell()
+        try {
+            Settings.theme = "system"
+            const paletteDark = OvtStyle.systemPalette.window.hslLightness < 0.5
+            shell.systemNight = true
+            compare(OvtStyle.dark, true)
+            compare(shell.darkTheme, true)
+            // The shared ToolTip of `ToolTip.text` follows too (a popup takes the window's palette otherwise).
+            compare(shell.ToolTip.toolTip.palette.toolTipBase, OvtStyle.panel)
+            compare(shell.ToolTip.toolTip.palette.toolTipText, OvtStyle.text)
+            shell.systemNight = false
+            compare(OvtStyle.dark, false)
+            Settings.theme = "dark"
+            compare(OvtStyle.dark, true)
+            Settings.theme = "light"
+            shell.systemNight = true
+            compare(OvtStyle.dark, false)
+            Settings.theme = "system"
+            shell.systemNight = undefined
+            compare(OvtStyle.dark, paletteDark)
+        } finally {
+            shell.systemNight = undefined
+            Settings.theme = themeWas
+        }
+    }
+
+    // #1567: the debug handle (DebugInfoOverlay, debuggable builds) sits `debugHandleLift` dp above the bottom inset:
+    // clear of the status bar everywhere, and of the bottom navigation in the single-pane layout, where it covered the
+    // More tab on the folded Fold. The bottom inset itself is not part of the lift (MainActivity adds it).
+    function test_debugHandleLiftClearsTheBottomChrome() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        const shell = createPhone(411, 900)
+        try {
+            Platform.widthDp = 411
+            tryCompare(shell.shellItem, "layoutClass", "single")
+            const nav = findChild(shell, "bottomNav")
+            tryVerify(() => nav.visible && nav.height > 0)
+            const footer = shell.footer
+            tryCompare(shell, "debugHandleLift", footer.height - shell.insetBottom + nav.height)
+            // The handle's bottom edge is at or above the navigation's top edge.
+            tryVerify(() => Math.abs(shell.height - shell.insetBottom - shell.debugHandleLift
+                                     - nav.mapToItem(shell, 0, 0).y) < 0.5, 2000,
+                      "handle bottom " + (shell.height - shell.insetBottom - shell.debugHandleLift)
+                      + " vs navigation top " + nav.mapToItem(shell, 0, 0).y)
+            Platform.widthDp = 1280
+            tryCompare(shell.shellItem, "layoutClass", "three")
+            tryCompare(shell, "debugHandleLift", footer.height - shell.insetBottom)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    function test_phoneLandscapeKeepsThePicture_data() {
+        return [{"tag": "two-pane", "width": 914, "height": 411}, {"tag": "vertical", "width": 700, "height": 411}]
+    }
+
+    function test_phoneLandscapeKeepsThePicture(data) {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+        const shell = createPhone(data.width, data.height)
+        try {
+            const banners = findChild(shell, "firstRunBanners")
+            const ws = shell.shellItem.dockWorkspace
+            const group = findChild(ws, "dockGroup_center")
+            verify(findChild(shell, "androidBanner").visible)
+            // Vertical also stacks the tabbed area (60 dp at least) below the strip, so in this short window the
+            // Picture gets what the strip and the tabs leave.
+            const pictureMin = () => data.tag === "vertical"
+                ? Math.min(Math.max(ws.height * 0.5, ws.pictureMinHeight),
+                           ws.height - 60 - 2 * ws.handleSize - ws.stripHeight)
+                : ws.pictureMinHeight
+            tryVerify(() => group.height >= pictureMin() - 0.5, 2000,
+                      "Picture area " + group.height + " px in a " + ws.height + " px workspace")
+            verify(visibleOnScreen(ws.panelItem("timeline")))
+            verify(ws.panelItem("picture").height > 0)
+            // A quarter of the shell at most, but the privacy notice fits whole, with its Dismiss button.
+            // (+1: the layout rounds the height to whole pixels.)
+            verify(banners.height <= Math.max(shell.shellItem.height * 0.25, banners.firstBannerHeight) + 1,
+                   "banners " + banners.height + " of " + shell.shellItem.height)
+            verify(banners.scrolls)
+            verify(wholeInBanners(banners, findChild(shell, "privacyBanner")))
+            verify(wholeInBanners(banners, findChild(shell, "privacyBannerDismiss")))
+            // The Android banner scrolls into view, whole, with its own Dismiss button.
+            const flick = banners.flickable
+            flick.contentY = flick.contentHeight - flick.height
+            verify(wholeInBanners(banners, findChild(shell, "androidBannerDismiss")))
+            flick.contentY = 0
+            mouseClick(findChild(shell, "privacyBannerDismiss"))
+            verify(!findChild(shell, "privacyBanner").visible)
+            // The Android banner moves up and now shows whole.
+            tryVerify(() => wholeInBanners(banners, findChild(shell, "androidBanner")))
+            verify(!banners.scrolls)
+            tryVerify(() => group.height >= pictureMin() - 0.5)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    // Shorter still (a phone in landscape with a large font, or split screen): the strip stops at one 48 dp touch row,
+    // because the Timeline stays visible in every class (FR-AND-008), and the Picture keeps what is left.
+    function test_shortWindowKeepsTheTimelineStripVisible() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        const shell = createPhone(914, 260)
+        try {
+            const ws = shell.shellItem.dockWorkspace
+            const strip = findChild(ws, "dockArea_bottom")
+            const group = findChild(ws, "dockGroup_center")
+            tryVerify(() => ws.stripHeight === ws.stripMinHeight, 2000, "workspace " + ws.height + " px")
+            tryVerify(() => visibleOnScreen(ws.panelItem("timeline")) && Math.abs(strip.height - ws.stripMinHeight) < 1)
+            tryVerify(() => group.height >= ws.height - ws.handleSize - ws.stripMinHeight - 1)
+            verify(group.height > 0)
+            // Room again (taller window): the strip grows back to its 120 dp.
+            shell.height = 600
+            tryVerify(() => Math.abs(strip.height - ws.stripNominalHeight) < 1)
+            tryVerify(() => group.height >= ws.pictureMinHeight)
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    // #1616, the emulator run of the first fix: with a file open the Picture panel's own tab header, its two header rows
+    // and its status strip used the whole Picture area, and the frame's rect came out -73 px high. On a short window the
+    // compact bar is now a rail beside the workspace, a Picture alone in its group has no tab header, its header keeps
+    // one row, and the strip gives way until the frame itself has 96 dp. Nothing goes out of reach.
+    // 411 dp is the phone: the frame gets its 96 dp and the strip what is left. At 360 dp there is less room than that:
+    // the strip stops at its 48 dp floor and the frame still gets the rest.
+    function test_phoneLandscapeShowsTheFrame_data() {
+        return [{"tag": "914x411", "height": 411, "full": true}, {"tag": "914x360", "height": 360, "full": false}]
+    }
+
+    function test_phoneLandscapeShowsTheFrame(data) {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", true)
+        Settings.setValue("privacy", "android_banner_dismissed", true)
+        const shell = createPhone(914, data.height)
+        try {
+            Project.openFile(Qt.resolvedUrl("tst_android_shell.qml"))
+            const app = shell.shellItem
+            const ws = app.dockWorkspace
+            verify(app.shortWindow)
+            const picture = ws.panelItem("picture")
+            const frame = findChild(picture, "pictureInput")
+            verify(frame !== null)
+            const frameRect = () => frame.mapToItem(ws, 0, 0, frame.width, frame.height)
+            const center = findChild(ws, "dockGroup_center")
+            const expected = () => data.full ? ws.frameMinHeight
+                                             : ws.height - ws.handleSize - ws.stripMinHeight - center.chromeHeight
+            tryVerify(() => visibleOnScreen(frame) && frame.height >= expected() - 1, 2000)
+            verify(frame.height > 48, "frame " + JSON.stringify(frameRect()) + " in a " + ws.height + " px workspace")
+            if (!data.full)
+                compare(ws.stripHeight, ws.stripMinHeight)
+            // The whole frame lies inside the workspace, above the Timeline strip.
+            const r = frameRect()
+            const strip = findChild(ws, "dockArea_bottom")
+            verify(r.y >= 0 && r.y + r.height <= strip.mapToItem(ws, 0, 0).y + 0.5, JSON.stringify(r))
+            verify(visibleOnScreen(ws.panelItem("timeline")) && strip.height >= ws.stripMinHeight - 0.5)
+            // The rail: the drawer and Menu buttons beside the workspace, both whole and inside the window.
+            const bar = findChild(shell, "compactBar")
+            compare(bar.width, 56)
+            verify(bar.mapToItem(app, 0, 0).x + bar.width <= ws.mapToItem(app, 0, 0).x + 0.5)
+            for (const name of ["drawerButton", "menuButton"]) {
+                const button = findChild(bar, name)
+                const at = button.mapToItem(bar, 0, 0)
+                verify(visibleOnScreen(button) && at.y + button.height <= bar.height && at.x >= 0
+                       && at.x + button.width <= bar.width, name)
+            }
+            // No tab header over the lone Picture; its header keeps one row with every control (the compare controls
+            // scroll sideways).
+            verify(!center.showTabBar)
+            const header = findChild(picture, "pictureHeader")
+            verify(!header.stacked)
+            compare(header.height, header.rowHeight)
+            verify(visibleOnScreen(findChild(picture, "planeSelector")))
+            verify(findChild(picture, "compareCombo").visible)
+            // The Menu button still opens the menus.
+            mouseClick(findChild(bar, "menuButton"))
+            tryVerify(() => bar.parent.mainMenu !== null && bar.parent.mainMenu.opened)
+            bar.parent.mainMenu.close()
+        } finally {
+            resetPhone(shell, privacyWas)
+        }
+    }
+
+    // CI #1728: the emulator, a 320 dp tall phone turned to landscape (640 x 320 dp, the vertical class), with both
+    // banners and a file open. There is not room for the frame's 96 dp, the strip's row and the tabbed area's 60 dp:
+    // the tabbed area gives way first, so the frame keeps what the strip leaves, and a late inset change (the status
+    // bar) leaves it visible. Without the banners the tabbed area gets back what the frame does not need.
+    function test_phoneLandscapeTabsGiveWayToTheFrame() {
+        const privacyWas = Settings.value("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "first_run_banner_dismissed", false)
+        Settings.setValue("privacy", "android_banner_dismissed", false)
+        const shell = createPhone(640, 320)
+        try {
+            shell.insetTop = 0
+            shell.insetBottom = 0
+            Project.openFile(Qt.resolvedUrl("tst_android_shell.qml"))
+            const app = shell.shellItem
+            const ws = app.dockWorkspace
+            compare(ws.layoutClass, "vertical")
+            verify(app.shortWindow)
+            const frame = findChild(ws.panelItem("picture"), "pictureInput")
+            const center = findChild(ws, "dockGroup_center")
+            const strip = findChild(ws, "dockArea_bottom")
+            const tabs = findChild(ws, "dockArea_right")
+            // What the frame gets: its 96 dp, or all that the handles, the strip's row and its own chrome leave.
+            const expected = () => Math.min(ws.frameMinHeight,
+                                            ws.height - 2 * ws.handleSize - ws.stripMinHeight - center.chromeHeight)
+            for (const top of [0, 24, 0]) {
+                shell.insetTop = top
+                tryVerify(() => visibleOnScreen(frame) && frame.height >= expected() - 1, 2000,
+                          "inset " + top + ": frame " + frame.height + " of " + expected() + " in a " + ws.height
+                          + " px workspace, tabs " + tabs.height)
+                verify(frame.height > 24, "frame " + frame.height)
+                verify(visibleOnScreen(ws.panelItem("timeline")) && strip.height >= ws.stripMinHeight - 0.5)
+                verify(tabs.height < 60)
+            }
+            // The banners dismissed: the frame gets the room first; the tabbed area what the frame and the strip leave.
+            const before = frame.height
+            Settings.setValue("privacy", "first_run_banner_dismissed", true)
+            Settings.setValue("privacy", "android_banner_dismissed", true)
+            tryVerify(() => frame.height > before && frame.height >= expected() - 1, 2000, "frame " + frame.height)
+            tryVerify(() => Math.abs(tabs.height - ws.tabbedMinHeight) < 1, 2000,
+                      "tabs " + tabs.height + " of " + ws.tabbedMinHeight + " in a " + ws.height + " px workspace")
+            // A taller window (not short): the tabbed area keeps its 60 dp again.
+            shell.height = 600
+            tryVerify(() => !app.shortWindow && ws.tabbedMinHeight === 60 && tabs.height >= 60 - 0.5, 2000,
+                      "tabs " + tabs.height)
+        } finally {
+            resetPhone(shell, privacyWas)
         }
     }
 }

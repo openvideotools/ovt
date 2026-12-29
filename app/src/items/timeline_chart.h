@@ -11,6 +11,7 @@
 #define OVT_APP_ITEMS_TIMELINE_CHART_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickItem>
@@ -39,6 +40,8 @@ class TimelineChart : public QQuickItem {
   Q_PROPERTY(int plane READ plane WRITE set_plane NOTIFY seriesChanged)
   // Draw the mean of each pixel column as a line over the bars.
   Q_PROPERTY(bool meanLine READ mean_line WRITE set_mean_line NOTIFY meanLineChanged)
+  // The mean line's colour; the panel binds it to the theme's text colour, so that it shows on either theme's chart.
+  Q_PROPERTY(QColor meanColor READ mean_color WRITE set_mean_color NOTIFY meanColorChanged)
   // The decode index of the frame to mark (the panel binds it to Selection.frameDecodeIndex); -1 none.
   Q_PROPERTY(int selectedFrame READ selected_frame WRITE set_selected_frame NOTIFY selectedFrameChanged)
   // Reference arrows (arcs from each frame to its declared_refs) in the current order; drawn only when a frame is at
@@ -69,6 +72,8 @@ class TimelineChart : public QQuickItem {
   void set_plane(int plane);
   [[nodiscard]] bool mean_line() const noexcept { return mean_line_; }
   void set_mean_line(bool on);
+  [[nodiscard]] QColor mean_color() const { return mean_color_; }
+  void set_mean_color(const QColor& color);
   [[nodiscard]] bool ref_arrows() const noexcept { return ref_arrows_; }
   void set_ref_arrows(bool on);
   [[nodiscard]] QVariantList gop_markers() const;
@@ -95,6 +100,7 @@ class TimelineChart : public QQuickItem {
   void modelChanged();
   void seriesChanged();
   void meanLineChanged();
+  void meanColorChanged();
   void refArrowsChanged();
   void selectedFrameChanged();
   void viewChanged();
@@ -142,6 +148,7 @@ class TimelineChart : public QQuickItem {
   QPointer<StreamIndexModel> model_;
   SeriesRef series_;
   bool mean_line_ = false;
+  QColor mean_color_{0xFF, 0xFF, 0xFF, 220};
   bool ref_arrows_ = false;
   int hover_position_ = -1;  // position (current order) under the pointer, for the arrow highlight
   int selected_frame_ = -1;

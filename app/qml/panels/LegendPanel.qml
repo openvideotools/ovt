@@ -49,7 +49,11 @@ Item {
             objectName: "legendState"
             Layout.fillWidth: true
             visible: OverlayModes.legendState !== "ready"
-            text: OverlayModes.legendState === "pending" ? qsTr("Analysis pending") : qsTr("No overlay in this mode")
+            // Spec rc126 (#1623): "unavailable" = the stream can never be analysed; the reason says why.
+            text: OverlayModes.legendState === "pending" ? qsTr("Analysis pending")
+                : OverlayModes.legendState === "unavailable"
+                  ? qsTr("n/a (plugin): %1").arg(OverlayModes.analysisUnavailableReason)
+                  : qsTr("No overlay in this mode")
             color: OvtStyle.textMuted
         }
 
@@ -74,8 +78,11 @@ Item {
                 hoverEnabled: true  // the §11.3.3 hover highlight must not depend on the style's default
                 width: ListView.view.width
                 implicitHeight: Math.max(OvtStyle.minHitTarget, contentItem.implicitHeight)
-                opacity: modelData.enabled ? 1.0 : 0.45
-                Accessible.name: modelData.name + (modelData.enabled ? "" : " (hidden)")
+                // A layer the renderer cannot draw (#1530) is listed, disabled, as "n/a (renderer)".
+                enabled: modelData.available
+                opacity: modelData.enabled && modelData.available ? 1.0 : 0.45
+                Accessible.name: !modelData.available ? modelData.name.split(" — ")[0] + ", " + qsTr("unavailable")
+                                 : modelData.name + (modelData.enabled ? "" : " (hidden)")
                 Accessible.checkable: true
                 Accessible.checked: modelData.enabled
                 onClicked: OverlayModes.toggleLayer(modelData.layer)
@@ -133,6 +140,7 @@ Item {
                 spacing: OvtStyle.spacing
                 Label { text: qsTr("Colour map") }
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "lutCombo"
                     implicitHeight: OvtStyle.minHitTarget
                     model: panel.lutNames
@@ -145,6 +153,7 @@ Item {
                 spacing: OvtStyle.spacing
                 Label { text: qsTr("Range") }
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "rangeCombo"
                     implicitHeight: OvtStyle.minHitTarget
                     model: [qsTr("Auto"), qsTr("Fixed")]

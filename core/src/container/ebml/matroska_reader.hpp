@@ -37,7 +37,11 @@ class MatroskaReader final : public Reader {
   // TrackInfo; `sample_count` is the track's SampleTable count once sample_table() has built it, else 0 (no scan here).
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override;
   // SampleTable FlatBuffer of `count` samples from `first` (0 = all); an unknown track yields an empty vector.
+  // The table's count, building the table on first use (the §12.3.7 slice rule needs it before sample_table()
+  // has run, e.g. from ovt_container_encryption; #1671).
+  [[nodiscard]] std::optional<uint64_t> sample_count(int track_index) const override;
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;
+  [[nodiscard]] std::vector<uint64_t> sample_positions(int track_index) const override;
   // HdrMetadata FlatBuffer of a video track (the model built at open); empty for other tracks.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
   // EncryptionInfo FlatBuffer of a track with ContentEncryption; empty otherwise. Matroska keeps no per-sample records
@@ -61,6 +65,7 @@ class MatroskaReader final : public Reader {
   uint64_t revision_ = 0;
   mutable std::mutex tables_mutex_;
   mutable std::map<size_t, std::shared_ptr<const fb::SampleTableT>> tables_;
+  mutable std::map<size_t, std::vector<uint64_t>> positions_;  // block payload start per sample, as tables_
 };
 
 // nullptr (and *why = OVT_E_CORRUPT) when `file` is not Matroska/WebM.

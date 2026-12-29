@@ -10,6 +10,7 @@
 
 #include <memory>
 
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/syntax.h"
 #include "ovt/validate.h"
 #include "ovt_model_generated.h"
@@ -32,7 +33,7 @@ std::string severity_name(ovt::fb::Severity s) {
 
 // ovt_json_to_fb writes the identifier only for a schema root; the cache wants "OVTI" on a StreamIndex.
 std::vector<std::uint8_t> with_index_identifier(std::span<const std::uint8_t> plain) {
-  flatbuffers::Verifier v(plain.data(), plain.size());
+  flatbuffers::Verifier v(plain.data(), plain.size(), ovt::model::verifier_options(plain.size()));
   if (!v.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
     return {};
   }

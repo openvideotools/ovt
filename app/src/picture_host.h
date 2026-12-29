@@ -27,6 +27,7 @@
 
 #include <QtQml/qqmlregistration.h>
 #include <QColor>
+#include <QHash>
 #include <QMetaObject>
 #include <QPoint>
 #include <QPointer>
@@ -36,8 +37,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -53,26 +56,63 @@ namespace ovt::app {
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;          // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
-                            // first frame
-  QString error;            // VideoSurface::last_error() or the renderer's own reason; "" when none
+  QString interop;  // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
+                    // first frame
+  QString error;    // VideoSurface::last_error() or the renderer's own reason; "" when none
+  // Android: the Warning of a NATIVE start that went back to EMBEDDED because the window refused the HDR dataspace
+  // ("RND-0050 ...") or the GPU has no 10-bit window config ("RND-0051 ..."): one Diagnostics row, never the badge
+  // (§11.7, #1533). "" when none (WI-A.454 parts b1 and b2).
+  QString fallback_warning;
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
-  std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
-  int native_frames = 0;            // NATIVE renders (presents) since the surface was created
-  int surface_resizes = 0;          // VideoSurface::resize() calls since the surface was created
-  int frames_rendered = 0;          // render() calls that drew the surface's texture
-  int surface_width = 0;            // the OffscreenTexture target size in device pixels
+  std::uint64_t native_failed = 0;     // the host target generation whose retarget() to NATIVE failed; 0 = none
+  int native_frames = 0;               // NATIVE renders (presents) since the surface was created
+  int native_presented = 0;            // NATIVE renders without an error since the last retarget to NATIVE
+  int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
+  int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
+  int frames_rendered = 0;             // render() calls that drew the surface's texture
+  int surface_width = 0;               // the OffscreenTexture target size in device pixels
   int surface_height = 0;
+  // VideoSurface::caps() (Spec rc126 (#1530)): the overlay pass groups the renderer cannot run (OverlayPass bits,
+  // never cleared), their reasons by bit index, and the measurement passes. No error: no badge, one Warning each.
+  quint32 unavailable_passes = 0;
+  std::array<QString, 6> pass_errors;
+  bool measurements_available = true;  // true until the surface says otherwise
+  QString measurements_error;
 };
+
+// WI-A.454: whether a render() changed what the item shows from its stats (NATIVE presenting or failed, an error, the
+// encoding, what can be drawn) since the stats synchronize() last reported. The renderer reports only in
+// synchronize(), so such a change asks for one more frame: a picture that stands still brings no other, and the hole
+// over the Android sibling (nativeActive) or the host's EMBEDDED fallback would wait for the next unrelated change.
+// Counters that change every frame (frames rendered, NATIVE frames, resizes) do not count, so it never loops.
+[[nodiscard]] bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered);
 
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
 // frame and reported back with `ok` and `error` through a queued pngExported().
+// Shared by the GUI thread (cancelPngExport) and the render thread (the write): under `mutex`, the renderer writes only
+// while `cancelled` is false and sets `written` once the file is in place, so a cancel that returns true means the file
+// is never written.
+struct PngExportTicket {
+  std::mutex mutex;
+  bool cancelled = false;
+  bool written = false;
+};
+
 struct PngExportRequest {
   quint64 id = 0;
   QString path;
   int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
+  // PictureHost::pictureEpoch() when the request was made: the renderer refuses to write once another file's
+  // pictures are shown (another file became the active one, the file closed, or Compare ▸ Swap A/B). Within one file
+  // (playback, stepping, a colour override) it writes the picture in `frame`.
+  std::uint64_t epoch = 0;
+  // The picture shown when the request was made (#1662), kept alive until it is written: the export renders this
+  // picture, not the one the renderer happens to hold when it gets to the request (playback and stepping move on in
+  // between).
+  std::shared_ptr<const PictureFrame> frame;
+  std::shared_ptr<PngExportTicket> ticket = std::make_shared<PngExportTicket>();
   bool ok = false;
   QString error;
 };
@@ -111,6 +151,7 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int flickerPeriodMs READ flicker_period_ms WRITE set_flicker_period_ms NOTIFY compareChanged)
   Q_PROPERTY(bool hasPictureB READ has_picture_b NOTIFY compareChanged)
   Q_PROPERTY(bool hasPicture READ has_picture NOTIFY pictureChanged)
+  Q_PROPERTY(QString exportBlocker READ export_blocker NOTIFY pictureChanged)
   Q_PROPERTY(int pictureWidth READ picture_width NOTIFY pictureChanged)
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
@@ -148,6 +189,17 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
   Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
   Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
+  // Android (WI-A.454 part b1): the Warning of a NATIVE start that went back to EMBEDDED (RND-0050, RND-0051), for one
+  // Diagnostics row; never a badge. Code and message as render_error_view() splits them; "" when none.
+  Q_PROPERTY(QString nativeFallbackWarningCode READ native_fallback_warning_code NOTIFY statsChanged)
+  Q_PROPERTY(QString nativeFallbackWarningMessage READ native_fallback_warning_message NOTIFY statsChanged)
+  // Which fallback it is (the failed host target generation), so that each one makes its row once.
+  Q_PROPERTY(QString nativeFallbackWarningId READ native_fallback_warning_id NOTIFY statsChanged)
+  // Spec rc126 (#1530): what this renderer cannot draw (PictureHostStats); overlayPassMessage(bit) and
+  // measurementsMessage are the RND-0080 Warning text for Diagnostics.
+  Q_PROPERTY(quint32 rendererUnavailablePasses READ renderer_unavailable_passes NOTIFY statsChanged)
+  Q_PROPERTY(bool measurementsAvailable READ measurements_available NOTIFY statsChanged)
+  Q_PROPERTY(QString measurementsMessage READ measurements_message NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
@@ -262,8 +314,23 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
-  // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
+  // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
+  // on the GUI thread.
   Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
+  // Withdraws a Frame as PNG request whose export failed on the caller's side (timeout, another file active, file
+  // closed). true: the file is not written and never will be; false: it was already written (or `id` is unknown), and
+  // its pngExported() is on its way. pngExported() may still follow a cancelled request, with an error.
+  Q_INVOKABLE bool cancelPngExport(quint64 id);
+  // The source of the pictures: bumped when the pictures that follow come from another file or none
+  // (beginPictureSource(), a cleared picture, Compare ▸ Swap A/B, another followed host). A Frame as PNG request
+  // is written only while the epoch is the one it was made in.
+  [[nodiscard]] std::uint64_t pictureEpoch() const { return picture_epoch_; }
+  // Called by the decode feed (by name) when its stream changes (Switch File, Close File): the next picture is another
+  // file's. Until it arrives the old file's picture stays on screen, and exportBlocker says why nothing exports.
+  Q_INVOKABLE void beginPictureSource();
+  // Why Frame as PNG and Plane cannot export now although a picture is shown, "" when they can: the active file
+  // changed and its first picture is still decoding (the one shown is the previous file's).
+  [[nodiscard]] QString export_blocker() const;
   // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
@@ -277,18 +344,49 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] QString render_error_message() const {
     return render_error_view(stats_.error, stats_.no_picture).message;
   }
+  [[nodiscard]] QString native_fallback_warning_code() const {
+    return render_error_view(stats_.fallback_warning, false).code;
+  }
+  [[nodiscard]] QString native_fallback_warning_id() const {
+    return stats_.fallback_warning.isEmpty() ? QString() : QString::number(stats_.native_failed);
+  }
+  [[nodiscard]] QString native_fallback_warning_message() const {
+    return render_error_view(stats_.fallback_warning, false).message;
+  }
   [[nodiscard]] int render_error_severity() const {
     return render_error_view(stats_.error, stats_.no_picture).severity;
   }
+  // Test seam (WI-A.454): from the next frame on, the renderer itself sets its error to `error` at the end of each
+  // render(), after the synchronize() that reported its stats, as a NATIVE present or failure does on Android. ""
+  // ends it. For the follow-up frame test (stats_need_follow_up_frame) on every RHI backend.
+  void setRenderErrorForTest(const QString& error);
   // Test seam (#1501): replaces the renderer's error and no-picture flag in every later report, and gives the host a
   // 16 x 16 all-zero picture when it has none, so a QML test can drive the panel's error display without a failing GPU.
   // An empty `error` with `noPicture` false ends the override.
   Q_INVOKABLE void setRendererStateForTest(const QString& error, bool noPicture);
+  // Test seam (WI-A.454, SiblingSurfaceTest): a 64 x 36 BT.2020 PQ 4:2:0 picture of `bitDepth` (8 to 16) bits,
+  // limited range, luma `code` everywhere and neutral chroma, as if decoded, for a picture no file gives (a 12-bit one
+  // on a Y4M stream, which has no playback decoder: Codec::Unknown). The next decoded picture replaces it.
+  Q_INVOKABLE void showTestPictureForTest(int bitDepth, int code);
+  // Test seam (WI-A.454 part b, Reviewer D's P6): the WI-0.052 PQ (or, with `hlg`, HLG) test pattern of
+  // android/app/src/main/cpp/hdr_frame.h as a decoded picture, so that the WI-A.401b device tests run on PictureHost's
+  // one VideoSurface with a deterministic source as well as a decoded clip. Android only; elsewhere it does nothing.
+  Q_INVOKABLE void showPatternPictureForTest(bool hlg);
+  [[nodiscard]] quint32 renderer_unavailable_passes() const noexcept { return stats_.unavailable_passes; }
+  [[nodiscard]] bool measurements_available() const noexcept { return stats_.measurements_available; }
+  [[nodiscard]] QString measurements_message() const;
+  // "RND-0080 overlay pass fill unavailable: <reason>" for one OverlayPass bit; "" while that pass is available.
+  Q_INVOKABLE [[nodiscard]] QString overlayPassMessage(quint32 passBit) const;
+  // Test seam (WI-A.408a AT3): adds `unavailablePasses` (reason "forced by the test") and, when `measurements` is
+  // false, a missing measurement capability to every later report, as the render tests' forced-failure hook does.
+  Q_INVOKABLE void setRendererCapsForTest(quint32 unavailablePasses, bool measurements);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
   void set_native_host(NativeSurfaceHost* host);
-  [[nodiscard]] bool native_active() const noexcept { return stats_.native; }
+  // WI-A.454 (D's M1): NATIVE and at least one frame presented without an error since the retarget, so that the hole
+  // over the Android sibling is never cut over a window nothing was drawn into.
+  [[nodiscard]] bool native_active() const noexcept { return stats_.native && stats_.native_presented > 0; }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
   [[nodiscard]] PictureHost* follow() const { return follow_; }
@@ -300,6 +398,10 @@ class PictureHost : public QQuickRhiItem {
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
   static void report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done);
+  // Called on the render thread (WI-A.454): one more frame for `host`, if it still exists (stats_need_follow_up_frame).
+  static void request_frame(const QPointer<PictureHost>& host);
+  // On the GUI thread, when the finished requests arrive: forgets their tickets.
+  void forget_png_exports(const std::vector<PngExportRequest>& done);
 
  Q_SIGNALS:
   void viewChanged();
@@ -311,6 +413,10 @@ class PictureHost : public QQuickRhiItem {
   void overlaySourceChanged();
   void followChanged();
   void pngExported(quint64 id, bool ok, const QString& error);
+  // A NATIVE start went back to EMBEDDED (RND-0002, a render error, or Android's §10.4.3 SDR start). The display's
+  // caps may have changed with it: on Android the renderer turns HDR off for the process (RND-0050), which
+  // display_probe() then reports, so the Picture panel re-probes DisplayCaps (WI-A.454 part b1).
+  void nativeFellBack();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -366,8 +472,15 @@ class PictureHost : public QQuickRhiItem {
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
+  QString render_error_for_test_;                                // setRenderErrorForTest()
+  std::optional<std::pair<quint32, bool>> test_caps_;            // setRendererCapsForTest(): passes, measurements
   std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
+  QHash<quint64, std::shared_ptr<PngExportTicket>> png_taken_;   // taken by the renderer, not yet reported
   quint64 next_png_export_ = 0;
+  std::uint64_t picture_epoch_ = 0;
+  int epoch_reason_ = 0;                  // why picture_epoch_ last moved: 0 another source, 1 Compare > Swap A/B
+  bool awaiting_source_picture_ = false;  // beginPictureSource() called, the new source's first picture not yet set
+  std::uint64_t follow_epoch_ = 0;        // the followed host's pictureEpoch() last seen (set_follow)
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;
   QMetaObject::Connection overlay_connection_;

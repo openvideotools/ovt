@@ -159,9 +159,8 @@ Item {
                     onTapped: units.select(cellItem.row, panel.panelId)
                     onDoubleTapped: units.activate(cellItem.row, panel.panelId)
                 }
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: rowMenu.openFor(cellItem.row)
+                ContextMenuArea {
+                    onRequested: (x, y) => rowMenu.openFor(cellItem.row)
                 }
             }
         }
@@ -169,6 +168,8 @@ Item {
 
     Menu {
         id: rowMenu
+
+        palette: OvtStyle.popupPalette
 
         property int row: -1
 

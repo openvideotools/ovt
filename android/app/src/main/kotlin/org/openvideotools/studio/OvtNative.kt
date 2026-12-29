@@ -8,9 +8,9 @@ import android.view.Surface
 /**
  * Kotlin side of the JNI glue `android/app/src/main/cpp/ovt_jni.cpp` (chapter 13 §13.4.4). The native functions
  * are registered with RegisterNatives from JNI_OnLoad of libovt_jni.so; they are internal to the app and not part
- * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points and WI-0.052 the
- * surface, headroom and display entry points and WI-0.053 the plugin entry points; the lifecycle entry points are not
- * here yet.
+ * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points, WI-0.052 the
+ * surface, headroom and display entry points, WI-0.053 the plugin entry points, #1624 the analysis probe and WI-A.400
+ * the resize and visibility ones; the lifecycle entry points are not here yet.
  */
 object OvtNative {
     init {
@@ -50,19 +50,34 @@ object OvtNative {
     external fun infoJson(session: Long): String?
 
     /**
-     * `ovt_jni_surface_attach`: tags [surface] with the dataspace of the display's encoding, logs
-     * `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` and draws into it. Attaching the attached surface again only
-     * redraws it. False when nothing could be drawn (the reason is in logcat, tag OVT).
+     * `ovt_jni_surface_attach` (WI-A.400 `nativeSurfaceCreated`, per #849): takes [surface]'s window into the
+     * bookkeeping; nothing draws into it until PictureHost claims it (WI-A.454 part b2). The attached surface again
+     * only drops the extra reference; a new surface releases the old window first. False only without a window.
      */
     @JvmStatic
-    external fun surfaceAttach(
+    external fun nativeSurfaceCreated(
         session: Long,
         surface: Surface,
     ): Boolean
 
-    /** `ovt_jni_surface_detach`: releases the surface; call from `surfaceDestroyed`. */
+    /** `ovt_jni_surface_resize` (WI-A.400): records the new size; false if no window is attached. */
     @JvmStatic
-    external fun surfaceDetach(session: Long)
+    external fun nativeSurfaceChanged(
+        session: Long,
+        width: Int,
+        height: Int,
+    ): Boolean
+
+    /** `ovt_jni_surface_detach` (WI-A.400 `nativeSurfaceDestroyed`): releases the window; call from `surfaceDestroyed`. */
+    @JvmStatic
+    external fun nativeSurfaceDestroyed(session: Long)
+
+    /** `ovt_jni_set_visible` (WI-A.400): shown or hidden by the popup rule (R-ARCH-3), recorded for the tests. */
+    @JvmStatic
+    external fun nativeSetVisible(
+        session: Long,
+        visible: Boolean,
+    )
 
     /** `ovt_jni_set_headroom`: the live `Display.hdrSdrRatio` (API 34+) for `DisplayTarget.headroom`. */
     @JvmStatic
@@ -99,4 +114,17 @@ object OvtNative {
      */
     @JvmStatic
     external fun pluginsList(): ByteArray?
+
+    /**
+     * `ovt_jni_analysis_probe`: analyses decode index [decodeIndex] of track [trackIndex] of [session] with the
+     * codec's default analysis plugin (the path of the app's analysis band) and returns
+     * `{"plugin":"<id>","codec":<n>,"decode_index":<n>,"blocks":<n>,"leaf_blocks":<n>,"cells":<n>,"mvs":<n>}`, or
+     * `{"error":"<step>: <status>","last_error":{...}}`. Null only when memory runs out. Used by AnalysisPluginTest.
+     */
+    @JvmStatic
+    external fun analysisProbe(
+        session: Long,
+        trackIndex: Int,
+        decodeIndex: Int,
+    ): String?
 }

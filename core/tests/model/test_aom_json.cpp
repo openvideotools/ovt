@@ -169,7 +169,7 @@ TEST_CASE("test_aom_json: layer values follow §6.8.3", "[model][fast]") {
   CHECK(frame["config"] == nlohmann::json{{"MI_SIZE", 4}});
 }
 
-// SPEC-ASSUMPTION(#1406): libaom's MI grid is 8-aligned (mi_cols = 2 * ceil(cells_w / 2), rows alike). tiny64_av1.fa
+// Spec rc126 (#1406): libaom's MI grid is 8-aligned (mi_cols = 2 * ceil(cells_w / 2), rows alike). tiny64_av1.fa
 // grown to 66x64, 64x66 or 66x66 by an edge strip of leaves: per odd side an 8x8 leaf straddling the edge (cells
 // 16..17 of rows/cols 0..1), a 4x4 in-frame leaf at cell 16 of row/col 2, a 4x4 leaf wholly in the padding at cell
 // 17 beside it with another mode, skip and TxSize (left out for the clamp fallback), and one filler leaf for the
@@ -355,7 +355,7 @@ Bytes with_leaves(const LeafPick& pick, const std::function<void(fb::Av1BlockT&)
   return with_leaves_of(read_bytes("tiny64_av1.fa"), pick, mutate);
 }
 
-// SPEC-ASSUMPTION(#1423): libaom v3.12.1 read_cfl_alphas() (av1/decoder/decodemv.c:149-166) builds cfl_alpha_idx as
+// Spec rc126 (#1423): libaom v3.12.1 read_cfl_alphas() (av1/decoder/decodemv.c:149-166) builds cfl_alpha_idx as
 // (alpha_u_symbol << 4) + alpha_v_symbol, reading a component's symbol (|alpha| - 1) only when its sign is not
 // CFL_SIGN_ZERO, so a zero alpha adds 0. Hand-derived: U = 2, V = 0 -> (1 << 4) + 0 = 16; U = 0, V = 2 -> 0 + 1 = 1;
 // U = V = 0 -> 0; U = 0, |V| = 1 -> 0; U = 0, |V| = 2 -> 1; |U| = 3, V = 0 -> (2 << 4) = 32; |U| = 3, |V| = 2 -> 33.
@@ -379,7 +379,7 @@ TEST_CASE("test_aom_json: cfl_alpha_idx of a zero alpha component is 0", "[model
   }
 }
 
-// SPEC-ASSUMPTION(#1423): libaom v3.12.1 read_cdef() (av1/decoder/decodemv.c:68-81) writes the index it reads into the
+// Spec rc126 (#1423): libaom v3.12.1 read_cdef() (av1/decoder/decodemv.c:68-81) writes the index it reads into the
 // MB_MODE_INFO at the 64x64 CDEF unit's top-left MI only, and inspection.c:144-149 reports
 // cdef_strengths[mbmi->cdef_strength] per MI, so every other leaf of the unit shows cdef_strengths[0]; an all-skip
 // unit (cdef_idx -1) reads no index and OVT writes cdef_strengths[0] (no libaom state from earlier frames). inspect's
@@ -432,7 +432,7 @@ Bytes with_cdef_index0(const Bytes& fixture) {
   return {fbb.GetBufferPointer(), std::next(fbb.GetBufferPointer(), fbb.GetSize())};
 }
 
-// SPEC-ASSUMPTION(#1423). With cdef_y_pri_strength[0] = 7 and cdef_y_sec_strength[0] = 2 (patched), an all-skip unit
+// Spec rc126 (#1423). With cdef_y_pri_strength[0] = 7 and cdef_y_sec_strength[0] = 2 (patched), an all-skip unit
 // (origin leaf cdef_idx -1, no index read) shows cdef_strengths[0] on every leaf, by hand: level 7, strength 2 on all
 // four leaves, whatever the other leaves' own cdef_idx.
 TEST_CASE("test_aom_json: an all-skip CDEF unit shows cdef_strengths[0] on every leaf", "[model][fast]") {

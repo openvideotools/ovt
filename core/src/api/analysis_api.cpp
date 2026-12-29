@@ -50,6 +50,7 @@
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/cxx/model/units.hpp"
+#include "ovt/cxx/model/verifier_options.hpp"
 #include "ovt/decode.h"
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
@@ -142,7 +143,8 @@ constexpr bool kCachePlanes = true;
 
 // Attaches the default disk cache to `handle` (§7.5.5) when it is enabled and the index carries a source hash.
 void attach_cache(ovt_Analysis& handle, ovt::analysis::SessionOptions& options) {
-  flatbuffers::Verifier verifier(handle.stream->index.data(), handle.stream->index.size());
+  flatbuffers::Verifier verifier(handle.stream->index.data(), handle.stream->index.size(),
+                                 ovt::model::verifier_options(handle.stream->index.size()));
   if (!verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
     return;
   }
@@ -169,7 +171,8 @@ void attach_cache(ovt_Analysis& handle, ovt::analysis::SessionOptions& options) 
 
 // The number of frames of the index `handle` is bound to (0 when the index does not verify).
 uint32_t frame_count(const ovt_Analysis& handle) noexcept {
-  flatbuffers::Verifier verifier(handle.stream->index.data(), handle.stream->index.size());
+  flatbuffers::Verifier verifier(handle.stream->index.data(), handle.stream->index.size(),
+                                 ovt::model::verifier_options(handle.stream->index.size()));
   if (!verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
     return 0;
   }

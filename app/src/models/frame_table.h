@@ -88,9 +88,12 @@ class FrameTable {
   // The decode indices in the DPB after decoding this frame (`dpb_after`); empty when the plugin cannot derive it.
   [[nodiscard]] std::span<const int> dpb_after(int decode_index) const;
 
-  // The track time base in seconds per tick (num / den); den is 0 when the index has no time base.
+  // The track time base in seconds per tick (num / den); den is 0 when the index has no time base. For a stream in the
+  // frame-count base (1/1 with SYN-GEN-0104) this is 1 / the assumed rate (ovt::model::kAssumedFrameRate, #1539).
   [[nodiscard]] std::int64_t timebase_num() const noexcept { return timebase_num_; }
   [[nodiscard]] std::int64_t timebase_den() const noexcept { return timebase_den_; }
+  // True when the time base above is the assumed rate of a stream without timing ("25 fps (assumed)").
+  [[nodiscard]] bool rate_assumed() const noexcept { return rate_assumed_; }
 
   // The positions (in the current order) of the random access points, ascending: the GOP markers.
   [[nodiscard]] std::vector<std::size_t> rap_positions() const;
@@ -125,6 +128,7 @@ class FrameTable {
   std::vector<std::size_t> dpb_begin_;  // size n + 1, like ref_begin_
   std::int64_t timebase_num_ = 0;
   std::int64_t timebase_den_ = 0;
+  bool rate_assumed_ = false;
 
   std::vector<int> display_order_;  // decode index per display slot, validated
   FrameOrder order_mode_ = FrameOrder::Decode;

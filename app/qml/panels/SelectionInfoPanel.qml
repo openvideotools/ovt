@@ -87,9 +87,8 @@ Item {
                     font.family: "monospace"
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: {
+                    ContextMenuArea {
+                        onRequested: (x, y) => {
                             valueMenu.value = rowItem.modelData.value
                             valueMenu.specRef = section.explain ? rowItem.modelData.specRef : ""
                             valueMenu.anchorItem = parent
@@ -103,6 +102,8 @@ Item {
 
     Menu {
         id: valueMenu
+
+        palette: OvtStyle.popupPalette
 
         property string value: ""
         property string specRef: ""

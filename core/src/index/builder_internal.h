@@ -141,7 +141,21 @@ struct StreamTiming {
   int32_t timebase_num = 1;
   int32_t timebase_den = 1;
   int64_t ticks_per_frame = 1;
+  bool nominal = false;  // H.264 VUI timing with fixed_frame_rate_flag = 0: Info SYN-H264-0108 (#1539)
 };
+
+/// Stream timing values that a parameter set states but that fail the plausibility check of §6.2.6 (#1539):
+/// raised as Warning SYN-GEN-0106 when the stream ends up in the 1/1 frame-count base.
+struct ImplausibleTiming {
+  uint32_t num_units_in_tick = 0;
+  uint32_t time_scale = 0;
+};
+
+/// Chapter 6 §6.2.6 plausibility check (#1539): both values > 0 and <= INT32_MAX, and the frame rate
+/// time_scale / (num_units_in_tick * ticks_per_frame) within [kMinFrameRate, kMaxFrameRate] fps.
+inline constexpr double kMinFrameRate = 0.1;
+inline constexpr double kMaxFrameRate = 1000.0;
+[[nodiscard]] bool plausible_timing(uint32_t num_units_in_tick, uint32_t time_scale, int64_t ticks_per_frame) noexcept;
 
 /// The codec-independent state of §7.4.2 S0: units, frames, the open frame and the pending non-VCL units.
 class BuilderCore {
@@ -153,13 +167,14 @@ class BuilderCore {
   static constexpr size_t kDefaultIndexReserve = size_t{1} << 20U;
 
   std::vector<UnitRec> units;
-  std::vector<FrameRec> frames;        // finished frames, decode order
-  RefArena refs;                       // the reference data of `frames` and of the open frame
-  std::vector<DiagRec> diagnostics;    // StreamIndex.diagnostics
-  std::optional<StreamTiming> timing;  // set by the codec dispatch
-  uint32_t lazy_after_frames = 10000;  // BuilderOptions.lazy_after_frames
-  int64_t record_only_unit = -1;       // BuilderOptions.record_only_unit
-  size_t lazy_strip_chunk = 2048;      // BuilderOptions.lazy_strip_chunk
+  std::vector<FrameRec> frames;                         // finished frames, decode order
+  RefArena refs;                                        // the reference data of `frames` and of the open frame
+  std::vector<DiagRec> diagnostics;                     // StreamIndex.diagnostics
+  std::optional<StreamTiming> timing;                   // set by the codec dispatch
+  std::optional<ImplausibleTiming> implausible_timing;  // the first implausible timing a parameter set stated
+  uint32_t lazy_after_frames = 10000;                   // BuilderOptions.lazy_after_frames
+  int64_t record_only_unit = -1;                        // BuilderOptions.record_only_unit
+  size_t lazy_strip_chunk = 2048;                       // BuilderOptions.lazy_strip_chunk
 
   /// §7.4.5 record_full_tree(u): whether the dispatch records the header tree of `unit`, which the codec peeked to
   /// be a VCL unit (`vcl`) that starts a new picture (`starts_frame`) or not. The frames finished so far plus the

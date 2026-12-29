@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// WI-A.408a acceptance test 3, render side (SPEC-ASSUMPTION(#1530), D's addendum to the ruling): VideoSurface::caps()
+// WI-A.408a acceptance test 3, render side (Spec rc126 (#1530), D's addendum to the ruling): VideoSurface::caps()
 // and the unavailable overlay passes. Built twice: in ovt_tests_render on lavapipe, and in ovt_tests_render_gles on
 // Mesa's GLES 3.0 (OVT_RENDER_GLES_TEST), where the measurements are unavailable until WI-A.409.
 

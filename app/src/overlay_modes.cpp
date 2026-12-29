@@ -8,6 +8,7 @@
 #include "models/analysis_host.h"
 #include "models/frame_analysis_store.h"
 #include "models/selection_model.h"
+#include "ovt/render/video_surface.h"
 #include "stream_session.h"
 
 #include <QColor>
@@ -33,6 +34,8 @@ constexpr std::uint32_t bit(OverlayLayer l) {
 constexpr std::uint32_t kGridBits = bit(OverlayLayer::GridTU) | bit(OverlayLayer::GridPU) | bit(OverlayLayer::GridCU) |
                                     bit(OverlayLayer::GridCTU) | bit(OverlayLayer::GridPartition);
 constexpr std::uint32_t kMvBits = bit(OverlayLayer::MvL0) | bit(OverlayLayer::MvL1) | bit(OverlayLayer::MvBi);
+// The layers the host draws without block data (the probe and the selection, §10.5.6 pass 12).
+constexpr std::uint32_t kHostLayers = bit(OverlayLayer::Probe) | bit(OverlayLayer::SelectionRect);
 // Layers a mode can own; Selection, Probe and SelectionRect belong to the Picture host (hover, click, Ctrl+click).
 constexpr std::uint32_t kModeLayers =
     ~(bit(OverlayLayer::Selection) | bit(OverlayLayer::Probe) | bit(OverlayLayer::SelectionRect));
@@ -76,6 +79,46 @@ constexpr std::array<ModePreset, 12> kPresets = {{
      false},
     // clang-format on
 }};
+
+// Spec rc126 (#1530): the renderer pass group (ovt::render::OverlayPass, VideoSurface::caps()) that draws a layer.
+std::uint32_t pass_of(std::uint32_t layer) {
+  using ovt::render::OverlayPass;
+  constexpr std::uint32_t kFill = bit(OverlayLayer::Heatmap) | bit(OverlayLayer::PredFill) |
+                                  bit(OverlayLayer::SkipHatch) | bit(OverlayLayer::RefIdxFill);
+  constexpr std::uint32_t kArrows = kMvBits | bit(OverlayLayer::IntraDirs);
+  if ((layer & kFill) != 0) {
+    return static_cast<std::uint32_t>(OverlayPass::Fill);
+  }
+  if ((layer & kGridBits) != 0) {
+    return static_cast<std::uint32_t>(OverlayPass::Lines);
+  }
+  if ((layer & kArrows) != 0) {
+    return static_cast<std::uint32_t>(OverlayPass::Arrows);
+  }
+  if ((layer & bit(OverlayLayer::Labels)) != 0) {
+    return static_cast<std::uint32_t>(OverlayPass::Labels);
+  }
+  return static_cast<std::uint32_t>(OverlayPass::Misc);  // deblocking edges, selection, probe, rectangle
+}
+
+// The one mode table of #1530: the pass groups each mode exists to show (F1-F12). A mode is "n/a (renderer)" when one
+// of them cannot run; its other layers (the grid under a heatmap, the labels) only drop out of the Legend. F12, the
+// HDR false colour view, needs the measurement passes instead (§10.7.5).
+constexpr std::array<std::uint32_t, 12> kModePasses = {{
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Lines),   // F1 coding flow / partitions
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F2 prediction
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Arrows),  // F3 motion vectors
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F4 transform / residual (TxSize heatmap)
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F5 QP map
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F6 bits heatmap
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F7 reference indices
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Misc),    // F8 loop filter (deblocking edges)
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F9 in-loop filter parameters
+    static_cast<std::uint32_t>(ovt::render::OverlayPass::Fill),    // F10 metrics heatmap
+    0,                                                             // F11 plain picture
+    0,                                                             // F12 HDR false colour: measurements
+}};
+constexpr int kFalseColourMode = 12;
 
 // Legend wording by translation key (the keys of render/src/overlay/overlay_colors.cpp).
 struct KeyText {
@@ -291,6 +334,7 @@ void OverlayModes::bind(QObject* host, QObject* selection, QObject* sessions) {
   }
   if (sessions_ != nullptr) {
     connect(sessions_, &StreamSessions::activeChanged, this, [this] { refresh_bindings(); });
+    connect(sessions_, &StreamSessions::analysisAvailabilityChanged, this, [this] { refresh_bindings(); });
   }
   connect_store();
 }
@@ -324,8 +368,11 @@ void OverlayModes::refresh_bindings() {
         break;  // unknown: keep the last (the QP range is only known per codec)
     }
   }
+  if (sessions_ != nullptr) {
+    setAnalysisUnavailableReason(sessions_->analysisUnavailableReason());
+  }
   const int frame_index = selection_ != nullptr ? selection_->frame_decode_index() : -1;
-  const bool needs = preset().needs_analysis;
+  const bool needs = preset().needs_analysis && no_plugin_reason_.isEmpty();
   if (store_ != nullptr) {
     store_->setOverlaysRequested(needs);
     if (needs && frame_index >= 0) {
@@ -346,6 +393,9 @@ QString OverlayModes::modeName() const {
 QString OverlayModes::legendState() const {
   if (preset().layers == 0) {
     return QStringLiteral("hidden");
+  }
+  if (preset().needs_analysis && !no_plugin_reason_.isEmpty()) {
+    return QStringLiteral("unavailable");  // Spec rc126 (#1623): no pending state, analysis can never arrive
   }
   if (preset().needs_analysis && !has_analysis_) {
     return QStringLiteral("pending");
@@ -510,17 +560,68 @@ void OverlayModes::setUnavailableModes(quint32 mask) {
   }
 }
 
+void OverlayModes::setRendererCaps(quint32 unavailablePasses, bool measurementsAvailable) {
+  if (unavailablePasses != renderer_passes_ || measurementsAvailable != renderer_measures_) {
+    renderer_passes_ = unavailablePasses;
+    renderer_measures_ = measurementsAvailable;
+    touch();
+  }
+}
+
+bool OverlayModes::renderer_can_draw(int key) const {
+  if (key == kFalseColourMode) {
+    return renderer_measures_;
+  }
+  return (renderer_passes_ & kModePasses.at(static_cast<std::size_t>(key - 1))) == 0;
+}
+
+bool OverlayModes::plugin_can_serve(int key) const {
+  if ((unavailable_ & (1U << static_cast<unsigned>(key - 1))) != 0) {
+    return false;
+  }
+  return no_plugin_reason_.isEmpty() || !kPresets.at(static_cast<std::size_t>(key - 1)).needs_analysis;
+}
+
 bool OverlayModes::modeAvailable(int key) const {
-  return key >= 1 && key <= 12 && (unavailable_ & (1U << static_cast<unsigned>(key - 1))) == 0;
+  return key >= 1 && key <= 12 && plugin_can_serve(key) && renderer_can_draw(key);
+}
+
+QString OverlayModes::modeReason(int key) const {
+  if (key < 1 || key > 12 || no_plugin_reason_.isEmpty() ||
+      !kPresets.at(static_cast<std::size_t>(key - 1)).needs_analysis) {
+    return {};
+  }
+  return no_plugin_reason_;
+}
+
+void OverlayModes::setAnalysisUnavailableReason(const QString& reason) {
+  if (reason == no_plugin_reason_) {
+    return;
+  }
+  no_plugin_reason_ = reason;
+  Q_EMIT changed();
 }
 
 QString OverlayModes::modeText(int key) const {
   if (key < 1 || key > 12) {
     return {};
   }
+  QString name = QString::fromLatin1(kPresets.at(static_cast<std::size_t>(key - 1)).name);
+  if (!plugin_can_serve(key)) {
+    return name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
+  }
+  if (!renderer_can_draw(key)) {
+    return name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (renderer)");
+  }
+  return name;
+}
+
+QString OverlayModes::modeAccessibleName(int key) const {
+  if (key < 1 || key > 12) {
+    return {};
+  }
   const QString name = QString::fromLatin1(kPresets.at(static_cast<std::size_t>(key - 1)).name);
-  return modeAvailable(key) ? name
-                            : name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
+  return modeAvailable(key) ? name : name + QStringLiteral(", ") + QCoreApplication::translate("Legend", "unavailable");
 }
 
 QVariantList OverlayModes::legend() const {
@@ -537,7 +638,18 @@ QVariantList OverlayModes::legend() const {
     }
     const std::uint32_t rgba = e.rgba;
     QVariantMap m;
-    m.insert(QStringLiteral("name"), legend_name(e.label_key));
+    // Spec rc126 (#1623): block data that can never arrive outranks a pass the renderer cannot run.
+    const auto layer = static_cast<std::uint32_t>(e.layer);
+    const bool served = no_plugin_reason_.isEmpty() || (layer & kHostLayers) != 0;
+    const bool drawable = (renderer_passes_ & pass_of(layer)) == 0;
+    QString name = legend_name(e.label_key);
+    if (!served) {
+      name += QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
+    } else if (!drawable) {
+      name += QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (renderer)");
+    }
+    m.insert(QStringLiteral("name"), name);
+    m.insert(QStringLiteral("available"), served && drawable);
     m.insert(QStringLiteral("color"), QColor(static_cast<int>(rgba >> 24U), static_cast<int>((rgba >> 16U) & 0xFFU),
                                              static_cast<int>((rgba >> 8U) & 0xFFU), static_cast<int>(rgba & 0xFFU)));
     m.insert(QStringLiteral("shape"), shape_name(e.shape));

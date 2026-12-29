@@ -35,6 +35,7 @@ TestCase {
         property real progress: -1
         property int etaSeconds: -1
         property string text: "Block data not analysed — press A"
+        property string failedText: ""
     }
 
     Component {
@@ -85,6 +86,7 @@ TestCase {
         fakeStore.pending = false
         fakeStore.progress = -1
         fakeStore.etaSeconds = -1
+        fakeStore.failedText = ""
         Project.closeAll()
         Selection.clearSelection("test")
     }
@@ -93,6 +95,25 @@ TestCase {
         testSetup.detachAnalysis()
         Project.closeAll()
         Selection.clearSelection("test")
+    }
+
+    // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed analysis replaces "press A" with the red badge, its code and a Details link.
+    function test_failedFrameShowsTheErrorBadge() {
+        const band = createTemporaryObject(bandComponent, testCase)
+        verify(band !== null)
+        fakeStore.pending = false  // the store reports no pending state for a failed frame
+        fakeStore.failedText = "Analysis of frame 5 failed (ANA-0005)"
+        verify(band.visible)
+        compare(findByName(band, "analysisPendingText").text, "Analysis of frame 5 failed (ANA-0005)")
+        verify(findByName(band, "analysisFailedDetails").visible)
+        verify(!findByName(band, "analysisPendingRing").visible)
+        compare(band.color, OvtStyle.error)
+        // `A` retried it: the badge goes and the ordinary band is back while the job runs.
+        fakeStore.failedText = ""
+        fakeStore.pending = true
+        compare(findByName(band, "analysisPendingText").text, "Block data not analysed — press A")
+        verify(!findByName(band, "analysisFailedDetails").visible)
+        verify(findByName(band, "analysisPendingRing").visible)
     }
 
     function test_bandStates() {

@@ -15,6 +15,7 @@
 #include "container/format.hpp"
 #include "container/split_types.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
+#include "ovt_model_generated.h"
 
 namespace ovt::container {
 
@@ -43,6 +44,11 @@ AnnexBSummary annexb_split(const io::RandomAccessFile& file, const NalCallback& 
 // In-memory overload: `data[0]` is at file offset `base_offset`.
 AnnexBSummary annexb_split(std::span<const uint8_t> data, uint64_t base_offset, const NalCallback& on_nal,
                            const FindingSink& findings = {}, AnnexBCodec codec = AnnexBCodec::None);
+
+// H.264 or H.265: the format sniffer looks at the first NAL unit only and often cannot tell (§8.6.1 step 8), so the
+// first parameter set in the first 64 KiB decides. An H.264 SPS header byte (nal_unit_type 7) and the first header
+// byte of an H.265 VPS / SPS / PPS of layer 0 never coincide. fb::Codec::Unknown when neither is found.
+[[nodiscard]] fb::Codec annexb_stream_codec(const io::RandomAccessFile& file);
 
 }  // namespace ovt::container
 

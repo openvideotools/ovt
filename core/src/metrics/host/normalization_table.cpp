@@ -69,25 +69,18 @@ std::string applied_kernel(const json& resolved) {
   return applied.is_object() ? str(applied, "kernel", "bicubic") : str(at(resolved, "scale"), "kernel", "bicubic");
 }
 
-// SPEC-ASSUMPTION(#1435) interim: an applied area kernel and bit_depth.rule "fixed" at 8, 10 or 12 bits have no
-// ScaleFilter / BitDepthPolicy value yet. Any value would tell a reader something false, so such a job leaves the
-// whole table unset and MetricsResult.normalization is the only description.
-bool representable(const json& resolved) {
-  if (applied_kernel(resolved) == "area") {
-    return false;
-  }
-  const json& bit_depth = at(resolved, "bit_depth");
-  return str(bit_depth, "rule", "promote_lower") != "fixed" || num(bit_depth, "fixed_depth", 10) == 16;
-}
-
 ScaleFilter scale_filter(const std::string& kernel) {
+  if (kernel == "area") {
+    return ScaleFilter::Area;
+  }
   return kernel == "lanczos" ? ScaleFilter::Lanczos : ScaleFilter::Bicubic;
 }
 
 BitDepthPolicy bit_depth_policy(const json& bit_depth, const json& applied) {
-  // promote_lower raises the shallower stream to the deeper one's depth; fixed reaches here only at 16 bits.
+  // #1435 point 2: promote_lower raises the shallower stream to the deeper one's depth; every fixed depth is Fixed
+  // (bit_depth_out says which), so PromoteTo16 and KeepIfEqualElseError are never written.
   if (str(bit_depth, "rule", "promote_lower") == "fixed") {
-    return BitDepthPolicy::PromoteTo16;
+    return BitDepthPolicy::Fixed;
   }
   const int ref = num(at(applied, "ref"), "bit_depth_source", 0);
   const int dist = num(at(applied, "dist"), "bit_depth_source", 0);
@@ -143,7 +136,7 @@ void fill_display(ovt::fb::NormalizationConfigT& t, const json& resolved, Workin
 }
 
 void fill_alignment(ovt::fb::NormalizationConfigT& t, const json& temporal, bool has_reference) {
-  // SPEC-ASSUMPTION(#1435) point 3: the §9.3.3 signature search is the content search, AutoPsnrSearch.
+  // Spec rc125 (#1435) point 3: the §9.3.3 signature search is the content search, AutoPsnrSearch.
   if (!has_reference) {
     return;  // NoAlignment
   }
@@ -158,9 +151,6 @@ void fill_alignment(ovt::fb::NormalizationConfigT& t, const json& temporal, bool
 std::unique_ptr<ovt::fb::NormalizationConfigT> normalization_table(const NormalizationTableInput& in) {
   static const json kEmpty = json::object();
   const json& resolved = in.resolved != nullptr ? *in.resolved : kEmpty;
-  if (!representable(resolved)) {
-    return nullptr;
-  }
   auto t = std::make_unique<ovt::fb::NormalizationConfigT>();
   const json& applied = at(resolved, "applied");
   t->domain = in.domain;
@@ -175,7 +165,7 @@ std::unique_ptr<ovt::fb::NormalizationConfigT> normalization_table(const Normali
   }
   fill_display(*t, resolved, in.domain);
   fill_alignment(*t, at(resolved, "temporal"), in.has_reference);
-  // SPEC-ASSUMPTION(#1435) point 4: frame_range_end is inclusive, like SceneSegment.last_display_index.
+  // Spec rc125 (#1435) point 4: frame_range_end is inclusive, like SceneSegment.last_display_index.
   t->frame_range_start = in.frame_begin;
   t->frame_range_end = in.frame_end < 0 ? -1 : in.frame_end - 1;
   t->frame_step = static_cast<uint16_t>(std::min(in.subsample, int{std::numeric_limits<uint16_t>::max()}));

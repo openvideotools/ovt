@@ -5,9 +5,8 @@
  * @brief Colour description shared by decode, metrics and render (backbone §0.5.6, chapter 12 §12.3.12).
  *
  * ovt_ColorDescription (WI-0.087; ovt/decode.h embeds it in ovt_Picture) and ovt_HdrMeasurement (WI-1.511) are
- * declared; ovt_hdr_measure (WI-3.532) is declared and exported. The other functions of §12.3.12 (ovt_color_to_json,
- * ovt_color_from_json and the three H.273 name lookups) are declared, and added to core/ovt_core.map, by the colour
- * mapping items that implement them, so that no header declares a symbol the library does not export.
+ * declared; ovt_hdr_measure (WI-3.532), ovt_color_hdr_kind (WI-1.240d), the JSON image pair ovt_color_to_json() /
+ * ovt_color_from_json() and the three H.273 short-name lookups (WI-1.514, #1362) are declared and exported.
  */
 /* SPEC-ASSUMPTION(#156): no work item produces ovt/color.h; WI-0.087 creates it with the §0.5.6
    struct only, because ovt_Picture (chapter 12 §12.3.9) contains an ovt_ColorDescription. */
@@ -72,6 +71,21 @@ typedef struct ovt_HdrMeasurement {
 
 /* NOLINTEND(modernize-avoid-c-arrays) */
 
+/**
+ * HDR class of a colour description (chapter 08 §8.4.6 step 3, WI-1.240d). The values are those of ovt.fb.HdrKind
+ * (chapter 06, ovt_container.fbs), so HdrMetadata.kind and this enum convert by value.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef enum ovt_HdrKind {
+  OVT_HDR_KIND_UNKNOWN = 0,      /**< Neither HDR nor SDR signalling that §8.4.6 recognises. */
+  OVT_HDR_KIND_SDR = 1,          /**< SDR transfer (1, 6, 13, 14, 15) or BT.709 / BT.601 primaries (1, 5, 6). */
+  OVT_HDR_KIND_HDR10 = 2,        /**< PQ with ST 2086 mastering display metadata. */
+  OVT_HDR_KIND_HDR10_PLUS = 3,   /**< PQ with ST 2094-40 dynamic metadata. */
+  OVT_HDR_KIND_HLG = 4,          /**< HLG transfer (18). */
+  OVT_HDR_KIND_DOLBY_VISION = 5, /**< A Dolby Vision configuration was found (wins over the transfer). */
+  OVT_HDR_KIND_PQ_NO_STATIC = 6  /**< PQ without mastering display metadata. */
+} ovt_HdrKind;
+
 struct ovt_Picture; /* ovt/decode.h (§12.3.9) */
 
 /**
@@ -98,6 +112,66 @@ struct ovt_Picture; /* ovt/decode.h (§12.3.9) */
  */
 OVT_API ovt_status ovt_hdr_measure(const struct ovt_Picture* picture, float threshold_nits,
                                    ovt_HdrMeasurement* out) OVT_NOEXCEPT;
+
+/**
+ * Writes the JSON image of a colour description (chapter 12 §12.3.12, WI-1.514, #1362): one object with exactly the
+ * member names of ovt_ColorDescription (§0.5.6), the key names `tracks[].color` of `ovt info` uses (§12.2.1), in
+ * declaration order, every field present, compact (one line, no spaces), so that the same description always gives
+ * the same bytes (§0.7.5). `struct_size` is not part of the image. The static-metadata arrays are flat in memory
+ * order, as the ColorDescription table of chapter 06 §6.3 and the CLI JSON schema hold them: `mdcv_primaries` has
+ * six values (Rx, Ry, Gx, Gy, Bx, By) and `mdcv_white_point` two, zeros when absent; `has_hdr10plus` and
+ * `has_dolby_vision` are JSON booleans. Example:
+ * `{"primaries":9,"transfer":16,"matrix":9,"full_range":0,"chroma_siting":3,"chroma_format":1,"bit_depth":10,
+ * "mdcv_primaries":[34000,16000,13250,34500,7500,3000],"mdcv_white_point":[15635,16450],"mdcv_max_luminance":10000000,
+ * "mdcv_min_luminance":1,"max_cll":1000,"max_fall":400,"has_hdr10plus":false,"has_dolby_vision":false,
+ * "dv_profile":0,"dv_level":0}`.
+ *
+ * @param color    the description; `struct_size` is ignored, every other member is written.
+ * @param out_text receives the UTF-8 text; `size` excludes a terminating NUL that the buffer also holds, so
+ *                 `(const char*)out_text->data` is a C string. Free with ovt_buffer_free().
+ * @return OVT_OK; OVT_E_INVALID_ARG for a NULL pointer; OVT_E_NOMEM when the text cannot be allocated.
+ */
+OVT_API ovt_status ovt_color_to_json(const ovt_ColorDescription* color, ovt_Buffer* out_text) OVT_NOEXCEPT;
+
+/**
+ * Reads the image ovt_color_to_json() writes (chapter 12 §12.3.12, WI-1.514, #1362): a JSON object whose known keys
+ * fill the members of the same name; a missing key leaves its member 0, an unknown key is ignored (§12.1.4), numbers
+ * may be quoted as `ovt_json_to_fb` accepts them. A key of the wrong type (a non-numeric string or a fraction for an
+ * integer, a number for a boolean, a scalar for an array), an integer outside the member's range, or an array that has
+ * neither zero nor its full length (six for `mdcv_primaries`, two for `mdcv_white_point`; an empty array means absent)
+ * is OVT_E_INVALID_ARG and ovt_last_error() names the key. Text that is not one JSON object, over 1 MiB, or nested
+ * deeper than 32 levels is OVT_E_INVALID_ARG too. `out->struct_size` is written as sizeof(ovt_ColorDescription) (44);
+ * the round trip through ovt_color_to_json() is byte-exact. Untrusted text is safe here (fuzz target fuzz_color_json).
+ *
+ * @param json NUL-terminated UTF-8 text; owned by the caller, only read during the call.
+ * @param out  caller-owned; fully overwritten on OVT_OK, left zeroed except `struct_size` on failure.
+ * @return OVT_OK; OVT_E_INVALID_ARG for a NULL pointer or the conditions above.
+ */
+OVT_API ovt_status ovt_color_from_json(const char* json, ovt_ColorDescription* out) OVT_NOEXCEPT;
+
+/**
+ * Short names of the H.273 (07/2024) code points as `ovt info` and the OVT trees print them (chapter 12 §12.3.12,
+ * WI-1.514, #1362): "BT.709", "BT.2020", "P3-D65" (primaries); "sRGB", "PQ", "HLG" (transfer); "BT.2020-NCL",
+ * "Chroma-derived NCL", "ICtCp" (matrix); "unspecified" for code 2 and "reserved" for every code the tables
+ * leave without a name. Static NUL-terminated strings, never NULL, valid for the life of the process. The long
+ * names of the standards ("PQ (SMPTE ST 2084)") stay in the syntax trees and `ovt hdr`.
+ */
+OVT_API const char* ovt_color_primaries_name(uint8_t code) OVT_NOEXCEPT;
+/** @copydoc ovt_color_primaries_name */
+OVT_API const char* ovt_color_transfer_name(uint8_t code) OVT_NOEXCEPT;
+/** @copydoc ovt_color_primaries_name */
+OVT_API const char* ovt_color_matrix_name(uint8_t code) OVT_NOEXCEPT;
+
+/**
+ * Classifies @p desc by chapter 08 §8.4.6 step 3, the rule the ISOBMFF and Matroska HdrMetadata summaries use
+ * (WI-1.240d): has_dolby_vision gives OVT_HDR_KIND_DOLBY_VISION; transfer 16 (PQ) gives OVT_HDR_KIND_HDR10_PLUS
+ * when has_hdr10plus is set, else OVT_HDR_KIND_HDR10 when any ST 2086 field (mdcv_*) is non-zero, else
+ * OVT_HDR_KIND_PQ_NO_STATIC; transfer 18 gives OVT_HDR_KIND_HLG; transfer 1, 6, 13, 14 or 15, or primaries 1, 5 or
+ * 6, give OVT_HDR_KIND_SDR; anything else, and NULL, gives OVT_HDR_KIND_UNKNOWN. MaxCLL and MaxFALL alone do not
+ * make HDR10. Pure: no allocation; ovt_last_error() is cleared. Use it on the description of ovt_stream_color() or of a
+ * decoded picture; a container's HdrMetadata.kind may also see a DV RPU or HDR10+ SEI the description does not carry.
+ */
+OVT_API ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription* desc) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 } /* extern "C" */

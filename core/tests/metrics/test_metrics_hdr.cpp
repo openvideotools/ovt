@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Tests of the HDR domain metrics pu21_psnr and pu21_ssim (chapter 9 §9.4.10; WI-4.301a, acceptance test 1): the
-// Octave run of gfxdisp/pu21 (tests/oracles/run_pu21.m) on a synthetic linear-light pair, the maps, the options and
-// the job's VQ-HDR-0001. de_itp (acceptance tests 2 and 3) is WI-4.301b. The hidden "[pu21-dump]" case writes the
-// linear-light planes of a Y4M pair for the Octave run of the acceptance-test-1 record
+// Tests of the HDR domain metrics pu21_psnr, pu21_ssim (WI-4.301a, acceptance test 1) and de_itp (WI-4.301b,
+// acceptance tests 2 and 3) of chapter 9 §9.4.10: the Octave run of gfxdisp/pu21 (tests/oracles/run_pu21.m) on a
+// synthetic linear-light pair, ΔE-ITP of identical pictures and of a +1 luma code offset against
+// tests/oracles/de_itp_ref.py, the maps, the options and the job's VQ-HDR-0001. The hidden "[pu21-dump]" case writes
+// the linear-light planes of a Y4M pair for the Octave run of the acceptance-test-1 record
 // (docs/acceptance/wi/WI-4.301.md).
 
 #include <flatbuffers/flatbuffers.h>
@@ -24,14 +25,19 @@
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
+#include "metrics/kernels/de_itp.h"
+#include "metrics/kernels/diag_sink.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_metric.h"
 #include "metrics/kernels/pu21_metrics.h"
+#include "metrics/normalize/normalization_config.h"
+#include "metrics/normalize/pipeline.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt_metrics_generated.h"
@@ -134,6 +140,43 @@ class Instance {
   ovt_Metric* m_ = nullptr;
 };
 
+class CaptureDiag final : public DiagSink {
+ public:
+  CaptureDiag() { set_diag_sink(this); }
+  CaptureDiag(const CaptureDiag&) = delete;
+  CaptureDiag& operator=(const CaptureDiag&) = delete;
+  CaptureDiag(CaptureDiag&&) = delete;
+  CaptureDiag& operator=(CaptureDiag&&) = delete;
+  ~CaptureDiag() override { set_diag_sink(nullptr); }
+  void report(const KernelDiagnostic& d) override {
+    const std::scoped_lock lock(mu_);
+    entries.push_back({std::string(d.metric_id), d.severity, std::string(d.code), d.message});
+  }
+  struct Entry {
+    std::string metric_id;
+    uint8_t severity = 0;
+    std::string code;
+    std::string message;
+  };
+  std::vector<Entry> entries;
+
+ private:
+  std::mutex mu_;
+};
+
+// The w x h window at (x0, y0) of f.
+FloatPic crop(const FloatPic& f, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h) {
+  FloatPic c = sized(w, h);
+  for (size_t i = 0; i < 3; ++i) {
+    for (uint32_t y = 0; y < h; ++y) {
+      for (uint32_t x = 0; x < w; ++x) {
+        c.p.at(i)[(static_cast<size_t>(y) * w) + x] = f.p.at(i)[(static_cast<size_t>(y0 + y) * f.w) + x0 + x];
+      }
+    }
+  }
+  return c;
+}
+
 class CaptureSink final : public MapSink {
  public:
   CaptureSink() { set_map_sink(this); }
@@ -217,9 +260,23 @@ TEST_CASE("pu21 metrics: identical pictures, defaults, options and inputs", "[me
     CHECK(pu21_ssim_metric_api()->create(R"({"psnr_max_db":60})", &m) == OVT_E_INVALID_ARG);
   }
   SECTION("primaries without luminance weights and other domains are refused") {
+    const CaptureDiag diags;
     Instance psnr(pu21_psnr_metric_api(), "{}");
     const ovt_MetricPlanes p3 = pair[0].planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT, 12);
     CHECK(psnr.score(p3, p3) == OVT_E_UNSUPPORTED);
+    CHECK(psnr.score(p3, p3) == OVT_E_UNSUPPORTED);  // reported once per instance
+    Instance ssim(pu21_ssim_metric_api(), "{}");
+    CHECK(ssim.score(r, pair[1].planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT, 1)) == OVT_E_UNSUPPORTED);
+    REQUIRE(diags.entries.size() == 2);
+    const auto& a = diags.entries.at(0);
+    CHECK(a.metric_id == "pu21_psnr");
+    CHECK(a.severity == 2);
+    CHECK(a.code == "VQ-HDR-0004");
+    CHECK(a.message.find("reference primaries 12, distorted primaries 12") != std::string::npos);
+    const auto& b = diags.entries.at(1);
+    CHECK(b.metric_id == "pu21_ssim");
+    CHECK(b.code == "VQ-HDR-0004");
+    CHECK(b.message.find("reference primaries 9, distorted primaries 1") != std::string::npos);
     const ovt_MetricPlanes pu = pair[0].planes(OVT_METRIC_DOMAIN_PU21);
     CHECK(psnr.score(pu, pu) == OVT_E_INVALID_ARG);
   }
@@ -252,6 +309,14 @@ TEST_CASE("pu21 metrics: per-block maps of the y channel", "[metrics][hdr][fast]
   for (size_t i = 0; i < 6; ++i) {
     CHECK(map_value(pm, i) > 20.0);
   }
+  // A PSNR block equals pu21_psnr of that 32 x 32 window scored on its own (PU21 is per sample; the map holds float32).
+  for (const auto [i, bx, by] : {std::array<uint32_t, 3>{0, 0, 0}, std::array<uint32_t, 3>{5, 2, 1}}) {
+    Instance direct(pu21_psnr_metric_api(), "{}");
+    REQUIRE(direct.score(crop(pair[0], bx * 32, by * 32, 32, 32).planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT),
+                         crop(pair[1], bx * 32, by * 32, 32, 32).planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT)) == OVT_OK);
+    CAPTURE(i, direct.values.at(0));
+    CHECK(std::abs(map_value(pm, i) - direct.values.at(0)) <= 1e-4);
+  }
   const auto& sm = sink.blobs.at("pu21_ssim/y/000007/64");
   REQUIRE(map_u32(sm, 8) == 2);
   // The mean of the window values in each block, weighted by the block's sample count, is the frame's SSIM.
@@ -260,6 +325,106 @@ TEST_CASE("pu21 metrics: per-block maps of the y channel", "[metrics][hdr][fast]
   Instance rgb_only(pu21_psnr_metric_api(), R"({"channels":["r"],"map_block":16})");
   REQUIRE(rgb_only.score(r, d) == OVT_OK);
   CHECK(rgb_only.map_id.empty());  // maps cover the y channel only
+}
+
+TEST_CASE("WI-4.301 AT2: de_itp of identical pictures is 0", "[metrics][hdr][fast]") {
+  // I, Ct, Cp spread over their ranges by fixed strides.
+  FloatPic a = sized(40, 24);
+  for (size_t k = 0; k < a.p[0].size(); ++k) {
+    a.p[0][k] = static_cast<float>(k % 97) / 96.0F;
+    a.p[1][k] = (static_cast<float>((k * 7) % 101) / 100.0F) - 0.5F;
+    a.p[2][k] = (static_cast<float>((k * 13) % 89) / 88.0F) - 0.5F;
+  }
+  const ovt_MetricPlanes m = a.planes(OVT_METRIC_DOMAIN_ICTCP);
+  Instance de(de_itp_metric_api(), "{}");
+  REQUIRE(de.score(m, m) == OVT_OK);
+  REQUIRE(de.values.size() == 3);
+  CHECK(de.values.at(0) == 0.0);
+  CHECK(de.values.at(1) == 0.0);
+  CHECK(de.values.at(2) == 0.0);
+}
+
+TEST_CASE("WI-4.301 AT3: de_itp of a +1 luma code offset equals de_itp_ref.py", "[metrics][hdr][fast][golden]") {
+  const Json g = read_json("de_itp_offset_ref.json");
+  const auto w = g.at("width").get<uint32_t>();
+  const auto h = g.at("height").get<uint32_t>();
+  // The 10-bit limited BT.2020 PQ 4:4:4 pattern of de_itp_ref.py, and its copy with luma + 1.
+  std::array<std::array<std::vector<uint16_t>, 3>, 2> buf;
+  std::array<PictureView, 2> pic;
+  for (size_t s = 0; s < 2; ++s) {
+    for (auto& q : buf.at(s)) {
+      q.resize(static_cast<size_t>(w) * h);
+    }
+    for (uint32_t y = 0; y < h; ++y) {
+      for (uint32_t x = 0; x < w; ++x) {
+        const size_t i = (static_cast<size_t>(y) * w) + x;
+        buf.at(s)[0][i] = static_cast<uint16_t>(64 + (((29 * x) + (53 * y)) % 877) + s);
+        buf.at(s)[1][i] = static_cast<uint16_t>(412 + (((13 * x) + (3 * y)) % 201));
+        buf.at(s)[2][i] = static_cast<uint16_t>(412 + (((5 * x) + (11 * y)) % 201));
+      }
+    }
+    PictureView& v = pic.at(s);
+    v.width = w;
+    v.height = h;
+    v.chroma_format = 3;
+    v.bit_depth = 10;
+    v.sample_bytes = 2;
+    v.color.struct_size = sizeof(ovt_ColorDescription);
+    v.color.primaries = 9;
+    v.color.transfer = 16;
+    v.color.matrix = 9;
+    for (size_t p = 0; p < 3; ++p) {
+      v.data.at(p) = reinterpret_cast<const uint8_t*>(buf.at(s)[p].data());
+      v.stride.at(p) = static_cast<ptrdiff_t>(w) * 2;
+      v.plane_w.at(p) = w;
+      v.plane_h.at(p) = h;
+    }
+  }
+  auto resolved = resolve_normalization_config(R"({"display_model":{"preset":"pq_1000"}})");
+  REQUIRE(resolved.has_value());
+  auto cfg = normalize_config_from_json(resolved.value());
+  REQUIRE(cfg.has_value());
+  cfg.value().domains = 1U << OVT_METRIC_DOMAIN_ICTCP;
+  auto pipe = NormalizationPipeline::create(cfg.value(), pic[0], pic[1]);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(pic[0], pic[1], r, d, OVT_METRIC_DOMAIN_ICTCP).has_value());
+  Instance de(de_itp_metric_api(), "{}");
+  REQUIRE(de.score(r.planes(), d.planes()) == OVT_OK);
+  CAPTURE(de.values, g);
+  CHECK(std::abs(de.values.at(0) - g.at("mean").get<double>()) <= 1e-3);
+  CHECK(std::abs(de.values.at(1) - g.at("p95").get<double>()) <= 1e-3);
+  // One pixel's ΔE amplifies the error of the float32 Highway PQ curves of the ICtCp domain (transfer_hwy.cpp, about
+  // 1e-5 in I) by 720; the mean and p95 average it out. x86-64 AVX2 measured 7.7e-3 here.
+  CHECK(std::abs(de.values.at(2) - g.at("max").get<double>()) <= 2e-2);
+}
+
+TEST_CASE("de_itp: p95 interpolates, the map holds block means, options are checked", "[metrics][hdr][fast]") {
+  // ΔI = k / (720·20) on sample k of a 20 x 1 picture: ΔE = k / 20.
+  FloatPic a = sized(20, 1);
+  FloatPic b = sized(20, 1);
+  for (size_t k = 0; k < 20; ++k) {
+    b.p[0][k] = static_cast<float>(static_cast<double>(k) / (720.0 * 20.0));
+  }
+  const CaptureSink sink;
+  Instance de(de_itp_metric_api(), R"({"map_block":16})");
+  REQUIRE(de.score(a.planes(OVT_METRIC_DOMAIN_ICTCP), b.planes(OVT_METRIC_DOMAIN_ICTCP), 3) == OVT_OK);
+  CHECK(std::abs(de.values.at(0) - (9.5 / 20.0)) <= 1e-6);
+  CHECK(std::abs(de.values.at(1) - (18.05 / 20.0)) <= 1e-6);  // h = 19·0.95 = 18.05
+  CHECK(std::abs(de.values.at(2) - (19.0 / 20.0)) <= 1e-6);
+  CHECK(de.map_id == "de_itp/itp/000003/16");
+  const auto& m = sink.blobs.at(de.map_id);
+  CHECK(map_u32(m, 8) == 2);
+  CHECK(m.at(18) == 3);                                      // combined
+  CHECK(m.at(19) == 1);                                      // lower is better
+  CHECK(std::abs(map_value(m, 0) - (7.5 / 20.0)) <= 1e-6);   // samples 0..15
+  CHECK(std::abs(map_value(m, 1) - (17.5 / 20.0)) <= 1e-6);  // samples 16..19, the partial edge block
+  ovt_Metric* x = nullptr;
+  CHECK(de_itp_metric_api()->create(R"({"map_block":"ctu"})", &x) == OVT_E_INVALID_ARG);
+  CHECK(de_itp_metric_api()->create(R"({"planes":["y"]})", &x) == OVT_E_INVALID_ARG);
+  const ovt_MetricPlanes lin = a.planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT);
+  CHECK(de.score(lin, lin) == OVT_E_INVALID_ARG);
 }
 
 namespace {
@@ -318,7 +483,7 @@ TEST_CASE("WI-4.301: a job without a display model for an untagged transfer fail
   ovt::jobs::Pool pool{1};
   PluginRegistry registry{no_files()};
   register_builtin_kernels(registry);
-  for (const char* id : {"pu21_psnr", "pu21_ssim"}) {
+  for (const char* id : {"pu21_psnr", "pu21_ssim", "de_itp"}) {
     INFO(id);
     JobSpec spec;
     spec.ref_path = ref.path();
@@ -340,7 +505,18 @@ TEST_CASE("WI-4.301: a job without a display model for an untagged transfer fail
     INFO((events.empty() ? std::string() : events.back().message));
     REQUIRE(st == OVT_OK);
     REQUIRE(ok->results().size() == 1);
-    CHECK(ok->results().front().frames.size() == 2);
+    const ovt::fb::MetricsResultT& res = ok->results().front();
+    REQUIRE(res.frames.size() == 2);
+    if (std::string_view(id) != "de_itp") {
+      // Pooling skips NaN: the selected y pools to the mean of its frames, the unselected r, g, b pool to NaN.
+      REQUIRE(res.pooled_mean.size() == 4);
+      CHECK(std::abs(res.pooled_mean[0] - ((res.frames[0]->values[0] + res.frames[1]->values[0]) / 2.0)) <= 1e-9);
+      for (size_t k = 1; k < 4; ++k) {
+        CHECK(std::isnan(res.frames[0]->values[k]));
+        CHECK(std::isnan(res.pooled_mean[k]));
+        CHECK(std::isnan(res.pooled_min[k]));
+      }
+    }
   }
 }
 

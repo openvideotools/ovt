@@ -63,6 +63,7 @@ ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c) {
   // demuxer finds is then CNT-0903.
   Tracks tracks;
   std::vector<std::unique_ptr<fb::SampleTableT>> tables;
+  std::vector<std::vector<uint64_t>> positions;  // per table: pkt->pos of each sample (Matroska), else empty
   const int n = c.reader->track_count();
   for (int i = 0; i < n; ++i) {
     const std::vector<uint8_t> info = c.reader->track_info(i);
@@ -72,6 +73,7 @@ ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c) {
     tracks.emplace_back(flatbuffers::GetRoot<fb::TrackInfo>(info.data())->UnPack());
     const std::vector<uint8_t> table = c.reader->sample_table(i, 0, 0);
     tables.emplace_back(table.empty() ? nullptr : flatbuffers::GetRoot<fb::SampleTable>(table.data())->UnPack());
+    positions.push_back(c.reader->sample_positions(i));
   }
   // Role B over the same file (rule 4 of §12.3.1: the caller makes no other call on the handle meanwhile). The
   // Demuxer lives inside this call (WI-1.232b notes: no second Demuxer lifetime on the handle), so the file is lent
@@ -86,7 +88,11 @@ ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c) {
   bool mapped = false;
   for (size_t i = 0; i < tracks.size(); ++i) {
     if (tracks[i]->avstream_index >= 0 && tables[i]) {
-      d.set_sample_map(tracks[i]->avstream_index, demux::sample_map_from(*tables[i]));
+      demux::SampleMap map = demux::sample_map_from(*tables[i]);
+      if (positions[i].size() == map.offset.size()) {
+        map.block_pos = std::move(positions[i]);
+      }
+      d.set_sample_map(tracks[i]->avstream_index, std::move(map));
       mapped = true;
     }
   }

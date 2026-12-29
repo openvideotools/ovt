@@ -47,6 +47,12 @@ class LazyRbsp {
   unsigned zeros_ = 0;  // §7.2.5 loop state at stripped_: zero bytes since the last non-zero byte or EPB
 };
 
+/// The units reparse_unit_syntax() replays before `target` (ascending, unique, all below `target`): every parameter
+/// set before it, the earlier units of its frame and the first VCL unit of the previous picture (H.26x), or every
+/// unit since the nearest coded key frame (AV1). ovt_syntax_parse_unit (WI-1.513, #1615) is defined by equivalence
+/// with ovt_stream_unit_syntax given these units as its context. `target` must be below index.units()->size().
+[[nodiscard]] std::vector<uint32_t> replay_units(const fb::StreamIndex& index, uint32_t target);
+
 /// Re-parses unit `unit_index` of `index` (which must have been built from `file`) and returns its header tree
 /// as a standalone SyntaxNode FlatBuffer; empty when the unit records nothing (no parse at all). `unit_index`
 /// must be below index.units()->size(). May throw ovt::io::IoError when the file no longer holds the unit.

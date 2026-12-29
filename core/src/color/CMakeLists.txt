@@ -11,3 +11,7 @@ target_sources(ovt_core_objects PRIVATE stream_color.cpp)
 # WI-3.532: ovt_hdr_measure (chapter 12 §12.3.12), the CPU MaxCLL / FALL / percentile / histogram measurement of one
 # decoded picture behind `ovt hdr --measure`.
 target_sources(ovt_core_objects PRIVATE hdr_measure.cpp)
+# WI-1.514 (#1362): the §12.3.12 helpers: the JSON image of ovt_ColorDescription and the H.273 short names.
+target_sources(ovt_core_objects PRIVATE color_json.cpp h273_names.cpp)
+# WI-1.240d: the §8.4.6 step 3 HDR classifier shared by the ISOBMFF and Matroska summaries, and ovt_color_hdr_kind.
+target_sources(ovt_core_objects PRIVATE hdr_kind.cpp)

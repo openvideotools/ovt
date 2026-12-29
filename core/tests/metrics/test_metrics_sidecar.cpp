@@ -368,9 +368,35 @@ TEST_CASE("sidecar: the ledger directory and entries refuse symlinks and foreign
   fs::remove_all(scratch);
 }
 
+// #1881: a ledger of this test process alone, removed afterwards. Other test processes sweep the shared per-user
+// ledger at the same time under ctest -j; in a private one only this process's own sweep sees what a test plants.
+class PrivateLedger {
+ public:
+  PrivateLedger() {
+    const auto shared = sc::ledger_dir();
+    REQUIRE(shared);
+    path_ = fs::path(shared.value()) / ("private-" + std::to_string(::getpid()));
+    sc::set_ledger_dir_for_tests(path_.string());
+  }
+  ~PrivateLedger() {
+    sc::set_ledger_dir_for_tests("");
+    std::error_code ec;
+    fs::remove_all(path_, ec);
+  }
+  PrivateLedger(const PrivateLedger&) = delete;
+  PrivateLedger& operator=(const PrivateLedger&) = delete;
+  PrivateLedger(PrivateLedger&&) = delete;
+  PrivateLedger& operator=(PrivateLedger&&) = delete;
+
+ private:
+  fs::path path_;
+};
+
 TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid", "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
   const auto dir = sc::ledger_dir();
   REQUIRE(dir);
+  REQUIRE(fs::is_empty(dir.value()));
   // A dead host: its entry exists but nobody holds its lock (fork a child that exits at once for a dead pid).
   const pid_t dead = ::fork();
   REQUIRE(dead >= 0);
@@ -398,7 +424,7 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   auto mine_obj = sc::ShmObject::create(*mine.value(), "ref", 0, 64);
   REQUIRE(mine_obj);
 
-  CHECK(sc::sweep_stale_shm() >= stale.size());
+  CHECK(sc::sweep_stale_shm() == stale.size());  // exactly the dead host's 3: the ledger is this test's own
   for (const std::string& n : stale) {
     CHECK_FALSE(shm_exists(n));
   }
@@ -413,6 +439,71 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   CHECK_FALSE(fs::exists(foreign_path));  // the owner removes its entry when it lets go
 }
 
+// #1883: what a sweeper in another process can do inside LedgerEntry::acquire(), between its open() and flock().
+// sweep_stale_shm() opens the entry through its own descriptor, so its flock() competes with ours as another
+// process's would.
+class GapSweeper {
+ public:
+  explicit GapSweeper(int sweeps) : left_(sweeps) {
+    sc::set_acquire_gap_hook_for_tests([this] {
+      ++calls_;
+      if (left_ > 0) {
+        --left_;
+        swept_ += sc::sweep_stale_shm() == 0 ? 1 : 0;  // the new entry has no objects yet
+        gone_ += fs::exists(entry_) ? 0 : 1;
+      }
+    });
+  }
+  ~GapSweeper() { sc::set_acquire_gap_hook_for_tests({}); }
+  GapSweeper(const GapSweeper&) = delete;
+  GapSweeper& operator=(const GapSweeper&) = delete;
+  GapSweeper(GapSweeper&&) = delete;
+  GapSweeper& operator=(GapSweeper&&) = delete;
+  void watch(fs::path entry) { entry_ = std::move(entry); }
+  [[nodiscard]] int calls() const { return calls_; }
+  [[nodiscard]] int swept() const { return swept_; }
+  [[nodiscard]] int gone() const { return gone_; }
+
+ private:
+  int left_;
+  int calls_ = 0;
+  int swept_ = 0;
+  int gone_ = 0;
+  fs::path entry_;
+};
+
+TEST_CASE("sidecar: a sweep between acquire's open and flock is retried with a fresh entry",
+          "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
+  const auto dir = sc::ledger_dir();
+  REQUIRE(dir);
+  GapSweeper sweeper(1);
+  sweeper.watch(fs::path(dir.value()) / (std::to_string(::getpid()) + "-999995"));
+  auto entry = sc::LedgerEntry::acquire(::getpid(), 999995);
+  REQUIRE(entry);
+  CHECK(sweeper.calls() == 2);  // the first entry was taken and removed in the gap, the second one held
+  CHECK(sweeper.swept() == 1);
+  CHECK(sweeper.gone() == 1);
+  CHECK(fs::exists(entry.value()->path()));
+  CHECK(sc::sweep_stale_shm() == 0);  // held now: a later sweep keeps it
+  CHECK(fs::exists(entry.value()->path()));
+  auto obj = sc::ShmObject::create(*entry.value(), "ref", 0, 64);
+  CHECK(obj);
+}
+
+TEST_CASE("sidecar: acquire gives up after three entries taken in the gap", "[metrics][sidecar][fast]") {
+  const PrivateLedger ledger;
+  GapSweeper sweeper(1000);
+  const auto entry = sc::LedgerEntry::acquire(::getpid(), 999994);
+  REQUIRE_FALSE(entry);
+  CHECK(entry.status() == OVT_E_IO);
+  CHECK(entry.message().find("taken by another process 3 times") != std::string::npos);
+  CHECK(sweeper.calls() == 3);
+  const auto dir = sc::ledger_dir();
+  REQUIRE(dir);
+  CHECK(fs::is_empty(dir.value()));  // nothing left behind
+}
+
 TEST_CASE("sidecar: the child runs in its own process group with the restricted environment",
           "[metrics][sidecar][fast]") {
   sc::Manifest m = fake("env");
@@ -421,6 +512,7 @@ TEST_CASE("sidecar: the child runs in its own process group with the restricted 
   sc::HostOptions opt;
   opt.environment = parent.data();
   auto host = sc::SidecarHost::start(m, opt);
+  INFO(host.message());  // #1746: the start error, if any
   REQUIRE(host);
   const json& d = host.value()->descriptor();
   CHECK(d.at("pid") == host.value()->pid());
@@ -449,6 +541,7 @@ TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths",
     sc::HostOptions opt;
     opt.chdir_via_shell = via_shell;
     auto host = sc::SidecarHost::start(m, opt);
+    INFO(host.message());  // #1746: the start error, if any
     REQUIRE(host);
     CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), dir));
     CHECK(host.value()->descriptor().at("pgid") == host.value()->pid());
@@ -474,6 +567,7 @@ TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths",
     sc::HostOptions opt;
     opt.chdir_via_shell = via_shell;
     auto host = sc::SidecarHost::start(m, opt);
+    INFO(host.message());  // #1746: the start error, if any
     REQUIRE(host);
     CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), before / rel));
     host.value()->stop(/*graceful=*/true);
@@ -489,6 +583,7 @@ TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair"
   const auto dist = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc01_576x324"));
   REQUIRE(ref.size() == dist.size());
   auto started = sc::SidecarHost::start(fake("mse"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(ref[0].w, ref[0].h)));
@@ -529,6 +624,7 @@ TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair"
 TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is killed and leaves no shm",
           "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("silent", 0.3));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -562,6 +658,7 @@ TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is kil
 // WI-4.304 acceptance test 3.
 TEST_CASE("sidecar: a sidecar printing non-JSON fails with VQ-SIDE-0003", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("garbage"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const auto fin = one_frame(host);
@@ -577,6 +674,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   const auto rp = r.planes();
   {
     auto started = sc::SidecarHost::start(fake("crash"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     const auto fin = one_frame(host);
@@ -585,6 +683,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   }
   {  // death by a signal
     auto started = sc::SidecarHost::start(fake("signal"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     const auto fin = one_frame(*started.value());
     REQUIRE_FALSE(fin);
@@ -593,6 +692,7 @@ TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; fr
   }
   {
     auto started = sc::SidecarHost::start(fake("errors"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     REQUIRE(host.configure(geometry(64, 32)));
@@ -638,6 +738,7 @@ TEST_CASE("sidecar: no configure reply in time is VQ-SIDE-0001", "[metrics][side
   sc::Manifest m = fake("noconfig");
   m.handshake_timeout_s = 0.3;
   auto started = sc::SidecarHost::start(m);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const pid_t pid = host.pid();
@@ -650,6 +751,7 @@ TEST_CASE("sidecar: no configure reply in time is VQ-SIDE-0001", "[metrics][side
 
 TEST_CASE("sidecar: a map reply naming another object is VQ-SIDE-0003", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("badmap"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -673,6 +775,7 @@ TEST_CASE("sidecar: a child that ignores SIGTERM is killed with SIGKILL and leav
   opt.quit_grace = std::chrono::milliseconds(200);
   opt.term_grace = std::chrono::milliseconds(200);
   auto started = sc::SidecarHost::start(fake("stubborn"), opt);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   REQUIRE(host.configure(geometry(64, 32)));
@@ -690,6 +793,7 @@ TEST_CASE("sidecar: a child that ignores SIGTERM is killed with SIGKILL and leav
 TEST_CASE("sidecar: stop() and a failure also kill the sidecar's own children", "[metrics][sidecar][fast]") {
   {
     auto started = sc::SidecarHost::start(fake("grandkid"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     const auto kid = started.value()->descriptor().at("grandchild").get<pid_t>();
     started.value()->stop(/*graceful=*/true);
@@ -697,6 +801,7 @@ TEST_CASE("sidecar: stop() and a failure also kill the sidecar's own children", 
   }
   {
     auto started = sc::SidecarHost::start(fake("grandkid"));
+    INFO(started.message());  // #1746: the start error, if any
     REQUIRE(started);
     auto& host = *started.value();
     const auto kid = host.descriptor().at("grandchild").get<pid_t>();
@@ -712,6 +817,7 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
   sc::Manifest m = fake("deaf");
   m.handshake_timeout_s = 0.3;
   auto started = sc::SidecarHost::start(m);
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   sc::Configure c = geometry(64, 32);
@@ -726,6 +832,7 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
 
 TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fast]") {
   auto started = sc::SidecarHost::start(fake("map"));
+  INFO(started.message());  // #1746: the start error, if any
   REQUIRE(started);
   auto& host = *started.value();
   const auto fin = one_frame(host);
@@ -735,5 +842,26 @@ TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fa
   REQUIRE(map.size() == 8);  // (64 / 16) × (32 / 16) blocks
   for (const float v : map) {
     CHECK(v == 1.5F);
+  }
+}
+
+// #1520: the configure reply's optional "engine" becomes MetricsResult.engine; protocol version 1 is unchanged.
+TEST_CASE("sidecar: the configure reply may name the engine", "[metrics][sidecar][fast]") {
+  for (const char* mode : {"mse", "engine", "badengine"}) {
+    CAPTURE(mode);
+    auto started = sc::SidecarHost::start(fake(mode));
+    INFO(started.message());  // #1746: the start error, if any
+    REQUIRE(started);
+    auto& host = *started.value();
+    CHECK(host.engine() == "fake_mse");  // the descriptor has no version
+    const auto fin = one_frame(host);
+    if (std::string_view(mode) == "badengine") {
+      REQUIRE_FALSE(fin);
+      CHECK(fin.message().find("VQ-SIDE-0003") != std::string::npos);
+      CHECK_FALSE(host.running());
+      continue;
+    }
+    REQUIRE(fin);
+    CHECK(host.engine() == (std::string_view(mode) == "engine" ? "fake engine 2.0 (display None)" : "fake_mse"));
   }
 }

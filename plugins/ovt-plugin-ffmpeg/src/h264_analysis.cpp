@@ -215,6 +215,9 @@ ovt_status H264Analysis::create(Codec codec_id, const uint8_t* codec_private, si
                : avcc_parameter_sets(record, &dec->parameter_sets_))) {
       return OVT_E_CORRUPT;
     }
+    if (hevc) {
+      dec->layout_.feed_annexb(dec->parameter_sets_, -1);  // #1810: the hvcC SPS / PPS give the CTB layout too
+    }
   }
   const AVCodec* codec = avcodec_find_decoder(hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
   if (codec == nullptr) {
@@ -266,6 +269,37 @@ H264Analysis::~H264Analysis() {
   avcodec_free_context(&ctx_);
 }
 
+std::vector<CtuGroup> H264Analysis::hevc_ctus(int32_t decode_index, int32_t coded_w, int32_t coded_h, SideData* side) {
+  if (side->mbs.empty()) {
+    return {};
+  }
+  CtbLayout layout = layout_.layout(decode_index);
+  if (layout.known && std::cmp_equal(layout.pic_w, coded_w) && std::cmp_equal(layout.pic_h, coded_h)) {
+    if (std::vector<CtuGroup> ctus = group_ctus(layout, side); !ctus.empty()) {
+      return ctus;
+    }
+  }
+  // #1810: no SPS / PPS seen for this picture, or one that does not fit it. Every CU lies inside one 64x64-aligned
+  // square, so CTUs of the largest CTB size in raster order still form a valid tree; a warning says so.
+  add_diag(kSeverityWarning, "",
+           "the CTB size and tile layout of this picture are unknown; CTUs are 64x64 in raster order");
+  layout = CtbLayout{};
+  layout.known = true;
+  layout.log2_ctb = 6;
+  layout.pic_w = static_cast<uint32_t>(coded_w);
+  layout.pic_h = static_cast<uint32_t>(coded_h);
+  layout.col_w = {layout.ctbs_w()};
+  layout.row_h = {layout.ctbs_h()};
+  std::vector<CtuGroup> ctus = group_ctus(layout, side);
+  if (ctus.empty()) {
+    // Coding units that fit no 64x64 CTU (side data the decoder should never export): their ids name no block of the
+    // tree, so the frame carries no grid, blocks or vectors rather than ones that fail V-010 / V-015.
+    add_diag(kSeverityWarning, "", "the coding units of this picture fit no CTU; no blocks or motion vectors");
+    *side = SideData{};  // valid = false: build() writes the empty grid of the coded size and no blocks
+  }
+  return ctus;
+}
+
 void H264Analysis::add_diag(uint8_t severity, std::string code, std::string message) {
   if (pending_diags_.size() >= kMaxPendingDiags) {
     return;  // a stream of undecodable access units must not grow the list without limit
@@ -298,6 +332,8 @@ ovt_status H264Analysis::push(const uint8_t* unit, size_t len, int32_t decode_in
   }
   if (codec_ == Codec::H264) {
     structure_.feed(std::span<const uint8_t>(unit, len), decode_index_hint);
+  } else {
+    layout_.feed(std::span<const uint8_t>(unit, len), decode_index_hint);
   }
   append_annexb(&au_, std::span<const uint8_t>(unit, len));
   return st;
@@ -395,6 +431,9 @@ ovt_status H264Analysis::receive_all() {  // NOLINT(readability-function-cogniti
     }
     SideData side = codec_ == Codec::H265 ? map_hevc_sidedata(frame_, &pending_diags_)
                                           : map_h264_sidedata(frame_, p.info.bit_depth_luma, &pending_diags_);
+    if (codec_ == Codec::H265 && side.valid) {
+      p.info.ctus = hevc_ctus(p.info.decode_index, p.info.coded_w, p.info.coded_h, &side);
+    }
     PictureInfo pic;
     if (codec_ == Codec::H264) {
       pic = structure_.info(p.info.decode_index);

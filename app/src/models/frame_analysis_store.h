@@ -58,6 +58,14 @@ class FrameAnalyzer {
   // bytes, little-endian samples; WI-2.483). False when the analyzer has no such plane. Called on the GUI thread
   // with the store's analyzer lock held; the default has no planes.
   virtual bool read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out);
+  // The code and message of the last failed analyse() on the calling thread (the core's thread-local last error,
+  // #1876); both empty when there is no detail. Called by the job body right after a failing analyse(); the default
+  // has none.
+  struct Error {
+    std::string code;  // "ANA-0005"
+    std::string message;
+  };
+  virtual Error last_error();
 };
 
 // The production analyzer: ovt_analysis_frame() on an open session (not owned; must outlive the analyzer).
@@ -70,6 +78,7 @@ class CoreFrameAnalyzer final : public FrameAnalyzer {
   ovt_status analyse_with_planes(int decode_index, std::uint32_t plane_stage_mask, ovt_Job* job,
                                  std::vector<std::uint8_t>& out) override;
   bool read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out) override;
+  Error last_error() override;
 
  private:
   ovt_Analysis* analysis_;
@@ -86,6 +95,10 @@ class FrameAnalysisStore : public QObject {
   Q_PROPERTY(double progress READ progress NOTIFY pendingChanged)
   Q_PROPERTY(int etaSeconds READ etaSeconds NOTIFY pendingChanged)
   Q_PROPERTY(QString text READ text NOTIFY pendingChanged)
+  // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): the analysis of the frame on screen failed. "Analysis of frame 12
+  // failed (ANA-0005)" for the error badge that replaces the band; empty otherwise. `A` (request(frame, true)) clears
+  // it and retries.
+  Q_PROPERTY(QString failedText READ failedText NOTIFY pendingChanged)
   // Preferences ▸ Decoding ▸ "Auto-analyse on overlay mode" (§11.4.2): requestIfAuto() does nothing when off.
   // The decode index of the frame on screen (-1: none); the band reports on it.
   Q_PROPERTY(int currentDecodeIndex READ currentDecodeIndex WRITE setCurrentDecodeIndex NOTIFY pendingChanged)
@@ -112,7 +125,8 @@ class FrameAnalysisStore : public QObject {
   // Asks for the analysis of `frame` (by decode index). Does nothing for a resident frame (it becomes the most
   // recently used). With `immediate` (the `A` key) the coalescing wait is skipped.
   void request(FrameId frame, bool immediate = false);
-  // As request(), when Auto-analyse is on.
+  // As request(), when Auto-analyse is on and the frame's last analysis did not fail (#1876: an automatic request
+  // never retries a failed frame; `A` and the other explicit requests do).
   void requestIfAuto(FrameId frame);
   // The resident FrameAnalysis of `frame`, or nullptr. The pointer is valid until the next request(), arrival or
   // cancelAll() (an arrival may evict it); copy what must outlive that.
@@ -149,6 +163,9 @@ class FrameAnalysisStore : public QObject {
   [[nodiscard]] double progress() const { return progress_; }
   [[nodiscard]] int etaSeconds() const { return eta_seconds_; }
   [[nodiscard]] QString text() const { return text_; }
+  [[nodiscard]] QString failedText() const;
+  // The frame's last analysis failed and no request has retried it yet.
+  [[nodiscard]] bool hasFailed(FrameId frame) const { return failures_.contains(frame.decode_index); }
   [[nodiscard]] bool autoAnalyse() const { return auto_analyse_; }
   void setAutoAnalyse(bool on);
   [[nodiscard]] bool overlaysRequested() const { return overlays_requested_; }
@@ -159,7 +176,9 @@ class FrameAnalysisStore : public QObject {
 
  Q_SIGNALS:
   void arrived(ovt::app::FrameId frame);
-  void failed(ovt::app::FrameId frame, int status);
+  // A job ended with an error (not a cancellation). `code` and `message` are the core's last error, empty when it
+  // gave none (#1876).
+  void failed(ovt::app::FrameId frame, int status, const QString& code, const QString& message);
   void pendingChanged();
   void autoAnalyseChanged();
   void planeStageMaskChanged();
@@ -171,6 +190,11 @@ class FrameAnalysisStore : public QObject {
     std::uint32_t mask = 0;                                  // the plane_stage_mask of the request that produced it
     bool stale = false;                                      // planes gone: the next request analyses again
     std::list<int>::iterator lru;
+  };
+  struct Failure {
+    int status = 0;
+    QString code;  // the core's diagnostic code, or empty
+    QString message;
   };
 
   void flush();
@@ -191,7 +215,8 @@ class FrameAnalysisStore : public QObject {
   std::map<quint64, std::shared_ptr<Result>> running_;  // job id → its result slot
   std::map<int, quint64> running_frame_;                // decode index → job id
   std::map<int, Grid> grids_;
-  std::list<int> lru_;  // most recently used first
+  std::map<int, Failure> failures_;  // decode index → its last failed analysis, until a request retries it
+  std::list<int> lru_;               // most recently used first
   FrameId current_;
   int jobs_started_ = 0;
   std::uint32_t plane_stage_mask_ = 0;
@@ -200,6 +225,7 @@ class FrameAnalysisStore : public QObject {
   double progress_ = -1.0;
   int eta_seconds_ = -1;
   QString text_;
+  QString failed_text_;  // failedText() as last reported
   bool last_pending_ = false;
 };
 

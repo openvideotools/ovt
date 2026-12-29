@@ -143,7 +143,7 @@ class OVT_RENDER_API Measurer {
   [[nodiscard]] pl_tex scope_tex(ScopeKind kind) const;
 
   [[nodiscard]] const std::string& error() const { return error_; }
-  // SPEC-ASSUMPTION(#1530): false after an init() that found a capability missing; unavailable_reason() names it.
+  // Spec rc126 (#1530): false after an init() that found a capability missing; unavailable_reason() names it.
   [[nodiscard]] bool available() const { return available_; }
   [[nodiscard]] const std::string& unavailable_reason() const { return unavailable_reason_; }
 

@@ -104,6 +104,11 @@ TestCase {
         verify(ws.compact)
         verify(!ws.dragEnabled)
         tryVerify(function () { return shown(findChild(shell, "compactBar")) })
+        // A tablet-sized window is not short (#1616): the compact bar stays a bar above the workspace, and the
+        // Picture keeps its tab header and its stacked header rule.
+        verify(!shell.shortWindow)
+        tryCompare(findChild(shell, "compactBar"), "width", shell.width)
+        verify(findChild(shell, "dockGroup_center").showTabBar)
         verify(shown(findChild(shell, "drawerButton")))
         verify(!shown(findChild(shell, "bottomNav")))
         compare(Selection.frameDecodeIndex, 42)
@@ -151,6 +156,12 @@ TestCase {
         verify(top < mid && mid <= low, "picture " + top + " / timeline " + mid + " / tabs " + low)
         if (bottom.visible)
             compare(bottom.height, 96)
+        // A tall window: the Picture gets exactly half the height (the column counts its handle, #1616), and the
+        // tabbed area the rest after the strip and both handles.
+        const ws = shell.dockWorkspace
+        tryVerify(function () { return Math.abs(center.height - ws.height / 2) <= 1 },
+                  1000, "picture " + center.height + " of " + ws.height)
+        verify(Math.abs(right.height - (ws.height / 2 - 96 - 2 * ws.handleSize)) <= 1, "tabs " + right.height)
         // Full width: the areas are stacked, not side by side.
         compare(right.width, shell.dockWorkspace.width)
     }
@@ -259,5 +270,33 @@ TestCase {
             for (const id of g.panelIds)
                 ids.push(id)
         return ids
+    }
+
+    // #1694: a layout saved after the side areas were dragged wide on a small window (here 45 % + 53 % of the width,
+    // and the timeline at 90 % of the height) restored on a tablet-sized window. Each fraction was clamped to 90 % on
+    // its own, so together they left the Picture column no width at all, and no splitter to drag it back. The model now
+    // keeps the Picture at least 30 % of the width and of the height, and the splitters stop there too.
+    function test_restoredSmallScreenSizesKeepThePicture() {
+        const saved = JSON.parse(DockModel.toJson())
+        try {
+            const layout = JSON.parse(DockModel.toJson())
+            layout.leftSize = 0.45
+            layout.rightSize = 0.53
+            layout.bottomSize = 0.9
+            verify(DockModel.restoreJson(JSON.stringify(layout)))
+            verify(DockModel.leftSize + DockModel.rightSize <= 0.7 + 1e-6,
+                   "left " + DockModel.leftSize + " + right " + DockModel.rightSize)
+            verify(DockModel.bottomSize <= 0.7 + 1e-6, "bottom " + DockModel.bottomSize)
+            const shell = createShell()
+            const ws = shell.dockWorkspace
+            compare(shell.layoutClass, "three")
+            const center = findChild(shell, "dockGroup_center")
+            tryVerify(function () { return center.width >= ws.width * 0.3 - 1 && center.height >= ws.height * 0.3 - 1 },
+                      2000, "picture " + center.width + " x " + center.height + " of " + ws.width + " x " + ws.height)
+            verify(shown(ws.panelItem("picture")))
+            verify(shown(findChild(shell, "dockArea_left")) && shown(findChild(shell, "dockArea_right")))
+        } finally {
+            verify(DockModel.restoreJson(JSON.stringify(saved)))
+        }
     }
 }

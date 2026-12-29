@@ -1,0 +1,75 @@
+# WI-1.576 acceptance record
+
+GUI model tests, screenshots and interaction scripts (phase 1 scope; chapter 14 §14.10, §14.12). The WI is split in
+four parts (a: model tests, b: scripts 1, 2, 5, c: screenshot scenes, d: Container tree test and scene). This file
+grows with each part.
+
+Spec questions: #1535 (the §14.10.1 rows are met by the test that asserts them, Catch2 or Qt Quick; `qmltests` is
+`ovt_tests_app_qml`; reference screenshots are ordinary files, no Git LFS). Bug found and filed: #1547.
+
+## Part a: §14.10.1 model rows (AT1)
+
+Machine: cloud container, Ubuntu 24.04 x86_64, GCC 13.3.0, Qt 6.8.3 (conda-forge), `QT_QPA_PLATFORM=offscreen`,
+build `linux-x64-debug` with system dependencies. Date: 2026-12-25. Spec version: 1.0-rc118. Base: `d0e4bfd`.
+
+Per #1535, a row of the §14.10.1 table is met by the test that asserts it. The Catch2 tests run in the `gui` label of
+CTest with the Qt Quick tests; new Qt Quick files cover what only shows through QML.
+
+| §14.10.1 row | Assertion | Test |
+|---|---|---|
+| `tst_SyntaxTreeModel` | names, descriptors, values | `ovt_tests_app_models` "SyntaxTreeModel: AT1 rows of a parsed High-profile SPS equal its nodes" |
+| | `bitSpan` role (`bitOffset` / `bitLength`), paths, Selection | "SyntaxTreeModel: columns, hex values, paths and Selection.setField" |
+| | diagnostics role | same test (`SeverityRole`, `DiagnosticTextRole`) |
+| | `findByBitOffset(off)` → deepest node | "Hex reverse lookup: byte → unit and the deepest field" (nested fields, EPB); **new** "Hex reverse lookup: several sub-byte fields in one byte resolve through its first bit" (`test_hex_model.cpp`). Rule: a byte resolves through its first bit (the MSB, bit = RBSP byte × 8) to the deepest field covering that bit, the one with the shortest span; a field that starts later in the same byte is reached through the Syntax tree |
+| `tst_HexViewModel` | windowed byte access, 2 GiB mock file | **new** `tst_HexViewModel.qml` `test_rowsCoverTheFileAndTheViewStaysWindowed`, `test_aSelectionFarIntoTheFileScrollsTheTableToIt`, `test_theModelReadsPastTwoGiBAndTheLastShortPage` (the mock is the low byte of splitmix64(offset), so a read through an offset cut to 32 bits returns other bytes); model paging: "HexModel pages the file in and never needs all of it" |
+| | #1547 guard (bytes past the view's scroll limit) | **new** `test_aSelectionPastTheScrollLimitSaysSoAndLeavesTheViewUsable` (a selection at 2 GiB does not position the view, the status line names #1547, the model still serves the byte), `test_scrollingStopsAtTheLimit` |
+| | `highlight(ByteSpan, BitSpan)` → row/column ranges | "Hex acceptance 1: a field over bits 17..54 with an EPB at raw offset 3 highlights the oracle bytes"; **new** `test_aFieldThatStartsInsideAByteHighlightsPartialCells` (partial cells reach the delegates) |
+| | EPB positions rendered as inserted bytes | same Catch2 test (`EpbRole`); **new** `test_anEpbIsDrawnAsAnInsertedByte` (the delegate is struck through, also when the index arrives after the bytes) |
+| `tst_TimelineModel` | frame sizes, types, RAP flags | `test_stream_index_model.cpp` "the adapter answers the five SelectionIndex lookups from a StreamIndex", "series: qp, temporal id, bits and metrics with gaps"; `test_timeline_viewport.cpp` "frame type colours follow section 11.4.5"; **new** `test_atTheTailEachFrameShowsItsOwnSizeTypeAndRap` (at frame 99 700+, one GOP marker over each RAP in view and each frame's own type and size) |
+| | display ↔ decode order mapping | "display order re-sorts the bars and keeps the selection on the same frame", "declared references and the display index come from the index"; **new** `tst_TimelineModel.qml` `test_aClickAtTheTailReportsTheFrameInBothOrders` (100 000 frames, reordered pairs) |
+| | `visibleRange` with 100 000 frames stays O(visible) | **new** `test_aFittedViewShowsEveryFrame`, `test_zoomedAtTheEndOnlyVisibleFramesGetItems` (GOP labels = RAPs in view, not the 1 667 of the stream) |
+| `tst_HdrMetadataModel` | box-level vs SEI-level values side by side, mismatch flag | "HDR metadata rows carry value, provenance and the core's CNT-5001"; `tst_HdrMetadataModel.qml` `test_mismatchShowsWarningRow` |
+| `tst_Shortcuts` | every documented shortcut triggers its action exactly once | `tst_Shortcuts.qml` `test_everyRowFiresOnce`; the table itself: `test_keymap.cpp` "Keymap: the defaults are the §11.4.3 table and do not conflict" |
+| `tst_ContainerTreeModel` | rows, roles, lazy expansion, selected span | part d |
+| `tst_FrameAnalysisModel`, `tst_MetricsModel` | — | phase 2 / 3 (WI-2.584, WI-3.594) |
+
+Bugs the new Hex test found:
+
+- A model reset (switching files) while the panel was scrolled a few million rows deep never returned: Qt 6.8's
+  TableView walks row by row from its old top-left cell. Fixed: `HexPanel.qml` scrolls to the top on
+  `modelAboutToBeReset`. Without the fix `tst_HexViewModel.qml` hangs in
+  `test_switchingFilesWhileScrolledDeepStartsTheNewFileAtTheTop`.
+- Bands and EPB marks did not reach bytes already on screen when the index arrived after the bytes (the normal order
+  when a file opens). Fixed: `HexModel::apply_index` emits `dataChanged` for `BandRole` and `EpbRole`. Without the fix
+  `test_anEpbIsDrawnAsAnInsertedByte` fails.
+- Past about 1.9 GB (row y above 2^31 px) the TableView cannot position or scroll without walking every row, so a
+  selection there froze the app. The redesign is filed as #1547. This part adds a guard: the panel neither
+  positions nor scrolls past the limit (`maxContentY`) and a status line (`hexLimitStatus`) names #1547. The bytes
+  there stay readable through the model, Find and Go to's text.
+
+```console
+$ QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml -input app/tests/qml/tst_HexViewModel.qml
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 1405ms
+$ QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml -input app/tests/qml/tst_TimelineModel.qml
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2703ms
+$ QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml
+Totals: 286 passed, 0 failed, 7 skipped, 0 blacklisted, 25982ms
+$ build/linux-x64-debug/app/tests/ovt_tests_app_models "[hex]"
+All tests passed (240 assertions in 19 test cases)
+```
+
+The 7 skipped tests predate this part and none is in a file it touches. Each prints its reason; all come from this
+local build's options (render and plugins off, Qt without Qt Graphs):
+
+| Test | Reason printed |
+|---|---|
+| `ColorOverride::test_backgroundSettingDrivesTheHost` | PictureHost needs Qt 6.7 and libovt-render |
+| `ColorOverride::test_fileChangeAndSwapClearTheOverride` | PictureHost needs Qt 6.7 and libovt-render |
+| `LegendPanel::test_click_toggles_the_layer` | this build has no libovt-render legend |
+| `LegendPanel::test_hover_sets_and_clears_the_highlight_class` | this build has no libovt-render legend |
+| `LegendPanel::test_rows_follow_the_model_in_order` | this build has no libovt-render legend |
+| `StatisticsCharts::test_at1_bar_values_equal_the_aggregator_percentages` | Qt Graphs is not part of this Qt |
+| `StatisticsCharts::test_at2_the_chart_updates_after_each_arrival` | Qt Graphs is not part of this Qt |
+
+The two new files add about 4.1 s to `ovt_tests_app_qml` on this machine (debug build), which runs on Linux and in
+the macOS PR lane.

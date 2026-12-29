@@ -144,12 +144,21 @@ class HexModel : public QAbstractTableModel {
   Q_PROPERTY(int currentMatch READ current_match NOTIFY searchChanged)
   Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
   Q_PROPERTY(bool truncated READ truncated NOTIFY searchChanged)
+  // The panel scrolls over the whole view (#1547): totalRows counts every row, windowFirstRow is the view row that
+  // table row 0 shows. The table itself only ever holds a window of kWindowRows rows (see viewRowOffset()).
+  Q_PROPERTY(qlonglong totalRows READ total_rows NOTIFY windowChanged)
+  Q_PROPERTY(qlonglong windowFirstRow READ window_first_row NOTIFY windowChanged)
 
  public:
   static constexpr int kBytesPerRow = 16;
   static constexpr int kPageRows = 4096;
   static constexpr std::uint64_t kPageBytes = static_cast<std::uint64_t>(kBytesPerRow) * kPageRows;  // 64 KiB
   static constexpr std::size_t kMaxCachedPages = 32;
+  // A Qt Quick TableView positions its rows in 32-bit pixels (and floats in the scene graph), so a table of 18 px rows
+  // must stay under 2^24 px to place every row exactly: 2^19 rows x 18 px = 9.4 M px, which is 8 MiB of the file.
+  static constexpr int kWindowRows = 1 << 19;
+  // A window is re-centred when the visible rows come within this many rows of its edge (and more rows exist).
+  static constexpr int kWindowMargin = 4096;
   static constexpr std::size_t kMaxMatches = 1000000;
   static constexpr int kRibbonBytes = 8;
 
@@ -218,9 +227,21 @@ class HexModel : public QAbstractTableModel {
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
   // ---- geometry ---------------------------------------------------------------------------------------------
-  // The row showing a file offset, or -1 when it is outside the view; the offset of the first byte of a row.
+  // The table row showing a file offset, or -1 when it is outside the view or the current window; the offset of the
+  // first byte of a table row. Both are relative to the window: viewRowOfOffset() / showViewRow() address the whole
+  // view.
   Q_INVOKABLE [[nodiscard]] int rowOfOffset(qlonglong offset) const;
   Q_INVOKABLE [[nodiscard]] qlonglong offsetOfRow(int row) const;
+  // Every row of the view, and the view row that table row 0 shows (the Q_PROPERTYs totalRows / windowFirstRow).
+  [[nodiscard]] qlonglong total_rows() const;
+  [[nodiscard]] qlonglong window_first_row() const { return window_first_; }
+  // The view row (0 = the first row of the scope) that holds a file offset, or -1 outside the view.
+  Q_INVOKABLE [[nodiscard]] qlonglong viewRowOfOffset(qlonglong offset) const;
+  // Makes a view row addressable and returns its table row: moves the window (a model reset) when the row is outside it
+  // or within kWindowMargin of its edge, then the panel positions the table there. -1 for a row outside the view.
+  Q_INVOKABLE int showViewRow(qlonglong view_row);
+  // True when the table rows [top, bottom] are close enough to a window edge that the panel should re-centre.
+  Q_INVOKABLE [[nodiscard]] bool nearWindowEdge(int top, int bottom) const;
   Q_INVOKABLE [[nodiscard]] QString offsetText(qlonglong offset) const;
   // Loads every page that was asked for and is still missing, now (the panel lets the event loop do it).
   Q_INVOKABLE void loadPendingPages();
@@ -266,6 +287,8 @@ class HexModel : public QAbstractTableModel {
   void searchChanged();
   // The view should scroll so that this row is visible (Go to, find next, selection from another panel).
   void revealRequested(int row);
+  // The window moved or the view changed size.
+  void windowChanged();
 
  private:
   // Called on the GUI thread (queued, by name) when the search job has stored its result.
@@ -324,7 +347,10 @@ class HexModel : public QAbstractTableModel {
   ByteSpan box_span_;
   Scope scope_ = ScopeFile;
   bool show_ribbon_ = true;
+  [[nodiscard]] std::uint64_t view_origin_row() const { return view_begin_ / kBytesPerRow; }
   std::uint64_t view_begin_ = 0;
+  qlonglong window_first_ = 0;  // the view row shown by table row 0
+  bool moving_window_ = false;  // showViewRow is moving the window (its dataChanged is being emitted)
   std::uint64_t view_end_ = 0;
   Highlight highlight_;
 

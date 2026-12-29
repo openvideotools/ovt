@@ -12,8 +12,8 @@ namespace ovt::app {
 namespace {
 
 // The Warning rows of the RND registry (chapter 10 §10.8); RND-0080 is the overlay-pass row of #1530 (WI-A.408a).
-constexpr std::array<const char*, 6> kWarningCodes = {"RND-0020", "RND-0021", "RND-0030",
-                                                      "RND-0040", "RND-0050", "RND-0080"};
+constexpr std::array<const char*, 7> kWarningCodes = {"RND-0020", "RND-0021", "RND-0030", "RND-0040",
+                                                      "RND-0050", "RND-0051", "RND-0080"};
 
 }  // namespace
 
@@ -39,6 +39,13 @@ RenderErrorView render_error_view(const QString& error, bool init_failed) {
     }
   }
   return view;
+}
+
+QString overlay_pass_message(int index, const QString& reason) {
+  static constexpr std::array<const char*, 6> kNames = {"fill", "lines", "misc", "arrows", "labels", "id buffer"};
+  const char* name =
+      index >= 0 && index < static_cast<int>(kNames.size()) ? kNames.at(static_cast<std::size_t>(index)) : "?";
+  return QStringLiteral("RND-0080 overlay pass %1 unavailable: %2").arg(QLatin1String(name), reason);
 }
 
 }  // namespace ovt::app

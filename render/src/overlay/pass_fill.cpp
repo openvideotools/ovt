@@ -38,7 +38,7 @@ void main() {
   if (!ovt_cell(cell)) {
     discard;
   }
-  out_id = texelFetch(block_ids, cell, 0).r + 1u;
+  OVT_WRITE_ID(ovt_block_id(cell) + 1u);
 }
 )glsl";
 
@@ -104,7 +104,7 @@ constexpr std::array<float, 12> kQuad = {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F,
 
 std::string fragment_source(const PassDialect& dialect, const PassSpec& spec) {
   std::string src = dialect.header(kFields);
-  // SPEC-ASSUMPTION(#1530): GLES 3.0 has R16_UNORM only with EXT_texture_norm16, so on GL the heatmap value is R16UI
+  // Spec rc126 (#1530): GLES 3.0 has R16_UNORM only with EXT_texture_norm16, so on GL the heatmap value is R16UI
   // (OverlayLayerGpu::upload) and OVT_HEAT() normalises it as R16_UNORM sampling would.
   const bool heat_uint = spec.body == shaders::kHeatmap && !dialect.vulkan();
   for (size_t i = 0; i < spec.samplers.size(); ++i) {
@@ -117,8 +117,11 @@ std::string fragment_source(const PassDialect& dialect, const PassSpec& spec) {
     src += heat_uint ? "#define OVT_HEAT(c) (float(texelFetch(heat, c, 0).r) / 65535.0)\n"
                      : "#define OVT_HEAT(c) texelFetch(heat, c, 0).r\n";
   }
+  if (spec.body == kBlockIdBody) {
+    src += dialect.id_fetch("ovt_block_id", "block_ids");
+  }
   src += kCellFunction;
-  src += spec.id_output ? "layout(location = 0) out uint out_id;\n" : "layout(location = 0) out vec4 out_color;\n";
+  src += spec.id_output ? dialect.id_output() : std::string("layout(location = 0) out vec4 out_color;\n");
   src += spec.body;
   return src;
 }

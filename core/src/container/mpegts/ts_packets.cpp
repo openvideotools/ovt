@@ -543,6 +543,16 @@ class MpegtsReader final : public Reader {
 
   // One track per elementary-stream PID with PES packets (WI-4.206).
   [[nodiscard]] int track_count() const noexcept override { return static_cast<int>(f_.pes.size()); }
+  // The records of ContainerTree.tracks, one at a time, in the same order (#1554).
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index < 0 || static_cast<size_t>(track_index) >= f_.pes.size()) {
+      return {};
+    }
+    Fbb fbb;
+    fbb.Finish(track_info_of(fbb, static_cast<size_t>(track_index)));
+    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+    return {bytes.begin(), bytes.end()};
+  }
 
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override {
     if (track_index < 0 || static_cast<size_t>(track_index) >= f_.pes.size()) {
@@ -675,49 +685,55 @@ class MpegtsReader final : public Reader {
   }
 
   // TrackInfo per PES stream: track_id = PID (§8.6.7), timescale 90000, handler and codec from stream_type.
+  // One TrackInfo per PES PID (§8.6.7): track_id = PID, timescale 90000, handler and codec from stream_type.
+  [[nodiscard]] flatbuffers::Offset<fb::TrackInfo> track_info_of(Fbb& fbb, size_t i) const {
+    const PesStream& s = f_.pes[i];
+    auto handler = fb::HandlerType::Unknown;
+    auto codec = fb::Codec::Unknown;
+    switch (s.stream_type) {
+      case 0x1B:
+        codec = fb::Codec::H264;
+        handler = fb::HandlerType::Video;
+        break;
+      case 0x24:
+        codec = fb::Codec::H265;
+        handler = fb::HandlerType::Video;
+        break;
+      case 0x33:
+        codec = fb::Codec::H266;
+        handler = fb::HandlerType::Video;
+        break;
+      case 0x01:
+      case 0x02:
+        codec = fb::Codec::MPEG2;
+        handler = fb::HandlerType::Video;
+        break;
+      case 0x03:
+      case 0x04:
+      case 0x0F:
+      case 0x11:
+      case 0x81:
+      case 0x87:
+        handler = fb::HandlerType::Audio;
+        break;
+      default:
+        break;
+    }
+    fb::TrackInfoBuilder b(fbb);
+    b.add_index(static_cast<uint32_t>(i));
+    b.add_track_id(s.pid);
+    b.add_handler(handler);
+    b.add_codec(codec);
+    b.add_timescale(90000);
+    b.add_sample_count(s.packets.size());
+    return b.Finish();
+  }
+
   [[nodiscard]] std::vector<flatbuffers::Offset<fb::TrackInfo>> track_infos(Fbb& fbb) const {
     std::vector<flatbuffers::Offset<fb::TrackInfo>> out;
+    out.reserve(f_.pes.size());
     for (size_t i = 0; i < f_.pes.size(); ++i) {
-      const PesStream& s = f_.pes[i];
-      auto handler = fb::HandlerType::Unknown;
-      auto codec = fb::Codec::Unknown;
-      switch (s.stream_type) {
-        case 0x1B:
-          codec = fb::Codec::H264;
-          handler = fb::HandlerType::Video;
-          break;
-        case 0x24:
-          codec = fb::Codec::H265;
-          handler = fb::HandlerType::Video;
-          break;
-        case 0x33:
-          codec = fb::Codec::H266;
-          handler = fb::HandlerType::Video;
-          break;
-        case 0x01:
-        case 0x02:
-          codec = fb::Codec::MPEG2;
-          handler = fb::HandlerType::Video;
-          break;
-        case 0x03:
-        case 0x04:
-        case 0x0F:
-        case 0x11:
-        case 0x81:
-        case 0x87:
-          handler = fb::HandlerType::Audio;
-          break;
-        default:
-          break;
-      }
-      fb::TrackInfoBuilder b(fbb);
-      b.add_index(static_cast<uint32_t>(i));
-      b.add_track_id(s.pid);
-      b.add_handler(handler);
-      b.add_codec(codec);
-      b.add_timescale(90000);
-      b.add_sample_count(s.packets.size());
-      out.push_back(b.Finish());
+      out.push_back(track_info_of(fbb, i));
     }
     return out;
   }

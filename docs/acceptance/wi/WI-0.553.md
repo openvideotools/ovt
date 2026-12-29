@@ -108,3 +108,10 @@ $ aomdec --rawvideo -o dec.yuv syn_av1_hidden_altref_showexisting.ivf
   missing helper script and stops with exit 4. It passes once the directory exists.
 - `tools/gen_fixture_fb.py` needs the Python `flatbuffers` module, which the image's venv does not have.
 - `fixture_real_1080p_hevc_frame` and `fixture_real_4k_hevc_frame` are skipped (`needs the ovt CLI on PATH`, WI-2.174).
+
+## Note, 2026-12-25 (WI-3.592, #1536)
+
+Recipe 24 (`syn_align_drop7`) changed: the reference is now `src_720p_8bit.y4m` blended with fixed-seed per-frame
+block noise and the distorted stream is made from it, because on plain `testsrc2` the alignment confidence was 0.0015
+(spec §14.3.3 row 24). `src_720p_8bit.y4m` is unchanged. The test of AT4's `ovt metrics --align auto` line is WI-3.592
+AT2 (`WI-3.592 AT2: syn_align_drop7 aligns to +7 ...`).

@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMetaObject>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -22,6 +23,7 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <QVariantMap>
 #include <QtGlobal>
 
@@ -31,6 +33,8 @@
 #include <span>
 #include <string_view>
 
+#include "about_info.h"
+#include "file_open_relay.h"
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
@@ -44,7 +48,11 @@
 #include "platform/shell_bridge_android.h"
 #endif
 #if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+#include "picture_host_android.h"
 #include "picture_selftest.h"
+#endif
+#if defined(OVT_ANDROID_NATIVE_HOST)
+#include "platform/android_native_host.h"
 #endif
 #ifdef OVT_ENABLE_TEST_IPC
 #include "testipc/test_ipc_server.h"
@@ -78,8 +86,9 @@ bool wants_version(std::span<char*> args) {
 }
 
 int print_version() {
-  static_cast<void>(std::printf(OVT_PRODUCT_NAME_VALUE " %s\ncore %s\nQt %s (built with " QT_VERSION_STR ")\n",
-                                OVT_VERSION_FULL, ovt_version_string(), qVersion()));
+  // The OVT, core, third-party (Qt last) and plugin lists, the same data as Help ▸ About (FR-GEN-010).
+  const QByteArray text = ovt::app::AboutInfo::versionText().toUtf8();
+  static_cast<void>(std::fwrite(text.constData(), 1, static_cast<std::size_t>(text.size()), stdout));
   return kExitOk;
 }
 
@@ -96,6 +105,12 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   // Before the application object (WI-1.450): the scale factor is passed through unrounded, so 125 % stays 125 %.
   // Qt::AA_EnableHighDpiScaling is a no-op in Qt 6 and is not used.
   QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+#ifdef Q_OS_ANDROID
+  // No automatic pipeline cache: Qt 6.8.3 (QSGRhiSupport::preparePipelineCache) waits with QLockFile::lock(), without
+  // a time limit, on a lock file in the app's cache folder, and a stalled CI cold start had its render thread in that
+  // wait (#1386). Dropping the cache removes the file and the wait; the emulator start time did not change.
+  QCoreApplication::setAttribute(Qt::AA_DisableShaderDiskCache);
+#endif
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral(OVT_PRODUCT_NAME_VALUE));
   QGuiApplication::setApplicationDisplayName(QStringLiteral(OVT_PRODUCT_NAME_VALUE));
@@ -150,14 +165,25 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   static_cast<void>(ovt::app::registerQtViewNatives());
   // Shifted symbols such as "?" reach the Keymap's shortcuts as their own key (#1366; WI-A.453c).
   static_cast<void>(ovt::app::registerKeyNatives());
+#if defined(OVT_ANDROID_NATIVE_HOST)
+  // The HDR sibling's window for NATIVE mode (WI-A.454): Kotlin hands it here once PictureHost claims it.
+  static_cast<void>(ovt::app::registerSiblingWindowNatives());
+#endif
 #if defined(OVT_HAVE_PICTURE_HOST)
+  ovt::app::install_strip_fix_for_windows();    // #1784: before QtQuickView creates its window
   ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
 #endif
   return QGuiApplication::exec();
 #else
+  // Files the OS hands to the running app (macOS Open With, `open -a`; #1866) wait here until the window is ready.
+  ovt::app::FileOpenRelay file_open_relay;
+  app.installEventFilter(&file_open_relay);
   QQmlApplicationEngine engine;
   engine.addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);  // owned by the engine
   const QStringList positional = parser.positionalArguments();
+  if (!positional.isEmpty()) {
+    file_open_relay.setLaunchFile(positional.constFirst());
+  }
   engine.setInitialProperties(
       {{QStringLiteral("title"), QStringLiteral(OVT_PRODUCT_NAME_VALUE)},
        {QStringLiteral("initialFile"), positional.isEmpty() ? QString() : positional.constFirst()}});
@@ -171,6 +197,10 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
     report(QStringLiteral("the main QML object is not a window"));
     return kExitFailure;
   }
+  QObject::connect(&file_open_relay, &ovt::app::FileOpenRelay::fileRequested, window, [window](const QString& path) {
+    QMetaObject::invokeMethod(window, "openFromSystem", Q_ARG(QVariant, path));
+  });
+  file_open_relay.setReady();  // Main.qml's start-up (the command line's file, the recovery prompt) is done
 
 #ifdef OVT_ENABLE_TEST_IPC
   ovt::app::testipc::TestIpcServer ipc_server(&engine, window);

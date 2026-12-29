@@ -15,9 +15,22 @@
 #
 # SPEC-ASSUMPTION(#90): the replay directory is regressions/<name>/ (name without the fuzz_ prefix), as in §14.7.1.
 #
-# The targets link the module objects (ovt_core_objects), not ovt::core: ovt_core exports only the C API (#62).
+# The targets link the module objects (ovt_core_objects; the libFuzzer ones through ovt_fuzz_core), not ovt::core:
+# ovt_core exports only the C API (#62).
 # fuzz_container_sniff is WI-1.200; the other splitter and parser targets (fuzz_container_*, fuzz_syntax_*) are
 # added by the work items that own those parsers (WI-1.238 and the syntax WIs).
+
+# The libFuzzer executables link the module objects through one shared library instead of each statically: 68 copies of
+# the instrumented core made the fuzz-smoke pack 1.63 GB of the 10 GB Actions cache (#1445). Same objects, same
+# instrumentation (-fsanitize=fuzzer-no-link,address,undefined); libFuzzer collects coverage from every loaded module.
+# The _regress executables keep linking the objects directly.
+if(OVT_ENABLE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_library(ovt_fuzz_core SHARED) # the objects come in through the direct link below
+  target_link_libraries(ovt_fuzz_core PUBLIC ovt_core_objects ovt_schemas ${flatbuffers_TARGET} ${pugixml_TARGET}
+                        PRIVATE ovt::flags)
+  set_target_properties(ovt_fuzz_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzz")
+  ovt_set_license(ovt_fuzz_core "${OVT_CORE_LICENSE}")
+endif()
 
 function(ovt_add_fuzz_target name source)
   set(regress_dir "${CMAKE_CURRENT_SOURCE_DIR}/regressions/${name}")
@@ -33,8 +46,7 @@ function(ovt_add_fuzz_target name source)
 
   if(OVT_ENABLE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_executable(ovt_fuzz_${name} "${source}")
-    target_link_libraries(ovt_fuzz_${name} PRIVATE ovt_core_objects ovt_schemas ${flatbuffers_TARGET} ${pugixml_TARGET}
-                                                   ovt::flags ${OVT_FUZZ_ENGINE})
+    target_link_libraries(ovt_fuzz_${name} PRIVATE ovt_fuzz_core ovt::flags ${OVT_FUZZ_ENGINE})
     target_include_directories(ovt_fuzz_${name} PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
     set_target_properties(ovt_fuzz_${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzz")
     ovt_set_license(ovt_fuzz_${name} "LGPL-2.1-or-later")
@@ -81,6 +93,20 @@ target_link_libraries(ovt_fuzz_c_api_model_regress PRIVATE ovt::core)
 if(TARGET ovt_fuzz_c_api_model)
   target_link_libraries(ovt_fuzz_c_api_model PRIVATE ovt::core)
 endif()
+# WI-1.513 (#1362, #1615): ovt_syntax_parse_unit over both of its buffers (byte 0 codec + has_prefix, bytes 1-2 the
+# context length). Links ovt::core for ovt_buffer_free like c_api_model.
+ovt_add_fuzz_target(syntax_parse_unit fuzz_syntax_parse_unit.cpp)
+target_link_libraries(ovt_fuzz_syntax_parse_unit_regress PRIVATE ovt::core)
+if(TARGET ovt_fuzz_syntax_parse_unit)
+  target_link_libraries(ovt_fuzz_syntax_parse_unit PRIVATE ovt::core)
+endif()
+# WI-1.514 (#1362): ovt_color_from_json over the whole input as text (its own target: fuzz_json_import is bound to the
+# FrameAnalysis root of ovt::model::from_json, not to this hand-written reader). Links ovt::core like c_api_model.
+ovt_add_fuzz_target(color_json fuzz_color_json.cpp)
+target_link_libraries(ovt_fuzz_color_json_regress PRIVATE ovt::core)
+if(TARGET ovt_fuzz_color_json)
+  target_link_libraries(ovt_fuzz_color_json PRIVATE ovt::core)
+endif()
 # WI-1.116: the AV1 OBU header, sequence header, metadata, tile list, padding and temporal delimiter parsers.
 ovt_add_fuzz_target(syntax_av1 fuzz_syntax_av1.cpp)
 # WI-1.117: the AV1 uncompressed_header() sub-structure parsers (part a: frame size, tile_info); the selector byte
@@ -101,6 +127,8 @@ ovt_add_fuzz_target(h265_aud fuzz_h265_aud.cpp)
 # WI-3.300: the two JSON option parsers of the metrics module (chapter 14 §14.1.2 item 3).
 ovt_add_fuzz_target(normalization_config fuzz_normalization_config.cpp)
 ovt_add_fuzz_target(metrics_jobspec fuzz_metrics_jobspec.cpp)
+# WI-3.312: the §9.9 exporters over an untrusted MetricsReport buffer.
+ovt_add_fuzz_target(metrics_export fuzz_metrics_export.cpp)
 # WI-1.231: the unit splitter of §8.7.4 over every framing.
 ovt_add_fuzz_target(unit_split fuzz_unit_split.cpp)
 # WI-0.094: the FrameAnalysis and StreamIndex readers (Verifier + validator).
@@ -159,6 +187,17 @@ if(OVT_BUILD_PLUGIN_FFMPEG)
     if(TARGET ${_target})
       target_compile_definitions(${_target} PRIVATE "OVT_FFMPEG_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_ffmpeg>\"")
       add_dependencies(${_target} ovt_plugin_ffmpeg)
+    endif()
+  endforeach()
+endif()
+
+# #1810: the ffmpeg_hevc plugin's own SPS / PPS / slice segment reading and its CTU grouping (pure: no libavcodec).
+if(OVT_BUILD_PLUGIN_FFMPEG)
+  ovt_add_fuzz_target(plugin_ffmpeg_hevc_layout "${_ffmpeg_plugin_tests}/fuzz/fuzz_plugin_ffmpeg_hevc_layout.cpp")
+  foreach(_target ovt_fuzz_plugin_ffmpeg_hevc_layout_regress ovt_fuzz_plugin_ffmpeg_hevc_layout)
+    if(TARGET ${_target})
+      target_sources(${_target} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src/hevc_ctb_layout.cpp")
+      target_include_directories(${_target} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
     endif()
   endforeach()
 endif()

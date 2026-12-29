@@ -5,7 +5,7 @@
 // over the region the Picture panel's view shows, one bin per code value of the bit depth, with the range markers of
 // the picture's effective range. The plane follows the Picture's plane selector (1–5) unless one is pinned here; the
 // count follows every pan, zoom and frame change (HistogramModel). Hover reads the bin under the cursor.
-// SPEC-ASSUMPTION(#1369): a dock panel of its own (id `histogram`) that reads the main window's PictureHost.
+// Spec rc123 (#1369): a dock panel of its own (id `histogram`) that reads the main window's PictureHost.
 
 import QtQuick
 import QtQuick.Controls
@@ -52,6 +52,8 @@ Item {
             ComboBox {
                 id: planeBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 objectName: "histogramPlane"
                 implicitHeight: OvtStyle.hitHeight(this)
                 Accessible.name: qsTr("Histogram plane")
@@ -62,6 +64,8 @@ Item {
             Label { text: qsTr("Scale") }
             ComboBox {
                 id: scaleBox
+
+                popup.palette: OvtStyle.popupPalette
 
                 objectName: "histogramScale"
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -158,6 +162,7 @@ Item {
             }
 
             ToolTip {
+                palette: OvtStyle.popupPalette
                 visible: panel.hoverText !== ""
                 text: panel.hoverText
                 delay: 0

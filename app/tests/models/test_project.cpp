@@ -10,14 +10,21 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
+#include <QUrl>
+
+#include <algorithm>
 
 #include "project.h"
 #include "qt_test_app.h"
@@ -128,6 +135,25 @@ TEST_CASE("Project: AT2 a missing file opens in error state with GUI-PROJ-0003",
   CHECK(reopened.files().constFirst().error_code == QStringLiteral("GUI-PROJ-0003"));
   CHECK(reopened.diagnosticCode() == QStringLiteral("GUI-PROJ-0003"));
   CHECK(reopened.diagnosticMessage().contains(QStringLiteral("clip.mp4")));
+}
+
+// #1866: an open request for a file that is open already (a symlinked spelling, a file URL) is recognised.
+TEST_CASE("Project: isOpen recognises the same file through a symlink or a file URL", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString clip = dir.filePath(QStringLiteral("clip.mp4"));
+  touch(clip);
+  const QString link = dir.filePath(QStringLiteral("link.mp4"));
+  if (!QFile::link(clip, link)) {
+    SKIP("the volume cannot make symlinks");
+  }
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  CHECK_FALSE(project.isOpen(clip));
+  project.addFile(clip, FileRole::Single);
+  CHECK(project.isOpen(clip));
+  CHECK(project.isOpen(link));
+  CHECK(project.isOpen(QUrl::fromLocalFile(clip).toString()));
+  CHECK_FALSE(project.isOpen(dir.filePath(QStringLiteral("other.mp4"))));
 }
 
 TEST_CASE("Project: a file that fails the schema raises GUI-PROJ-0002 with the JSON pointer", "[fast][gui][project]") {
@@ -334,6 +360,49 @@ TEST_CASE("Project: openDocument shows a content:// file by its display name", "
   CHECK(uriDisplayName(QStringLiteral("/media/clip.mp4")) == QStringLiteral("clip.mp4"));
 }
 
+TEST_CASE("Project: New Window launches this program, with no file or on one (WI-1.454d)", "[fast][gui][project]") {
+  QStringList programs;
+  QList<QStringList> calls;
+  Project::setWindowLauncher([&](const QString& program, const QStringList& arguments) {
+    programs.push_back(program);
+    calls.push_back(arguments);
+    return true;
+  });
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString clip = dir.filePath(QStringLiteral("a.mp4"));
+  const bool empty = Project::launchNewWindow(QString());                               // File ▸ New Window
+  const bool on_file = Project::launchNewWindow(QUrl::fromLocalFile(clip).toString());  // Open as ▸ New window
+  Project::setWindowLauncher({});
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+  CHECK_FALSE(empty);
+  CHECK_FALSE(on_file);
+  CHECK(calls.isEmpty());
+#else
+  CHECK(empty);
+  CHECK(on_file);
+  REQUIRE(calls.size() == 2);
+  CHECK(programs.constFirst() == QCoreApplication::applicationFilePath());
+  CHECK(calls.at(0).isEmpty());
+  CHECK(calls.at(1) == QStringList{QDir::cleanPath(clip)});
+#endif
+}
+
+TEST_CASE("Project: Save As takes a file URL; discardRecovery deletes the autosave (WI-1.454d)",
+          "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  REQUIRE(project.autosaveNow());
+  CHECK(project.hasRecovery());
+  project.discardRecovery();
+  CHECK_FALSE(project.hasRecovery());
+  const QString target = dir.filePath(QStringLiteral("a.ovtproj"));
+  REQUIRE(project.saveAs(QUrl::fromLocalFile(target).toString()));
+  CHECK(project.path() == QDir::cleanPath(target));
+  CHECK(QFile::exists(target));
+}
+
 TEST_CASE("RawFormat: frame sizes per chroma format and bit depth", "[fast][gui][project]") {
   RawFormat f;
   f.width = 64;
@@ -402,4 +471,201 @@ TEST_CASE("RawFormatModel: AT3 the preview follows the format within 200 ms; a m
   model.setHeight(31);  // 64x31 frames are 2976 bytes: the file has 6144
   CHECK(model.diagnosticCode() == QStringLiteral("GUI-RAW-0001"));
   CHECK(model.diagnosticMessage().contains(QStringLiteral("6144")));
+}
+
+TEST_CASE("Project: recoverWithLaunchFile adds the launch file once, active, and keeps the project dirty (#1388)",
+          "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const char* name) {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile out(path);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+    return path;
+  };
+  const QString a = touch("a.mp4");
+  const QString b = touch("b.mp4");
+  Project project(dir.filePath(QStringLiteral("cfg")));
+
+  // An empty autosave: the launch file becomes the single file.
+  REQUIRE(project.autosaveNow());
+  project.openFile(b);
+  REQUIRE(project.recoverWithLaunchFile(QUrl::fromLocalFile(b).toString()));
+  REQUIRE(project.fileCount() == 1);
+  CHECK(project.files().constFirst().role == ovt::app::FileRole::Single);
+  CHECK(project.dirty());
+
+  // An autosave holding A, launched with B: A and B, B is the Distorted file and active.
+  project.closeAll();
+  project.openFile(a);
+  REQUIRE(project.autosaveNow());
+  project.closeAll();
+  project.openFile(b);
+  REQUIRE(project.recoverWithLaunchFile(b));
+  REQUIRE(project.fileCount() == 2);
+  const ovt::app::ProjectFile& added = project.files().constLast();
+  CHECK(added.path == QDir::cleanPath(b));
+  CHECK(added.role == ovt::app::FileRole::Distorted);
+  CHECK(project.activeFile() == added.id);
+  CHECK(project.dirty());
+
+  // Launched with A, which the autosave holds: listed once (the normalised path matches), and active.
+  project.closeAll();
+  project.openFile(a);
+  REQUIRE(project.recoverWithLaunchFile(dir.filePath(QStringLiteral("./a.mp4"))));
+  CHECK(project.fileCount() == 1);
+  CHECK(project.activeFile() == project.files().constFirst().id);
+
+  // Suspended, nothing is written; no autosave, no recovery.
+  project.setAutosaveSuspended(true);
+  CHECK_FALSE(project.autosaveNow());
+  project.setAutosaveSuspended(false);
+  project.discardRecovery();
+  CHECK_FALSE(project.recoverWithLaunchFile(b));
+}
+
+// Q1 on WI-1.454e: an autosave that already holds a Reference and a Distorted file keeps both roles; the launch file is
+// added as one more Distorted file and made active.
+TEST_CASE("Project: recoverWithLaunchFile keeps the roles of a two-file autosave", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const char* name) {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile out(path);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+    return path;
+  };
+  const QString a = touch("a.mp4");
+  const QString b = touch("b.mp4");
+  const QString c = touch("c.mp4");
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  project.openFile(a);
+  project.openAs(b, Project::Reference);  // a: Distorted, b: Reference
+  REQUIRE(project.fileCount() == 2);
+  const auto role_of = [&project](const QString& path) {
+    const auto found = std::ranges::find(project.files(), QDir::cleanPath(path), &ovt::app::ProjectFile::path);
+    REQUIRE(found != project.files().end());
+    return found->role;
+  };
+  const ovt::app::FileRole role_a = role_of(a);
+  const ovt::app::FileRole role_b = role_of(b);
+  REQUIRE(role_a == ovt::app::FileRole::Distorted);
+  REQUIRE(role_b == ovt::app::FileRole::Reference);
+  REQUIRE(project.autosaveNow());
+  project.closeAll();
+
+  project.openFile(c);
+  REQUIRE(project.recoverWithLaunchFile(c));
+  REQUIRE(project.fileCount() == 3);
+  CHECK(role_of(a) == role_a);
+  CHECK(role_of(b) == role_b);
+  CHECK(role_of(c) == ovt::app::FileRole::Distorted);
+  CHECK(project.activeFile() == project.files().constLast().id);
+  CHECK(project.files().constLast().path == QDir::cleanPath(c));
+  CHECK(project.dirty());
+  project.discardRecovery();
+}
+
+// D2 on WI-1.454e: the recovery prompt dismissed with Escape sets the offered autosave aside, where it is still
+// offered; the next autosave writes the usual path and leaves it alone. Discard removes both; closing an unsaved
+// project removes only its own autosave.
+TEST_CASE("Project: deferRecovery sets the offered autosave aside and keeps offering it", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString a = dir.filePath(QStringLiteral("a.mp4"));
+  {
+    QFile out(a);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+  }
+  const auto bytes_of = [](const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+  };
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  CHECK_FALSE(project.deferRecovery());  // nothing to set aside
+  project.openFile(a);
+  REQUIRE(project.autosaveNow());
+  const QByteArray offered = bytes_of(project.autosavePath());
+  REQUIRE_FALSE(offered.isEmpty());
+  project.closeAll();
+
+  REQUIRE(project.deferRecovery());
+  CHECK_FALSE(QFileInfo::exists(project.autosavePath()));
+  CHECK(bytes_of(project.deferredAutosavePath()) == offered);
+  CHECK(project.hasRecovery());
+  CHECK(project.recoveryPath() == project.deferredAutosavePath());
+  CHECK(project.deferRecovery());  // already aside
+
+  // Autosaving resumes on the usual path; the newer autosave is offered first, the older one stays.
+  REQUIRE(project.autosaveNow());
+  CHECK(bytes_of(project.deferredAutosavePath()) == offered);
+  CHECK(project.recoveryPath() == project.autosavePath());
+
+  // Closing the unsaved project drops its own autosave; the one set aside is offered and recovers A.
+  project.discardAutosave();
+  CHECK(project.recoveryPath() == project.deferredAutosavePath());
+  REQUIRE(project.recover());
+  REQUIRE(project.fileCount() == 1);
+  CHECK(project.files().constFirst().path == QDir::cleanPath(a));
+
+  project.discardRecovery();
+  CHECK_FALSE(project.hasRecovery());
+  CHECK_FALSE(QFileInfo::exists(project.deferredAutosavePath()));
+}
+
+// R1 (reviewer D on #1714): an autosave set aside with Escape goes once a recover from it is saved or autosaved, so the
+// start after that does not offer the old state again; recover() alone keeps it (a crash right after recovering still
+// leaves a copy), and a save without recovering it leaves it offered.
+TEST_CASE("Project: an autosave set aside is removed once a recover from it is saved or autosaved",
+          "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString a = dir.filePath(QStringLiteral("a.mp4"));
+  {
+    QFile out(a);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+  }
+  const auto set_aside = [&](Project& project) {
+    project.openFile(a);
+    REQUIRE(project.autosaveNow());
+    project.closeAll();
+    REQUIRE(project.deferRecovery());
+    REQUIRE(project.recoveryPath() == project.deferredAutosavePath());
+  };
+
+  {  // Escape, then Recover at the next start, then Save: nothing is offered after that.
+    Project project(dir.filePath(QStringLiteral("cfg")));
+    set_aside(project);
+    REQUIRE(project.recover());
+    CHECK(QFileInfo::exists(project.deferredAutosavePath()));  // still on disk right after the recover
+    REQUIRE(project.saveAs(dir.filePath(QStringLiteral("saved.ovtproj"))));
+    CHECK_FALSE(project.hasRecovery());
+    const Project untitled(dir.filePath(QStringLiteral("cfg")));  // the next start, untitled
+    CHECK_FALSE(untitled.hasRecovery());
+  }
+  {  // Escape, then work on something else and Save As without recovering: the state set aside is still offered.
+    Project project(dir.filePath(QStringLiteral("cfg3")));
+    set_aside(project);
+    project.openFile(a);
+    REQUIRE(project.saveAs(dir.filePath(QStringLiteral("other.ovtproj"))));
+    CHECK(project.autosaveNow());  // the saved project's own autosave, under its own name
+    const Project untitled(dir.filePath(QStringLiteral("cfg3")));  // the next start, untitled
+    CHECK(untitled.hasRecovery());
+    CHECK(untitled.recoveryPath() == untitled.deferredAutosavePath());
+    project.discardRecovery();
+    QFile::remove(untitled.deferredAutosavePath());
+  }
+  {  // Recover, then the first autosave: the copy set aside goes, the new autosave is what is offered.
+    Project project(dir.filePath(QStringLiteral("cfg2")));
+    set_aside(project);
+    REQUIRE(project.recover());
+    REQUIRE(project.autosaveNow());
+    CHECK_FALSE(QFileInfo::exists(project.deferredAutosavePath()));
+    CHECK(project.recoveryPath() == project.autosavePath());
+    project.discardRecovery();
+  }
 }

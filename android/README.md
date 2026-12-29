@@ -16,7 +16,26 @@ cd android
 The native code is built by the Qt Gradle plugin, which configures the repository root with the Qt kit's
 `qt-cmake` for every ABI and packages the result as an AAR (see the header of `app/build.gradle.kts`).
 
+## Third-party notices (#1628)
+
+The APK carries its notices under `assets/licenses/`:
+
+- `THIRD_PARTY_NOTICES.md` for the native libraries (the CMake target `ovt_notices`, which the native build runs);
+- `THIRD_PARTY_NOTICES_JVM.md` for the Java and Kotlin libraries of that variant's runtime classpath, debug-only ones
+  included (the Gradle task `ovt<Variant>JvmNotices`: the jk1 report through `tools/license_gate.py --gradle`, the
+  licence texts from `LICENSES/`, and every NOTICE file the libraries' jars and AARs ship);
+- `libaom/` for the AV1 plugin.
+
+The build fails when a licence text is missing. `ovtCheck<Variant>NativeLibs` (run by `assemble<Variant>`) lists every
+`.so` in the APKs and fails on one that is neither OVT's own nor covered by a row of `THIRD_PARTY_NOTICES.md` (the NDK's
+`libc++_shared.so` included, #1645). `ThirdPartyNoticesTest` checks the files on the emulator.
+
 ## Plugins and the codec pack (WI-0.053)
+
+The base APK bundles one analysis plugin, the AV1 one (`libovt_plugin_aom.so`, libaom with inspection; #1624), in
+both ABIs; it lands in the app's `nativeLibraryDir`. `AnalysisPluginTest` (emulator, run by the
+android-emulator-smoke job) checks that it loads and that an AV1 clip gives block data. The FFmpeg and libde265
+analysis plugins (H.264, H.265) are codec-pack only.
 
 `PluginStore.kt` collects the plugin directories in the order of chapter 13 §13.4.6 (the app's `nativeLibraryDir`, the
 codec pack's directory when its signing certificate matches the app's, else `ANA-PLG-0003` in logcat tag `OVT`, then

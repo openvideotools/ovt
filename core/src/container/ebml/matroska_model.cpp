@@ -43,6 +43,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "color/hdr_kind.hpp"
 #include "container/diagnostics.h"
 #include "container/ebml/codec_private.hpp"
 #include "container/ebml/ebml_schema.h"
@@ -201,6 +202,7 @@ struct Block {
   uint64_t track = 0;
   int64_t ts = 0;  // Cluster timestamp + the block's relative timestamp
   uint64_t element_offset = 0;
+  uint64_t payload_pos = 0;         // first byte of the SimpleBlock / Block payload: libavformat's `pkt->pos` (#1559)
   uint64_t duration = 0;            // BlockDuration, 0 = none
   bool keyframe = false;            // SimpleBlock flag, or a BlockGroup without ReferenceBlock
   std::vector<Addition> additions;  // BlockMore elements of a BlockGroup's BlockAdditions
@@ -350,6 +352,7 @@ void add_blocks(const io::RandomAccessFile& file, const Node& n, int64_t cluster
       }
     }
   }
+  b.payload_pos = payload_begin(*data);
   if (!parse_block(file, payload_begin(*data), payload_size(*data), b)) {
     return;
   }
@@ -551,10 +554,6 @@ std::unique_ptr<fb::HdrSignalT> signal(std::string source, int64_t box_offset, i
   return s;
 }
 
-bool is_sdr_transfer(uint8_t t) {
-  return t == 1 || t == 6 || t == 13 || t == 14 || t == 15;
-}
-
 // MasteringMetadata -> the ovt_ColorDescription fields (R, G, B order; 0.00002 and 0.0001 cd/m2 units).
 void fill_mastering(const Node& m, ovt_ColorDescription& c) {
   static constexpr std::array<std::string_view, 3> kPrimary = {"PrimaryR", "PrimaryG", "PrimaryB"};
@@ -626,26 +625,18 @@ ColourInfo read_colour(const Node* colour) {
   return r;
 }
 
-// §8.4.6 step 3 for what Matroska can see (HDR10+ is not probed, see assumption 6).
+// §8.4.6 step 3 for what Matroska can see (HDR10+ is not probed, see assumption 6), by the shared rule (WI-1.240d).
 fb::HdrKind classify(const ColourInfo& colour, bool dolby, bool hdr10plus) {
-  const ovt_ColorDescription& c = colour.c;
-  if (dolby) {
-    return fb::HdrKind::DolbyVision;
-  }
-  if (!colour.present) {
+  if (!dolby && !colour.present) {
     return fb::HdrKind::Unknown;
   }
-  if (c.transfer == 16) {
-    if (hdr10plus) {
-      return fb::HdrKind::HDR10Plus;
-    }
-    return colour.statics ? fb::HdrKind::HDR10 : fb::HdrKind::PQ_NoStatic;
-  }
-  if (c.transfer == 18) {
-    return fb::HdrKind::HLG;
-  }
-  const bool sdr_primaries = c.primaries == 1 || c.primaries == 5 || c.primaries == 6;
-  return is_sdr_transfer(c.transfer) || sdr_primaries ? fb::HdrKind::SDR : fb::HdrKind::Unknown;
+  color::HdrSignals s;
+  s.primaries = colour.c.primaries;
+  s.transfer = colour.c.transfer;
+  s.mastering = colour.statics;
+  s.hdr10plus = hdr10plus;
+  s.dolby_vision = dolby;
+  return static_cast<fb::HdrKind>(color::classify_hdr(s));
 }
 
 void fill_dolby(const std::optional<DolbyConfig>& dv, fb::HdrMetadataT& h) {
@@ -961,7 +952,8 @@ std::set<CueKey> cued_blocks(const Node& segment) {
 }
 
 // Appends the frames of `b` to `t`; false once the table is full.
-bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks) {
+bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks,
+                   std::vector<uint64_t>* block_pos) {
   const uint64_t per_frame = b.duration != 0 ? b.duration / b.frames.size() : default_ticks;
   for (size_t i = 0; i < b.frames.size(); ++i) {
     if (t.count >= kMaxSamples) {
@@ -974,6 +966,9 @@ bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t defa
     t.cts_offset.push_back(0);
     t.duration.push_back(static_cast<uint32_t>(std::min<uint64_t>(per_frame, std::numeric_limits<uint32_t>::max())));
     t.offset.push_back(b.frames[i].offset);
+    if (block_pos != nullptr) {
+      block_pos->push_back(b.payload_pos);
+    }
     t.size.push_back(b.frames[i].size);
     t.is_sync.push_back(sync);
     t.sample_description_index.push_back(1);
@@ -1019,7 +1014,11 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
 }
 
 std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file, const WalkResult& walk,
-                                                     uint64_t track_number, const jobs::Cancel& cancel) {
+                                                     uint64_t track_number, const jobs::Cancel& cancel,
+                                                     std::vector<uint64_t>* block_pos) {
+  if (block_pos != nullptr) {
+    block_pos->clear();
+  }
   auto t = std::make_unique<fb::SampleTableT>();
   const Node* segment = first_segment(walk);
   const uint64_t scale = timestamp_scale(segment);
@@ -1043,7 +1042,7 @@ std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile&
         continue;
       }
       const bool sync = b.keyframe || cued.contains({track_number, cb.offset, b.element_offset - cb.payload_start});
-      if (!append_frames(*t, b, sync, default_ticks)) {
+      if (!append_frames(*t, b, sync, default_ticks, block_pos)) {
         return t;
       }
     }

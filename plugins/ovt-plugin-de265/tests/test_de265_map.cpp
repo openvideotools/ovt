@@ -48,6 +48,7 @@
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
 #include "test_de265_map_support.hpp"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -181,7 +182,8 @@ bool expected_finding(const ovt::model::Violation& v) {
 
 }  // namespace
 
-void check_valid(std::span<const uint8_t> buf) {
+void check_valid(std::span<const uint8_t> raw) {
+  const std::vector<uint8_t> buf = ovt::test::as_delivered(raw);  // the host's canonical top level (§7.5.3 A6)
   for (const auto& v : ovt::model::validate_frame_analysis(buf, fb::Codec::H265)) {
     INFO(v.rule << " " << v.path << ": " << v.message);
     CHECK(expected_finding(v));

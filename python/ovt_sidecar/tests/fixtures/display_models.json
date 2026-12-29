@@ -1,0 +1,13 @@
+{
+  "ovt_pq_1000": {
+    "name": "OVT pq_1000: peak 1000 cd/m², black 0.005 cd/m², PQ; ambient light and geometry of standard_hdr_pq",
+    "colorspace": "BT.2020-PQ",
+    "resolution": [3840, 2160],
+    "viewing_distance_meters": 0.7472,
+    "diagonal_size_inches": 30,
+    "max_luminance": 1000,
+    "min_luminance": 0.005,
+    "E_ambient": 10,
+    "source": "OVT WI-4.305 acceptance test 1 (#1514)"
+  }
+}

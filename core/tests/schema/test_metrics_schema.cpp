@@ -10,12 +10,17 @@
 // WI-3.323 (#1394): FrameScore.ref_frame and MetricsResult.sequence round trip; a report written with the
 // pre-#1394 schema (evolution/ovt_metrics_pre1394.fbs, namespace ovt.fb.pre1394) reads with both fields absent, and
 // a pre-#1394 reader reads today's buffers.
+//
+// WI-3.321d (#1435): ScaleFilter.Area = 5 and BitDepthPolicy.Fixed = 4 are appended; a NormalizationConfig written by
+// the pre-#1435 schema (the same frozen file) reads unchanged, and an older reader of a new buffer verifies it and
+// sees the unknown value as a plain number.
 
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ovt_metrics_generated.h"
@@ -200,6 +205,10 @@ TEST_CASE("test_metrics_schema: enum numbering of §6.5", "[schema][fast]") {
 
   CHECK(static_cast<int>(ovt::fb::MapSampleType::F32) == 2);
   CHECK(static_cast<int>(ovt::fb::ScaleFilter::Point) == 4);
+  CHECK(static_cast<int>(ovt::fb::ScaleFilter::Area) == 5);      // #1435, appended
+  CHECK(static_cast<int>(ovt::fb::BitDepthPolicy::Fixed) == 4);  // #1435, appended
+  CHECK(std::string_view(ovt::fb::EnumNameScaleFilter(ovt::fb::ScaleFilter::Area)) == "Area");
+  CHECK(std::string_view(ovt::fb::EnumNameBitDepthPolicy(ovt::fb::BitDepthPolicy::Fixed)) == "Fixed");
   CHECK(static_cast<int>(ovt::fb::AlignmentMode::AutoHashSearch) == 3);
   CHECK(static_cast<int>(ovt::fb::BitDepthPolicy::KeepIfEqualElseError) == 3);
   CHECK(static_cast<int>(ovt::fb::MetricKind::Bitstream) == 3);
@@ -400,4 +409,75 @@ TEST_CASE("test_metrics_schema: a pre-#1394 reader reads a buffer that carries r
   CHECK(dropped->sequence() == nullptr);
   CHECK(dropped->frames()->Get(2)->ref_frame() == nullptr);
   CHECK(dropped->frames()->Get(2)->values()->Get(0) == 38.5);
+}
+
+namespace {
+
+// A report with one MetricsResult whose normalization_config carries the given enum values, as raw bytes, written by
+// either schema (the table layout is the same; only the enums grew).
+template <typename Fb>
+flatbuffers::DetachedBuffer build_normalization_report(uint8_t scale_filter, uint8_t bit_depth_policy) {
+  flatbuffers::FlatBufferBuilder fbb;
+  typename Fb::NormalizationConfigBuilder nc(fbb);
+  nc.add_scale_filter(
+      static_cast<decltype(std::declval<typename Fb::NormalizationConfigT>().scale_filter)>(scale_filter));
+  nc.add_bit_depth_policy(
+      static_cast<decltype(std::declval<typename Fb::NormalizationConfigT>().bit_depth_policy)>(bit_depth_policy));
+  nc.add_bit_depth_out(10);
+  const auto config = nc.Finish();
+  typename Fb::MetricsResultBuilder result(fbb);
+  result.add_normalization_config(config);
+  result.add_schema_version(1);
+  const std::vector<flatbuffers::Offset<typename Fb::MetricsResult>> results{result.Finish()};
+  const auto results_vec = fbb.CreateVector(results);
+  typename Fb::MetricsReportBuilder report(fbb);
+  report.add_schema_version(1);
+  report.add_results(results_vec);
+  fbb.Finish(report.Finish(), ovt::fb::MetricsReportIdentifier());
+  return fbb.Release();
+}
+
+struct NewSchema {
+  using NormalizationConfigBuilder = ovt::fb::NormalizationConfigBuilder;
+  using NormalizationConfigT = ovt::fb::NormalizationConfigT;
+  using MetricsResultBuilder = ovt::fb::MetricsResultBuilder;
+  using MetricsResult = ovt::fb::MetricsResult;
+  using MetricsReportBuilder = ovt::fb::MetricsReportBuilder;
+};
+
+struct OldSchema {
+  using NormalizationConfigBuilder = ovt::fb::pre1394::NormalizationConfigBuilder;
+  using NormalizationConfigT = ovt::fb::pre1394::NormalizationConfigT;
+  using MetricsResultBuilder = ovt::fb::pre1394::MetricsResultBuilder;
+  using MetricsResult = ovt::fb::pre1394::MetricsResult;
+  using MetricsReportBuilder = ovt::fb::pre1394::MetricsReportBuilder;
+};
+
+}  // namespace
+
+TEST_CASE("test_metrics_schema: a NormalizationConfig written before #1435 reads unchanged", "[schema][fast]") {
+  // Every value the old enums had keeps its number (Point = 4, KeepIfEqualElseError = 3).
+  const auto buf = build_normalization_report<OldSchema>(4, 3);
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  REQUIRE(ovt::fb::VerifyMetricsReportBuffer(verifier));
+  const auto* nc = ovt::fb::GetMetricsReport(buf.data())->results()->Get(0)->normalization_config();
+  REQUIRE(nc != nullptr);
+  CHECK(nc->scale_filter() == ovt::fb::ScaleFilter::Point);
+  CHECK(nc->bit_depth_policy() == ovt::fb::BitDepthPolicy::KeepIfEqualElseError);
+  CHECK(nc->bit_depth_out() == 10);
+}
+
+TEST_CASE("test_metrics_schema: a pre-#1435 reader accepts Area and Fixed as unknown values", "[schema][fast]") {
+  namespace pre = ovt::fb::pre1394;
+  const auto buf = build_normalization_report<NewSchema>(static_cast<uint8_t>(ovt::fb::ScaleFilter::Area),
+                                                         static_cast<uint8_t>(ovt::fb::BitDepthPolicy::Fixed));
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  REQUIRE(pre::VerifyMetricsReportBuffer(verifier));  // the reader rule of §6.5: never reject the buffer
+  const auto* nc = pre::GetMetricsReport(buf.data())->results()->Get(0)->normalization_config();
+  REQUIRE(nc != nullptr);
+  CHECK(static_cast<int>(nc->scale_filter()) == 5);
+  CHECK(static_cast<int>(nc->bit_depth_policy()) == 4);
+  CHECK(std::string_view(pre::EnumNameScaleFilter(nc->scale_filter())).empty());  // "other": read the JSON instead
+  CHECK(std::string_view(pre::EnumNameBitDepthPolicy(nc->bit_depth_policy())).empty());
+  CHECK(nc->bit_depth_out() == 10);
 }

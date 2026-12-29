@@ -11,8 +11,13 @@ the "Device results" section below and, for Chromebooks, in `docs/platforms/chro
 - `HdrSurfaceView`, a `SurfaceView` (never a `TextureView`, which forces SDR on API 33+), in the default z-order:
   below the window, so below the Qt UI.
 - `QtQuickView` on top. The Qt window is translucent (`QSurfaceFormat` alpha 8, `QQuickWindow` colour transparent),
-  and `AndroidShell.qml` paints only its header band, so the surface shows through below it. Until WI-A.400 follows
-  the Picture panel, the surface fills the window below the top quarter.
+  so the surface shows through wherever the QML draws nothing. The full shell of WI-A.450 is opaque; the transparent
+  hole over the picture in NATIVE mode arrives with WI-A.454.
+
+Geometry and visibility (WI-A.400, §11.5.5 items 1 and 3): on every frame Qt renders, `AndroidShell.qml` emits
+`pictureSurfaceChanged("x,y,w,h,v")` when the Picture panel's picture area (window pixels) changes; `v` is 1 when the
+area is on screen, not empty and under no popup (#849). `HdrSurfaceView` applies it once per frame, clipped to the
+window, and is `GONE` while hidden (`OvtNative.nativeSetVisible()` first).
 
 Start-up order:
 
@@ -24,11 +29,14 @@ Start-up order:
 3. `OvtNative.setDisplayCaps()` passes the figures to native code, which logs one diagnostic line (tag `OVT`,
    `display: api=… hdr_types=[…] … encoding=…`) and picks the encoding: `Pq10` when HDR10 or HDR10+ is
    supported, else `Hlg10` when HLG is, else SDR.
-4. `surfaceCreated` calls `OvtNative.surfaceAttach()`. Native code (`android/app/src/main/cpp/hdr_surface.cpp`)
-   tags the window with `ANativeWindow_setBuffersDataSpace`, creates an EGL window surface (RGB10A2 and
-   `EGL_EXT_gl_colorspace_bt2020_pq`/`_hlg` when the driver has them, RGBA8 for SDR), tags the window again
-   (Android's `eglCreateWindowSurface` resets the dataspace), logs `OVT_HDR dataspace=<name>` and draws the test
-   pattern. `surfaceChanged` and `surfaceRedrawNeeded` redraw it; `surfaceDestroyed` releases everything.
+4. `surfaceCreated` calls `OvtNative.nativeSurfaceCreated()`. Native code (`android/app/src/main/cpp/hdr_surface.cpp`)
+   only keeps the books of the window (`surface_lifecycle.h`; debug test hook `OvtNativeTest.surfaceStats()`): since
+   WI-A.454 part b2 nothing draws into it until PictureHost claims it for NATIVE mode (`SiblingWindow.kt`). Then the
+   window goes to PictureHost's `VideoSurface`, and libovt-render (`render/src/platform/android_egl*.cpp`) tags it
+   with `ANativeWindow_setBuffersDataSpace`, creates its EGL window surface (RGB10A2 and
+   `EGL_EXT_gl_colorspace_bt2020_pq`/`_hlg` when the driver has them), tags it again (Android's
+   `eglCreateWindowSurface` resets the dataspace) and logs `OVT_HDR dataspace=<name>`. On an SDR display the window
+   stays empty under Qt's opaque EMBEDDED picture. `surfaceDestroyed` releases the window reference.
 5. On API 34+ an `HdrSdrRatioChangedListener` forwards the live headroom with `OvtNative.setHeadroom()`.
 
 | Encoding | Dataspace (field constants) | NDK name | Log line |
@@ -37,15 +45,17 @@ Start-up order:
 | `Hlg10` | `STANDARD_BT2020 \| TRANSFER_HLG \| RANGE_FULL` | `ADATASPACE_BT2020_HLG` | `dataspace=BT2020_HLG` |
 | SDR | `STANDARD_BT709 \| TRANSFER_SMPTE_170M \| RANGE_LIMITED` | `ADATASPACE_BT709` | `dataspace=SRGB` |
 
-If tagging a surface with an HDR dataspace fails, native code logs
+If tagging a surface with an HDR dataspace fails, libovt-render logs
 `RND-0050 ANativeWindow_setBuffersDataSpace failed (<rc>); HDR output disabled for this session` once, falls back
-to SDR for the rest of the process and logs `dataspace=SRGB`. A display without a 10-bit EGL config also falls back
-to SDR (without RND-0050). Spec question #436 records where this differs from the text of the spec.
+to SDR for the rest of the process and logs `dataspace=SRGB`; PictureHost then draws EMBEDDED `Srgb8`. A display
+without a 10-bit EGL config also falls back to SDR (without RND-0050). Spec question #436 records where this differs
+from the text of the spec.
 
 ## The test pattern
 
-Drawn with plain GLES scissored clears (no shaders) from the rectangle list of
-`android/app/src/main/cpp/hdr_pattern.cpp`; libplacebo replaces it in WI-A.401. On a black background:
+The rectangle list of `android/app/src/main/cpp/hdr_pattern.cpp`. Until WI-A.454 part b2 the sibling drew it with
+plain GLES scissored clears; now it is a debug picture source of PictureHost (`hdr_frame.cpp`,
+`PictureHost::showPatternPictureForTest`), shown through the same path as decoded video. On a black background:
 
 - top: a grey ramp of 32 equal steps of the 10-bit code value, 0 to 1023;
 - middle: grey patches at 100, 203, 1000, 4000 and 10000 cd/m², each labelled below with its value;
@@ -62,12 +72,14 @@ white.
 adb install -r app-foss-<abi>-debug.apk
 adb logcat -c
 adb shell am start -n org.openvideotools.studio/.MainActivity
-adb logcat -d -s OVT_HDR          # dataspace=BT2020_PQ on an HDR10 panel, dataspace=SRGB on an SDR one
+# open a PQ clip (tests/corpora/patterns/pq_patches_1000.mp4) and turn on View ▸ HDR output (Ctrl+H), then:
+adb logcat -d -s OVT_HDR          # dataspace=BT2020_PQ on an HDR10 panel; nothing on an SDR one (#1845)
 adb logcat -d -s OVT | grep -E 'display:|DisplayCaps|RND-0050'
 adb shell dumpsys SurfaceFlinger | grep -i -A2 dataspace   # the HdrSurfaceView layer's dataspace
 ```
 
-On the HDR device, compare the 203 and 1000 cd/m² patches (photometer if available, eyeball otherwise): the
+On the HDR device, compare the 203 and 1000 cd/m² patches of the clip (or of the pattern, which `HdrSurfaceTest`
+shows through PictureHost) (photometer if available, eyeball otherwise): the
 1000 cd/m² patch must be clearly brighter, and the 203 cd/m² patch should match the white of the system UI.
 Also check that the header band with the title `OVT Studio` is drawn above the surface (spec question #436 item 2).
 
