@@ -127,6 +127,8 @@ QtObject {
     property Dialog closeConfirm: Dialog {
         id: closeConfirmDialog
 
+        palette: OvtStyle.popupPalette
+
         objectName: "closeConfirmDialog"
         parent: dialogs.overlayParent
         anchors.centerIn: parent

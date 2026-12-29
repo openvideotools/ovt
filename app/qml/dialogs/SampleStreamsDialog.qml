@@ -13,6 +13,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     // One entry of SampleStreams.entries.
     property var entry: ({})
 

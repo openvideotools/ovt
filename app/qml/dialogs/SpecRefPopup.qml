@@ -15,6 +15,8 @@ import OvtStudio
 Popup {
     id: popup
 
+    palette: OvtStyle.popupPalette
+
     objectName: "specRefPopup"
     // The reference as shown and copied, and its split (SpecRefs.parse).
     property string specRef: ""

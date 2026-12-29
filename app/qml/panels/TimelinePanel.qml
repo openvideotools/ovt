@@ -76,6 +76,8 @@ Item {
             ComboBox {
                 id: seriesBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "seriesBox"
                 Layout.fillWidth: toolRow.compact
@@ -125,6 +127,8 @@ Item {
             ComboBox {
                 id: orderBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 visible: !toolRow.compact
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "orderBox"
@@ -168,6 +172,8 @@ Item {
 
                 Menu {
                     id: moreMenu
+
+                    palette: OvtStyle.popupPalette
 
                     objectName: "timelineMoreMenu"
                     y: moreButton.height
@@ -350,6 +356,8 @@ Item {
 
             ToolTip {
                 id: hoverTip
+
+                palette: OvtStyle.popupPalette
 
                 parent: chart
                 y: 8
