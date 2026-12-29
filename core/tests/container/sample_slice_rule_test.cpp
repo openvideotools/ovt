@@ -5,7 +5,7 @@
 // ruled option A): `first` > sample_count is OVT_E_INVALID_ARG, `first` == sample_count an empty view and OVT_OK,
 // `count` past the end is clamped, and OVT_E_UNSUPPORTED means only "the format has no such view". One table of
 // rows over every reader with a sample table: IVF, Y4M, raw YUV, ISOBMFF, Matroska and MPEG-TS.
-// SPEC-ASSUMPTION(#1671): the rule runs ahead of the §12.3.7 text until spec pass 94 folds it in.
+// §12.3.7 states the rule since spec pass 94 (#1671, rc129).
 
 #include <catch2/catch_test_macros.hpp>
 

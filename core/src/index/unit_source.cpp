@@ -483,7 +483,7 @@ class PacketSource final : public UnitSource {
   [[nodiscard]] fb::Codec codec() const noexcept override { return codec_; }
   [[nodiscard]] int track_index() const noexcept override { return stream_; }
 
-  // SPEC-ASSUMPTION(#1358): libavformat's extradata of the stream, the bytes a Matroska CodecPrivate holds.
+  // Spec rc122 (#1358): libavformat's extradata of the stream, the bytes a Matroska CodecPrivate holds.
   [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
     auto opened = open_demuxer(*container_);
     if (!opened) {

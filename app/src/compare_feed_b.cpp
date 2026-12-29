@@ -127,7 +127,7 @@ void CompareFeedB::release() {
 // if it were) and ask for the exact one. Playing: B follows best effort and never makes A wait: the slot keeps B's
 // newest finished frame, marked "not in step" while it is not SelectionB's (`lagging`), and B's newest wanted frame is
 // requested (the feed holds one request in flight and one waiting, so older ones are replaced).
-// SPEC-ASSUMPTION(#1493): the lag marker and the exact frame on stop are the ruling's (8049512435).
+// Spec rc126 (#1493): the lag marker and the exact frame on stop are the ruling's (8049512435).
 void CompareFeedB::request_pair(int want) {
   if (!playing()) {
     put(nullptr, -1);

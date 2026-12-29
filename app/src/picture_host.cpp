@@ -6,6 +6,11 @@
 // initialize(), render() or the destructor, all on that thread.
 
 #include "picture_host.h"
+#include "platform/external_window_handover.h"
+#if defined(OVT_ANDROID_NATIVE_HOST)
+#include "hdr_frame.h"             // android/app/src/main/cpp: the WI-0.052 pattern (showPatternPictureForTest)
+#include "platform/android_egl.h"  // render/src: the SDR NATIVE test switch and the HDR-disabled reason
+#endif
 
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
@@ -40,6 +45,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -93,8 +99,10 @@ struct HostState {
   int flicker_period_ms = 500;
   QPoint probe{-1, -1};
   QRect selection_rect;
+  QString render_error_for_test;  // PictureHost::setRenderErrorForTest()
   OverlaySnapshot overlay;  // WI-2.481b: the mode's OverlayConfig and the frame's FrameAnalysis (revision 0 = none)
   NativeTargetDesc target;  // the NativeSurfaceHost's target (WI-1.463); EMBEDDED without a host
+  bool native_requested = false;  // the NativeSurfaceHost's request (View ▸ HDR output): keeps native_fallback_error_
 };
 
 // The CompareMode of §10.2.4 for the state (allow_scale_b stays false: a size mismatch is RND-0010).
@@ -158,6 +166,30 @@ QShader load_shader(const char* path) {
 
 // ---- Renderer (render thread) ----------------------------------------------------------------------------------
 
+// One render() of an external target (WI-A.454): begin_frame() on construction, end_frame() on destruction.
+class ExternalFrame {
+ public:
+  ExternalFrame(ExternalWindowHandover* handover, const void* renderer) : handover_(handover) {
+    if (handover_ != nullptr) {
+      frame = handover_->begin_frame(renderer);
+    }
+  }
+  ~ExternalFrame() {
+    if (handover_ != nullptr) {
+      handover_->end_frame();
+    }
+  }
+  ExternalFrame(const ExternalFrame&) = delete;
+  ExternalFrame& operator=(const ExternalFrame&) = delete;
+  ExternalFrame(ExternalFrame&&) = delete;
+  ExternalFrame& operator=(ExternalFrame&&) = delete;
+
+  ExternalWindowHandover::Frame frame;
+
+ private:
+  ExternalWindowHandover* handover_;
+};
+
 class PictureHostRenderer : public QQuickRhiItemRenderer {
  public:
   PictureHostRenderer() = default;
@@ -181,6 +213,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
       surface_.reset();
     }
+    // #1868: an Activity destroyed while NATIVE renders no frame that leaves the sibling's window (Qt hid its window at
+    // pause), so the renderer lets go of its hold here, now that the surface's EGL surface is off the window. Only its
+    // own hold: the new shell's renderer may have taken the new window already.
+    if (handover_in_use_ != nullptr && handover_take_ != 0) {
+      qInfo("OVT: the picture renderer goes and lets the sibling window go");
+      handover_in_use_->release_renderer(handover_take_);
+    }
     gl_.reset();
   }
 
@@ -191,6 +230,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (rhi_ == nullptr || color == nullptr) {
       return;
     }
+    keep_strips_whole(rhi_);  // #1784, Android GLES: before the composite of the item (QRhi never turns it back on)
     const QSize size = color->pixelSize();
     if (surface_ == nullptr) {
       if (!init_failed_) {
@@ -250,14 +290,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.flicker_period_ms = host->flicker_period_ms_;
     state_.probe = host->probe_;
     state_.selection_rect = host->selection_rect_;
+    state_.render_error_for_test = host->render_error_for_test_;
     state_.overlay = host->overlay_object_ != nullptr && host->overlay_source_ != nullptr
                          ? host->overlay_source_->overlay_snapshot()
                          : OverlaySnapshot{};
     state_.target = host->native_host_ != nullptr ? host->native_host_->target() : NativeTargetDesc{};
+    state_.native_requested = host->native_host_ != nullptr && host->native_host_->requested();
     if (host->window() != nullptr) {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
+    reported_ = stats_;
     host_ = host;
     for (PngExportRequest& r : host->take_png_exports()) {
       todo_exports_.push_back(std::move(r));
@@ -265,9 +308,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
   void render(QRhiCommandBuffer* cb) override {
+    // WI-A.454: an external window (Android) is taken from its handover for the whole frame, and given back at its end
+    // (also on every early return), so that surfaceDestroyed waits for at most this frame.
+    const ExternalFrame external(state_.target.handover, this);
     {
-      const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too (NATIVE has no Android backend yet)
-      apply_target();
+      const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
+      apply_target(external.frame);
+    }
+    if (state_.target.handover == nullptr && handover_in_use_ != nullptr && !native_) {
+      handover_in_use_->release_renderer(handover_take_);  // the host went EMBEDDED, the surface has left the window
+      handover_take_ = 0;
+      handover_in_use_ = nullptr;
     }
     QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
     if (!vertices_uploaded_ && vbuf_ != nullptr) {
@@ -280,7 +331,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (native_) {
       const SurfaceGlScope scope(gl_);
       src = render_native();
-    } else {
+    }
+    if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
       src = render_surface(updates);
     }
     run_png_exports();
@@ -299,16 +351,30 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       ++stats_.frames_rendered;
     }
     cb->endPass();
+    if (!state_.render_error_for_test.isEmpty()) {
+      stats_.error = state_.render_error_for_test;
+    }
+    if (stats_need_follow_up_frame(reported_, stats_)) {
+      // WI-A.454: the item learns what this frame changed only in the next synchronize(), and a still picture brings
+      // none (the Mini's run 3: NATIVE presented, nativeActive stayed false, the hole was never cut).
+      reported_ = stats_;  // one request per change
+      PictureHost::request_frame(host_);
+    }
   }
 
  private:
-  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
-  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
-  // not bring another synchronize().
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png of the picture each request was made for (#1662; kinds
+  // HdrPng16 and SdrPng8 render slot A alone, with no overlays and no compare view, §10.8, so only slot A matters and
+  // the view is the last render's, view_or_null == nullptr). The results are queued to the item at once: update() here
+  // only re-renders and would not bring another synchronize().
   void run_png_exports() {
     if (todo_exports_.empty()) {
       return;
     }
+    // The generation slot A holds as the loop goes on: the picture this frame rendered (uploaded_generation_), then
+    // whatever the last export put there. 0 = unknown, so the next request uploads its picture.
+    std::uint64_t slot_a = uploaded_generation_;
+    bool slot_a_moved = false;
     for (PngExportRequest& r : todo_exports_) {
       // Held for the whole write, so a cancel on the GUI thread either comes first (nothing is written) or finds the
       // file written.
@@ -319,32 +385,50 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
       } else if (r.epoch != state_.picture_epoch) {
         r.error = state_.epoch_reason == 1
-                      ? QStringLiteral("Compare ▸ Swap A/B changed the picture before the frame was exported")
+                      ? QStringLiteral("Compare's Swap A/B changed the picture before the frame was exported")
                       : QStringLiteral("another file was shown before the frame was exported");
       } else {
-        r.error = write_png(r);
+        r.error = write_png(r, slot_a, slot_a_moved);
         r.ok = r.error.isEmpty();
         r.ticket->written = r.ok;
       }
+    }
+    if (slot_a_moved) {
+      // The shown picture goes back into slot A, and slot B is applied again, in the next render.
+      uploaded_generation_ = 0;
+      a_changed_ = true;
     }
     PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
   }
 
   // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
   // existing file as it was. "" or the error.
-  QString write_png(const PngExportRequest& r) {
+  QString write_png(const PngExportRequest& r, std::uint64_t& slot_a, bool& slot_a_moved) {
     QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
     if (!part.open()) {
       return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
     }
     part.close();
+    // #1662: the export renders slot A. When slot A holds another picture than the one the request was made for
+    // (playback or a step moved on, or the request before this one swapped), slot A takes the request's picture for the
+    // export; run_png_exports() puts the shown one back. The export renders into a texture of its own, so the frame
+    // just drawn is not touched. A request whose file was closed (state_.frame null) never gets here.
+    const bool swap = r.frame != nullptr && r.frame->picture.generation != slot_a;
+    bool exported = false;
+    std::string_view err;
     {
       const SurfaceGlScope scope(gl_);
-      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
-                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
-        const std::string_view err = surface_->last_error();
-        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      if (swap) {
+        surface_->set_frame(r.frame->picture);
+        slot_a = r.frame->picture.generation;
+        slot_a_moved = true;
       }
+      exported = surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                      static_cast<ovt::render::ExportKind>(r.kind), nullptr);
+      err = surface_->last_error();
+    }
+    if (!exported) {
+      return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     }
     // QTemporaryFile creates 0600; an exported picture gets the usual mode.
     part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
@@ -410,8 +494,18 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
   // WI-1.463: follows the NativeSurfaceHost's target. retarget() keeps the surface's uploaded frames (§10.2.7).
-  void apply_target() {
-    const NativeTargetDesc& d = state_.target;
+  void apply_target(const ExternalWindowHandover::Frame& frame) {
+    NativeTargetDesc d = state_.target;
+    if (d.handover != nullptr) {
+      // The window and its size come from the handover; no window (surfaceDestroyed) means EMBEDDED this frame.
+      d.handle = frame.window;
+      d.width = frame.width;
+      d.height = frame.height;
+      d.native = d.native && frame.window != nullptr;
+      d.generation = (d.generation << 32U) ^ frame.generation;
+      handover_in_use_ = d.handover;
+      handover_take_ = frame.take;  // 0 when this frame has no window (its end_frame() drops the hold)
+    }
     if (d.generation == applied_generation_) {
       return;
     }
@@ -438,8 +532,12 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       t.encoding = d.encoding == 1 || t.kind == DisplayTarget::Kind::VulkanSurface
                        ? DisplayTarget::OutputEncoding::Pq10
                        : DisplayTarget::OutputEncoding::ScRgbLinear16F;
+      if (t.kind == DisplayTarget::Kind::AndroidWindow) {  // §10.4.3: PQ or HLG as the display asks
+        t.encoding = d.encoding == 2 ? DisplayTarget::OutputEncoding::Hlg10 : DisplayTarget::OutputEncoding::Pq10;
+      }
       t.interop = interop_;
       surface_->retarget(t);
+      forget_uploads_if_gpu_changed(d.handle);
       const std::string_view err = surface_->last_error();
       if (err.substr(0, 8) == "RND-0002") {
         // Back to the offscreen texture (a failed swapchain may have left the surface half-switched); the host hides
@@ -447,12 +545,22 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         const QString why = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
         retarget_embedded();
         stats_.error = why;
+        keep_fallback_error(why);
         stats_.native_failed = d.generation;
         return;
       }
+      if (t.kind == DisplayTarget::Kind::AndroidWindow && sdr_on_android_window()) {
+        // §10.4.3 and the RND-0050 row: a NATIVE start that ends in Srgb8 (a refused dataspace, or no 10-bit window
+        // config, #1826) uses EMBEDDED Srgb8, never sRGB on the sibling's window.
+        fall_back_to_embedded(d.generation, err);
+        return;
+      }
       native_ = true;
+      native_fallback_error_.clear();
+      stats_.fallback_warning.clear();
       native_size_ = QSize(d.width, d.height);
       stats_.native = true;
+      stats_.native_presented = 0;
       stats_.encoding = encoding_name(surface_->active_encoding());
       return;
     }
@@ -482,8 +590,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     }
 #endif
     surface_->retarget(target);
+    forget_uploads_if_gpu_changed(nullptr);
     native_ = false;
     stats_.native = false;
+    stats_.native_presented = 0;
+    if (handover_in_use_ != nullptr) {
+      handover_in_use_->set_presented(false);
+    }
     stats_.encoding = encoding_name(surface_->active_encoding());
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
@@ -493,6 +606,24 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       stats_.surface_width = size.width();
       stats_.surface_height = size.height();
     }
+  }
+
+  // #1630 / WI-A.454: on Android a retarget between the offscreen texture and a window, or to another window, changes
+  // the pl_gpu (each NATIVE window has its own EGL context), and the surface clears its picture slots. Forgetting what
+  // was uploaded makes the next render send A and B again. Other platforms keep the slots (§10.2.7).
+  void forget_uploads_if_gpu_changed(void* window) {
+    const bool changed = window != target_window_;
+    target_window_ = window;
+#if defined(__ANDROID__)
+    if (changed) {
+      uploaded_generation_ = 0;
+      uploaded_b_generation_ = 0;
+      compare_active_ = false;
+      ++stats_.reuploads_after_gpu_change;
+    }
+#else
+    static_cast<void>(changed);
+#endif
   }
 
   // One NATIVE frame: uploads a new picture, then renders and presents to the host's window. Returns nullptr: the
@@ -513,10 +644,82 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     read_caps();
     stats_.encoding = encoding_name(surface_->active_encoding());
     ++stats_.native_frames;
+    if (err.empty()) {
+      ++stats_.native_presented;
+    }
+    if (handover_in_use_ != nullptr && state_.target.handover != nullptr) {
+      if (sdr_on_android_window()) {  // the window surface was rebuilt as Srgb8 on this frame (§10.4.3 step 5)
+        handover_in_use_->set_presented(false);
+        fall_back_to_embedded(applied_generation_, err);
+        return nullptr;
+      }
+      handover_in_use_->set_presented(err.empty());
+      if (!err.empty()) {
+        // Android (D's M1): a picture the NATIVE path cannot draw (a 12-bit picture without r16, RND-0001; a
+        // libplacebo render error) leaves the sibling undrawn under the hole. Back to EMBEDDED as for RND-0002: the
+        // host lets the window go and the panel shows why.
+        const QString why = stats_.error;
+        const std::uint64_t failed = applied_generation_;
+        retarget_embedded();
+        stats_.error = why;
+        keep_fallback_error(why);
+        stats_.native_failed = failed != 0 ? failed : 1;
+      }
+    }
     return nullptr;
   }
 
-  // SPEC-ASSUMPTION(#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
+  // Android: the NATIVE window surface was asked for Pq10 or Hlg10 and is Srgb8 (RND-0050, or no 10-bit config).
+  // HdrSurfaceTest's allowSdrNativeForTest keeps it on the window when it is only the missing 10-bit config (the
+  // emulator's hand-over tests); a refused dataspace (RND-0050) goes EMBEDDED whatever the switch says.
+  [[nodiscard]] bool sdr_on_android_window() const {
+    const bool sdr_window = state_.target.kind == static_cast<int>(DisplayTarget::Kind::AndroidWindow) &&
+                            surface_->active_encoding() == DisplayTarget::OutputEncoding::Srgb8;
+#if defined(OVT_ANDROID_NATIVE_HOST)
+    // Srgb8 with HDR still on for the process is not expected; it goes EMBEDDED too.
+    return sdr_window &&
+           (!ovt::render::detail::android_hdr_disabled() || ovt::render::detail::android_native_hdr_off_for_process());
+#else
+    return sdr_window;
+#endif
+  }
+
+  // Back to EMBEDDED Srgb8 (the item draws the picture; the host lets the window go, PictureHost::report_stats) for
+  // a NATIVE start that is not HDR. HDR output is already off for the process (android_egl_rules: hdr_disabled), so
+  // the host does not claim again. The panel keeps the surface's message, if any.
+  void fall_back_to_embedded(std::uint64_t generation, std::string_view err) {
+    const QString why = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+    retarget_embedded();
+    stats_.error = why;
+    keep_fallback_error(why);
+    stats_.encoding = encoding_name(DisplayTarget::OutputEncoding::Srgb8);
+    stats_.native_failed = generation != 0 ? generation : 1;
+#if defined(OVT_ANDROID_NATIVE_HOST)
+    // RND-0050 and RND-0051 are Warnings (§10.8, the RND-0050/RND-0051 rows): libovt-render logs them; the panel
+    // adds one Diagnostics row per surface and no badge.
+    const std::string reason = ovt::render::detail::android_hdr_disabled_reason();
+    if (reason == ovt::render::detail::kHdrReasonDataspace) {
+      // §10.8's message; the rc is in libovt-render's own log line.
+      stats_.fallback_warning =
+          QStringLiteral("RND-0050 ANativeWindow_setBuffersDataSpace failed; HDR output disabled for this session");
+    } else if (reason == ovt::render::detail::kHdrReason10Bit) {
+      stats_.fallback_warning = QString::fromUtf8(ovt::render::detail::kRnd0051Message);
+    }
+#endif
+  }
+
+  // The badge keeps a fallback's reason while HDR output stays requested, for an Error only: a Warning is one
+  // Diagnostics row and never a lasting red badge (§11.7, #1533).
+  void keep_fallback_error(const QString& why) {
+    const RenderErrorView view = render_error_view(why, false);
+    if (!view.badge.isEmpty() && view.severity >= 2) {
+      native_fallback_error_ = why;
+    } else {
+      native_fallback_error_.clear();
+    }
+  }
+
+  // Spec rc126 (#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
   void read_caps() {
     const ovt::render::RendererCaps caps = surface_->caps();
     for (std::size_t i = 0; i < stats_.pass_errors.size(); ++i) {
@@ -666,7 +869,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_marks();
       surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
       const std::string_view err = surface_->last_error();
-      stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      if (!state_.native_requested) {
+        native_fallback_error_.clear();
+      }
+      // A NATIVE start that went back to EMBEDDED keeps its reason on the badge while HDR output stays requested: the
+      // same frame draws EMBEDDED, and the surface's own last_error() is "" again (WI-A.454 part b1).
+      stats_.error =
+          err.empty() ? native_fallback_error_ : QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
       read_caps();
       ext = surface_->output_texture();
     }
@@ -841,11 +1050,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   bool native_ = false;                   // the surface presents to the host's target (WI-1.463)
   QSize native_size_;                     // its drawable size in device pixels
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
+  QString
+      native_fallback_error_;  // why the last NATIVE start went back to EMBEDDED, until a NATIVE start or no request
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
   std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
+  ExternalWindowHandover* handover_in_use_ = nullptr;  // the handover of the last external target (render thread)
+  std::uint64_t handover_take_ = 0;  // this renderer's hold on the handover's window (Frame::take), 0: none
+  void* target_window_ = nullptr;    // the window of the last retarget, nullptr = the offscreen texture
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
@@ -855,6 +1069,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   QRect applied_rect_;
   HostState state_;
   PictureHostStats stats_;
+  PictureHostStats reported_;  // stats_ as synchronize() last reported them (or as a follow-up frame was asked for)
 
   std::unique_ptr<QRhiTexture> wrapped_;  // the surface's VkImage / MTLTexture, not owned by Qt
   quint64 wrapped_object_ = 0;
@@ -889,12 +1104,30 @@ class PngExportEvent final : public QEvent {
   std::vector<PngExportRequest> done;
 };
 
+// WI-A.454: one more frame for an item whose renderer changed its stats (PictureHost::request_frame).
+class FrameRequestEvent final : public QEvent {
+ public:
+  static QEvent::Type kind() {
+    static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+    return type;
+  }
+  explicit FrameRequestEvent(QPointer<PictureHost> h) : QEvent(kind()), host(std::move(h)) {}
+  QPointer<PictureHost> host;
+};
+
 class PngExportRelay final : public QObject {
  public:
   using QObject::QObject;
 
  protected:
   bool event(QEvent* e) override {
+    if (e->type() == FrameRequestEvent::kind()) {
+      const auto* fe = static_cast<const FrameRequestEvent*>(e);
+      if (fe->host != nullptr) {
+        fe->host->update();
+      }
+      return true;
+    }
     if (e->type() != PngExportEvent::kind()) {
       return QObject::event(e);
     }
@@ -909,7 +1142,9 @@ class PngExportRelay final : public QObject {
   }
 };
 
-// Made on the GUI thread by the first PictureHost; a child of the application.
+// Made on the GUI thread by the first PictureHost; a child of the application. Despite its name it carries both the
+// Frame as PNG results and the renderer's frame requests (FrameRequestEvent, WI-A.454): keep it for the latter even
+// if the PNG export moves elsewhere.
 QPointer<PngExportRelay>& png_export_relay() {
   static QPointer<PngExportRelay> relay;
   return relay;
@@ -927,6 +1162,75 @@ PictureHost::~PictureHost() = default;
 
 QQuickRhiItemRenderer* PictureHost::createRenderer() {
   return new PictureHostRenderer;
+}
+
+void PictureHost::setRenderErrorForTest(const QString& error) {
+  render_error_for_test_ = error;
+  update();
+}
+
+void PictureHost::showTestPictureForTest(int bitDepth, int code) {
+  const int bits = std::clamp(bitDepth, 8, 16);
+  ovt_ColorDescription color = {};
+  color.bit_depth = static_cast<std::uint8_t>(bits);
+  color.chroma_format = 1;
+  color.primaries = 9;  // BT.2020
+  color.transfer = 16;  // PQ
+  color.matrix = 9;     // BT.2020 NCL
+  color.chroma_siting = 1;
+  const std::shared_ptr<PictureFrame> frame = make_picture_frame(64, 36, color);
+  const int top = (1 << bits) - 1;
+  const auto luma = static_cast<std::uint32_t>(std::clamp(code, 0, top));
+  const auto neutral = static_cast<std::uint32_t>(1 << (bits - 1));
+  for (std::uint32_t y = 0; y < 36U; ++y) {
+    for (std::uint32_t x = 0; x < 64U; ++x) {
+      frame->set(0, x, y, luma);
+    }
+  }
+  for (std::size_t plane = 1; plane < 3; ++plane) {
+    const ovt::render::PlaneData& p = frame->picture.planes[plane];
+    for (std::uint32_t y = 0; y < p.height; ++y) {
+      for (std::uint32_t x = 0; x < p.width; ++x) {
+        frame->set(plane, x, y, neutral);
+      }
+    }
+  }
+  set_picture(frame);
+}
+
+// Q_INVOKABLE, called on the instance from QML; it only draws on Android, so elsewhere it uses no member.
+void PictureHost::showPatternPictureForTest(bool hlg) {  // NOLINT(readability-convert-member-functions-to-static)
+#if defined(OVT_ANDROID_NATIVE_HOST)
+  namespace shell = ovt::android_shell;
+  const shell::HdrFrame pattern =
+      shell::build_pattern_frame(hlg ? shell::OutputEncoding::Hlg10 : shell::OutputEncoding::Pq10);
+  // hdr_frame.h's description, as hdr_surface.cpp sends it: 4:4:4 identity matrix (planes G, B, R), full range,
+  // BT.2020 primaries, 10-bit codes in 16-bit little-endian samples.
+  ovt_ColorDescription color = {};
+  color.bit_depth = 10;
+  color.chroma_format = 3;
+  color.primaries = shell::kH273PrimariesBt2020;
+  color.transfer = pattern.transfer;
+  color.matrix = shell::kH273MatrixIdentity;
+  color.full_range = 1;
+  color.chroma_siting = 0;
+  const std::shared_ptr<PictureFrame> frame =
+      make_picture_frame(static_cast<std::uint32_t>(pattern.width), static_cast<std::uint32_t>(pattern.height), color);
+  if (frame == nullptr) {
+    return;
+  }
+  for (int plane = 0; plane < 3; ++plane) {
+    for (int y = 0; y < pattern.height; ++y) {
+      for (int x = 0; x < pattern.width; ++x) {
+        frame->set(static_cast<std::size_t>(plane), static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                   pattern.at(plane, x, y));
+      }
+    }
+  }
+  set_picture(frame);
+#else
+  static_cast<void>(hlg);
+#endif
 }
 
 void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) {
@@ -1324,7 +1628,12 @@ void PictureHost::set_follow(PictureHost* source) {
         epoch_reason_ = source->epoch_reason_;
       }
       set_picture(source->picture());
-      awaiting_source_picture_ = source->awaiting_source_picture_;  // after set_picture(), which clears it
+      // After set_picture(), which clears it. When only this changes (the followed host began another source and still
+      // shows the old picture) set_picture() emitted nothing, so the follower's exportBlocker is announced here.
+      if (awaiting_source_picture_ != source->awaiting_source_picture_) {
+        awaiting_source_picture_ = source->awaiting_source_picture_;
+        Q_EMIT pictureChanged();
+      }
     });
     // The followed host goes away with the main window's file: show nothing rather than a stale frame.
     follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });
@@ -1344,11 +1653,17 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
        kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
     return 0;
   }
+  // Each queued request pins its picture (about 24 MB at 4K 10-bit) and a hidden item does not render, so clicks made
+  // while it is hidden would pin one picture each: one pending request per file.
+  if (std::ranges::any_of(png_exports_, [&path](const PngExportRequest& q) { return q.path == path; })) {
+    return 0;
+  }
   PngExportRequest r;
   r.id = ++next_png_export_;
   r.path = path;
   r.kind = kind;
   r.epoch = picture_epoch_;
+  r.frame = frame_;
   png_exports_.push_back(std::move(r));
   update();
   return next_png_export_;
@@ -1417,6 +1732,21 @@ void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vec
   }
 }
 
+void PictureHost::request_frame(const QPointer<PictureHost>& host) {
+  PngExportRelay* relay = png_export_relay().data();
+  if (relay != nullptr) {
+    QCoreApplication::postEvent(relay, new FrameRequestEvent(host));
+  }
+}
+
+bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered) {
+  return rendered.native != reported.native || (rendered.native_presented > 0) != (reported.native_presented > 0) ||
+         rendered.native_failed != reported.native_failed || rendered.error != reported.error ||
+         rendered.encoding != reported.encoding || rendered.no_picture != reported.no_picture ||
+         rendered.unavailable_passes != reported.unavailable_passes ||
+         rendered.measurements_available != reported.measurements_available;
+}
+
 void PictureHost::report_stats(const PictureHostStats& reported) {
   renderer_stats_ = reported;
   PictureHostStats stats = reported;
@@ -1440,12 +1770,16 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
                        stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
+                       (stats.native_presented > 0) != (stats_.native_presented > 0) ||
                        stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
-                       stats.measurements_available != stats_.measurements_available;
+                       stats.measurements_available != stats_.measurements_available ||
+                       stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
-    // On the GUI thread: the host hides its child window and stays EMBEDDED until the request or display changes.
+    // On the GUI thread: the host hides its child window and stays EMBEDDED until the request changes (or the item
+    // moves to another window; on the desktop also when the probed hdr_capable changes; §10.4.3 and the RND-0002 row).
     QMetaObject::invokeMethod(native_host_.data(), "reportNativeFailure", Qt::QueuedConnection,
                               Q_ARG(QString, stats.error));
+    QMetaObject::invokeMethod(this, "nativeFellBack", Qt::QueuedConnection);
   }
   stats_ = stats;
   if (changed) {

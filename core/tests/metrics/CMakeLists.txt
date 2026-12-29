@@ -39,8 +39,17 @@ add_executable(
   test_pipeline_domain.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
-target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
-                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET} ${zimg_TARGET})
+target_link_libraries(
+  ovt_tests_metrics
+  PRIVATE ovt_core_objects
+          ovt_test_support
+          ovt::flags
+          ${flatbuffers_TARGET}
+          ${nlohmann_json_TARGET}
+          ${nlohmann_json_schema_validator_TARGET}
+          ${Catch2_TARGET}
+          ${hwy_TARGET}
+          ${zimg_TARGET})
 # libvmaf's C API: test_metrics_pooling.cpp compares the pooled harmonic mean with vmaf_score_pooled() (WI-3.311 AT1).
 target_link_libraries(ovt_tests_metrics PRIVATE tp::vmaf)
 target_compile_definitions(
@@ -51,6 +60,9 @@ target_compile_definitions(
           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
+# The scalar reference of the Y'CbCr bit-for-bit test must not be fused into multiply-adds (clang does by default on
+# arm64), as the kernels it is compared with are built (core/src/metrics/CMakeLists.txt, #1737).
+set_source_files_properties(test_metrics_domain.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 get_property(_ovt_example_metrics GLOBAL PROPERTY OVT_EXAMPLE_METRIC_TARGETS)
 add_dependencies(ovt_tests_metrics ${_ovt_example_metrics})

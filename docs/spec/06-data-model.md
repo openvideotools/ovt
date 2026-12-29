@@ -182,7 +182,7 @@ table FrameInfo {
   type:FrameType;                  // codec-native; I/P/B for H.26x (slice-majority), Key/Inter/IntraOnly/Switch for AV1
   shown:bool; show_existing_of:int = -1;
   structure:PictureStructure;
-  temporal_id:ubyte; layer_id:ubyte;
+  temporal_id:ubyte; layer_id:ubyte;  // from the unit headers; the host fills them from the index when the plugin leaves 0 (#1841)
   is_rap:bool;                     // random access point (IDR/CRA/BLA/Key)
   poc:long;                        // PicOrderCntVal / frame_num-derived / order_hint
   pts:long; dts:long; timebase_num:int; timebase_den:int;
@@ -300,8 +300,8 @@ table PartitionInfo {
   kind:PartitionKind;
   index:ushort;                    // 0-based in decode order within the frame; equals CellGrid.partition_id values for Slice/SliceSegment/Tile
   parent:short = -1;               // index of the enclosing partition (Tile -> TileGroup, Substream -> SliceSegment, SliceSegment -> Slice); -1 none
-  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME)
-  file_span:ByteSpan;              // exact bytes of this partition's data in the file (slice NAL payload / tile bytes incl. tile_size_minus_1 field)
+  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME), or the unit where its data starts when it spans several units (a Tile over several slice segments)
+  file_span:ByteSpan;              // Slice/SliceSegment/TileGroup: the carrier unit's whole Unit.file_span, header included (§6.2); Tile: the tile bytes incl. the tile_size_minus_1 field, empty until a plugin gives them
   data_bit_offset:uint;            // RBSP bit position where slice_data()/tile data starts inside unit (after slice header + byte_alignment); 0 for AV1 tiles
   bit_count:ulong;                 // EXACT bit length of the entropy-coded data (slice_data incl. trailing bits; AV1 tile size*8). Not an estimate.
   header:SyntaxNode;               // slice_segment_header() / slice_header() / tile_group_obu header; null for Tile/Substream
@@ -1020,7 +1020,7 @@ One `PlaneRef` per `(stage, plane)` exported for the frame; the `blob_id` follow
 | `Av1FilterParams.lr_units` | plane 0,1,2, then `unitRow`, then `unitCol` |
 | `HevcCtu.*` SAO vectors | component 0,1,2 |
 
-Strings are UTF-8 without BOM; `ext` buffers are built with `FlatBufferBuilder` default alignment; no `ForceDefaults`; no shared strings (`FlatBufferBuilder::CreateSharedString` is **not** used, so that byte identity does not depend on insertion order of a string pool).
+Strings are UTF-8 without BOM; `ext` buffers are built with `FlatBufferBuilder` default alignment; no `ForceDefaults`; no shared strings (`FlatBufferBuilder::CreateSharedString` is **not** used, so that byte identity does not depend on insertion order of a string pool). The host copies an `ext` buffer as the plugin wrote it (§7.5.3 A6 rewrites the record around it, not inside it), so its canonical form (V-032) is the plugin's duty and a conformance finding, never a runtime rejection (#1803).
 
 ---
 
@@ -1329,9 +1329,13 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
 table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
-  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+  ref_frame:FrameId;     // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
                          // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
                          // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
+  frame_type:FrameType = Unknown; temporal_id:ubyte; pts_seconds:double = nan; }
+                         // the distorted picture's type, temporal id and presentation time (§9.9.1 columns), filled by the host
+                         // from the distorted StreamIndex where it fills ref_frame (#1621 addendum 5, WI-3.312c); a source
+                         // without an index (raw, Y4M, push) and the sequence-level score keep the defaults
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;
@@ -1447,7 +1451,7 @@ table MetricsReport {
   reference_name:string; distorted_name:string;   // basenames only
   ovt_version:string;                          // "ovt 0.3.0+gabcdef" — allowed here because a report is an export, not an analysis record
   diagnostics:[Diagnostic];
-  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (SPEC-ASSUMPTION(#1621) 3b); absent for a report not produced by a job
+  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (#1621 ruling 3b); absent for a report not produced by a job
 }
 
 root_type MetricsReport;
@@ -1535,7 +1539,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
 
 ```
 <cache_root>/                                   see the cache-root rule below this block
-  cache.json                                    cache-wide: {"cache_format": 2, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
+  cache.json                                    cache-wide: {"cache_format": 3, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
     index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
@@ -1568,7 +1572,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
   "type": "object",
   "required": ["cache_format", "source_hash", "created", "ovt_version", "schemas", "codec", "frame_count", "plugins"],
   "properties": {
-    "cache_format": { "const": 2 },
+    "cache_format": { "const": 3 },
     "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "source_name": { "type": "string", "description": "basename at creation (informational)" },
     "source_size": { "type": "integer", "minimum": 0 },
@@ -1607,7 +1611,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
 Example:
 
 ```json
-{ "cache_format": 2, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
+{ "cache_format": 3, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": "9c…"}, "ovt_container": {"major": 1, "sha256": "7a…"}, "ovt_metrics": {"major": 1, "sha256": "11…"} },
   "codec": "H265", "frame_count": 17982, "index_complete": true,
@@ -1624,7 +1628,7 @@ On `ovt_stream_open` the cache entry `<cache_root>/<source_hash>/` is used only 
 | # | Check | Failure action |
 |---|---|---|
 | I1 | `source_hash` recomputed from the file (first 1 MiB + size + mtime, §6.2.8) equals the directory name and `meta.source_hash` | different hash ⇒ simply a different entry (old one ages out by LRU) |
-| I2 | `meta.cache_format == 2` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 2 since #1298: a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing, so it is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.1). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
+| I2 | `meta.cache_format == 3` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 3 since #1796: a format-2 entry holds records in the A6 rewrite's earlier, non-canonical layout, which a hit would serve unchanged although §7.5.5 A4 and V-032 promise canonical bytes; the format was 2 since #1298, because a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing. An entry of an older format is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.1). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
 | I3 | `meta.schemas.ovt_model.major == ovt::model::kModelSchemaMajor` (compiled-in, = 1) and likewise container/metrics (`reports/` is covered by the same majors as `frames/`) | delete entry |
 | I4 | `index.fb` passes `VerifySizePrefixedStreamIndexBuffer` and its `schema_version` equals the major; `codec` matches `meta.codec` | delete entry |
 | I4b | `meta.index_revision` is present and ≥ the builder's compiled-in `ovt::cache::kIndexRevision` (= 1 since #1539; later changes to the index derivation, such as time-base rules, bump it: the schema major is not bumped for them, because it would discard every cache and is a public schema change) | rebuild `index.fb` and rewrite `meta.index_revision`; keep `frames/` and `planes/`, because frame identities do not change |
@@ -1663,7 +1667,7 @@ Grammar: the output has the layout of `flatbuffers::GenerateText` with the optio
 | floats/doubles | the shortest decimal that reads back to the same value, laid out like ECMAScript `Number.prototype.toString` (plain within 21 digits and down to 1e-6, otherwise `1e+21` / `1e-7`; `30.0` prints as `30`, `-0.0` as `-0`); `NaN`/`±Infinity` are the tokens `nan`/`inf`/`-inf`, quoted as strings with `strict_numbers` (NaN payload and sign are not kept); the CLI always passes `strict_numbers = true` (§12.1.4 wins) (#493) | |
 | 64-bit integers | `long`/`ulong` with \|v\| > 2^53 are decimal strings in every mode (§12.1.4); smaller values are numbers (#493) | |
 | `bool` | a byte that is neither 0 nor 1 prints as its integer, like an unknown enum value, so the round trip keeps it (#493) | |
-| absent / empty | every scalar is written; an absent string, vector, struct or table is left out; a present but empty vector is `[]` (#493) | |
+| absent / empty | every scalar is written; an absent string, vector, struct or table is left out; a present but empty vector is `[]` (#493) (a record the analysis host delivers is canonical, §6.9, so its empty vectors are absent; #1796) | |
 
 Post-processing (the only departures from pure reflection): the fields `Block.ext`, `FrameAnalysis.filter_params`, `FrameInfo.ref_state`, `HevcCu.palette`, `Av1Block.palette` are **replaced** by the JSON of the nested table (same options), and the sibling `*_type` field is kept. When the sibling `*_type` is empty or names no table, the bytes stay an array of numbers; when it names a table and the bytes fail the verifier, the export throws `std::invalid_argument`, as does nesting deeper than 4 levels. `HevcCu.palette` and `Av1Block.palette` have a fixed type (`HevcPalette`, `Av1Palette`) and no `*_type` sibling: bytes that fail the verifier for that type throw. The importer accepts an object (with a valid `*_type` sibling before or after it, where one exists) or an array of numbers; the same rules as `canonicalize` (#271, #493), which learns the fixed-type palette rule in the #493 follow-up; until then `canonicalize()` and `to_json` differ only on a corrupt fixed-type palette. A string that is not UTF-8 makes the export throw `std::invalid_argument` (`allow_non_utf8 = false`; U+FFFD would not round-trip), so producers of container strings (track names, `svalue`) sanitise before they build the record (#493). Byte vectors that are hashes (the `.fbs` field names `source_hash`, `reference_source_hash`, `distorted_source_hash`, `default_kid`, `system_id`, `uuid`, `iv`, `kid`, `kids`, `default_constant_iv`, `bytes`) are emitted as **lowercase hex strings** under the same key (`"source_hash": "3b7f…"`). Field order is schema order. Example fragment (from §6.10):
 
@@ -1850,7 +1854,7 @@ Comparison rule (WI-0.090, chapter 14 §14.4.5): an OVT export and an `inspect -
 | **V-014** | `refs[k].index == k` (contiguous); every `grid.ref0[i]`/`ref1[i]` is `-1` or `< refs.size()`; every `RefSlot.frame.decode_index` is `>= -1`; `RefSlot.slot ∈ {-1} ∪ [0,7]`. **AV1:** `refs.size() == 8` whenever `refs` is non-empty, `refs[0].name == "INTRA"`, `refs[0].usage_cells == 0`, `refs[t].slot ∈ [0,7]` for `t ≥ 1` on inter frames and `-1` on intra frames; no cell has `ref0 == 0` or `ref1 == 0`. |
 | **V-015** | For every `MotionVector m`: `m.block_id < blocks.size()`; `m.list <= 1`; `0 <= m.ref < refs.size()`; `m.rect` lies within `blocks[m.block_id].rect`; if `grid.mv{list}_x` is non-empty then for every cell inside `m.rect`, `grid.mv{list}_x[i] == m.mv_x`, `grid.mv{list}_y[i] == m.mv_y` and `grid.ref{list}[i] == m.ref`. |
 | **V-016** | `refs[k].usage_cells` equals the number of cells `i` with `grid.ref0[i] == k` plus those with `grid.ref1[i] == k` (0 when both vectors are empty). |
-| **V-017** | `partitions[p].index == p`; every `grid.partition_id[i] < partitions.size()`; `PartitionInfo.parent` is `-1` or `< p`; `kind` is codec-consistent (H264: Slice only; H265: Slice, SliceSegment, Tile, Substream; AV1: TileGroup, Tile); for every Tile `rect` lies within `coded_size` and tiles do not overlap; `unit_index` is a valid `Unit.index` of the frame (`frame.units` contains it); `bit_count <= file_span.length * 8`. |
+| **V-017** | `partitions[p].index == p`; every `grid.partition_id[i] < partitions.size()`; `PartitionInfo.parent` is `-1` or `< p`; `kind` is codec-consistent (H264: Slice only; H265: Slice, SliceSegment, Tile, Substream; AV1: TileGroup, Tile); for every Tile `rect` lies within `coded_size` and tiles do not overlap; `unit_index` is a valid `Unit.index` of the frame (`frame.units` contains it), except in a record whose `frame.show_existing_of >= 0`, whose partitions are the hidden frame's and name its units (§7.5.3 A0, #1840); a `Slice`, `SliceSegment` or `TileGroup` partition has a `file_span` (the host sets it with `unit_index`, #1840); `bit_count <= file_span.length * 8`. |
 | **V-018** | `MotionVector.flags` bit 4 (field) is set **iff** `frame.structure ∈ {TopField, BottomField}` or the owning MB has `AvcMb.mb_field_decoding_flag == 1`. Non-H.264 frames never set bit 4. FFmpeg plugin without the block-params patch: bit 4 follows `AV_FRAME_FLAG_INTERLACED` (chapter 7 §7.6.3, `ANA-H264-0001`); the validator exempts it (issue #303). |
 | **V-019** | For every block with children: `bits_x8 >= Σ children.bits_x8` when `bits_x8 != 0` and all children have `bits_x8 != 0` (zero means unknown and exempts the comparison). |
 | **V-020** | If `grid.bits_x8` is non-empty: for every leaf block `b` of the V-011 kinds, `Σ_{cells of b} grid.bits_x8[i] == b.bits_x8`, and the per-cell values follow the floor + remainder distribution of §6.3.4 (first `remainder` cells in raster order carry `+1`). |
@@ -1865,7 +1869,7 @@ Comparison rule (WI-0.090, chapter 14 §14.4.5): an OVT export and an `inspect -
 | **V-029** | Every `Diagnostic.code` matches `^(CNT|SYN|DEC|VQ|MDL|IO|BR|VER|ANA|RND|GUI|CLI)(-[A-Z0-9]{2,8})?-[0-9]{4}$` (chapter 5 §5.7: family, optional qualifier of 2–8 uppercase alphanumerics, four digits; e.g. `SYN-H265-0007`, `CNT-0001`, `MDL-GEN-0003`, `BR-0001`) and `message` is non-empty. |
 | **V-030** | (`MetricsResult`) `normalization` and `normalization_config` describe the same configuration under the chapter 09 §9.2.4 → table mapping (#1435): the validator checks `scale_filter` against `applied.scale.kernel`, `bit_depth_policy`/`bit_depth_out` against `bit_depth.*`, `alignment`/`alignment_offset_frames` against `temporal.*`, `frame_range_*`/`frame_step` against the range and `subsample`, and `domain`; `frames` sorted by `frame.display_index`; every `map_blob_id` names a `MapBlob` in `maps`; `pooled_*` vectors are empty or have the same length as `frames[0].values`. |
 | **V-031** | (`StreamIndex`) `units[i].index == i`; `frames[i].id.decode_index == i`; `display_order` contains each `decode_index` with `display_index >= 0` exactly once, at position `display_index` (field pairs: the first decoded field); every `FrameInfo.units` entry is a valid unit whose `frame.decode_index` equals the frame; `size_bytes == Σ (units[u].file_span.length + units[u].prefix_span.length)` over the frame's `units` (start codes, length prefixes and the preceding AUD/SEI/parameter-set units included — chapter 7 §7.4.2 S7); `parameter_sets` and `sei` are subsets of `units` by index; `declared_refs` entries are `>= 0`, `< frames.size()` and `!= i` (a frame never declares itself; the current picture that `pps_curr_pic_ref_enabled_flag` puts in RefPicList0 is not a declared reference); `dpb_after` entries are `-1` (an empty AV1 slot; H.26x models never write `-1`) or in `[0, i]`: the frame itself is allowed, since it sits in the DPB after its own decoding (chapter 7 §7.4.4), AV1 duplicates are allowed (the slot table), and no entry names a later frame (#732, #733). |
-| **V-032** | Re-serialising the buffer with `ovt::model::canonicalize()` yields byte-identical output. The canonical form is what the flatc object API `Pack` writes with `ForceDefaults` off: children (strings, vectors, sub-tables) are created depth first in field-id order before their parent; fields are added in passes of 8/4/2/1 bytes (offsets and structs count as 4), each pass in reverse field-id order; scalars equal to their default are omitted; an empty non-`required` string or vector is absent; struct padding is zero; nested buffers (`X:[ubyte]` + `X_type`) are canonicalised first, without identifier; the `file_identifier` is written only when the input carries it; no shared strings. This catches non-canonical producers (e.g. shared strings, `ForceDefaults`, present-but-empty strings or vectors). **Scope:** the rule applies only when every vtable in the buffer is no longer than the validator's schema knows for that table; a buffer that carries fields beyond the reader's schema (written by a newer minor, §6.1 P7) gets a **Warning** `"buffer written by a newer schema minor; canonical check skipped"` instead of an Error, because an older `canonicalize()` would drop the newer fields (#435). |
+| **V-032** | Re-serialising the buffer with `ovt::model::canonicalize()` yields byte-identical output. The canonical form is what the flatc object API `Pack` writes with `ForceDefaults` off: children (strings, vectors, sub-tables) are created depth first in field-id order before their parent; fields are added in passes of 8/4/2/1 bytes (offsets and structs count as 4), each pass in reverse field-id order; scalars equal to their default are omitted; an empty non-`required` string or vector is absent; struct padding is zero; nested buffers (`X:[ubyte]` + `X_type`) are canonicalised first, without identifier; the `file_identifier` is written only when the input carries it; no shared strings. This catches non-canonical producers (e.g. shared strings, `ForceDefaults`, present-but-empty strings or vectors). **Scope (accepted `spec-question` #1803):** V-032 covers `FrameAnalysis` only: `validate_frame_analysis` checks it (a size-prefixed buffer without its prefix), `validate_stream_index` does not run it; a `StreamIndex` may share strings (`CreateSharedString` halves the index) and must still be byte-identical for identical input (§0.7 rule 5, FR-GEN-009 `test:DeterminismCrossPlatform`). A plugin whose raw `FrameAnalysis` is not canonical is not rejected at runtime: the analysis Session rewrites every delivered record into canonical form (chapter 7 §7.5.3 A6), copying nested buffers (`Block.ext`, `FrameInfo.ref_state`, `FrameAnalysis.filter_params`, the palette fields) as the plugin wrote them and zeroing struct padding only, so the canonical form of a nested buffer is the plugin's duty; the conformance suite (WI-2.153) checks V-032 on the plugin's raw buffers and the finding names the nested buffer, so it is attributed to the plugin, not the host. The rule applies only when every vtable in the buffer is no longer than the validator's schema knows for that table; a buffer that carries fields beyond the reader's schema (written by a newer minor, §6.1 P7) gets a **Warning** `"buffer written by a newer schema minor; canonical check skipped"` instead of an Error, because an older `canonicalize()` would drop the newer fields (#435). |
 
 Implementation note: rules are independent; the validator evaluates all of them and reports every violation (no early exit) so that a plugin author sees the full list in one run, capped at 64 violations per rule followed by one closing violation of that rule (`"... and N more violations of this rule"`) so that hostile buffers stay bounded (fuzzing, WI-0.094). Rules V-002/V-027/V-028 need the codec: it comes from `blocks[1].kind` (MB ⇒ H264, CTU ⇒ H265, SB ⇒ AV1) or, if `blocks.size() == 1`, from the `ext_type` strings; `ovt analyze --validate --codec <h264|h265|av1>` overrides.
 

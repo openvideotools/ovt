@@ -81,7 +81,7 @@ uint32_t group_by_bit(std::string_view entry) noexcept {
   return 0;
 }
 
-// "group_by": ["type","tid","scene"] (SPEC-ASSUMPTION(#1621) 3a: the array form only; a repeated entry is harmless).
+// "group_by": ["type","tid","scene"] (Spec rc130 (#1621) 3a: the array form only; a repeated entry is harmless).
 std::optional<R> parse_group_by(const json& value, uint32_t& bits) {
   if (!value.is_array()) {
     return field_error("group_by", R"(must be an array of "type", "tid", "scene")");
@@ -129,7 +129,7 @@ R parse_job_spec_impl(std::string_view text, std::span<const std::string> availa
       } else if (value.is_array() && value.size() == 1 && value.at(0).is_string()) {
         spec.dist_path = value.at(0).get<std::string>();
       } else if (value.is_array() && value.size() > 1) {
-        // SPEC-ASSUMPTION(#1621) 3d: one job scores one distorted stream; the CLI loops (WI-3.530 step 2).
+        // Spec rc130 (#1621) 3d: one job scores one distorted stream; the CLI loops (WI-3.530 step 2).
         return R::error(OVT_E_UNSUPPORTED,
                         "JobSpec field distorted: more than one distorted stream (one job per stream; WI-3.530)");
       } else {
@@ -189,7 +189,7 @@ R parse_job_spec_impl(std::string_view text, std::span<const std::string> availa
         return field_error(key, R"(must be "auto", "none" or an integer)");
       }
     } else if (key == "ref_raw_format" || key == "dist_raw_format") {
-      // SPEC-ASSUMPTION(#1389): optional `WxH:pix_fmt[:fps]` (§8.6.6 grammar) of a headerless raw input.
+      // Spec rc123 (#1389): optional `WxH:pix_fmt[:fps]` (§8.6.6 grammar) of a headerless raw input.
       if (!value.is_string() || (!container::raw::parse_format_string(value.get_ref<const std::string&>()) &&
                                  container::raw::packed_yuv_name(value.get_ref<const std::string&>()).empty())) {
         return field_error(key, "must be a raw format string WxH:pix_fmt[:fps]");

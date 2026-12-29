@@ -47,12 +47,38 @@ the 1080p pair; the 60-frame `syn_align_drop7` pair of the new recipe 24). They 
 
 ## Bench rows
 
-`bench_metrics_normalize_1080p_pq` (counter `fps`, budget 120 fps on M1) and `bench_metrics_align` (real time,
-500 ms on M1) are in `tests/perf/metrics/bench_metrics.cpp` and run; the budgets are measured on the Mini. Debug
-build here: `bench_metrics_align` 9.4 ms; the normalisation row is not meaningful in a debug build. Each uses the WI's
-input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the corpus cache has it and a synthetic stand-in
-otherwise; the benchmark label says which ran. Here `bench_metrics_align` ran on `syn_align_drop7` (4.3 ms, debug
-build) and the normalisation row on the stand-in.
+`bench_metrics_normalize_1080p_pq` (counter `fps`, which counts frame pairs) and `bench_metrics_align` (real time) are in
+`tests/perf/metrics/bench_metrics.cpp`. Each uses the WI's input (`syn_h265_main10_pq_hdr.mp4`, `syn_align_drop7`) when the
+corpus cache has it and a synthetic stand-in otherwise; the benchmark label says which ran.
+
+Run on the Mac mini (Apple M4, `Mac16,10`, standing in for `m1-air-8gb` by the coordinator ruling of 2026-12-20), main
+`bb99759`, `macos-arm64-release`, 5 repetitions, two runs, 2026-12-26. Both inputs were the synthetic stand-ins (the corpus
+cache on the Mini has neither file). The machine was **loaded**: 1-minute load average 7 to 11 on 10 cores. The result
+files are `wi-3.592-bench_metrics-run1.json` and `-run2.json` in the project files. Commands (from the run file
+`/mnt/project-files/wi-3.592/bench-run.md`; the second run wrote to `results/wi-3.592b`):
+
+```sh
+cmake --preset macos-arm64-release -DVCPKG_MANIFEST_FEATURES=benchmarks
+cmake --build --preset macos-arm64-release --target bench_metrics
+python3 -I tools/perf_run.py --build-dir build/macos-arm64-release --filter '^bench_metrics$' \
+    --bench-filter 'bench_metrics_normalize_1080p_pq|bench_metrics_align' \
+    --hardware-id m1-air-8gb --results-dir results/wi-3.592
+python3 -I tools/perf_compare.py results/wi-3.592/m1-air-8gb --budgets tests/perf/budgets.json --budget-key m1-air-8gb
+```
+
+| Benchmark | Run 1 median | Run 2 median | Budget |
+|---|---|---|---|
+| `bench_metrics_normalize_1080p_pq` (pairs/s) | 14.37 (stddev 0.32) | 14.63 (stddev 0.97) | see below |
+| `bench_metrics_align` (ms) | 1.089 | 1.178 | <= 500 ms: pass |
+
+**Normalise budget.** Against the original budget of 120 fps this was a **miss**, about 8x short (zimg alone, the
+basis of the 120, does about 140 pictures/s single-threaded; our own YCbCr and PQ kernels cost about 48 ms a picture,
+see #1670). Karl ruled on 2026-12-27 (#1670) to lower the target for now; he did not name a number. The coordinator
+chose **12 frame pairs per second**, measured on the Mac mini M4, for spec pass 96 (merged). The 12 pairs/s target
+rests on these two loaded-machine runs on the stand-in input and nothing else; no idle-machine run exists. Against 12
+pairs/s both runs pass (14.37 and 14.63, a margin of about 20 %). Spec pass 96 (rc132) has set the target in
+`docs/spec/14-testing.md` §14.9.3 and `tests/perf/budgets.json` to 12 pairs/s, so `perf_compare.py` on these two
+result files passes. The speed-up of our own code (about 2x) is #1737.
 
 ## WI-3.304
 

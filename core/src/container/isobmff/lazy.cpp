@@ -203,16 +203,41 @@ FragmentBuild& IsobmffReader::fragment_build(size_t ordinal, const fb::SampleTab
   return *fragments_.emplace(ordinal, std::move(build)).first->second;
 }
 
-size_t IsobmffReader::validate(ValidationLevel level) {
-  size_t added = isobmff::validate(tree_.root, level);
-  added += check_brands(file_, tree_.root, level);
-  jobs::Cancel never;
+size_t IsobmffReader::apply_rules(BoxNodes& root, ValidationLevel level, jobs::Cancel& cancel,
+                                  const jobs::Pool::ProgressSink& sink) const {
+  constexpr uint64_t kPasses = 3;
+  cancel.throw_if_requested();
+  size_t added = isobmff::validate(root, level);
+  sink(jobs::Progress{1, kPasses, "rules"});
+  cancel.throw_if_requested();
+  added += check_brands(file_, root, level, BrandOptions{.hls_context = false, .cancel = &cancel});
+  sink(jobs::Progress{2, kPasses, "rules"});
+  cancel.throw_if_requested();
   // WI-1.224d: the cached tables, fragment part included (§8.4.1 step 6)
-  added += check_sample_layout(file_, tree_.root, level, never, [&](size_t ordinal) { return table(ordinal, never); });
+  added += check_sample_layout(file_, root, level, cancel, [&](size_t ordinal) { return table(ordinal, cancel); });
+  sink(jobs::Progress{kPasses, kPasses, "rules"});
+  return added;
+}
+
+size_t IsobmffReader::validate(ValidationLevel level) {
+  const size_t added = apply_rules(tree_.root, level, jobs::Cancel::never(), [](const jobs::Progress&) {});
   if (added > 0) {
     ++revision_;
   }
   return added;
+}
+
+std::optional<std::vector<uint8_t>> IsobmffReader::rules_tree(ValidationLevel level, jobs::Cancel& cancel,
+                                                              const jobs::Pool::ProgressSink& sink) {
+  // A copy through the buffer (the object API has no deep copy): the reader's tree keeps no finding of any level.
+  const std::vector<uint8_t> current = tree();
+  fb::ContainerTreeT copy;
+  flatbuffers::GetRoot<fb::ContainerTree>(current.data())->UnPackTo(&copy);
+  static_cast<void>(apply_rules(copy.root, level, cancel, sink));
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::ContainerTree::Pack(fbb, &copy));
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return std::vector<uint8_t>(bytes.begin(), bytes.end());
 }
 
 ovt_status IsobmffReader::expand(uint64_t box_offset) {

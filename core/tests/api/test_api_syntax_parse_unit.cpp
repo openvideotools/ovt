@@ -5,7 +5,7 @@
 // tests 1 (an SPS without context), 2 (equivalence with ovt_stream_unit_syntax over every unit of the fixtures, a
 // slice with the parameter sets only, a slice whose PPS the context lacks), 3 (the 64 MiB / 4 096-unit limits) and
 // 4 (a memory file indexes like the file it was read from).
-// SPEC-ASSUMPTION(#1615): the context is raw framed units; the equivalence uses the units reparse_unit_syntax()
+// Spec rc126 (#1615): the context is raw framed units; the equivalence uses the units reparse_unit_syntax()
 // replays (ovt::index::replay_units).
 
 #include <catch2/catch_test_macros.hpp>
@@ -208,7 +208,12 @@ TEST_CASE("syntax_parse_unit AT1 (WI-1.513): an SPS with its start code and no c
 }
 
 TEST_CASE("syntax_parse_unit AT1 (WI-1.513): the SPS of syn_h264_gop60_1080p", "[api][syntax][fast][needs-corpus]") {
-  const std::filesystem::path path = ovt::test::corpus_or_skip("syn_h264_gop60_1080p");
+  // The entry's primary file is its MP4 (recipe 26, generate.py "mp4"); the Annex B stream lies next to it, as in
+  // test_syntax_h264_sps_pps.cpp. An MP4's SPS carries a length prefix, which is not Annex B framed
+  // (OVT_E_INVALID_ARG).
+  const std::filesystem::path path =
+      ovt::test::corpus_or_skip("syn_h264_gop60_1080p").parent_path() / "syn_h264_gop60_1080p.264";
+  REQUIRE(std::filesystem::is_regular_file(path));
   const Indexed x(read_file(path), "syn_h264_gop60_1080p.264");
   const fb::Unit* sps = nullptr;
   for (const fb::Unit* ps : *x.root().parameter_sets()) {

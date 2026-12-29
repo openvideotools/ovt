@@ -602,8 +602,8 @@
 **FR-GUI-026** (Phase 1) — The Diagnostics panel MUST list every `Diagnostic` from `ContainerTree`, `StreamIndex` and the current `FrameAnalysis` with severity icon, code, message, spec reference and location, MUST be filterable by severity and code prefix, MUST turn its tab red when any Error/Fatal exists, and MUST export as JSON and CSV.
 - Acceptance: Given `corpus/syn_broken_h265_truncated_sps`, when the file opens, then the Diagnostics tab is red and the exported JSON equals `ovt syntax --format json | jq .diagnostics`.
 
-**FR-GUI-027** (Phase 1) — `ovt-studio` MUST accept a file path as its first positional argument, MUST accept drag-and-drop of files onto the window, MUST keep a recent-files list of 20 entries, and MUST open a second file in a new window (`Ctrl+N`) or as compare slot B (`Ctrl+Shift+O`).
-- Acceptance: Given `ovt-studio corpus/syn_h264_gop60_1080p`, when the window appears, then the stream is loaded; when the tester drops `corpus/syn_h265_gop60_1080p`, then it replaces slot A.
+**FR-GUI-027** (Phase 1) — `ovt-studio` MUST accept a file path as its first positional argument, MUST open a file the operating system hands it at or after launch (macOS Finder "Open With", `open -a` and the dock icon deliver a `QFileOpenEvent`, FR-MAC-008; Linux file managers, FR-LNX-005), a second such file following the second-file rule below, MUST accept drag-and-drop of files onto the window, MUST keep a recent-files list of 20 entries, and MUST open a second file in a new window (`Ctrl+N`) or as compare slot B (`Ctrl+Shift+O`).
+- Acceptance: Given `ovt-studio corpus/syn_h264_gop60_1080p`, when the window appears, then the stream is loaded; when the tester drops `corpus/syn_h265_gop60_1080p`, then it replaces slot A; given a running or just-launched `ovt-studio` on macOS, when `open -a "OVT Studio" corpus/syn_h264_gop60_1080p` runs, then the stream is loaded (#1866).
 
 **FR-GUI-028** (Phase 2) — The GUI MUST provide an Extract dialog exposing FR-SYN-018 (unit, frame, minimum CVS, RAPs) and an Export menu exposing FrameAnalysis (FlatBuffers/JSON/YUView CSV/MV CSV), Statistics (CSV/JSON), Frame grabs (PNG/raw), Diagnostics (JSON/CSV) and, from phase 3, Metrics (CSV/JSON/FlatBuffers), each writing the identical bytes to the corresponding `ovt` subcommand.
 - Acceptance: Given `corpus/syn_h265_gop60_1080p`, when the tester exports FrameAnalysis JSON for frame 2 and `ovt analyze --frames 2 --format json -o cli.json` runs, then `diff gui.json cli.json` is empty.
@@ -1139,8 +1139,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125, WI-1.125b, WI-1.125c |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
 | SYN | FR-SYN-018 | 1 | must | WI-1.508, WI-1.508b |
-| SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.543 |
-| SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.543 |
+| SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.109b, WI-4.109c, WI-4.543 |
+| SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.109b, WI-4.109d, WI-4.543 |
 | DEC | FR-DEC-001 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-002 | 1 | must | WI-1.111, WI-1.122, WI-4.113 |
 | DEC | FR-DEC-003 | 1 | must | WI-1.115, WI-1.123, WI-4.113 |
@@ -1186,7 +1186,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |
-| PLN | FR-PLN-008 | 1 | must | WI-1.229, WI-1.454 |
+| PLN | FR-PLN-008 | 1 | must | WI-1.229, WI-1.454, WI-1.132, WI-1.132b |
 | PLN | FR-PLN-009 | 3 | must | WI-2.486, WI-3.308 |
 | PLN | FR-PLN-010 | 1 | must | WI-1.412 |
 | PLN | FR-PLN-101 | 1 | must | WI-1.403, WI-1.575 |

@@ -15,6 +15,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "preferencesDialog"
     signal keymapRequested
 
@@ -160,6 +162,7 @@ Dialog {
         id: choiceEditor
 
         ComboBox {
+            popup.palette: OvtStyle.popupPalette
             objectName: "pref_" + setting.group + "_" + setting.key
             model: setting.labels || setting.choices
             currentIndex: Math.max(0, setting.choices.indexOf(String((Settings.revision, Settings.value(setting.group, setting.key, setting.def)))))

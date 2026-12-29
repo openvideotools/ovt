@@ -65,6 +65,11 @@ struct JsonOptions {
 ///         under a nested-buffer field whose `X_type` names no table, or nesting deeper than 64 levels.
 [[nodiscard]] std::vector<std::uint8_t> from_json(std::string_view json, SchemaId schema, std::string_view root_table);
 
+/// True when @p text is well-formed UTF-8 (RFC 3629: no stray or missing continuation byte, no overlong form, no
+/// surrogate, nothing above U+10FFFF). The check to_json applies to every string (§6.8.1), for exporters that copy
+/// FlatBuffers strings into text of their own (chapter 9 §9.9.1; a verified buffer may still hold any bytes).
+[[nodiscard]] bool is_utf8(std::string_view text) noexcept;
+
 }  // namespace ovt::model
 
 #endif  // OVT_CXX_MODEL_JSON_HPP

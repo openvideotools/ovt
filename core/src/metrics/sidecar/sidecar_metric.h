@@ -12,9 +12,9 @@
 //    are never late and finish() returns only the sequence-level values;
 //  - a map reply becomes an .ovtmap at B = 16 on the MapSink, "<id>/combined/<decode_index:06>/16".
 //
-// SPEC-ASSUMPTION(#1586): ovt_MetricApi.create() and descriptor() get no context, so every sidecar takes one of
+// §9.7.1 (#1586, rc126): ovt_MetricApi.create() and descriptor() get no context, so every sidecar takes one of
 // kMaxSidecars fixed function tables (slots); a slot stays bound to its manifest for the life of the process.
-// SPEC-ASSUMPTION(#1585): a sidecar is registered from its manifest with its cached descriptor, or a placeholder
+// §9.7.2 step 1 (#1585, rc126): a sidecar is registered from its manifest with its cached descriptor, or a placeholder
 // whose `outputs` is empty ("not handshaken yet"); the registry handshakes it when a job asks for it.
 
 #ifndef OVT_SRC_METRICS_SIDECAR_SIDECAR_METRIC_H

@@ -5,10 +5,11 @@
 # directory are written by gen_fixtures from builder code and are never edited by hand; test_model_roundtrip
 # (core/tests/model/) reads them, golden_fixtures_regen regenerates them and diffs.
 
-add_library(ovt_golden_fixtures STATIC fixture_av1.cpp fixture_h264.cpp fixture_hevc.cpp inspect_json.cpp sha256.cpp)
+# sha256.cpp of this directory is ovt_test_sha256 (core/tests/CMakeLists.txt), shared with ovt_test_support (#1816).
+add_library(ovt_golden_fixtures STATIC fixture_av1.cpp fixture_h264.cpp fixture_hevc.cpp inspect_json.cpp)
 target_include_directories(ovt_golden_fixtures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 # ovt_schemas orders the build after flatc and puts the generated headers on the (system) include path.
-target_link_libraries(ovt_golden_fixtures PUBLIC ovt_schemas ${flatbuffers_TARGET} PRIVATE ovt::flags)
+target_link_libraries(ovt_golden_fixtures PUBLIC ovt_schemas ${flatbuffers_TARGET} ovt_test_sha256 PRIVATE ovt::flags)
 ovt_set_license(ovt_golden_fixtures "LGPL-2.1-or-later")
 
 add_executable(gen_fixtures gen_fixtures.cpp)

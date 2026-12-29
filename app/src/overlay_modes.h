@@ -80,7 +80,7 @@ class OverlayModes : public QObject {
   Q_PROPERTY(bool hasRenderLegend READ hasRenderLegend CONSTANT)
   // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
   Q_PROPERTY(QString legendState READ legendState NOTIFY changed)
-  // SPEC-ASSUMPTION(#1623): why the open stream can never be analysed ("No analysis plugin for H.264 is installed"),
+  // Spec rc126 (#1623): why the open stream can never be analysed ("No analysis plugin for H.264 is installed"),
   // from StreamSessions when bound; empty while it can. Every mode that needs analysis then reads "n/a (plugin)".
   Q_PROPERTY(QString analysisUnavailableReason READ analysisUnavailableReason WRITE setAnalysisUnavailableReason NOTIFY
                  changed)
@@ -154,7 +154,7 @@ class OverlayModes : public QObject {
 
   // Modes the plugin cannot serve (bit n-1 = F<n>): shown disabled as "n/a (plugin)", never as an empty picture.
   Q_INVOKABLE void setUnavailableModes(quint32 mask);
-  // SPEC-ASSUMPTION(#1530): what the picture's renderer cannot draw (VideoSurface::caps(): OverlayPass bits, and
+  // Spec rc126 (#1530): what the picture's renderer cannot draw (VideoSurface::caps(): OverlayPass bits, and
   // whether it measures). A mode that needs such a pass is shown disabled as "n/a (renderer)".
   Q_INVOKABLE void setRendererCaps(quint32 unavailablePasses, bool measurementsAvailable);
   Q_INVOKABLE [[nodiscard]] bool modeAvailable(int key) const;

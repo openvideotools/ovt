@@ -201,10 +201,12 @@ std::size_t ContainerGuard::read(std::uint64_t offset, std::uint8_t* dst, std::s
   return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
 }
 
-ovt_status ContainerGuard::validate(std::vector<std::uint8_t>& out) {
+ovt_status ContainerGuard::validate(std::vector<std::uint8_t>& out, ovt_Job* job) {
   const std::unique_lock lock(mutex_);
   ovt_Buffer buffer{nullptr, 0};
-  const ovt_status st = container_ != nullptr ? ovt_container_validate(container_, &buffer) : OVT_E_INVALID_ARG;
+  const ovt_status st = container_ != nullptr
+                            ? ovt_container_validate_ex(container_, OVT_VALIDATION_STANDARD, job, &buffer)
+                            : OVT_E_INVALID_ARG;
   if (st == OVT_OK) {
     out.assign(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
   }
@@ -430,6 +432,31 @@ void ContainerTreeModel::run(const QString& name, std::function<void()> body, st
         }
         body();
         return OVT_OK;
+      },
+      owner_);
+  pending_jobs_.insert(id, std::move(checked));
+}
+
+void ContainerTreeModel::run_job(const QString& name, std::function<ovt_status(ovt_Job*)> body,
+                                 std::function<void()> done) {
+  const quint64 generation = generation_;
+  auto checked = [this, generation, done = std::move(done)] {
+    if (generation == generation_) {
+      done();
+    }
+  };
+  if (jobs_ == nullptr) {
+    static_cast<void>(body(nullptr));
+    checked();
+    return;
+  }
+  const quint64 id = jobs_->enqueue(
+      name,
+      [body = std::move(body)](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        return body(ctx.handle());
       },
       owner_);
   pending_jobs_.insert(id, std::move(checked));
@@ -1176,49 +1203,8 @@ DiagnosticEntry entry_of(const fb::Diagnostic& d, const QString& box_path) {
   return e;
 }
 
-// Every diagnostic on the boxes of `tree`, depth-first, with the box path of §11.3.7 (fourccs, "[k]" for k > 0 among
-// siblings that share the fourcc).
-std::vector<DiagnosticEntry> tree_findings(const fb::ContainerTree& tree) {
-  std::vector<DiagnosticEntry> out;
-  struct Item {
-    const fb::BoxNode* box;
-    QString path;
-  };
-  std::vector<Item> stack;
-  auto push = [&stack](const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes, const QString& parent) {
-    if (boxes == nullptr) {
-      return;
-    }
-    QHash<QString, int> seen;
-    const std::size_t at = stack.size();
-    for (const fb::BoxNode* b : *boxes) {
-      if (b == nullptr) {
-        continue;
-      }
-      const QString name = box_display_name(*b);
-      const int k = seen[name]++;
-      const QString segment = k == 0 ? name : QStringLiteral("%1[%2]").arg(name).arg(k);
-      stack.push_back({b, parent.isEmpty() ? segment : parent + QLatin1Char('/') + segment});
-    }
-    std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
-  };
-  push(tree.root(), QString());
-  while (!stack.empty()) {
-    const Item item = stack.back();
-    stack.pop_back();
-    if (item.box->diagnostics() != nullptr) {
-      for (const fb::Diagnostic* d : *item.box->diagnostics()) {
-        if (d != nullptr && (d->code() == nullptr || d->code()->string_view() != "CNT-0007")) {  // "not expanded"
-          out.push_back(entry_of(*d, item.path));
-        }
-      }
-    }
-    push(item.box->children(), item.path);
-  }
-  return out;
-}
-
-// The entries of an ovt_container_validate DiagnosticList (none when it does not verify).
+// The entries of an ovt_container_validate DiagnosticList (none when it does not verify), each located at its file
+// offset; the message names the box ("… (stco @1234)", WI-1.224g).
 void add_list_findings(const std::vector<std::uint8_t>& list, std::vector<DiagnosticEntry>& out) {
   flatbuffers::Verifier verifier(list.data(), list.size());
   if (list.empty() || !verifier.VerifyBuffer<fb::DiagnosticList>(nullptr)) {
@@ -1229,9 +1215,15 @@ void add_list_findings(const std::vector<std::uint8_t>& list, std::vector<Diagno
     return;
   }
   for (const fb::Diagnostic* d : *l->diagnostics()) {
-    if (d != nullptr) {
-      out.push_back(entry_of(*d, QString()));
+    if (d == nullptr) {
+      continue;
     }
+    DiagnosticEntry e = entry_of(*d, QString());
+    if (d->span() != nullptr) {  // file-relative (byte offset * 8): the box the finding is about, or a byte in it
+      e.location.kind = DiagnosticLocation::Kind::FileOffset;
+      e.location.file_offset = d->span()->bit_offset() / 8U;
+    }
+    out.push_back(std::move(e));
   }
 }
 
@@ -1328,20 +1320,18 @@ bool ContainerTreeModel::validate() {
   ++busy_;
   Q_EMIT busyChanged();
   auto entries = std::make_shared<std::vector<DiagnosticEntry>>();
-  run(
+  run_job(
       tr("Validate container"),
-      [source = source_, entries] {
+      [source = source_, entries](ovt_Job* job) {
         std::vector<std::uint8_t> list;
-        if (source->validate(list) == OVT_OK) {
+        // WI-1.224g (#1485): ovt_container_validate_ex expands the whole tree, runs the Standard rules and lists every
+        // finding on it, as `ovt probe --validate` reports them; a format without rules lists none. The job cancels it
+        // (WI-1.224h): a cancelled run lists nothing.
+        const ovt_status st = source->validate(list, job);
+        if (st == OVT_OK) {
           add_list_findings(list, *entries);
         }
-        // SPEC-ASSUMPTION(#1433): ovt_container_validate returns OVT_E_UNSUPPORTED until its rules land, so the
-        // findings the decoders put on the fully expanded tree are the checks, as `ovt probe --validate` reports them.
-        static_cast<void>(source->expand_all());
-        if (const auto snapshot = verified_tree(source->tree())) {
-          std::vector<DiagnosticEntry> tree = tree_findings(*snapshot->tree);
-          entries->insert(entries->end(), std::make_move_iterator(tree.begin()), std::make_move_iterator(tree.end()));
-        }
+        return st == OVT_E_CANCELLED ? st : OVT_OK;
       },
       [this, entries] {
         --busy_;

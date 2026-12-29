@@ -43,6 +43,8 @@ TEST_CASE("Keymap: the defaults are the §11.4.3 table and do not conflict", "[f
   CHECK(keymap.keys(QStringLiteral("action.edit.goTo")) == QStringList{QStringLiteral("Ctrl+G")});
   CHECK(keymap.keys(QStringLiteral("action.overlays.mode.f12")) == QStringList{QStringLiteral("F12")});
   CHECK(keymap.keys(QStringLiteral("action.view.plane.gray")) == QStringList{QStringLiteral("5")});
+  CHECK(keymap.keys(QStringLiteral("action.file.closeAll")) ==
+        QStringList{QStringLiteral("Ctrl+Shift+W")});  // WI-1.454e
   // Every key is valid portable text, and no two actions of one scope share one.
   QSet<QString> seen;
   for (const auto& action : actionRegistry()) {

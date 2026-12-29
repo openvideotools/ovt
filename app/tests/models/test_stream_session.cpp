@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtEndian>
 
@@ -42,6 +43,7 @@
 #include "overlay_modes.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
+#include "picture_decode_feed.h"
 #include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
@@ -52,6 +54,7 @@ namespace {
 
 using namespace std::chrono_literals;
 using ovt::app::AnalysisHost;
+using ovt::app::FrameId;
 using ovt::app::JobsModel;
 using ovt::app::Project;
 using ovt::app::SelectionModel;
@@ -96,12 +99,15 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::atomic<bool> analysis_hold{false};
   std::atomic<bool> release{false};
   std::atomic<bool> index_started{false};
+  std::atomic<int> index_calls{0};
   std::atomic<bool> analysis_started{false};
   std::vector<std::vector<std::uint8_t>> tracks;           // TrackInfo per track; empty = an elementary stream
   std::vector<ovt::app::DiagnosticEntry> container_diags;  // what the container tree reports (WI-1.453b)
   ovt_status stream_open_status = OVT_OK;
   bool analysis_available = true;
   ovt_status analysis_open_failure = OVT_E_UNSUPPORTED;  // what analysis_open returns when unavailable
+  std::atomic<ovt_status> analysis_failure{OVT_OK};      // what every frame analysis returns (#1876)
+  ovt::app::FrameAnalyzer::Error analysis_error;         // its last error, or empty
   int frames = 120;
 
   void record(std::string event) {
@@ -142,6 +148,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::uint8_t stream_codec(ovt_Stream* /*stream*/) override { return 2; }  // H.265
   ovt_status build_index(ovt_Stream* /*stream*/, ovt_Job* job, std::vector<std::uint8_t>& out) override {
     index_started = true;
+    ++index_calls;
     const ovt_status held = hold(job, index_mode.load());
     if (held != OVT_OK) {
       return held;
@@ -176,9 +183,13 @@ class FakeCore final : public ovt::app::StreamCoreApi {
       if (core_.analysis_hold.load()) {
         return core_.hold(job, Mode::HoldUntilCancelled);
       }
+      if (const ovt_status failure = core_.analysis_failure.load(); failure != OVT_OK) {
+        return failure;
+      }
       out = frame_analysis(decode_index);
       return OVT_OK;
     }
+    Error last_error() override { return core_.analysis_error; }
 
    private:
     FakeCore& core_;
@@ -463,6 +474,66 @@ TEST_CASE("StreamSession: an index failure puts the file in the GUI-PROJ-0003 er
   CHECK(fx.host.store() == nullptr);
 }
 
+// #1771: a file that can give no picture (its session failed, it is missing, it is raw YUV) left the Picture panel
+// on "Decoding first frame…" for good, because without a decoder the feed asks nothing and nothing fails. The feed's
+// `unavailable` now says why; it stays empty while the session opens and once it is ready.
+TEST_CASE("PictureDecodeFeed #1771: a file that can give no picture says why instead of loading for good",
+          "[fast][gui][open][picture]") {
+  Fixture fx;
+  ovt::app::PictureDecodeFeed feed;
+  feed.setSink([](const std::shared_ptr<const ovt::app::PictureFrame>& /*frame*/) {});
+  feed.set_jobs(&fx.jobs);
+  feed.set_sessions(fx.sessions.get());
+  CHECK(feed.unavailable().isEmpty());  // no file
+
+  fx.core->index_mode = FakeCore::Mode::HoldUntilCancelled;
+  fx.project.openFile(fx.file("slow.265"));
+  REQUIRE(spin_until([&] { return fx.core->index_started.load(); }, 5s));
+  CHECK(feed.unavailable().isEmpty());  // still indexing: the loading text is right
+  fx.project.closeAll();
+  fx.core->index_mode = FakeCore::Mode::Ok;
+  fx.core->index_started = false;
+
+  fx.core->stream_open_status = OVT_E_UNSUPPORTED;
+  const QSignalSpy changed(&feed, &ovt::app::PictureDecodeFeed::unavailableChanged);
+  CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
+  CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
+  CHECK(feed.unavailable().contains(QStringLiteral("CNT-0003: no unit map")));
+  CHECK(changed.count() == 1);
+  CHECK(feed.error().isEmpty());
+  CHECK(feed.jobsStarted() == 0);
+  fx.project.closeAll();
+  CHECK(feed.unavailable().isEmpty());  // the file went
+  fx.core->stream_open_status = OVT_OK;
+
+  fx.project.openFile(fx.dir.filePath(QStringLiteral("missing.mp4")));
+  const QString missing = fx.project.files().constFirst().error_message;
+  REQUIRE_FALSE(missing.isEmpty());
+  CHECK(feed.unavailable() == QStringLiteral("No picture: ") + missing);
+  fx.project.closeAll();
+
+  fx.project.addRaw(fx.file("frames.yuv"), 16, 16, QStringLiteral("420"), 8, 25.0);
+  CHECK(feed.unavailable() == QStringLiteral("No picture: raw YUV files cannot be shown yet."));
+  fx.project.closeAll();
+
+  REQUIRE(fx.open_ready(fx.file("clip.265")) != nullptr);
+  CHECK(feed.unavailable().isEmpty());  // ready: the decode jobs report their own errors
+  fx.project.closeAll();
+}
+
+// #1771 over the library: a Y4M file has no H.264, H.265 or AV1 track, so its session fails and the panel says so.
+TEST_CASE("PictureDecodeFeed #1771: a Y4M file says it has no decodable video track", "[fast][gui][open][picture]") {
+  Fixture fx(ovt::app::coreStreamApi());
+  ovt::app::PictureDecodeFeed feed;
+  feed.set_jobs(&fx.jobs);
+  feed.set_sessions(fx.sessions.get());
+  CHECK(fx.open_ready(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/fuzz/corpus/y4m/seed_0_420.y4m"), 10s) ==
+        nullptr);
+  CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
+  CHECK(feed.unavailable().contains(QStringLiteral("FR-GEN-005")));
+  fx.project.closeAll();
+}
+
 ovt::app::DiagnosticEntry container_entry(const char* code, const char* path) {
   ovt::app::DiagnosticEntry entry;
   entry.severity = ovt::app::DiagSeverity::Warning;
@@ -595,7 +666,7 @@ TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core
   fx.sessions->setDiagnostics(&diagnostics);
   fx.core->container_diags = {container_entry("CNT-0105", "moov")};
   fx.core->stream_open_status = OVT_E_UNSUPPORTED;
-  // SPEC-ASSUMPTION(#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
+  // Spec rc129 (#1660): one GUI-PROJ-0003 row carries the core's code and message; no second row.
   CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
   CHECK(rows_with_code(diagnostics, QStringLiteral("CNT-0105")) == 1);
   REQUIRE(rows_with_code(diagnostics, QStringLiteral("GUI-PROJ-0003")) == 1);
@@ -658,7 +729,7 @@ TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active f
   CHECK(fx.core->live() == 0);
 }
 
-// SPEC-ASSUMPTION(#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
+// Spec rc126 (#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
 // shows no pending state, and adds one Warning DEC-PLUGIN-0001 row to Diagnostics, however often the user steps or
 // switches modes; the file closing removes it.
 TEST_CASE("StreamSession #1623: no analysis plugin is one Warning row and n/a (plugin) modes, not pending",
@@ -750,6 +821,67 @@ TEST_CASE("StreamSession #1623: with the plugin, pending then analysed is unchan
   fx.project.closeAll();
 }
 
+TEST_CASE("StreamSession: Close All asks the jobs of every file to stop before the first close waits",
+          "[fast][gui][open]") {
+  // WI-1.454e: Project::closeAll() emits filesClosing(ids) before the fileClosing() of each file, and StreamSessions
+  // signals every session's jobs then, so the cancellation waits run side by side (about one wait, not one per file).
+  Fixture fx;
+  fx.sessions->setCancelWait(300ms);
+  fx.core->index_mode = FakeCore::Mode::IgnoreCancelUntilReleased;
+  fx.project.openFile(fx.file("a.265"));
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  REQUIRE(fx.project.fileCount() == 2);
+  REQUIRE(spin_until([&] { return fx.core->index_calls.load() == 2; }, 5s));  // both index jobs are running
+  QStringList closing;
+  QObject::connect(&fx.project, &Project::filesClosing, &fx.project,
+                   [&closing](const QStringList& ids) { closing = ids; });
+  long cancels_at_first_detach = -1;
+  QObject::connect(&fx.jobs, &JobsModel::jobDetached, &fx.jobs, [&] {
+    if (cancels_at_first_detach < 0) {
+      const Events events = fx.core->events();
+      cancels_at_first_detach = std::ranges::count(events, std::string("cancel"));
+    }
+  });
+  const QStringList ids{fx.project.files().at(0).id, fx.project.files().at(1).id};
+  QStringList owners;
+  for (const QString& id : ids) {
+    REQUIRE(fx.sessions->session(id) != nullptr);
+    owners.push_back(fx.sessions->session(id)->owner());
+  }
+  fx.project.closeAll();
+  CHECK(closing == ids);
+  CHECK(cancels_at_first_detach == 2);  // the second file's job saw the cancel while the first close waited
+  // Once the waits have ended no job of a closed file is listed as active: the ones that ignored the cancel are
+  // detached (WI-2.490), and their owners stay busy, keeping what they use alive, until they return.
+  CHECK(fx.jobs.activeCount() == 0);
+  for (const QString& owner : owners) {
+    CHECK(fx.jobs.ownerBusy(owner));
+  }
+  fx.core->release = true;
+  REQUIRE(spin_until([&] { return fx.core->live() == 0; }, 5s));
+  CHECK(fx.sessions->sessionCount() == 0);
+  for (const QString& owner : owners) {
+    REQUIRE(spin_until([&] { return !fx.jobs.ownerBusy(owner); }, 5s));
+  }
+}
+
+TEST_CASE("StreamSession: closing one file signals only that file's jobs", "[fast][gui][open]") {
+  Fixture fx;
+  fx.sessions->setCancelWait(30ms);
+  fx.core->index_mode = FakeCore::Mode::IgnoreCancelUntilReleased;
+  fx.project.openFile(fx.file("a.265"));
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  REQUIRE(spin_until([&] { return fx.core->index_calls.load() == 2; }, 5s));
+  const QSignalSpy closing(&fx.project, &Project::filesClosing);
+  fx.project.removeFile(fx.project.files().at(1).id);
+  CHECK(closing.isEmpty());
+  CHECK(std::ranges::count(fx.core->events(), std::string("cancel")) == 1);
+  fx.core->release = true;
+  fx.project.closeAll();  // one file left: no filesClosing either
+  CHECK(closing.isEmpty());
+  REQUIRE(spin_until([&] { return fx.core->live() == 0; }, 5s));
+}
+
 }  // namespace
 
 // ---- Dual view slot B's analysis attachment (WI-2.489, review of #1122) ---------------------------------------------
@@ -818,6 +950,30 @@ TEST_CASE("DualView: B's file becomes the active one: B has no store of its own"
   CHECK(f.dual.b_shares_a());
   CHECK(f.dual.analysis_b()->store() == nullptr);
   CHECK(f.fx.host.store() != nullptr);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed frame of slot B's file is a GUI-ANA-0001 row under B's file id,
+// and OVT_E_PLUGIN puts B's modes in the no-plugin state and drops B's store, while A keeps its analysis.
+TEST_CASE("DualView #1876: B's failures reach Diagnostics under B's id and the no-plugin state",
+          "[fast][gui][dual][open][overlay]") {
+  DualFixture f;
+  ovt::app::DiagnosticsModel diagnostics;
+  f.fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(f.dual.b_file_id() == f.y);
+  REQUIRE(f.dual.analysis_b()->store() != nullptr);
+  f.fx.core->analysis_failure = OVT_E_PLUGIN;
+  f.dual.analysis_b()->analyseFrame(0);
+  REQUIRE(spin_until([&] { return f.dual.analysis_b()->store() == nullptr; }, 5s));
+  REQUIRE(diagnostics.rowCount() == 1);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "GUI-ANA-0001");
+  CHECK_FALSE(f.fx.sessions->session(f.y)->hasAnalysis());
+  CHECK(f.dual.modes_b()->analysisUnavailableReason() == "Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK_FALSE(f.dual.modes_b()->modeAvailable(5));
+  CHECK(f.fx.host.store() != nullptr);  // A's analysis is untouched
+  CHECK(f.fx.sessions->session(f.a)->hasAnalysis());
+  REQUIRE(f.fx.project.removeFile(f.y));  // the row is in Y's "<id>/analysis" source: it leaves with Y
+  CHECK(diagnostics.rowCount() == 0);
 }
 
 // ---- Compare slot B from a second file (WI-2.486b) -----------------------------------------------------------------
@@ -943,4 +1099,151 @@ TEST_CASE("Compare: an explicit setFileB(active) stays when another file opens; 
   f.compare.clearB();
   f.fx.project.setRole(f.y, QStringLiteral("distorted"));  // any later files change is not a file opening
   CHECK_FALSE(f.compare.has_b());
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed frame analysis. One GUI-ANA-0001 Error row per frame and status,
+// none added by a retry that fails the same way; the overlays stay on (the badge replaces the band) and other frames
+// still analyse.
+TEST_CASE("StreamSession #1876: a failed frame is one GUI-ANA-0001 row, not repeated on retry",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_UNSUPPORTED;
+  fx.core->analysis_error = {"ANA-0005", "no random access point before frame 0"};
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return diagnostics.rowCount() == 1; }, 5s));
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "GUI-ANA-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis of frame 0 failed (ANA-0005)");
+  CHECK(diagnostics.errorCount() == 1);
+  // Located at its frame, so a click in the panel jumps there.
+  CHECK(diagnostics.entry(0).location.kind == ovt::app::DiagnosticLocation::Kind::FrameProbe);
+  CHECK(diagnostics.entry(0).location.decode_index == 0);
+  CHECK(diagnostics.entry(0).location.display_index == fx.sessions->activeIndex()->displayIndexOf(0));
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::NavigableRole).toBool());
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::LocationRole).toString().startsWith("frame #"));
+  CHECK(fx.host.store()->failedText() == "Analysis of frame 0 failed (ANA-0005)");
+  CHECK(modes.modeAvailable(5));  // one frame failed: the modes stay available
+
+  fx.host.analyseFrame(0);  // `A` retries and fails the same way
+  REQUIRE(spin_until([&] { return fx.host.store()->hasFailed(FrameId{0, 0}); }, 5s));
+  CHECK(fx.host.store()->jobsStarted() == 2);
+  CHECK(diagnostics.rowCount() == 1);
+
+  fx.core->analysis_failure = OVT_OK;
+  fx.host.analyseFrame(1);  // another frame still analyses
+  REQUIRE(spin_until([&] { return fx.host.store()->contains(FrameId{1, 1}); }, 5s));
+  CHECK(session->analysisUnavailable().isEmpty());
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): per file and status, the first 10 failed frames are a row each and the
+// rest one summary row whose count is updated in place.
+TEST_CASE("StreamSession #1876: past 10 failed frames one summary row counts the rest", "[fast][gui][open]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(fx.open_ready(fx.file("clip.265")) != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_UNSUPPORTED;
+  fx.core->analysis_error = {"ANA-0005", "no random access point"};
+  const auto fail = [&](int frame) {
+    fx.host.analyseFrame(frame);
+    REQUIRE(spin_until([&] { return fx.host.store()->hasFailed(FrameId{frame, frame}); }, 5s));
+  };
+  for (int frame = 0; frame < 12; ++frame) {
+    fail(frame);
+  }
+  REQUIRE(diagnostics.rowCount() == 11);
+  const auto message = [&](int row) {
+    return diagnostics.data(diagnostics.index(row, 0), ovt::app::DiagnosticsModel::MessageRole).toString();
+  };
+  QStringList messages;
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {
+    messages << message(row);
+  }
+  CHECK(messages.contains("analysis of frame 9 failed (ANA-0005)"));
+  CHECK_FALSE(messages.contains("analysis of frame 10 failed (ANA-0005)"));
+  CHECK(messages.contains("Analysis of 2 more frames failed (ANA-0005)"));
+  fail(12);
+  fail(3);  // a retry of a listed frame adds nothing
+  CHECK(diagnostics.rowCount() == 11);
+  messages.clear();
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {
+    messages << message(row);
+  }
+  CHECK(messages.contains("Analysis of 3 more frames failed (ANA-0005)"));
+  CHECK_FALSE(messages.contains("Analysis of 2 more frames failed (ANA-0005)"));
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {  // the summary row has no location; frame rows have one
+    const bool summary = message(row).contains(QStringLiteral("more frames"));
+    CHECK((diagnostics.entry(row).location.kind == ovt::app::DiagnosticLocation::Kind::None) == summary);
+  }
+  fx.project.closeAll();
+}
+
+// D's S1: switching files A -> B -> A leaves one route for the host's store, under the file now active.
+TEST_CASE("StreamSession #1876: after A -> B -> A a failure is one row, under A", "[fast][gui][open]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(fx.open_ready(fx.file("a.265")) != nullptr);
+  const QString a = fx.project.activeFile();
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  const QString b = fx.project.files().at(1).id;
+  REQUIRE(spin_until([&] { return fx.sessions->session(b)->state() == StreamSession::State::Ready; }, 5s));
+  fx.project.setActiveFile(b);
+  fx.project.setActiveFile(a);
+  REQUIRE(fx.sessions->activeSession() == fx.sessions->session(a));
+  fx.core->analysis_failure = OVT_E_PLUGIN;
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return fx.host.store() == nullptr; }, 5s));
+  CHECK(diagnostics.rowCount() == 1);
+  CHECK_FALSE(fx.sessions->session(a)->hasAnalysis());
+  CHECK(fx.sessions->session(b)->hasAnalysis());  // B's analysis was not switched off
+  REQUIRE(fx.project.removeFile(b));
+  CHECK(diagnostics.rowCount() == 1);  // the row is A's: it stays when B closes
+  REQUIRE(fx.project.removeFile(a));
+  CHECK(diagnostics.rowCount() == 0);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): OVT_E_PLUGIN turns block analysis off for the stream (the #1623 no-plugin
+// state) with "Analysis plugin failed (CODE); playback continues", and no later frame starts a job.
+TEST_CASE("StreamSession #1876: OVT_E_PLUGIN from a frame turns analysis off for the stream",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_PLUGIN;
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return fx.host.store() == nullptr; }, 5s));  // the store goes with the analysis
+  CHECK_FALSE(session->hasAnalysis());
+  CHECK(session->analysisUnavailable() == "GUI-ANA-0001: Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK(modes.analysisUnavailableReason() == "Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK_FALSE(modes.modeAvailable(5));
+  CHECK(modes.modeText(5).endsWith(QStringLiteral("n/a (plugin)")));
+  CHECK(modes.legendState() == "unavailable");
+  REQUIRE(diagnostics.rowCount() == 1);
+  CHECK(diagnostics.data(diagnostics.index(0, 0), ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis of frame 0 failed (OVT_E_PLUGIN)");
+  fx.host.analyseFrame(1);  // nothing to analyse with any more
+  fx.selection.selectFrame(1, 1, QStringLiteral("test"));
+  CHECK(fx.host.store() == nullptr);
+  fx.project.closeAll();
 }

@@ -9,6 +9,9 @@
 #if defined(__ANDROID__)
 
 #include <jni.h>
+// #1720 test seam: QtAndroidPrivate::acquireAndroidDeadlockProtector / releaseAndroidDeadlockProtector are Qt
+// private API (6.8.3). A Qt version bump must re-check that they still exist and still guard eglSurface().
+#include <private/qjnihelpers_p.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <QByteArray>
@@ -30,10 +33,15 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
+#include "platform/display_density.h"
+#include "platform/qt_android_pin.h"
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
 
@@ -106,7 +114,7 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
 enum WindowMark : unsigned {
   kGoingAway = 1U,  // #1650: its Activity is being finished or recreated (hideWindow)
   kDrawn = 2U,      // #1652: the window has drawn a frame
-  kForced = 4U,     // #1652 test seam: the window's first expose was processed with Qt stopped on purpose
+  kForced = 4U,     // #1652/#1720 test seams: the window's first expose was replayed to lose its surface on purpose
 };
 
 std::mutex& marksMutex() {
@@ -409,7 +417,100 @@ jint nativeHeldExposeOutcomeForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
   return heldExposeOutcome().load();
 }
 
+std::atomic<int>& sceneGraphErrors() {
+  static std::atomic<int> count{0};
+  return count;
+}
+
+// Issue #1720 test seam (debuggable builds; the window armed by MainActivity.holdNextQtExposesForTest): replays the
+// held window's first expose while Qt runs, holding Qt's process-wide deadlock protector, as the UI thread does
+// during an IME call that Qt forwards to its thread. Qt 6.8.3's eglSurface() gives a window no first surface when it
+// cannot take the protector, so the render thread fails to create its QRhi with no Activity stopped: the race of
+// #1720, on purpose. The protector is held until the scene graph error is reported or the window draws (3 s at most),
+// so no later try of the render thread can get the surface instead. Called from the test's thread; never the UI
+// thread, which a first surface needs. True when the error was reported.
+constexpr auto kProtectorWait = std::chrono::seconds(1);  // the Qt thread holds it briefly in every processEvents
+constexpr auto kNoSurfaceCap = std::chrono::seconds(3);
+constexpr auto kNoSurfacePoll = std::chrono::milliseconds(5);
+
+jboolean nativeReplayHeldExposeWithoutSurfaceForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  const auto taken_by = std::chrono::steady_clock::now() + kProtectorWait;
+  while (!QtAndroidPrivate::acquireAndroidDeadlockProtector()) {
+    if (std::chrono::steady_clock::now() >= taken_by) {
+      qWarning("OVT: test seam: Qt's deadlock protector stayed taken for 1 s; not replayed (#1720)");
+      return JNI_FALSE;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const int errors_before = sceneGraphErrors().load();
+  // 0: not yet run, 1: replayed, -1: no held window shown. The window pointer is only compared, never used here.
+  auto replayed = std::make_shared<std::atomic<int>>(0);
+  auto replayed_window = std::make_shared<std::atomic<const void*>>(nullptr);
+  shell_bridge::runOnQtThread([replayed, replayed_window] {
+    ExposeHolder* holder = heldExposes().data();
+    QWindow* window = holder == nullptr ? nullptr : static_cast<QWindow*>(holder->parent());
+    if (window == nullptr || window->handle() == nullptr || !window->handle()->isExposed()) {
+      *replayed = -1;
+      return;
+    }
+    heldExposes().clear();
+    delete holder;  // also removes the filter
+    setMark(window, kForced);
+    *replayed_window = window;
+    QWindowSystemInterface::handleExposeEvent(window, QRegion(QRect(QPoint(), window->handle()->geometry().size())));
+    QWindowSystemInterface::sendWindowSystemEvents(QEventLoop::AllEvents);
+    *replayed = 1;
+  });
+  const auto cap = std::chrono::steady_clock::now() + kNoSurfaceCap;
+  bool errored = false;
+  while (std::chrono::steady_clock::now() < cap) {
+    errored = sceneGraphErrors().load() > errors_before;
+    const void* window = replayed_window->load();
+    if (errored || replayed->load() < 0 || (window != nullptr && hasMark(window, kDrawn))) {
+      break;
+    }
+    std::this_thread::sleep_for(kNoSurfacePoll);
+  }
+  QtAndroidPrivate::releaseAndroidDeadlockProtector();
+  qWarning(
+      "OVT: test seam: held expose replayed holding the deadlock protector: replayed=%d, scene graph error=%d "
+      "(#1720)",
+      replayed->load(), static_cast<int>(errored));
+  return errored ? JNI_TRUE : JNI_FALSE;
+}
+
+// #1869 test seam (QtViewWindowRaceTest), from a test's thread: on the Qt thread, clears Qt's focus window and passes
+// the key focus on as a deleted window's release does (passKeyFocus). 1: a window got it, 0: none did, -1: the Qt
+// thread did not run it within 2 s.
+jint nativePassKeyFocusForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  auto result = std::make_shared<std::promise<int>>();
+  std::future<int> done = result->get_future();
+  shell_bridge::runOnQtThread([result] {
+    setFocusWindow(nullptr, true);
+    result->set_value(passKeyFocus(nullptr) ? 1 : 0);
+  });
+  if (done.wait_for(std::chrono::seconds(2)) != std::future_status::ready) {
+    qWarning("OVT: test seam: the Qt thread did not pass the key focus within 2 s (#1869)");
+    return -1;
+  }
+  return done.get();
+}
+
+// #1869: whether a live MainActivity's Qt view shows `window` (ShellBridgeNative.windowHasLiveOwner, #1742), from the
+// Qt thread. A recreated Activity's old window is already marked going away (#1650); the new Activity owns its own
+// window once its QtView has stored it.
+bool windowHasLiveOwner(const QWindow* window) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto window_ref = static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window));
+  return QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative", "windowHasLiveOwner",
+                                                "(J)Z", window_ref) != JNI_FALSE;
+}
+
 }  // namespace
+
+void noteSceneGraphError() {
+  ++sceneGraphErrors();
+}
 
 bool windowGoingAway(const void* window) {
   return hasMark(window, kGoingAway);
@@ -427,6 +528,10 @@ bool windowForcedByTestSeam(const void* window) {
   return hasMark(window, kForced);
 }
 
+void markForcedByTestSeam(QWindow* window) {
+  setMark(window, kForced);
+}
+
 void holdExposesIfAsked(QWindow* window) {
   // MainActivity sets the request (debuggable builds, armed by a test) before it creates its QtQuickView.
   if (window == nullptr || !QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative",
@@ -440,7 +545,11 @@ void holdExposesIfAsked(QWindow* window) {
 }
 
 bool registerShellBridgeNatives() {
-  const std::array<JNINativeMethod, 8> methods{{
+  // #1782: a window marked going away (#1650) neither keeps nor takes the key focus.
+  setWindowGoingAwayCheck([](const QWindow* window) { return windowGoingAway(window); });
+  // #1869: nor does a window that no live Activity owns, such as one Qt made for an Activity already destroyed.
+  setWindowOwnedCheck(&windowHasLiveOwner);
+  const std::array<JNINativeMethod, 9> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
@@ -460,12 +569,27 @@ bool registerShellBridgeNatives() {
       {"heldExposeOutcomeForTest", "()I",
        reinterpret_cast<void*>(
            &nativeHeldExposeOutcomeForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"replayHeldExposeWithoutSurfaceForTest", "()Z",
+       reinterpret_cast<void*>(
+           &nativeReplayHeldExposeWithoutSurfaceForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),
                                             static_cast<int>(methods.size()));
   if (!ok) {
     qWarning("OVT: ShellBridgeNative natives not registered");
+    return false;
+  }
+  // #1869's test seam exists in debuggable APKs only (Reviewer D, N2): a release build leaves it unregistered.
+  if (apkIsDebuggable()) {
+    const std::array<JNINativeMethod, 1> test_methods{{
+        {"passKeyFocusForTest", "()I",
+         reinterpret_cast<void*>(&nativePassKeyFocusForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }};
+    if (!env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", test_methods.data(),
+                                   static_cast<int>(test_methods.size()))) {
+      qWarning("OVT: ShellBridgeNative test natives not registered");
+    }
   }
   return ok;
 }

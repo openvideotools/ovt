@@ -144,7 +144,20 @@ flatbuffers::Offset<fb::TrackInfo> track_info(flatbuffers::FlatBufferBuilder& fb
   return tb.Finish();
 }
 
-std::vector<uint8_t> build_tree(uint64_t file_size, demux::Demuxer& demuxer) {
+std::vector<uint8_t> finished_bytes(const flatbuffers::FlatBufferBuilder& fbb) {
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return {bytes.begin(), bytes.end()};
+}
+
+// The packed tree and, built alone from the same streams, the TrackInfo of each of its tracks: track_info(i) serves
+// exactly the record tree.tracks[i] carries (§8.5, #1554, #1668).
+struct Built {
+  std::vector<uint8_t> tree;
+  std::vector<std::vector<uint8_t>> tracks;
+};
+
+Built build_tree(uint64_t file_size, demux::Demuxer& demuxer) {
+  Built built;
   flatbuffers::FlatBufferBuilder fbb;
   const fb::ByteSpan root_span(0, file_size);
   const auto root = fb::CreateBoxNode(fbb, fbb.CreateString("MXF"), 0, &root_span, 0, -1, -1, 0, nullptr, 0,
@@ -158,24 +171,34 @@ std::vector<uint8_t> build_tree(uint64_t file_size, demux::Demuxer& demuxer) {
     const AVStream* st = s.avstream_index >= 0 && static_cast<size_t>(s.avstream_index) < avs.size()
                              ? avs[static_cast<size_t>(s.avstream_index)]
                              : nullptr;
-    tracks.push_back(track_info(fbb, index++, s, st == nullptr ? nullptr : st->codecpar));
+    const AVCodecParameters* par = st == nullptr ? nullptr : st->codecpar;
+    flatbuffers::FlatBufferBuilder one;
+    one.Finish(track_info(one, index, s, par));
+    built.tracks.push_back(finished_bytes(one));
+    tracks.push_back(track_info(fbb, index++, s, par));
   }
   fbb.Finish(
       fb::CreateContainerTree(fbb, fbb.CreateString("mxf"), fbb.CreateVector(&root, 1), fbb.CreateVector(tracks)));
-  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
-  return {bytes.begin(), bytes.end()};
+  built.tree = finished_bytes(fbb);
+  return built;
 }
 
 class MxfPlaceholderReader final : public Reader {
  public:
-  MxfPlaceholderReader(std::vector<uint8_t> tree, int track_count)
-      : tree_(std::move(tree)), track_count_(track_count) {}
-  [[nodiscard]] int track_count() const noexcept override { return track_count_; }
-  [[nodiscard]] std::vector<uint8_t> tree() const override { return tree_; }
+  explicit MxfPlaceholderReader(Built built) : built_(std::move(built)) {}
+  [[nodiscard]] int track_count() const noexcept override { return static_cast<int>(built_.tracks.size()); }
+  [[nodiscard]] std::vector<uint8_t> tree() const override { return built_.tree; }
+  // The one root node has no children to materialise: expanding it is a no-op, as for raw YUV (#1668).
+  ovt_status expand(uint64_t box_offset) override { return box_offset == 0 ? OVT_OK : OVT_E_INVALID_ARG; }
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index < 0 || static_cast<size_t>(track_index) >= built_.tracks.size()) {
+      return {};
+    }
+    return built_.tracks[static_cast<size_t>(track_index)];
+  }
 
  private:
-  std::vector<uint8_t> tree_;
-  int track_count_ = 0;
+  Built built_;
 };
 
 }  // namespace
@@ -192,9 +215,7 @@ std::unique_ptr<Reader> make_reader(const io::RandomAccessFile& file, ovt_status
     }
     return nullptr;
   }
-  demux::Demuxer& demuxer = *opened.value();
-  const int count = static_cast<int>(demuxer.streams().size());
-  return std::make_unique<MxfPlaceholderReader>(build_tree(file.size(), demuxer), count);
+  return std::make_unique<MxfPlaceholderReader>(build_tree(file.size(), *opened.value()));
 }
 
 }  // namespace ovt::container::mxf

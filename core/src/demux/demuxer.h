@@ -84,7 +84,7 @@ struct SampleMap {
   std::vector<uint64_t> offset;  // absolute file offset of each sample; monotonic within a track
   std::vector<int64_t> dts;      // decode time in `timescale` units; empty when unknown
   uint32_t timescale = 0;        // 0 when `dts` is empty
-  // Matroska only (SPEC-ASSUMPTION(#1559)): per sample, the file offset libavformat reports as `pkt->pos` for the
+  // Matroska only (§8.7.3 step 3 (#1559, rc126)): per sample, the file offset libavformat reports as `pkt->pos` for the
   // packet that carries it, the payload start of the enclosing block, shared by all frames of a laced block.
   // Empty or as long as `offset`. When set, packets map by it (in order within a block) before the dts fallback.
   std::vector<uint64_t> block_pos;
@@ -96,7 +96,7 @@ struct SampleMap {
 // The sample index of the packet at `pkt->pos == pos` through `map.block_pos`, given the last mapped sample `cursor`
 // (-1 at the start or after a seek): the sample after `cursor` when it belongs to that block, else the first sample of
 // that block. -1 when no sample matches, when `cursor` is already in the block's last frame (more packets than frames),
-// when `pos` is negative or when `map.block_pos` is absent (SPEC-ASSUMPTION(#1559)).
+// when `pos` is negative or when `map.block_pos` is absent (§8.7.3 step 3 (#1559, rc126)).
 [[nodiscard]] int64_t sample_by_block_pos(const SampleMap& map, int64_t cursor, int64_t pos);
 
 class Demuxer {

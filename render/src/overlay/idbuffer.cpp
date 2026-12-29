@@ -74,7 +74,7 @@ IdBuffer::~IdBuffer() {
 
 bool IdBuffer::begin(int w, int h, std::string& err) {
   // R32UI; on GL RGBA8 holding the id's 4 little-endian bytes, the readback GLES always has (PassDialect::id_output,
-  // SPEC-ASSUMPTION(#1530)).
+  // Spec rc126 (#1530)).
   const char* name = gpu_->glsl.vulkan ? "r32u" : "rgba8";
   pl_fmt fmt = pl_find_named_fmt(gpu_, name);
   constexpr auto kNeeded = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
@@ -267,7 +267,7 @@ bool SampleWindows::fetch(pl_gpu gpu, const FrameSlot& slot, int ix, int iy) {
     const size_t bytes = static_cast<size_t>(dw) * static_cast<size_t>(dh) * texel;
     // Vulkan: through an explicit host-readable buffer, as the scope readback: libplacebo's pointer download path
     // crashes on MoltenVK with an imported device. GL: straight into host memory, as its GLES backend creates no
-    // pl_buf (SPEC-ASSUMPTION(#1530)).
+    // pl_buf (Spec rc126 (#1530)).
     std::vector<uint8_t> raw(bytes);
     struct pl_tex_transfer_params tp = {};
     tp.tex = st.tex;

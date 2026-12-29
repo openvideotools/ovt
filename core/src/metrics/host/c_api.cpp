@@ -37,7 +37,7 @@ struct ovt_MetricsJob {
   void* user = nullptr;
   std::string reference_name;
   std::string distorted_name;
-  std::string spec_json;  // MetricsReport.spec_json: the text as given (WI-3.312, SPEC-ASSUMPTION(#1621) 3b)
+  std::string spec_json;  // MetricsReport.spec_json: the text as given (WI-3.312, Spec rc130 (#1621) 3b)
 };
 
 namespace {

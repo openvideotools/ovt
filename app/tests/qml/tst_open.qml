@@ -76,6 +76,45 @@ TestCase {
         tryVerify(function () { return !dialog.visible })
     }
 
+    // #1866: a file the operating system hands to the app (macOS Open With, `open -a`) opens like a dropped one. One
+    // for the command line's file again is not opened twice and shows no dialog; two files in one request go one at a
+    // time, the second asking "Open as" only once the first is settled.
+    function test_openRequestFromTheSystem() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        const dialog = window.openAsDialogItem
+        compare(Project.fileCount, 1)
+        window.openFromSystem(Qt.resolvedUrl("tst_open.qml").toString())  // the command line's file again
+        compare(Project.fileCount, 1)
+        verify(!dialog.visible)
+        window.openFromSystem(Qt.resolvedUrl("tst_main.qml").toString().replace("file://", ""))
+        tryVerify(function () { return dialog.visible })  // a second file asks "Open as"
+        compare(Project.fileCount, 1)
+        findByName(dialog.contentItem.children[0], "openAsReference").clicked()
+        compare(Project.fileCount, 2)
+    }
+
+    function test_severalSystemOpensWaitForTheDialog() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        Project.closeAll()  // the command line's file goes: the first system file now opens at once
+        Project.closeAll()
+        const dialog = window.openAsDialogItem
+        window.openFromSystem(Qt.resolvedUrl("tst_main.qml").toString())
+        window.openFromSystem(Qt.resolvedUrl("tst_file_menu.qml").toString())
+        window.openFromSystem(Qt.resolvedUrl("tst_dock.qml").toString())
+        compare(Project.fileCount, 1)  // the first opens at once; the second asks, the third waits
+        tryVerify(function () { return dialog.visible })
+        compare(window.pendingOpens.length, 1)
+        findByName(dialog.contentItem.children[0], "openAsReference").clicked()
+        compare(Project.fileCount, 2)
+        // The dialog closes with a transition; once it has, the third file asks.
+        tryVerify(function () { return window.pendingOpens.length === 0 })
+        tryVerify(function () { return dialog.visible && dialog.path.endsWith("tst_dock.qml") })
+        findByName(dialog.contentItem.children[0], "openAsDistorted").clicked()
+        compare(Project.fileCount, 3)
+    }
+
     function test_rawDialogDiagnostic() {
         const dialog = createTemporaryObject(rawComponent, testCase)
         verify(dialog !== null)

@@ -20,6 +20,11 @@ Rectangle {
     // A group of the model has groupIndex >= 0; the merged group of a compact layout (DockArea `mergedPanels`) has -1,
     // keeps its current tab itself (`selected`) and may hide its tab bar (the Timeline strip).
     property bool showTabBar: true
+    // The panel shown, and the height around its content that is not for it: the tab bar, the border and the
+    // panel's own `chromeHeight` (the Picture's header and status strip, #1616) where it has one.
+    property Item currentItem: null
+    readonly property real chromeHeight: tabBar.height + 2
+        + (currentItem !== null && currentItem.chromeHeight !== undefined ? currentItem.chromeHeight : 0)
     signal selected(string panelId)
 
     // A tab was tapped.
@@ -39,7 +44,11 @@ Rectangle {
             item.parent = content
             item.anchors.fill = content
             item.visible = i === currentIndex
+            if (i === currentIndex)
+                currentItem = item
         }
+        if (currentIndex < 0 || currentIndex >= panelIds.length)
+            currentItem = null
     }
 
     onPanelIdsChanged: place()

@@ -1,32 +1,27 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// HdrSurfaceView's native side (WI-0.052); see hdr_surface.h. Plain EGL + GLES: the pattern is a list of solid
-// rectangles drawn as scissored clears, so no shader is compiled. libplacebo arrives with WI-A.401.
+// HdrSurfaceView's native side (WI-0.052, WI-A.400, WI-A.454); see hdr_surface.h. Since WI-A.454 part b2 it only
+// keeps the books of the sibling's window: the WI-0.052 GLES pattern producer and the sibling's own NATIVE
+// VideoSurface are gone (#1763 ruling), and PictureHost's renderer is the window's only producer.
+// tools/tests/test_android_test_hooks_guard.py keeps it that way: no drawing or output call may come back here.
+// Threading (D's C1): every entry point runs on the UI thread under State::mutex.
 
 #include "hdr_surface.h"
 
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GLES3/gl3.h>
 #include <android/data_space.h>
 #include <android/log.h>
 
-#include <array>
+#include <cassert>
 #include <exception>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
-// EGL_EXT_gl_colorspace_bt2020_pq / _hlg tokens, for NDK headers that predate them.
-#ifndef EGL_GL_COLORSPACE_KHR
-#define EGL_GL_COLORSPACE_KHR 0x309D
-#endif
-#ifndef EGL_GL_COLORSPACE_BT2020_PQ_EXT
-#define EGL_GL_COLORSPACE_BT2020_PQ_EXT 0x3340
-#endif
-#ifndef EGL_GL_COLORSPACE_BT2020_HLG_EXT
-#define EGL_GL_COLORSPACE_BT2020_HLG_EXT 0x3540
+#if OVT_HDR_SURFACE_NATIVE
+#include "pipeline/plane_format_hooks.h"
+#include "platform/android_egl.h"
 #endif
 
 namespace ovt::android_shell {
@@ -47,20 +42,15 @@ static_assert((kStandardBt709 | kTransferSmpte170m | kRangeLimited) == ADATASPAC
 namespace {
 
 constexpr const char* kLogTag = "OVT";
-// Normative tag of the `dataspace=<name>` line (chapter 13 §13.4.4; chapter 14 §14.11 and the phase-0 demo grep it).
-constexpr const char* kHdrLogTag = "OVT_HDR";
 
 struct State {
   std::mutex mutex;
+  std::thread::id owner;  // the UI thread, set by the first entry point (C1)
   std::vector<std::int32_t> hdr_types;
+  bool force_types = false;  // hdr_force_hdr_types_for_test
+  std::vector<std::int32_t> forced_types;
   float headroom = 1.0F;
-  bool hdr_disabled = false;  // set by RND-0050 for the rest of the process (§10.4.3 "for this session")
-
-  ANativeWindow* window = nullptr;
-  OutputEncoding encoding = OutputEncoding::Srgb8;
-  EGLDisplay display = EGL_NO_DISPLAY;
-  EGLContext context = EGL_NO_CONTEXT;
-  EGLSurface surface = EGL_NO_SURFACE;
+  SurfaceLifecycle lifecycle;  // which window is attached (WI-A.400)
 };
 
 State& state() {
@@ -68,198 +58,38 @@ State& state() {
   return instance;
 }
 
-bool has_extension(EGLDisplay display, const char* name) {
-  const char* list = eglQueryString(display, EGL_EXTENSIONS);
-  if (list == nullptr) {
-    return false;
-  }
-  const std::string padded = std::string(" ") + list + " ";
-  return padded.find(std::string(" ") + name + " ") != std::string::npos;
+ANativeWindow* as_window(SurfaceLifecycle::Window window) {
+  return static_cast<ANativeWindow*>(window);
 }
 
-// A window-surface ES3 config with exactly `bits` per colour channel (10 + alpha 2 for HDR, 8 + alpha 8 for SDR).
-// eglChooseConfig sorts larger depths first, so an exact match is picked by hand (no FP16 or 8-bit stand-in).
-EGLConfig choose_config(EGLDisplay display, int bits) {
-  const int alpha = bits == 10 ? 2 : 8;
-  const std::array<EGLint, 13> attribs{EGL_RENDERABLE_TYPE,
-                                       EGL_OPENGL_ES3_BIT,
-                                       EGL_SURFACE_TYPE,
-                                       EGL_WINDOW_BIT,
-                                       EGL_RED_SIZE,
-                                       bits,
-                                       EGL_GREEN_SIZE,
-                                       bits,
-                                       EGL_BLUE_SIZE,
-                                       bits,
-                                       EGL_ALPHA_SIZE,
-                                       alpha,
-                                       EGL_NONE};
-  EGLint count = 0;
-  if (eglChooseConfig(display, attribs.data(), nullptr, 0, &count) != EGL_TRUE || count <= 0) {
-    return nullptr;
+void release(SurfaceLifecycle::Window window) {
+  if (window != nullptr) {
+    ANativeWindow_release(as_window(window));
   }
-  std::vector<EGLConfig> configs(static_cast<std::size_t>(count));
-  if (eglChooseConfig(display, attribs.data(), configs.data(), count, &count) != EGL_TRUE) {
-    return nullptr;
-  }
-  for (EGLint i = 0; i < count; ++i) {
-    EGLConfig config = configs[static_cast<std::size_t>(i)];
-    EGLint red = 0;
-    EGLint green = 0;
-    EGLint blue = 0;
-    EGLint alpha_size = 0;
-    eglGetConfigAttrib(display, config, EGL_RED_SIZE, &red);
-    eglGetConfigAttrib(display, config, EGL_GREEN_SIZE, &green);
-    eglGetConfigAttrib(display, config, EGL_BLUE_SIZE, &blue);
-    eglGetConfigAttrib(display, config, EGL_ALPHA_SIZE, &alpha_size);
-    if (red == bits && green == bits && blue == bits && alpha_size == alpha) {
-      return config;
-    }
-  }
-  return nullptr;
 }
 
-// Sets the dataspace of `encoding` on the window. Returns ANativeWindow_setBuffersDataSpace's result (0 = success).
-int set_dataspace(ANativeWindow* window, OutputEncoding encoding) {
-  return ANativeWindow_setBuffersDataSpace(window, dataspace_for(encoding));
+void check_owner(State& s) {
+  const std::thread::id self = std::this_thread::get_id();
+  if (s.owner == std::thread::id{}) {
+    s.owner = self;
+  } else if (s.owner != self) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: called off its owner thread (C1)");
+    assert(false && "hdr_surface: every call must come from the UI thread");
+  }
 }
 
-void report_rnd_0050(State& s, int rc) {
-  if (!s.hdr_disabled) {
-    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                        "RND-0050 ANativeWindow_setBuffersDataSpace failed (%d); HDR output disabled for this session",
-                        rc);
-  }
-  s.hdr_disabled = true;
+// libovt-render's process-wide HDR-off flag (RND-0050 or no 10-bit window surface on PictureHost's NATIVE start).
+bool render_hdr_disabled() {
+#if OVT_HDR_SURFACE_NATIVE
+  return ovt::render::detail::android_hdr_disabled();
+#else
+  return false;
+#endif
 }
 
-void destroy_egl(State& s) {
-  if (s.display != EGL_NO_DISPLAY) {
-    eglMakeCurrent(s.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    if (s.surface != EGL_NO_SURFACE) {
-      eglDestroySurface(s.display, s.surface);
-    }
-    if (s.context != EGL_NO_CONTEXT) {
-      eglDestroyContext(s.display, s.context);
-    }
-    // No eglTerminate: Qt's GLES context lives on the same EGLDisplay in this process.
-  }
-  s.surface = EGL_NO_SURFACE;
-  s.context = EGL_NO_CONTEXT;
-  s.display = EGL_NO_DISPLAY;
-}
-
-// Creates context and window surface for `encoding` on s.window. Returns false (and cleans up) on failure.
-bool create_egl(State& s, OutputEncoding encoding) {
-  s.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-  if (s.display == EGL_NO_DISPLAY || eglInitialize(s.display, nullptr, nullptr) != EGL_TRUE) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: eglInitialize failed (0x%x)", eglGetError());
-    s.display = EGL_NO_DISPLAY;
-    return false;
-  }
-  const bool hdr = encoding != OutputEncoding::Srgb8;
-  EGLConfig config = choose_config(s.display, hdr ? 10 : 8);
-  if (config == nullptr) {
-    __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: no %s EGL config", hdr ? "RGB10A2" : "RGBA8");
-    destroy_egl(s);
-    return false;
-  }
-  const std::array<EGLint, 3> context_attribs{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-  s.context = eglCreateContext(s.display, config, EGL_NO_CONTEXT, context_attribs.data());
-  if (s.context == EGL_NO_CONTEXT) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: eglCreateContext failed (0x%x)", eglGetError());
-    destroy_egl(s);
-    return false;
-  }
-  // Tag the EGL surface too when the driver knows the BT.2020 colourspaces (§10.4.3 step 3). The values are written
-  // as they are: the pattern is already PQ/HLG encoded.
-  const char* extension =
-      encoding == OutputEncoding::Pq10 ? "EGL_EXT_gl_colorspace_bt2020_pq" : "EGL_EXT_gl_colorspace_bt2020_hlg";
-  if (hdr && has_extension(s.display, extension)) {
-    const std::array<EGLint, 3> surface_attribs{
-        EGL_GL_COLORSPACE_KHR,
-        encoding == OutputEncoding::Pq10 ? EGL_GL_COLORSPACE_BT2020_PQ_EXT : EGL_GL_COLORSPACE_BT2020_HLG_EXT,
-        EGL_NONE};
-    s.surface = eglCreateWindowSurface(s.display, config, s.window, surface_attribs.data());
-  }
-  if (s.surface == EGL_NO_SURFACE) {
-    s.surface = eglCreateWindowSurface(s.display, config, s.window, nullptr);
-  }
-  if (s.surface == EGL_NO_SURFACE) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: eglCreateWindowSurface failed (0x%x)", eglGetError());
-    destroy_egl(s);
-    return false;
-  }
-  return true;
-}
-
-bool draw_pattern(State& s) {
-  if (eglMakeCurrent(s.display, s.surface, s.surface, s.context) != EGL_TRUE) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: eglMakeCurrent failed (0x%x)", eglGetError());
-    return false;
-  }
-  EGLint width = 0;
-  EGLint height = 0;
-  eglQuerySurface(s.display, s.surface, EGL_WIDTH, &width);
-  eglQuerySurface(s.display, s.surface, EGL_HEIGHT, &height);
-  glViewport(0, 0, width, height);
-  glDisable(GL_DITHER);  // the codes are exact; GLES dithering would perturb them
-  glDisable(GL_BLEND);
-  glDisable(GL_SCISSOR_TEST);
-  glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
-  glClear(GL_COLOR_BUFFER_BIT);
-  glEnable(GL_SCISSOR_TEST);
-  constexpr float kMaxCode = 1023.0F;
-  for (const PatternRect& rect : build_test_pattern(width, height, s.encoding)) {
-    // GL's scissor origin is the bottom-left corner; the pattern's is the top-left one.
-    glScissor(rect.x, height - rect.y - rect.height, rect.width, rect.height);
-    glClearColor(static_cast<float>(rect.code[0]) / kMaxCode, static_cast<float>(rect.code[1]) / kMaxCode,
-                 static_cast<float>(rect.code[2]) / kMaxCode, 1.0F);
-    glClear(GL_COLOR_BUFFER_BIT);
-  }
-  glDisable(GL_SCISSOR_TEST);
-  const bool swapped = eglSwapBuffers(s.display, s.surface) == EGL_TRUE;
-  if (!swapped) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "hdr_surface: eglSwapBuffers failed (0x%x)", eglGetError());
-  }
-  eglMakeCurrent(s.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-  return swapped;
-}
-
-void detach_locked(State& s) {
-  destroy_egl(s);
-  if (s.window != nullptr) {
-    ANativeWindow_release(s.window);
-  }
-  s.window = nullptr;
-  s.encoding = OutputEncoding::Srgb8;
-}
-
-// SPEC-ASSUMPTION(#436): tags s.window with `encoding` and logs the normative line. The tag is applied before the EGL
-// surface exists (§10.4.3 step 1) and again after it, because libEGL's eglCreateWindowSurface sets the window dataspace
-// from EGL_GL_COLORSPACE (UNKNOWN when none is given) and SurfaceFlinger takes the dataspace of each queued buffer.
-// Returns false when an HDR tag was refused (RND-0050) and the caller must fall back to Srgb8.
-bool tag_and_create(State& s, OutputEncoding encoding) {
-  int rc = set_dataspace(s.window, encoding);
-  if (rc == 0 && create_egl(s, encoding)) {
-    rc = set_dataspace(s.window, encoding);
-    if (rc != 0) {
-      destroy_egl(s);
-    }
-  } else if (rc == 0) {
-    return false;  // EGL failed; logged by create_egl
-  }
-  if (rc != 0) {
-    if (encoding != OutputEncoding::Srgb8) {
-      report_rnd_0050(s, rc);
-    } else {
-      __android_log_print(ANDROID_LOG_WARN, kLogTag, "hdr_surface: SDR dataspace refused (%d)", rc);
-    }
-    return false;
-  }
-  s.encoding = encoding;
-  __android_log_print(ANDROID_LOG_INFO, kHdrLogTag, "dataspace=%s", dataspace_log_name(encoding));
-  return true;
+// The encoding the display's HDR types ask for (§10.4.3 rule), Srgb8 once HDR output was disabled in this process.
+OutputEncoding wanted_encoding(const State& s) {
+  return render_hdr_disabled() ? OutputEncoding::Srgb8 : choose_encoding(s.force_types ? s.forced_types : s.hdr_types);
 }
 
 }  // namespace
@@ -280,10 +110,11 @@ void hdr_set_display(std::span<const std::int32_t> hdr_types, const DisplayInfo&
                         info.api_level, types.c_str(), static_cast<double>(info.max_nits),
                         static_cast<double>(info.min_nits), static_cast<double>(info.max_fall_nits),
                         static_cast<double>(info.hdr_sdr_ratio), dataspace_log_name(choose_encoding(s.hdr_types)),
-                        s.hdr_disabled ? " (HDR disabled: RND-0050)" : "");
+                        render_hdr_disabled() ? " (HDR disabled for this session)" : "");
   } catch (const std::exception&) {
     s.hdr_types.clear();  // out of memory: SDR is always safe
   }
+  check_owner(s);
 }
 
 bool hdr_surface_attach(ANativeWindow* window) noexcept {
@@ -292,24 +123,47 @@ bool hdr_surface_attach(ANativeWindow* window) noexcept {
   }
   State& s = state();
   const std::lock_guard lock(s.mutex);
-  if (window == s.window) {
-    ANativeWindow_release(window);  // the extra reference of ANativeWindow_fromSurface
-    return s.surface != EGL_NO_SURFACE && draw_pattern(s);
+  check_owner(s);
+  const SurfaceLifecycle::Created step = s.lifecycle.created(window);
+  release(step.release);  // the extra reference of ANativeWindow_fromSurface for the window already attached
+  if (!step.init) {
+    return true;
   }
-  detach_locked(s);
-  s.window = window;
-  const OutputEncoding wanted = s.hdr_disabled ? OutputEncoding::Srgb8 : choose_encoding(s.hdr_types);
-  bool ready = tag_and_create(s, wanted);
-  if (!ready && wanted != OutputEncoding::Srgb8) {
-    ready = tag_and_create(s, OutputEncoding::Srgb8);  // RND-0050 or no 10-bit config: SDR fallback
-  }
-  return ready && draw_pattern(s);
+  release(step.teardown);  // per #849: a new Surface without surfaceDestroyed for the old one
+  s.lifecycle.init_result(true);
+  __android_log_print(ANDROID_LOG_INFO, kLogTag, "hdr_surface: window attached %dx%d (nothing drawn until claimed)",
+                      ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
+  return true;
 }
 
 void hdr_surface_detach() noexcept {
   State& s = state();
   const std::lock_guard lock(s.mutex);
-  detach_locked(s);
+  check_owner(s);
+  release(s.lifecycle.destroyed());  // ANativeWindow_fromSurface's reference goes here (WI-A.400 pitfall)
+}
+
+bool hdr_surface_resize(int width, int height) noexcept {
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  check_owner(s);
+  static_cast<void>(s.lifecycle.resized(width, height));
+  __android_log_print(ANDROID_LOG_DEBUG, kLogTag, "hdr_surface: resize %dx%d", width, height);
+  return s.lifecycle.stats().held > 0;
+}
+
+void hdr_set_visible(bool visible) noexcept {
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  check_owner(s);
+  static_cast<void>(s.lifecycle.set_visible(visible));
+  __android_log_print(ANDROID_LOG_INFO, kLogTag, "hdr_surface: visible=%d", visible ? 1 : 0);
+}
+
+SurfaceLifecycle::Stats hdr_surface_stats() noexcept {
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  return s.lifecycle.stats();
 }
 
 void hdr_set_headroom(float hdr_sdr_ratio) noexcept {
@@ -319,10 +173,84 @@ void hdr_set_headroom(float hdr_sdr_ratio) noexcept {
   __android_log_print(ANDROID_LOG_DEBUG, kLogTag, "display: hdr_sdr_ratio=%.3f", static_cast<double>(hdr_sdr_ratio));
 }
 
-OutputEncoding hdr_active_encoding() noexcept {
+void hdr_force_hdr_types_for_test(const std::int32_t* types, std::size_t count, bool force) noexcept {
   State& s = state();
   const std::lock_guard lock(s.mutex);
-  return s.surface != EGL_NO_SURFACE ? s.encoding : OutputEncoding::Srgb8;
+  check_owner(s);
+  try {
+    s.force_types = force;
+    s.forced_types.assign(types,
+                          types + (force ? count : 0));  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  } catch (const std::exception&) {
+    s.force_types = false;
+  }
+}
+
+void hdr_fail_for_test(int dataspace_rc, bool fail_window_surface) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::android_fail_hdr_dataspace_for_test(dataspace_rc);
+  ovt::render::detail::android_fail_window_surface_for_test(fail_window_surface);
+#else
+  static_cast<void>(dataspace_rc);
+  static_cast<void>(fail_window_surface);
+#endif
+}
+
+void hdr_force_half_planes_for_test(bool force) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::force_half_planes_for_test(force);
+#else
+  static_cast<void>(force);
+#endif
+}
+
+void hdr_allow_sdr_native_for_test(bool allow) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::android_allow_sdr_native_for_test(allow);
+#else
+  static_cast<void>(allow);
+#endif
+}
+
+bool hdr_sdr_native_allowed_for_test() noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return ovt::render::detail::android_sdr_native_allowed_for_test();
+#else
+  return false;
+#endif
+}
+
+void hdr_reset_for_test() noexcept {
+  hdr_force_half_planes_for_test(false);
+  hdr_allow_sdr_native_for_test(false);
+  hdr_fail_for_test(0, false);
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  s.force_types = false;
+  s.forced_types.clear();
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::android_reset_hdr_disabled_for_test();
+#endif
+}
+
+std::string hdr_surface_test_state() noexcept {
+  State& s = state();
+  const std::lock_guard lock(s.mutex);
+  try {
+    bool native_build = false;
+    std::string reason;
+#if OVT_HDR_SURFACE_NATIVE
+    native_build = true;
+    reason = ovt::render::detail::android_hdr_disabled_reason();
+#endif
+    const SurfaceLifecycle::Stats stats = s.lifecycle.stats();
+    return std::string("native_build=") + (native_build ? "1" : "0") +
+           " hdr_disabled=" + (render_hdr_disabled() ? "1" : "0") + " held=" + std::to_string(stats.held) +
+           " ready=" + (stats.ready ? "1" : "0") + " wanted=" + dataspace_log_name(wanted_encoding(s)) +
+           "\nhdr_reason=" + reason;
+  } catch (const std::exception&) {
+    return {};
+  }
 }
 
 }  // namespace ovt::android_shell

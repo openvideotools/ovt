@@ -25,8 +25,10 @@ add_executable(
   test_ffmpeg_hevc_internals.cpp
   test_ffmpeg_blockparams_internals.cpp
   test_ffmpeg_h264_fields.cpp
+  test_ffmpeg_hevc_ctb_layout.cpp
   ../src/h264_analysis.cpp
   ../src/h264_picture_structure.cpp
+  ../src/hevc_ctb_layout.cpp
   ../src/map_h264_blockparams.cpp
   ../src/map_h264_fields.cpp
   ../src/map_h264_sidedata.cpp
@@ -146,3 +148,31 @@ set_tests_properties(ffmpeg_plugin_symbol_leak_plugin PROPERTIES LABELS "fast;un
 add_test(NAME ffmpeg_plugin_symbol_leak_plugin_hevc COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_symbol_leak.sh"
                                                             $<TARGET_FILE:ovt_plugin_ffmpeg_hevc>)
 set_tests_properties(ffmpeg_plugin_symbol_leak_plugin_hevc PROPERTIES LABELS "fast;unit;third_party")
+
+# #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
+# frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
+# writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
+ovt_add_plugin_conformance(
+  ffmpeg
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  ffmpeg
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h264_baseline.bin|1|annexb|h264"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h264_high_bpyramid.bin|1|annexb|h264"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h264_cavlc_open_gop.bin|1|annexb|h264"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_2_h264_bframes.bin|1|annexb|h264")
+
+# ffmpeg_hevc on the H.265 seeds the de265 run uses, now that its coding units sit under CTU blocks (#1810, V-008).
+ovt_add_plugin_conformance(
+  ffmpeg_hevc
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  ffmpeg_hevc
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main_bframes.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_wpp_slices.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main10_hdr10.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_scaling_list_amp.bin|1|annexb|h265")

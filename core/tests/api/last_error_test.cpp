@@ -99,7 +99,7 @@ TEST_CASE("last error: every guarded entry point clears it on entry", "[fast][ap
   }
 }
 
-// SPEC-ASSUMPTION(#1671): the §12.3.7 slice rule names both numbers in the last error.
+// Spec rc129 (#1671): the §12.3.7 slice rule names both numbers in the last error.
 TEST_CASE("last error: a sample-table slice past the last sample is INVALID_ARG and names the counts", "[fast][api]") {
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / ("ovt-last-error-slice-" + std::to_string(getpid()) + ".y4m");

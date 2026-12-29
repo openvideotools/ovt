@@ -65,7 +65,7 @@ struct MetricRequest {
 struct JobSpec {
   std::optional<std::string> ref_path;  // required for FullReference ids
   std::string dist_path;
-  // §9.2.3 (WI-3.322, SPEC-ASSUMPTION(#1389)): `WxH:pix_fmt[:fps]` of a headerless raw input; unset = the Y4M header,
+  // §9.2.3 (WI-3.322, Spec rc123 (#1389)): `WxH:pix_fmt[:fps]` of a headerless raw input; unset = the Y4M header,
   // the §8.6.6 sidecar or the heuristics decide.
   std::optional<std::string> ref_raw_format;
   std::optional<std::string> dist_raw_format;
@@ -79,7 +79,7 @@ struct JobSpec {
   std::optional<int> frame_end;
   std::string map_dir;  // where map blobs are written; empty = in-memory only
   // §9.8.3 `--group-by` selection: pool::kGroupByType | kGroupByTid | kGroupByScene bits (grouping.h); 0 = no
-  // MetricsReport.groups rows (WI-3.312, SPEC-ASSUMPTION(#1621) 3a).
+  // MetricsReport.groups rows (WI-3.312, Spec rc130 (#1621) 3a).
   uint32_t group_by = 0;
 };
 
@@ -139,7 +139,7 @@ class MetricJob {
   // state() == Done.
   [[nodiscard]] const std::vector<ovt::fb::MetricsResultT>& results() const noexcept;
   [[nodiscard]] const AlignmentReport& alignment() const noexcept;
-  // The MetricsReport.groups rows of JobSpec.group_by (§9.8.3, grouping.h; WI-3.312, SPEC-ASSUMPTION(#1621) 3a):
+  // The MetricsReport.groups rows of JobSpec.group_by (§9.8.3, grouping.h; WI-3.312, Spec rc130 (#1621) 3a):
   // type and tid rows need the distorted input's StreamIndex, scene rows the §9.8.2 segments. Empty when
   // group_by is 0 or nothing matched; filled when state() == Done.
   [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& groups() const noexcept;

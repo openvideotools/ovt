@@ -24,6 +24,7 @@ namespace {
 
 constexpr uint8_t kSeverityInfo = 0;  // ovt.fb.Severity
 constexpr uint8_t kSeverityWarning = 1;
+constexpr uint8_t kSeverityError = 2;
 
 }  // namespace
 
@@ -36,12 +37,16 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   const MappedBlocks mapped = map_blocks(*fbb, f.blocks, f.coded_w, f.coded_h);
 
   std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> diags;
-  diags.reserve(f.diagnostics.size() + mapped.warnings.size() + mapped.notes.size() + 1);
+  diags.reserve(f.diagnostics.size() + mapped.errors.size() + mapped.warnings.size() + mapped.notes.size() + 1);
   for (const Diag& d : f.diagnostics) {
     diags.push_back(ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(d.severity), d.code.c_str(),
                                                     d.message.c_str()));
   }
   // SPEC-ASSUMPTION(#261): no Diagnostic code is registered for these yet; the code stays empty.
+  for (const std::string& e : mapped.errors) {
+    diags.push_back(
+        ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityError), "", e.c_str()));
+  }
   for (const std::string& w : mapped.warnings) {
     diags.push_back(
         ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityWarning), "", w.c_str()));

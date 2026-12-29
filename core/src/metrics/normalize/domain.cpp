@@ -39,21 +39,13 @@ void apply_eotf(Eotf eotf, const DisplayModel& m, std::array<float*, 3> rgb, siz
       pq_eotf_plane(plane, plane, n);
     }
   } else if (eotf == Eotf::Hlg) {
-    for (size_t i = 0; i < n; ++i) {
-      double r = hlg_inverse_oetf(static_cast<double>(rgb[0][i]));
-      double g = hlg_inverse_oetf(static_cast<double>(rgb[1][i]));
-      double b = hlg_inverse_oetf(static_cast<double>(rgb[2][i]));
-      hlg_ootf(r, g, b, m.peak_nits, m.black_nits, m.hlg_gamma);
-      rgb[0][i] = static_cast<float>(r);
-      rgb[1][i] = static_cast<float>(g);
-      rgb[2][i] = static_cast<float>(b);
-    }
+    hlg_eotf_planes(rgb[0], rgb[1], rgb[2], n, m.peak_nits, m.black_nits, m.hlg_gamma);
   } else {
     for (float* plane : rgb) {
-      for (size_t i = 0; i < n; ++i) {
-        plane[i] = static_cast<float>(eotf == Eotf::Srgb
-                                          ? srgb_eotf(static_cast<double>(plane[i]), m.peak_nits)
-                                          : bt1886_eotf(static_cast<double>(plane[i]), m.peak_nits, m.black_nits));
+      if (eotf == Eotf::Srgb) {
+        srgb_eotf_plane(plane, plane, n, m.peak_nits);
+      } else {
+        bt1886_eotf_plane(plane, plane, n, m.peak_nits, m.black_nits);
       }
     }
   }
@@ -93,12 +85,29 @@ Result<void> convert_to_domain(const CodePlanes& in, const ovt_ColorDescription&
     out.at(p).resize(n);
     rgb.at(p) = out.at(p).data();
   }
-  code_to_rgb_prime(in, rgb);
   if (domain == OVT_METRIC_DOMAIN_MODEL_RGB) {  // (g): its own transfer handling, from R'G'B'
+    code_to_rgb_prime(in, rgb);
     model_rgb_planes(rgb, n, *eotf, color.primaries, model);
     return R::ok();
   }
-  apply_eotf(*eotf, model, rgb, n);
+  // R'G'B' and the EOTF are per-sample, so they run in bands of rows: the R'G'B' planes of a band stay in the cache
+  // between the two steps (#1737). The result is the same as two passes over the whole picture.
+  constexpr uint32_t kBandRows = 16;
+  for (uint32_t row = 0; row < in.height; row += kBandRows) {
+    const uint32_t rows = std::min(kBandRows, in.height - row);
+    CodePlanes band = in;
+    band.height = rows;
+    const size_t offset = static_cast<size_t>(row) * in.width;
+    for (size_t p = 0; p < 3; ++p) {
+      if (in.data.at(p) != nullptr) {
+        band.data.at(p) = in.data.at(p) + (static_cast<ptrdiff_t>(row) * in.stride.at(p));
+      }
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): a band of rows of three flat float planes.
+    code_to_rgb_prime(band, {rgb[0] + offset, rgb[1] + offset, rgb[2] + offset});
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the same band.
+    apply_eotf(*eotf, model, {rgb[0] + offset, rgb[1] + offset, rgb[2] + offset}, static_cast<size_t>(rows) * in.width);
+  }
   if (to_2020) {  // (d): gamut conversion in linear light
     apply_matrix(bt709_to_bt2020(), rgb, n);
   }

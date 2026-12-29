@@ -13,7 +13,7 @@ get_target_property(_ovt_hm_decoder_includes tp::hm INTERFACE_INCLUDE_DIRECTORIE
 target_include_directories(ovt_plugin_hm SYSTEM PRIVATE ${_ovt_hm_common_includes} ${_ovt_hm_decoder_includes})
 unset(_ovt_hm_common_includes)
 unset(_ovt_hm_decoder_includes)
-target_link_libraries(ovt_plugin_hm PRIVATE tp::hm ovt_schemas ovt::flags)
+target_link_libraries(ovt_plugin_hm PRIVATE tp::hm ovt_schemas ovt_plugin_support ovt::flags)
 set_target_properties(
   ovt_plugin_hm
   PROPERTIES PREFIX "lib"

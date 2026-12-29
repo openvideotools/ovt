@@ -79,7 +79,7 @@ std::vector<Finding> obu_findings(const io::RandomAccessFile& file) {
 // ovt_container_track_count() and tree.tracks agree as they do for every other reader (fuzz_isobmff_tree checks it;
 // the stub that listed the track but not the tree aborted the fuzz-smoke lane). Nothing is decoded and no index is
 // built.
-// SPEC-ASSUMPTION(#1554): the record runs ahead of the §8.6.3 / §8.6.4 text until the ruling is folded in.
+// §8.6.3 / §8.6.4 (#1554, rc126): the single record of an elementary stream.
 class ElementaryReader final : public Reader {
  public:
   ElementaryReader(Format format, fb::Codec codec, std::vector<Finding> findings)
@@ -142,7 +142,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
     // WI-4.215b).
     case Format::Ebml:
       return true;
@@ -232,7 +232,7 @@ std::optional<uint64_t> Reader::sample_count(int track_index) const {
   return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
 }
 
-// The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (SPEC-ASSUMPTION(#1671), ruled
+// The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (Spec rc129 (#1671), ruled
 // option A): `first` > the track's sample count is OVT_E_INVALID_ARG with the last error naming both numbers;
 // `first` == the count is an empty view and OVT_OK; `count` past the end is clamped by the reader. Checked once,
 // here, after the reader has answered, so that OVT_E_UNSUPPORTED (the format has no such view) keeps its one meaning
@@ -670,11 +670,6 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
   }
 }
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
-  ovt::api::clear_last_error();
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (out == nullptr) {
@@ -816,13 +811,14 @@ ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::
     if (todo.empty() || todo == previous) {
       return OVT_OK;
     }
+    const uint64_t total = done + todo.size();  // the boxes known so far; a later pass can raise it
     for (const uint64_t offset : todo) {
       cancel.throw_if_requested();  // one box per check: a single expand is far below 50 ms
       const ovt_status st = expand_box(c, offset);
       if (st != OVT_OK) {
         return st;
       }
-      sink(jobs::Progress{++done, 0, "expand"});
+      sink(jobs::Progress{++done, total, "expand"});
     }
     previous = todo;
   }

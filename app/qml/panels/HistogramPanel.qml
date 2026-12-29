@@ -52,6 +52,8 @@ Item {
             ComboBox {
                 id: planeBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 objectName: "histogramPlane"
                 implicitHeight: OvtStyle.hitHeight(this)
                 Accessible.name: qsTr("Histogram plane")
@@ -62,6 +64,8 @@ Item {
             Label { text: qsTr("Scale") }
             ComboBox {
                 id: scaleBox
+
+                popup.palette: OvtStyle.popupPalette
 
                 objectName: "histogramScale"
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -158,6 +162,7 @@ Item {
             }
 
             ToolTip {
+                palette: OvtStyle.popupPalette
                 visible: panel.hoverText !== ""
                 text: panel.hoverText
                 delay: 0

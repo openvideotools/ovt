@@ -41,6 +41,7 @@
 #include "ovt/syntax.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
+#include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
 #include "synthetic_index.h"
@@ -570,6 +571,83 @@ TEST_CASE("ExportActions: a failed Frame as PNG request is withdrawn from the Pi
   REQUIRE(spy.size() == 3);
   CHECK(spy.at(2).at(2).toBool());
   CHECK_FALSE(f.actions.busy());
+}
+
+TEST_CASE("ExportActions: a Frame as PNG request fails when its file closes", "[fast][gui][export]") {
+  // WI-1.454e: Close File or Close All Files while a frame waits to be exported; the answer of the host comes too late.
+  Fixture f;
+  FakePictureHost host;
+  f.actions.setPictureHost(&host);
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  CHECK(f.actions.busy());
+  f.session.close();
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(f.actions.busy());
+  host.finish(true, QString());  // ignored
+  CHECK(spy.size() == 1);
+}
+
+TEST_CASE("ExportActions: a Frame as PNG request fails when another file becomes the active one",
+          "[fast][gui][export]") {
+  // WI-1.454e: the Picture would render the other file's frame next, so the request must not wait for it.
+  ovt::app::testing::qt_app();
+  QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const char* name) {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile out(path);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+    return path;
+  };
+  auto core = std::make_shared<FakeCore>();
+  ovt::app::Project project(dir.filePath(QStringLiteral("cfg")));
+  JobsModel jobs(2);
+  SelectionModel selection;
+  ovt::app::StreamSessions sessions(core);
+  sessions.bind(&project, &jobs, nullptr, &selection);
+  project.openFile(touch("a.264"));
+  project.openAs(touch("b.264"), ovt::app::Project::Reference);
+  REQUIRE(project.fileCount() == 2);
+  const QString a = project.files().at(0).id;
+  const QString b = project.files().at(1).id;
+  const auto ready = [&](const QString& id) {
+    return sessions.session(id) != nullptr && sessions.session(id)->state() == StreamSession::State::Ready;
+  };
+  REQUIRE(spin_until([&] { return ready(a) && ready(b); }, 5s));
+  REQUIRE(sessions.activeSession() == sessions.session(a));
+
+  ExportActions actions;
+  actions.bind(&sessions, &selection);
+  FakePictureHost host;
+  actions.setPictureHost(&host);
+  const QSignalSpy spy(&actions, &ExportActions::finished);
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  project.setActiveFile(b);
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("active")));
+  CHECK_FALSE(actions.busy());
+  host.finish(true, QString());  // a late answer for a.264's frame is ignored
+  CHECK(spy.size() == 1);
+
+  // The active file stays: the request is answered by the host as before.
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  host.finish(true, QString());
+  REQUIRE(spy.size() == 2);
+  CHECK(spy.at(1).at(2).toBool());
+
+  // Close All Files fails what is pending, and nothing is written.
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("c.png")), QStringLiteral("sdr")));
+  project.closeAll();
+  REQUIRE(spy.size() == 3);
+  CHECK_FALSE(spy.at(2).at(2).toBool());
+  CHECK(spy.at(2).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(actions.busy());
+  CHECK_FALSE(QFile::exists(dir.filePath(QStringLiteral("c.png"))));
 }
 
 namespace {

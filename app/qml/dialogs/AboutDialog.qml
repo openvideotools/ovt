@@ -12,6 +12,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "aboutDialog"
     property var plugins: []
     property var thirdParty: []

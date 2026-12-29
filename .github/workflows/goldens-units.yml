@@ -39,21 +39,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: corpora cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ${{ runner.temp }}/corpora
-          key: goldens-units-corpora-${{ hashFiles('tests/corpora/manifest.json') }}
-          restore-keys: goldens-units-corpora-
-
+      # No corpora cache: only goldens PRs run this, and their PR-only entries evicted main's caches (2026-12-27).
       - name: fetcher dependencies
         run: python3 -m pip install -r tools/requirements.txt
 
       - name: fetch the fast Annex B and IVF corpora (verified against the manifest hashes)
         run: |
-          python3 -I tools/fetch_corpora.py --tags fast --cache-dir "${RUNNER_TEMP}/corpora" --retries 4 \
+          python3 -I tools/fetch_corpora.py --tags fast --cache-dir "${RUNNER_TEMP}/corpora" --retries 6 \
             --sources jvt,jctvc,aom
-          python3 -I tools/fetch_corpora.py --ids jvt_CABA3_TOSHIBA_E --cache-dir "${RUNNER_TEMP}/corpora" --retries 4
+          python3 -I tools/fetch_corpora.py --ids jvt_CABA3_TOSHIBA_E --cache-dir "${RUNNER_TEMP}/corpora" --retries 6
 
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
@@ -61,9 +55,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: generate the goldens twice in the oracle image
+      # The syn_* entries of gen_units.py SYN_KINDS are not downloadable: generate.py makes them with the pinned
+      # encoders of the image, into the same cache dir (recipe 18 for syn_av1_annexb_obu_split). --check fails the run
+      # when a produced hash differs from the manifest, so no golden is made for a stream the nightly never sees.
+      - name: generate the SYN_KINDS streams in the oracle image
         run: |
           docker pull "${IMAGE}"
+          docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${RUNNER_TEMP}/corpora:/corpora" -w /repo \
+            -e HOME=/tmp "${IMAGE}" python3 -I tests/corpora/synthetic/generate.py --out /corpora \
+            --only syn_av1_annexb_obu_split --check
+          rm -rf "${RUNNER_TEMP}/corpora/.work"
+
+      - name: generate the goldens twice in the oracle image
+        run: |
           for n in 1 2; do
             mkdir -p "${RUNNER_TEMP}/out${n}"
             docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${RUNNER_TEMP}/corpora:/corpora:ro" \
@@ -79,4 +83,14 @@ jobs:
         with:
           name: goldens-units
           path: ${{ runner.temp }}/out1
+          retention-days: 14
+
+      # The generated stream itself (341 KB, its hashes in the manifest), so a golden can be checked on a machine
+      # that has not generated it yet.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: goldens-units-syn-streams
+          path: ${{ runner.temp }}/corpora/syn_av1_annexb_obu_split
+          include-hidden-files: true # its .ok record names the primary file
           retention-days: 14

@@ -64,6 +64,14 @@ unwinder rather than the whole lane: `ovt_catch_discover_tests(<target> ENVIRONM
 "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0")`, as `render/tests/CMakeLists.txt` does for the Vulkan
 probe (#207).
 
+In the clang 16 build (`linux-x64-asan-ubsan`), a test that loads Mesa (lavapipe, or the EGL driver of the GLES
+tests) preloads the libLLVM that lavapipe links. Without the preload, LeakSanitizer can crash at exit ("Tracer caught
+signal 11") when compiler-rt 16 misreads libLLVM's thread-local block (#1716). A new test binary that creates a Vulkan
+instance or an EGL display adds `ENVIRONMENT_MODIFICATION ${lsan_dtls_preload}` (render/tests) or calls
+`ovt_lsan_dtls_preload()` (other directories). `render/tests/lsan_dtls_preload.cmake` explains why, and
+`render_lsan_dtls_preload_check` fails if the preloaded file goes missing. Delete both once the sanitizer build uses
+clang 17 or later.
+
 ## Adding a suppression
 
 1. Reproduce the report and make sure the code is not OVT's. Findings in OVT code are fixed, never suppressed.

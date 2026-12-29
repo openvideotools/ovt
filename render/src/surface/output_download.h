@@ -47,7 +47,7 @@ OVT_RENDER_API uint64_t probe_window_downloads(const VideoSurface& surface);
 // (review of WI-A.408b: the whole buffer is cleared every frame).
 OVT_RENDER_API uint32_t id_buffer_at(VideoSurface& surface, int px, int py);
 
-// WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): `pass` becomes unavailable with `reason`, as on a GPU that cannot run it.
+// WI-A.408a AT3 (Spec rc126 (#1530)): `pass` becomes unavailable with `reason`, as on a GPU that cannot run it.
 OVT_RENDER_API bool force_overlay_pass_failure(VideoSurface& surface, OverlayPass pass, const std::string& reason);
 
 }  // namespace ovt::render::detail
