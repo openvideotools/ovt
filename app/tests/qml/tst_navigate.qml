@@ -512,6 +512,10 @@ TestCase {
         verify(actions.isEnabled("compare.single"))
         compare(compareBox.Accessible.description, "open a reference first")
         compare(plane.currentIndex, 0)
+        // Shortcuts need an active window. Offscreen it is active at once; under xcb (the OpenGL lane, #1875) only
+        // once asked.
+        testCase.Window.window.requestActivate()
+        tryVerify(function () { return testCase.Window.window.active }, 5000, "the test window becomes active")
         // The combos are the actions: the plane keys and the combo agree.
         keyClick(Qt.Key_3)
         compare(panel.controller.planeMode, 2)
