@@ -61,8 +61,8 @@ jobs:
   # The HM oracle plugin (chapter 07 §7.6.4, WI-4.104/4.105) and its tests, #1874. OVT_BUILD_PLUGIN_HM is OFF in every
   # preset and the PR lane, because HM is slow to build; static-analysis.yml turns it on for clang-tidy only. This job
   # builds the plugin, its tests and the conformance harness, nothing else, and runs every test registered in
-  # plugins/ovt-plugin-hm/tests (ovt_plugin_hm_tests, conformance_hm; ovt_plugin_hm_smoke_wpp_a skips without its
-  # corpus file). HM is fetched from vcgit.hhi.fraunhofer.de at the commit pinned in third_party/VERSIONS.md.
+  # plugins/ovt-plugin-hm/tests (ovt_plugin_hm_tests, conformance_hm, ovt_plugin_hm_smoke_wpp_a) on the fast corpora.
+  # HM is fetched from vcgit.hhi.fraunhofer.de at the commit pinned in third_party/VERSIONS.md.
   hm-plugin:
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
@@ -78,6 +78,9 @@ jobs:
           triplet: x64-linux-ovt
           save-ccache: "false"
           save-tp: "false"
+          # The PR lane's corpus subset: 42 of the 43 ids the corpus-backed ovt_plugin_hm_tests cases and
+          # ovt_plugin_hm_smoke_wpp_a cite are tagged fast (#1874 first run: 10 of 13 tests skipped without them).
+          corpora: fast
 
       # Same retry as static-analysis.yml: vcpkg and the HM fetch reach github.com and vcgit, which answer hosted
       # runners with 403/503 now and then; packages that built are in the vcpkg binary cache, so a retry resumes.
