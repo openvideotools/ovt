@@ -79,7 +79,9 @@ def ovt_cli() -> str:
 
 
 def cli_json(ovt: str, stream: Path, *args: str) -> dict:
-    out = subprocess.run([ovt, "syntax", str(stream), *args, "-f", "json"], capture_output=True, check=True, timeout=120)
+    out = subprocess.run(
+        [ovt, "syntax", str(stream), *args, "-f", "json"], capture_output=True, check=True, timeout=120
+    )
     return json.loads(out.stdout)["result"]
 
 
