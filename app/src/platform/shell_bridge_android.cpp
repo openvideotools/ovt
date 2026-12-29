@@ -41,6 +41,7 @@
 #include <thread>
 
 #include "platform/display_density.h"
+#include "platform/qt_android_pin.h"
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
 
@@ -548,7 +549,7 @@ bool registerShellBridgeNatives() {
   setWindowGoingAwayCheck([](const QWindow* window) { return windowGoingAway(window); });
   // #1869: nor does a window that no live Activity owns, such as one Qt made for an Activity already destroyed.
   setWindowOwnedCheck(&windowHasLiveOwner);
-  const std::array<JNINativeMethod, 10> methods{{
+  const std::array<JNINativeMethod, 9> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
@@ -571,14 +572,24 @@ bool registerShellBridgeNatives() {
       {"replayHeldExposeWithoutSurfaceForTest", "()Z",
        reinterpret_cast<void*>(
            &nativeReplayHeldExposeWithoutSurfaceForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-      {"passKeyFocusForTest", "()I",
-       reinterpret_cast<void*>(&nativePassKeyFocusForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),
                                             static_cast<int>(methods.size()));
   if (!ok) {
     qWarning("OVT: ShellBridgeNative natives not registered");
+    return false;
+  }
+  // #1869's test seam exists in debuggable APKs only (Reviewer D, N2): a release build leaves it unregistered.
+  if (apkIsDebuggable()) {
+    const std::array<JNINativeMethod, 1> test_methods{{
+        {"passKeyFocusForTest", "()I",
+         reinterpret_cast<void*>(&nativePassKeyFocusForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    }};
+    if (!env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", test_methods.data(),
+                                   static_cast<int>(test_methods.size()))) {
+      qWarning("OVT: ShellBridgeNative test natives not registered");
+    }
   }
   return ok;
 }

@@ -124,13 +124,6 @@ OwnedCheck& ownedCheck() {
   return check;
 }
 
-// #1869: a shell window that no live Activity owns (setWindowOwnedCheck), such as the window Qt made for an Activity
-// that was already destroyed (#1742). Only the window itself is asked, not its foreign ancestor.
-bool isOrphan(const QWindow* window) {
-  const OwnedCheck check = ownedCheck();
-  return check != nullptr && window != nullptr && window->type() != Qt::ForeignWindow && !check(window);
-}
-
 // The window, or one of its ancestors, is going away (setWindowGoingAwayCheck).
 bool isGoingAway(const QWindow* window) {
   const GoingAwayCheck check = goingAwayCheck();
@@ -152,6 +145,13 @@ bool isEmbeddedChild(const QWindow* window) {
 bool isShellWindow(const QWindow* window) {
   const ShellWindowCheck check = shellWindowCheck();
   return check != nullptr ? check(window) : isEmbeddedChild(window);
+}
+
+// #1869: a shell window that no live Activity owns (setWindowOwnedCheck), such as the window Qt made for an Activity
+// that was already destroyed (#1742). Only a shell window itself is asked, never its foreign ancestor (Reviewer D, N1).
+bool isOrphan(const QWindow* window) {
+  const OwnedCheck check = ownedCheck();
+  return check != nullptr && window != nullptr && isShellWindow(window) && !check(window);
 }
 
 // Logs a key press with the focus state (ovt.keys). Split out of eventFilter to keep its cognitive complexity under
@@ -328,6 +328,48 @@ void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window)) {
   ownedCheck() = is_owned;
 }
 
+namespace {
+
+// #1869, Reviewer D's S1: how often, and how far apart, passKeyFocus tries again while the only visible shell window
+// has no live owner, which a new Activity's window may be for a moment. An orphan never gets one: the tries end.
+constexpr int kOwnerRetries = 20;
+constexpr int kOwnerRetryMs = 100;
+
+int& ownerRetriesLeft() {
+  static int left = 0;
+  return left;
+}
+
+void retryPassUntilOwned() {
+  if (ownerRetriesLeft() > 0 || QCoreApplication::instance() == nullptr) {
+    return;  // a chain runs already; a failed try inside it must not extend it
+  }
+  ownerRetriesLeft() = kOwnerRetries;
+  // A chain of single shots on the Qt thread, 2 s at most after a pass that found only unowned windows. A try runs
+  // only while nobody has the focus and the application is in the foreground (Active, or Inactive: a desktop platform
+  // makes an application with no focus window Inactive); in the background (Hidden, Suspended) the focus stays cleared.
+  struct Retry {
+    static void next() {
+      QTimer::singleShot(kOwnerRetryMs, QCoreApplication::instance(), [] {
+        if (--ownerRetriesLeft() <= 0) {
+          ownerRetriesLeft() = 0;
+          return;
+        }
+        const Qt::ApplicationState state = QGuiApplication::applicationState();
+        const bool foreground = state == Qt::ApplicationActive || state == Qt::ApplicationInactive;
+        if (foreground && QGuiApplication::focusWindow() == nullptr && passKeyFocus(nullptr)) {
+          ownerRetriesLeft() = 0;
+          return;
+        }
+        next();
+      });
+    }
+  };
+  Retry::next();
+}
+
+}  // namespace
+
 bool passKeyFocus(const QWindow* leaving) {
   const QWindow* focus = QGuiApplication::focusWindow();
   const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) || isOrphan(focus) ||
@@ -345,6 +387,15 @@ bool passKeyFocus(const QWindow* leaving) {
   const auto heirs = std::views::reverse(windows);
   const auto it = std::ranges::find_if(heirs, is_heir);
   if (it == heirs.end()) {
+    // A visible shell window that no live Activity owns yet may be the new one, whose QtView has not stored it yet
+    // (Reviewer D, S1): try again shortly, so that it gets the focus once it is owned, without a Show of its own.
+    const bool unowned_candidate = std::ranges::any_of(windows, [&](const QWindow* w) {
+      return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) && isOrphan(w) &&
+             (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
+    });
+    if (unowned_candidate) {
+      retryPassUntilOwned();
+    }
     return false;
   }
   QWindow* heir = *it;

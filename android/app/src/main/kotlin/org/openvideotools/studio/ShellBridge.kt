@@ -140,6 +140,7 @@ object ShellBridgeNative {
     /**
      * Issue #1869 test seam, from a test's thread (never the UI thread): on the Qt thread, clears Qt's focus window and
      * passes the key focus on as a deleted window's release does. 1: a window got it, 0: none did, -1: not run in 2 s.
+     * Registered in debuggable APKs only: in a release APK the call throws UnsatisfiedLinkError.
      */
     @JvmStatic
     external fun passKeyFocusForTest(): Int

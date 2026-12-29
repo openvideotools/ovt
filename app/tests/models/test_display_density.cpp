@@ -479,9 +479,11 @@ TEST_CASE("Display density: a window going away neither keeps nor takes the key 
 namespace {
 
 const QWindow* orphanInTest = nullptr;
+const QWindow* storedLateInTest = nullptr;  // unowned until the test "stores" it
+bool lateStoreDone = false;
 
 bool ownedForTest(const QWindow* window) {
-  return window != orphanInTest;
+  return window != orphanInTest && (window != storedLateInTest || lateStoreDone);
 }
 
 struct OwnedCheckInstalled {
@@ -496,6 +498,8 @@ struct OwnedCheckInstalled {
   ~OwnedCheckInstalled() {
     ovt::app::setWindowOwnedCheck(nullptr);
     orphanInTest = nullptr;
+    storedLateInTest = nullptr;
+    lateStoreDone = false;
   }
 };
 
@@ -525,6 +529,25 @@ TEST_CASE("Display density: a released key focus never goes to a window no live 
   ovt::app::setFocusWindow(nullptr, true);  // the offscreen platform activates a shown window; Android does not
   CHECK(ovt::app::takeKeyFocus(&windows.new_child));
   CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+// Reviewer D, S1: the new window is shown, but its QtView stores it only after the old window passed the focus on.
+// The pass finds no owned window and gives the focus to nobody; once the window is stored, it gets the focus with no
+// Show or Resize of its own.
+TEST_CASE("Display density: a window stored after the focus was passed on still gets it (#1869)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;  // the old window has the focus, the new one is shown
+  storedLateInTest = &windows.new_child;
+  goingAwayInTest = &windows.old_parent;  // the old Activity's window is going away (#1650)
+  ovt::app::setWindowGoingAwayCheck(&goingAwayForTest);
+  const OwnedCheckInstalled owned(nullptr);
+  CHECK(ovt::app::releaseKeyFocus(&windows.old_parent));  // the old window goes before the store
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+  QTest::qWait(150);
+  CHECK(QGuiApplication::focusWindow() == nullptr);  // still unowned: nobody has it
+  lateStoreDone = true;                              // the store
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }, 1000));
 }
 
 TEST_CASE("Display density: a focus held by a window no live Activity owns passes to a live one (#1869)",
