@@ -74,9 +74,10 @@ THREE = {501: "02:30", 502: "00:20", 503: "00:20"}
     [
         (501, None, 20, True, 20, 0),  # first, with no own value: 5 + 15
         (501, "15", 19, False, 20, 0),  # coverage alone needs 20
-        (501, "10", 15, True, 15, 0),  # a PR build alone needs 15
-        (502, "10", 27, True, 27, 1),  # a PR build beside one earlier job: 5 + 10 + 12
-        (502, "10", 26, False, 27, 1),
+        (501, "10", 15, True, 15, 0),  # a 10 GB job alone needs 15
+        (502, "10", 27, True, 27, 1),  # a 10 GB job beside one earlier job: 5 + 10 + 12
+        (502, "7", 24, True, 24, 1),  # build-macos-arm64 (7) beside coverage: 26 GB free on 2026-12-29 is enough
+        (502, "10", 26, False, 27, 1),  # what failed on 2026-12-29 at 10 GB
         (503, "15", 44, True, 44, 2),  # the third counts both earlier jobs: 5 + 15 + 2 x 12
         (502, "15", 21, False, 32, 1),  # 2026-12-29: coverage beside macos-asan at 21 GB free now waits
     ],
@@ -180,3 +181,53 @@ def test_tmpdir_stays_without_runner_temp(tmp_path: Path) -> None:
     assert r.returncode == 0
     assert r.stdout == ""
     assert "RUNNER_TEMP is not a folder" in r.stderr
+
+
+DROP = ROOT / "tools" / "ci" / "drop-build-trees.sh"
+
+
+def test_drop_build_trees_keeps_what_actions_cache_saves_later(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    for d in ("macos-arm64-debug/core", "coverage", "third_party/macos-arm64-debug", "vcpkg-archives", ".cmake"):
+        (build / d).mkdir(parents=True)
+        (build / d / "f").write_bytes(b"x" * 4096)
+    (tmp_path / "src.cpp").write_text("kept")
+    r = subprocess.run(["bash", str(DROP), str(tmp_path)], capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in build.iterdir()) == ["third_party", "vcpkg-archives"]
+    assert (build / "third_party" / "macos-arm64-debug" / "f").exists()
+    assert (tmp_path / "src.cpp").read_text() == "kept"
+    assert "deleted build/macos-arm64-debug" in r.stdout and "deleted build/.cmake" in r.stdout
+
+
+@pytest.mark.parametrize("layout", ["no-build", "no-workspace", "symlinked-build"])
+def test_drop_build_trees_deletes_nothing_without_a_real_build_folder(tmp_path: Path, layout: str) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("x")
+    ws = tmp_path / "ws"
+    if layout != "no-workspace":
+        ws.mkdir()
+    if layout == "symlinked-build":
+        (ws / "build").symlink_to(outside)
+    r = subprocess.run(["bash", str(DROP), str(ws)], capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (outside / "keep").exists()
+
+
+def test_drop_build_trees_warns_and_exits_0_when_a_deletion_fails(tmp_path: Path) -> None:
+    # A fake rm that fails, as a permission or busy-file error would (the tests may run as root, which ignores modes).
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "rm").write_text("#!/bin/sh\necho 'rm: build/macos-arm64-debug: Permission denied' >&2\nexit 1\n")
+    (fake / "rm").chmod(0o755)
+    ws = tmp_path / "ws"
+    (ws / "build" / "macos-arm64-debug").mkdir(parents=True)
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+    r = subprocess.run(["bash", str(DROP), str(ws)], env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (
+        "::warning::drop-build-trees: could not delete build/macos-arm64-debug: rm: build/macos-arm64-debug: Permission denied"
+        in r.stdout
+    )
+    assert "(1 failed)" in r.stdout

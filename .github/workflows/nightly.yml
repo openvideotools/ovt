@@ -200,6 +200,11 @@ jobs:
           path: build/sanitizers-macos/junit.xml
           if-no-files-found: warn
 
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
+
   coverage:
     # Also on pushes to main (ci.yml); not on pull requests, the Mini is CPU-bound.
     # After macos-asan, not beside it: the two filled the Mini (21 GB to 2 GB in 6 minutes, #1898).
@@ -221,6 +226,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/coverage
+
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
 
   # Every manifest entry fetched, every test that needs a corpus or is `slow` run, and OVT_REQUIRE_CORPORA=1 so a
   # stream that is missing fails the test instead of skipping it (chapter 14 §14.2.4, §14.2.5). Entries the
@@ -346,6 +356,11 @@ jobs:
             if [ -L "${link}" ]; then rm "${link}"; fi
           done
           rm -rf "${RUNNER_TEMP}/ovt-metrics-pairs"
+
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
 
   # The syn_* streams are not downloadable: tests/corpora/synthetic/generate.py makes them with the pinned encoders
   # of the oracle image (chapter 14 §14.3.3), as the goldens workflows do. This job generates them (or restores them
