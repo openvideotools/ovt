@@ -27,10 +27,13 @@ TestCase {
     }
 
     function test_a_grab_has_the_drawn_colour() {
-        waitForRendering(probe)
         // grabImage(item) crops the window at the item's position in its parent (Qt 6.8.3), so grab the TestCase,
-        // which the probe fills, as the pixel tests do.
-        const image = grabImage(testCase)
-        verify(Qt.colorEqual(image.pixel(8, 8), "red"), "pixel " + image.pixel(8, 8))
+        // which the probe fills, as the pixel tests do. Under xcb the first frame can come after windowShown (the
+        // first lane runs read white 24 ms in), so wait for it, up to 5 s.
+        let pixel = ""
+        tryVerify(function () {
+            pixel = grabImage(testCase).pixel(8, 8)
+            return Qt.colorEqual(pixel, "red")
+        }, 5000, "pixel " + pixel)
     }
 }
