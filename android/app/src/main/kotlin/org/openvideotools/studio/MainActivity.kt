@@ -891,6 +891,16 @@ class MainActivity : AppCompatActivity() {
     internal val restoredFromBundle: Boolean
         get() = createdWithState && publishedState
 
+    /** Test hook (DecodePictureTest): `root.<name> = value` on the live QML root. */
+    @VisibleForTesting
+    internal fun writeShellForTest(
+        name: String,
+        value: Any,
+    ) {
+        check(shellReady) { "the QML root is not READY" }
+        shell.write(name, value)
+    }
+
     /** Test hook (StateRestoreTest): applies a GUI state to the live QML root, as a restore does. */
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {
