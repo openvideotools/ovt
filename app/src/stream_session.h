@@ -391,6 +391,10 @@ class StreamSessions : public QObject {
   void on_failed(const QString& id, int code);
   // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a frame analysis job of file `id` failed.
   void on_analysis_failed(const QString& id, int decode_index, int status, const QString& code, const QString& message);
+  // The GUI-ANA-0001 row (or the summary row's count) for one failed frame of file `id`; shown is the status code text.
+  void record_analysis_failure(const QString& id, int decode_index, int status, const QString& shown);
+  // OVT_E_PLUGIN: block analysis of file `id` goes off for its stream (no-plugin state, "Analysis plugin failed ...").
+  void switch_off_analysis(const QString& id, const QString& shown);
   void update_active();
   void publish_container(const StreamSession* session);
   void connect_project_diagnostics();

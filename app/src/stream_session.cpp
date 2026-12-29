@@ -1045,43 +1045,51 @@ void StreamSessions::on_analysis_failed(const QString& id, int decode_index, int
   const QString name = QString::fromLatin1(ovt_status_string(static_cast<ovt_status>(status)));
   const QString shown = code.isEmpty() ? name : code;
   if (diagnostics_ != nullptr) {
-    AnalysisFailures& failures = analysis_failures_[id];
-    StatusFailures& same = failures.by_status[status];
-    if (same.frames.insert(decode_index).second) {
-      if (same.code.isEmpty()) {
-        same.code = shown;
-      }
-      DiagnosticEntry entry;
-      entry.severity = DiagSeverity::Error;
-      entry.code = QStringLiteral("GUI-ANA-0001");
-      entry.spec_ref = QStringLiteral("§11.7");
-      const int count = static_cast<int>(same.frames.size());
-      if (count <= kAnalysisFailureRows) {
-        // The code only: the core's message is in the ovt.analysis log line.
-        entry.message = QStringLiteral("analysis of frame %1 failed (%2)").arg(decode_index).arg(shown);
-        entry.location.kind = DiagnosticLocation::Kind::FrameProbe;  // the frame itself: a click jumps there
-        entry.location.decode_index = decode_index;
-        const StreamSession* session = sessions_.value(id);
-        entry.location.display_index = session != nullptr && session->indexModel() != nullptr
-                                           ? session->indexModel()->displayIndexOf(decode_index)
-                                           : -1;
-        failures.rows.push_back(entry);
-      } else {
-        entry.message =
-            QStringLiteral("Analysis of %1 more frames failed (%2)").arg(count - kAnalysisFailureRows).arg(same.code);
-        if (same.summary_row < 0) {
-          same.summary_row = static_cast<int>(failures.rows.size());
-          failures.rows.push_back(entry);
-        } else {
-          failures.rows[static_cast<std::size_t>(same.summary_row)] = entry;
-        }
-      }
-      diagnostics_->setSource(id + QStringLiteral("/analysis"), failures.rows);
+    record_analysis_failure(id, decode_index, status, shown);
+  }
+  if (status == OVT_E_PLUGIN) {
+    switch_off_analysis(id, shown);
+  }
+}
+
+void StreamSessions::record_analysis_failure(const QString& id, int decode_index, int status, const QString& shown) {
+  AnalysisFailures& failures = analysis_failures_[id];
+  StatusFailures& same = failures.by_status[status];
+  if (!same.frames.insert(decode_index).second) {
+    return;  // a retry that failed the same way: the row is there already
+  }
+  if (same.code.isEmpty()) {
+    same.code = shown;
+  }
+  DiagnosticEntry entry;
+  entry.severity = DiagSeverity::Error;
+  entry.code = QStringLiteral("GUI-ANA-0001");
+  entry.spec_ref = QStringLiteral("§11.7");
+  const int count = static_cast<int>(same.frames.size());
+  if (count <= kAnalysisFailureRows) {
+    // The code only: the core's message is in the ovt.analysis log line.
+    entry.message = QStringLiteral("analysis of frame %1 failed (%2)").arg(decode_index).arg(shown);
+    entry.location.kind = DiagnosticLocation::Kind::FrameProbe;  // the frame itself: a click jumps there
+    entry.location.decode_index = decode_index;
+    const StreamSession* session = sessions_.value(id);
+    entry.location.display_index = session != nullptr && session->indexModel() != nullptr
+                                       ? session->indexModel()->displayIndexOf(decode_index)
+                                       : -1;
+    failures.rows.push_back(entry);
+  } else {
+    entry.message =
+        QStringLiteral("Analysis of %1 more frames failed (%2)").arg(count - kAnalysisFailureRows).arg(same.code);
+    if (same.summary_row < 0) {
+      same.summary_row = static_cast<int>(failures.rows.size());
+      failures.rows.push_back(entry);
+    } else {
+      failures.rows[static_cast<std::size_t>(same.summary_row)] = entry;
     }
   }
-  if (status != OVT_E_PLUGIN) {
-    return;
-  }
+  diagnostics_->setSource(id + QStringLiteral("/analysis"), failures.rows);
+}
+
+void StreamSessions::switch_off_analysis(const QString& id, const QString& shown) {
   StreamSession* session = sessions_.value(id);
   if (session == nullptr || !session->hasAnalysis()) {
     return;
