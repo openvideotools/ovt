@@ -61,8 +61,8 @@ jobs:
   # The HM oracle plugin (chapter 07 §7.6.4, WI-4.104/4.105) and its tests, #1874. OVT_BUILD_PLUGIN_HM is OFF in every
   # preset and the PR lane, because HM is slow to build; static-analysis.yml turns it on for clang-tidy only. This job
   # builds the plugin, its tests and the conformance harness, nothing else, and runs every test registered in
-  # plugins/ovt-plugin-hm/tests (ovt_plugin_hm_tests, conformance_hm; ovt_plugin_hm_smoke_wpp_a skips without its
-  # corpus file). HM is fetched from vcgit.hhi.fraunhofer.de at the commit pinned in third_party/VERSIONS.md.
+  # plugins/ovt-plugin-hm/tests (ovt_plugin_hm_tests, conformance_hm, ovt_plugin_hm_smoke_wpp_a) on the fast corpora.
+  # HM is fetched from vcgit.hhi.fraunhofer.de at the commit pinned in third_party/VERSIONS.md.
   hm-plugin:
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
@@ -70,12 +70,18 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      # save-ccache false: HM's objects and the target subset differ from the release lane's build.
+      # save-ccache and save-tp false: HM's objects, its third_party prefix and the target subset differ from the
+      # release lane's build, and neither key hashes -DOVT_BUILD_PLUGIN_HM=ON.
       - uses: ./.github/actions/setup-ovt
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           save-ccache: "false"
+          save-tp: "false"
+          # The PR lane's corpus subset: 42 of the 43 ids the corpus-backed ovt_plugin_hm_tests cases and
+          # ovt_plugin_hm_smoke_wpp_a cite are tagged fast (#1874 first run: 10 of 13 tests skipped without them).
+          # The one id that isn't in the fast subset still skips its case here.
+          corpora: fast
 
       # Same retry as static-analysis.yml: vcpkg and the HM fetch reach github.com and vcgit, which answer hosted
       # runners with 403/503 now and then; packages that built are in the vcpkg binary cache, so a retry resumes.
@@ -161,8 +167,11 @@ jobs:
 
   macos-asan:
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 90
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 110
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
       MVK_CONFIG_LOG_LEVEL: "1"
@@ -193,9 +202,15 @@ jobs:
 
   coverage:
     # Also on pushes to main (ci.yml); not on pull requests, the Mini is CPU-bound.
+    # After macos-asan, not beside it: the two filled the Mini (21 GB to 2 GB in 6 minutes, #1898).
+    needs: macos-asan
+    if: ${{ !cancelled() }}
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 60
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 80
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
       MVK_CONFIG_LOG_LEVEL: "1"
@@ -217,7 +232,8 @@ jobs:
     needs: [macos-asan, coverage, corpora-linux]
     if: ${{ !cancelled() }}
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 120
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 140
     env:
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.

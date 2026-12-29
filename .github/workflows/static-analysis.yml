@@ -81,6 +81,9 @@ jobs:
     # macos-15, plus about 25 minutes of setup and generated sources (#1327).
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 120 }}
     env:
+      # Disk space on the Mini when it runs there (tools/ci/disk-guard.sh, #1898): a configured tree with generated
+      # sources only (clang-tidy reads sources, no objects are built) and the third_party prefix (up to 0.4 GB).
+      OVT_RUNNER_JOB_GB: "5"
       # 3 jobs: the hosted macos-15 arm64 image has 3 cores; the Mini's 3 runners share 10 cores, so 3 jobs each keeps
       # the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
