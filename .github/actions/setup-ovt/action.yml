@@ -28,6 +28,12 @@ inputs:
       keeps an entry of its own (fuzz-build's fuzz-ccache): such a save took the 3-hour key first and filled the
       10 GB cache with a second copy (2026-12-28).
     default: "true"
+  save-tp:
+    description: >-
+      'false' keeps this job from saving the third_party install prefix entry (it still restores it). For a job that
+      configures with an option the key does not hash (nightly hm-plugin: -DOVT_BUILD_PLUGIN_HM=ON; tp_key.py hashes
+      the option defaults only), whose prefix would otherwise land under the preset's key (#1896 review).
+    default: "true"
   python-version:
     description: Python used by configure-time tools (needs >= 3.11).
     default: "3.12"
@@ -265,8 +271,11 @@ runs:
       env:
         EVENT: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SAVE_TP: ${{ inputs.save-tp }}
       run: |
-        all() { for c in vcpkg tp qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; }
+        # tp() applies the save-tp input on top of the policy below.
+        tp() { if [ "$SAVE_TP" = false ]; then echo false; else echo "$1"; fi; }
+        all() { for c in vcpkg qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; echo "tp=$(tp "$1")" >> "$GITHUB_OUTPUT"; }
         if [ "$EVENT" != pull_request ]; then all true; exit 0; fi
         if [ -z "$BASE_SHA" ] || ! git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"; then
           echo "::warning::cannot fetch the base commit; this pull request saves its caches"
@@ -277,7 +286,7 @@ runs:
         changed() { git diff --quiet "$BASE_SHA" HEAD -- "$@" && echo false || echo true; }
         {
           echo "vcpkg=$(changed vcpkg.json third_party/vcpkg-triplets third_party/vcpkg-overlays)"
-          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/ffmpeg third_party/hm third_party/libaom third_party/meson third_party/licenses third_party/patches 'plugins/*/patches/*' 'cmake/OvtThirdParty*.cmake' cmake/OvtMeson.cmake cmake/OvtLibvmafIntrospect.cmake cmake/toolchains CMakePresets.json tools/apply_patches.py tools/versions_to_cmake.py cmake/OvtOptions.cmake vcpkg.json third_party/vcpkg-overlays third_party/vcpkg-triplets tools/ci/tp_key.py)"
+          echo "tp=$(tp "$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/ffmpeg third_party/hm third_party/libaom third_party/meson third_party/licenses third_party/patches 'plugins/*/patches/*' 'cmake/OvtThirdParty*.cmake' cmake/OvtMeson.cmake cmake/OvtLibvmafIntrospect.cmake cmake/toolchains CMakePresets.json tools/apply_patches.py tools/versions_to_cmake.py cmake/OvtOptions.cmake vcpkg.json third_party/vcpkg-overlays third_party/vcpkg-triplets tools/ci/tp_key.py)")"
           echo "qt=$(changed tools/install_qt.py)"
           echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
         } | tee -a "$GITHUB_OUTPUT"

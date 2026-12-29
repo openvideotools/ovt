@@ -70,12 +70,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      # save-ccache false: HM's objects and the target subset differ from the release lane's build.
+      # save-ccache and save-tp false: HM's objects, its third_party prefix and the target subset differ from the
+      # release lane's build, and neither key hashes -DOVT_BUILD_PLUGIN_HM=ON.
       - uses: ./.github/actions/setup-ovt
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           save-ccache: "false"
+          save-tp: "false"
 
       # Same retry as static-analysis.yml: vcpkg and the HM fetch reach github.com and vcgit, which answer hosted
       # runners with 403/503 now and then; packages that built are in the vcpkg binary cache, so a retry resumes.
