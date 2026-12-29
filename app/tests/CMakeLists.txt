@@ -258,6 +258,13 @@ set(_ovt_qml_gl_not_pixel_tests
     tst_Smoke.qml)
 if(NOT APPLE AND NOT ANDROID)
   find_program(OVT_XVFB_RUN xvfb-run)
+  if(NOT OVT_XVFB_RUN AND DEFINED ENV{CI})
+    # Fail, don't vanish: a CI runner without xvfb-run would drop the whole lane silently. Locally the lane is
+    # optional; CI (GitHub Actions sets CI=true) installs xvfb from tools/apt-packages.txt.
+    message(WARNING "OpenGL QML lane (#1875): xvfb-run not found on a CI runner")
+    add_test(NAME "ovt_tests_app_qml_gl:xvfb_run_missing" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml_gl:xvfb_run_missing" PROPERTIES LABELS "fast;gui;gl")
+  endif()
 endif()
 if(OVT_XVFB_RUN)
   file(GLOB _ovt_qml_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
