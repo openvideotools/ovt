@@ -181,7 +181,7 @@ class HdrSurfaceTest {
     // Any device: forced HDR10 types make PictureHost take the NATIVE path on the real EGL (on the SDR emulator too):
     // dataspace before and after the surface, the 10-bit config search and the pl_opengl swapchain. Where the driver
     // has no RGB10A2 window config (SwiftShader may not), the start ends in SRGB with the 10-bit reason, and that goes
-    // EMBEDDED as a refused dataspace does (Reviewer D's ruling, SPEC-ASSUMPTION(#1826)).
+    // EMBEDDED as a refused dataspace does (§10.4.3, accepted spec-question #1826).
     @Test
     fun forcedHdrTypesDrawThroughTheGlSwapchain() {
         for (source in Source.values()) {
@@ -229,21 +229,31 @@ class HdrSurfaceTest {
         }
     }
 
-    // WI-A.411 (#1736) device record: the set_frame time of a 3840x2160 10-bit 4:2:0 PQ picture on the NATIVE GLES
-    // path, on the device's own format (R16 UNORM where EXT_texture_norm16 exists) and with the R16F fallback forced
-    // by the test-only switch. A record, not a budget: it logs `OVT_HDR_AT: A411-UPLOAD ...` for
-    // docs/acceptance/wi/WI-A.411.md and fails only when an upload is refused or nothing was timed.
+    // WI-A.411 (#1736) device record: the set_frame time of a 3840x2160 10-bit 4:2:0 PQ picture on the device's own
+    // format (R16 UNORM where EXT_texture_norm16 exists) and with the R16F fallback forced by the test-only switch. A
+    // record, not a budget: it logs `OVT_HDR_AT: A411-UPLOAD ...` for docs/acceptance/wi/WI-A.411.md and fails only when
+    // an upload is refused or nothing was timed. Since WI-A.454 part b2 it runs on a VideoSurface of the hook's own,
+    // EMBEDDED on a GLES context of its own (Reviewer D's three conditions): the line names that context's GL, the app
+    // is idle (no stream open, the sibling not claimed, PictureHost's renderer on no window), and the record row says
+    // so.
     @Test
     fun uploadTimeOfA4k10BitPictureOnBothPlaneFormats() {
-        onMain { OvtNativeTest.forceHdrTypes(intArrayOf(DisplayCaps.HDR_TYPE_HDR10)) }
-        withAttachedSibling {
-            val state = HdrSurfaceState.read()
-            assertEquals("forced HDR: the NATIVE producer holds the window: $state", "native", state.producer)
+        withAttachedSibling { main ->
+            assertEquals("idle: no stream open", null, onMain { OvtSession.current })
+            assertFalse("idle: the sibling is not claimed", onMain { SiblingWindow.claimed })
+            assertFalse("idle: the renderer holds no window", SiblingWindow.nativeRendererHoldsWindow())
+            assertEquals("idle: only the lifecycle holds the window: ${stats()}", 1L, stats().held)
+            assertFalse("idle: the host holds no window", onMain { main.hdrSurfaceView.hostHoldsWindow })
             for (forceHalf in listOf(false, true)) {
                 var line = ""
                 onMain { line = OvtNativeTest.timeHdrUpload(forceHalf, UPLOAD_FRAMES) ?: "error=null" }
-                Log.i(AT_TAG, "OVT_HDR_AT: A411-UPLOAD $line ${glLine()}")
+                Log.i(AT_TAG, "OVT_HDR_AT: A411-UPLOAD context=EMBEDDED $line")
                 assertTrue("timed $UPLOAD_FRAMES uploads: $line", line.startsWith("frames=$UPLOAD_FRAMES "))
+                assertTrue("the hook's own context's GL line: $line", line.contains("gl='EMBEDDED GL: GL_VERSION "))
+                assertTrue(
+                    "its GL line has the r16 and subnormals words: $line",
+                    Regex(""", r16 \w+, subnormals \S+'""").containsMatchIn(line),
+                )
                 assertTrue("no upload error: $line", line.endsWith(" error="))
             }
         }

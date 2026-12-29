@@ -8,7 +8,7 @@ Spec: 1.0-rc132. Part 1 (#1730): the NATIVE GL path, the GPU rebuild on `retarge
 Since WI-A.454 part b1 these tests run on PictureHost's one `VideoSurface`, whose NATIVE target is the sibling's
 window, each with the WI-0.052 pattern and with a decoded PQ clip. Reviewer D's old-to-new table is in
 `docs/acceptance/wi/WI-A.454.md`. A refused dataspace (AT3), and an SDR NATIVE start, now go back to EMBEDDED `Srgb8`
-(§10.4.3, the RND-0050 row; SPEC-ASSUMPTION(#1826)). The device rows below that predate it name the old tests.
+(§10.4.3, the RND-0050 row; #1826). The device rows below that predate it name the old tests.
 
 ## How to run (any device)
 
