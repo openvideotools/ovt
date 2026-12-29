@@ -2132,7 +2132,7 @@ TEST_CASE("A6 (#1841): a cached record with labels 0 is filled on a hit and equa
           "[analysis][session][fast]") {
   FakeCache cache;
   deliver(0, 0, "", &cache);  // stores frame 1 with the plugin's 0/0
-  REQUIRE(cache.entries.size() >= 1);
+  REQUIRE_FALSE(cache.entries.empty());
   std::vector<uint8_t> hit;
   const Labels h = deliver(1, 2, "", &cache, &hit);  // an index of another stream: a hit that must be filled
   std::vector<uint8_t> fresh;
