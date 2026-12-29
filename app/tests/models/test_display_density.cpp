@@ -474,6 +474,68 @@ TEST_CASE("Display density: a window going away neither keeps nor takes the key 
   CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
 }
 
+// #1869: the window Qt made for an Activity that was already destroyed (#1742) stays visible. It must neither get a
+// released key focus nor keep one from the next launch's window; here the old window is that orphan.
+namespace {
+
+const QWindow* orphanInTest = nullptr;
+
+bool ownedForTest(const QWindow* window) {
+  return window != orphanInTest;
+}
+
+struct OwnedCheckInstalled {
+  explicit OwnedCheckInstalled(const QWindow* orphan) {
+    orphanInTest = orphan;
+    ovt::app::setWindowOwnedCheck(&ownedForTest);
+  }
+  OwnedCheckInstalled(const OwnedCheckInstalled&) = delete;
+  OwnedCheckInstalled& operator=(const OwnedCheckInstalled&) = delete;
+  OwnedCheckInstalled(OwnedCheckInstalled&&) = delete;
+  OwnedCheckInstalled& operator=(OwnedCheckInstalled&&) = delete;
+  ~OwnedCheckInstalled() {
+    ovt::app::setWindowOwnedCheck(nullptr);
+    orphanInTest = nullptr;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("Display density: a window no live Activity owns gives up the key focus to a new one (#1869)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;                                    // the old window, visible and not going away, has the focus
+  CHECK_FALSE(ovt::app::takeKeyFocus(&windows.new_child));  // without the rule it keeps it (the CI miss)
+  const OwnedCheckInstalled owned(&windows.old_child);
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+TEST_CASE("Display density: a released key focus never goes to a window no live Activity owns (#1869)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;
+  windows.new_child.hide();  // the next launch's window is not shown yet
+  const OwnedCheckInstalled owned(&windows.old_child);
+  ovt::app::setFocusWindow(nullptr, true);
+  CHECK_FALSE(ovt::app::passKeyFocus(nullptr));  // the orphan is the only visible shell window: nobody gets it
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+  windows.new_child.show();  // then the new window, once shown, takes it without a tap
+  REQUIRE(QTest::qWaitForWindowExposed(&windows.new_child));
+  ovt::app::setFocusWindow(nullptr, true);  // the offscreen platform activates a shown window; Android does not
+  CHECK(ovt::app::takeKeyFocus(&windows.new_child));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
+TEST_CASE("Display density: a focus held by a window no live Activity owns passes to a live one (#1869)",
+          "[display_density][fast]") {
+  app();
+  TwoActivities windows;  // the orphan (old) has the focus; the live window (new) is shown
+  const OwnedCheckInstalled owned(&windows.old_child);
+  CHECK(ovt::app::passKeyFocus(nullptr));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &windows.new_child; }));
+}
+
 // Qt 6.8.3's Android plugin exposes a window shown while the application is Suspended never, if the window is a child
 // (the screen re-exposes only its top-level windows when the application is Active again), and an unexposed window
 // never renders, so Qt never creates its surface: no Qt UI after the screen went off right after a cold start (#1583).

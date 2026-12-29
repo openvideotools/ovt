@@ -117,6 +117,20 @@ ShellWindowCheck& shellWindowCheck() {
   return check;
 }
 
+using OwnedCheck = bool (*)(const QWindow*);
+
+OwnedCheck& ownedCheck() {
+  static OwnedCheck check = nullptr;
+  return check;
+}
+
+// #1869: a shell window that no live Activity owns (setWindowOwnedCheck), such as the window Qt made for an Activity
+// that was already destroyed (#1742). Only the window itself is asked, not its foreign ancestor.
+bool isOrphan(const QWindow* window) {
+  const OwnedCheck check = ownedCheck();
+  return check != nullptr && window != nullptr && window->type() != Qt::ForeignWindow && !check(window);
+}
+
 // The window, or one of its ancestors, is going away (setWindowGoingAwayCheck).
 bool isGoingAway(const QWindow* window) {
   const GoingAwayCheck check = goingAwayCheck();
@@ -310,9 +324,13 @@ void setShellWindowCheck(bool (*is_shell_window)(const QWindow* window)) {
   shellWindowCheck() = is_shell_window;
 }
 
+void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window)) {
+  ownedCheck() = is_owned;
+}
+
 bool passKeyFocus(const QWindow* leaving) {
   const QWindow* focus = QGuiApplication::focusWindow();
-  const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) ||
+  const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) || isOrphan(focus) ||
                             (leaving != nullptr && (focus == leaving || leaving->isAncestorOf(focus)));
   if (!focus_leaves) {
     return false;
@@ -321,7 +339,7 @@ bool passKeyFocus(const QWindow* leaving) {
   // window at a time, and it is the one Android focuses.
   const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
   const auto is_heir = [&](const QWindow* w) {
-    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) &&
+    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) && !isOrphan(w) &&
            (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
   };
   const auto heirs = std::views::reverse(windows);
@@ -428,12 +446,18 @@ bool takeKeyFocus(QWindow* window) {
     return false;
   }
   const QWindow* focus = QGuiApplication::focusWindow();
-  if (focus == window ||
-      (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow && !isGoingAway(focus))) {
+  // The window itself is not asked whether it is owned: a new Activity's window can show before its QtView has
+  // stored it, and its next Show or Resize asks again anyway.
+  const bool orphan = isOrphan(focus);
+  if (focus == window || (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow &&
+                          !isGoingAway(focus) && !orphan)) {
     return false;
   }
-  qInfo("OVT: embedded window %p takes the key focus (it was %s)", static_cast<const void*>(window),
-        focus == nullptr ? "nobody's" : (focus->isVisible() ? "a going-away window's" : "a hidden window's"));
+  const char* const was = focus == nullptr      ? "nobody's"
+                          : !focus->isVisible() ? "a hidden window's"
+                          : orphan              ? "a window no live Activity owns (#1869)"
+                                                : "a going-away window's";
+  qInfo("OVT: embedded window %p takes the key focus (it was %s)", static_cast<const void*>(window), was);
   setFocusWindow(window);
   return true;
 }

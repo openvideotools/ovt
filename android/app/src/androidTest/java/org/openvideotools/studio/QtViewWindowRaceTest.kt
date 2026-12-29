@@ -132,6 +132,34 @@ class QtViewWindowRaceTest {
     }
 
     /**
+     * Issue #1869: the window Qt made for an Activity that was already destroyed stays visible, and nothing hides it.
+     * The key focus code took it for a live shell window: a released focus passed to it while the next launch's window
+     * was not shown yet, and that window then left the focus to it, so hardware keys went to the orphan and no shortcut
+     * fired (SiblingSurfaceTest's Ctrl+H on CI, after this class). With no live Activity, the focus must go to nobody,
+     * and the next launch's window must take it without a tap.
+     */
+    @Test
+    fun theWindowOfADestroyedActivityNeverTakesTheKeyFocus() {
+        startCleared()
+        waitForReady("the first MainActivity") { true }
+        val firstId = onMain { System.identityHashCode(resumedActivity()) }
+        val heldActivity = destroyBeforeItsEmbeddedWindow(firstId) {}
+        // No live Activity now; the orphan is the only visible shell window. Without the #1869 rule it gets the focus.
+        val passed = ShellBridgeNative.passKeyFocusForTest()
+        assertEquals("a window got the key focus while no live Activity owns one (-1: not run)", 0, passed)
+        startCleared()
+        waitForReady("the MainActivity after an orphan window") {
+            it !== heldActivity && System.identityHashCode(it) != firstId
+        }
+        val main = onMain { resumedActivity()!! }
+        val deadline = System.nanoTime() + FOCUS_TIMEOUT_MS * 1_000_000L
+        while (main.shellValueNow("keyFocusForTest") != true) {
+            check(System.nanoTime() < deadline) { "the new MainActivity's window never got the key focus" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    /**
      * Holds the Qt thread before the next launch's embedded window exists, finishes that Activity and waits until it
      * is destroyed, runs [beforeRelease] and lets the Qt thread go: Qt then makes the window of a destroyed Activity,
      * which never got the going-away mark (its QtView had no window yet). Returns the destroyed Activity.
@@ -226,6 +254,7 @@ class QtViewWindowRaceTest {
         const val QT_TEXTURE_VIEW = "org.qtproject.qt.android.QtTextureView"
         const val READY_TIMEOUT_MS = 60_000L
         const val DESTROY_TIMEOUT_MS = 10_000L
+        const val FOCUS_TIMEOUT_MS = 5_000L
         const val SETTLE_MS = 2_000L
         const val DETACH_MS = 200L
         const val RELAUNCHES = 3

@@ -33,6 +33,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -476,6 +478,33 @@ jboolean nativeReplayHeldExposeWithoutSurfaceForTest(JNIEnv* /*env*/, jclass /*c
   return errored ? JNI_TRUE : JNI_FALSE;
 }
 
+// #1869 test seam (QtViewWindowRaceTest), from a test's thread: on the Qt thread, clears Qt's focus window and passes
+// the key focus on as a deleted window's release does (passKeyFocus). 1: a window got it, 0: none did, -1: the Qt
+// thread did not run it within 2 s.
+jint nativePassKeyFocusForTest(JNIEnv* /*env*/, jclass /*clazz*/) {
+  auto result = std::make_shared<std::promise<int>>();
+  std::future<int> done = result->get_future();
+  shell_bridge::runOnQtThread([result] {
+    setFocusWindow(nullptr, true);
+    result->set_value(passKeyFocus(nullptr) ? 1 : 0);
+  });
+  if (done.wait_for(std::chrono::seconds(2)) != std::future_status::ready) {
+    qWarning("OVT: test seam: the Qt thread did not pass the key focus within 2 s (#1869)");
+    return -1;
+  }
+  return done.get();
+}
+
+// #1869: whether a live MainActivity's Qt view shows `window` (ShellBridgeNative.windowHasLiveOwner, #1742), from the
+// Qt thread. A recreated Activity's old window is already marked going away (#1650); the new Activity owns its own
+// window once its QtView has stored it.
+bool windowHasLiveOwner(const QWindow* window) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto window_ref = static_cast<jlong>(reinterpret_cast<std::uintptr_t>(window));
+  return QJniObject::callStaticMethod<jboolean>("org/openvideotools/studio/ShellBridgeNative", "windowHasLiveOwner",
+                                                "(J)Z", window_ref) != JNI_FALSE;
+}
+
 }  // namespace
 
 void noteSceneGraphError() {
@@ -517,7 +546,9 @@ void holdExposesIfAsked(QWindow* window) {
 bool registerShellBridgeNatives() {
   // #1782: a window marked going away (#1650) neither keeps nor takes the key focus.
   setWindowGoingAwayCheck([](const QWindow* window) { return windowGoingAway(window); });
-  const std::array<JNINativeMethod, 9> methods{{
+  // #1869: nor does a window that no live Activity owns, such as one Qt made for an Activity already destroyed.
+  setWindowOwnedCheck(&windowHasLiveOwner);
+  const std::array<JNINativeMethod, 10> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
@@ -540,6 +571,8 @@ bool registerShellBridgeNatives() {
       {"replayHeldExposeWithoutSurfaceForTest", "()Z",
        reinterpret_cast<void*>(
            &nativeReplayHeldExposeWithoutSurfaceForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"passKeyFocusForTest", "()I",
+       reinterpret_cast<void*>(&nativePassKeyFocusForTest)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),
