@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc139 — 2026-12-28
+
+PATCH-level: spec-amendment pass 100 extends FR-GUI-027 to files the operating system hands the app (#1866) and gives Studio an "analysis failed" picture state with the new GUI-ANA-0001 diagnostic (#1876).
+
+- `04-requirements.md` FR-GUI-027 and its acceptance line, `11-gui.md` §11.1 mirror row (#1866, accepted by the coordinator): `ovt-studio` MUST open a file the operating system hands it at or after launch (macOS Finder "Open With", `open -a` and the dock icon deliver a `QFileOpenEvent`, FR-MAC-008; Linux file managers, FR-LNX-005); a second such file follows the second-file rule.
+- `11-gui.md` §11.3.2 States and the §11.7 GUI diagnostic table (#1876, accepted by the coordinator): a frame whose analysis job ended with a status other than `OVT_OK`, `OVT_E_CANCELLED` or `OVT_E_PLUGIN` leaves the pending state and shows the red badge "Analysis of frame N failed (CODE)" with the Details link; one Error row `GUI-ANA-0001` per failed frame in Diagnostics for the first 10 per source and status, then one summary row whose count updates in place, the Jobs popover shows the failed job, one Warn log line; `OVT_E_PLUGIN` goes to the no-analysis-plugin state with the §11.7 message and is not retried per frame.
+
+
 ## 1.0.0-rc138 — 2026-12-28
 
 PATCH-level: the analysis host places AV1 tiles over several tile groups (#1827). A frame of `OBU_FRAME_HEADER` plus several `OBU_TILE_GROUP` units (libaom's SVC and `--num-tile-groups` output, e.g. the `svc_L1T2`, `svc_L2T1`, `svc_L2T2` seeds) had every tile's `unit_index` unset after #1823, because the aom plugin writes no `TileGroup` partitions. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.
