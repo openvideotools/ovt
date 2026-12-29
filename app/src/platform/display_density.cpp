@@ -23,6 +23,8 @@
 #include <QPlatformSurfaceEvent>
 #include <QPoint>
 #include <QPointer>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QRect>
 #include <QScreen>
 #include <QString>
@@ -115,6 +117,13 @@ ShellWindowCheck& shellWindowCheck() {
   return check;
 }
 
+using OwnedCheck = bool (*)(const QWindow*);
+
+OwnedCheck& ownedCheck() {
+  static OwnedCheck check = nullptr;
+  return check;
+}
+
 // The window, or one of its ancestors, is going away (setWindowGoingAwayCheck).
 bool isGoingAway(const QWindow* window) {
   const GoingAwayCheck check = goingAwayCheck();
@@ -138,6 +147,13 @@ bool isShellWindow(const QWindow* window) {
   return check != nullptr ? check(window) : isEmbeddedChild(window);
 }
 
+// #1869: a shell window that no live Activity owns (setWindowOwnedCheck), such as the window Qt made for an Activity
+// that was already destroyed (#1742). Only a shell window itself is asked, never its foreign ancestor (Reviewer D, N1).
+bool isOrphan(const QWindow* window) {
+  const OwnedCheck check = ownedCheck();
+  return check != nullptr && window != nullptr && isShellWindow(window) && !check(window);
+}
+
 // Logs a key press with the focus state (ovt.keys). Split out of eventFilter to keep its cognitive complexity under
 // the clang-tidy limit.
 void logKeyPress(const QWindow* window, const QEvent* event) {
@@ -148,10 +164,23 @@ void logKeyPress(const QWindow* window, const QEvent* event) {
                               ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
                                     QByteArray::number(key->modifiers().toInt(), 16)
                               : QByteArray("printable key");
-  qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
-         window->metaObject()->className(),
-         QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className() : "none",
-         focus != nullptr ? focus->metaObject()->className() : "none");
+  const QWindow* focus_window = QGuiApplication::focusWindow();
+  // #1869: the window's own root and its hdrCapable (the Ctrl+H Shortcut is off while it is false). The addresses tell
+  // one Activity's shell from another's, whose classes are all the same; "OVT: shell root %p" names the live one.
+  const auto* view = qobject_cast<const QQuickView*>(window);
+  const QQuickItem* root = view != nullptr ? view->rootObject() : nullptr;
+  const QVariant capable = root != nullptr ? root->property("hdrCapable") : QVariant();
+  // HdrView.hdrOutput as the Android shell reports it: with hdrCapable=false and hdrOutput=true a Ctrl+H is a press
+  // after a NATIVE fallback, which is disabled by design (#1880), not a lost key.
+  const QVariant output = root != nullptr ? root->property("hdrOutputForTest") : QVariant();
+  const auto shown = [](const QVariant& value) {
+    return value.isValid() ? (value.toBool() ? "true" : "false") : "n/a";
+  };
+  qCInfo(lcKeys, "OVT: Qt %s to %s %p, focus window %s %p, focus object %s, root %p hdrCapable=%s hdrOutput=%s",
+         what.constData(), window->metaObject()->className(), static_cast<const void*>(window),
+         focus_window != nullptr ? focus_window->metaObject()->className() : "none",
+         static_cast<const void*>(focus_window), focus != nullptr ? focus->metaObject()->className() : "none",
+         static_cast<const void*>(root), shown(capable), shown(output));
 }
 
 class RatioWatcher final : public QObject {
@@ -295,9 +324,78 @@ void setShellWindowCheck(bool (*is_shell_window)(const QWindow* window)) {
   shellWindowCheck() = is_shell_window;
 }
 
+namespace {
+
+// #1869, Reviewer D's S1: how often, and how far apart, passKeyFocus tries again while the only visible shell window
+// has no live owner, which a new Activity's window may be for a moment. An orphan never gets one: the tries end.
+constexpr int kOwnerRetries = 20;
+constexpr int kOwnerRetryMs = 100;
+
+int& ownerRetriesLeft() {
+  static int left = 0;
+  return left;
+}
+
+// Whether a visible shell window that is not going away has no live owner (the new window before its store, or an
+// orphan).
+bool unownedShellWindowShown() {
+  const QList<QWindow*> windows = QGuiApplication::allWindows();
+  return std::ranges::any_of(
+      windows, [](const QWindow* w) { return isShellWindow(w) && w->isVisible() && !isGoingAway(w) && isOrphan(w); });
+}
+
+// Bumped by setWindowOwnedCheck: a chain started under another check ends at its next try (Reviewer D, A2).
+int& ownerRetryGeneration() {
+  static int generation = 0;
+  return generation;
+}
+
+void retryPassUntilOwned() {
+  if (ownerRetriesLeft() > 0 || QCoreApplication::instance() == nullptr) {
+    return;  // a chain runs already; a failed try inside it must not extend it
+  }
+  ownerRetriesLeft() = kOwnerRetries;
+  // A chain of single shots on the Qt thread, 2 s at most after a pass that found only unowned windows. A try runs
+  // only while nobody has the focus and the application is in the foreground (Active, or Inactive: a desktop platform
+  // makes an application with no focus window Inactive); in the background (Hidden, Suspended) the focus stays cleared.
+  struct Retry {
+    static void next(int generation) {
+      QTimer::singleShot(kOwnerRetryMs, QCoreApplication::instance(), [generation] {
+        if (generation != ownerRetryGeneration() || ownedCheck() == nullptr) {
+          return;  // the check changed or went (tests): this chain is over
+        }
+        if (--ownerRetriesLeft() <= 0) {
+          ownerRetriesLeft() = 0;
+          if (QGuiApplication::focusWindow() == nullptr && unownedShellWindowShown()) {
+            qInfo("OVT: no owned shell window within %d ms; the key focus stays with nobody (#1869)",
+                  kOwnerRetries * kOwnerRetryMs);
+          }
+          return;
+        }
+        const Qt::ApplicationState state = QGuiApplication::applicationState();
+        const bool foreground = state == Qt::ApplicationActive || state == Qt::ApplicationInactive;
+        if (foreground && QGuiApplication::focusWindow() == nullptr && passKeyFocus(nullptr)) {
+          ownerRetriesLeft() = 0;
+          return;
+        }
+        next(generation);
+      });
+    }
+  };
+  Retry::next(ownerRetryGeneration());
+}
+
+}  // namespace
+
+void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window)) {
+  ownedCheck() = is_owned;
+  ++ownerRetryGeneration();  // a running chain ends at its next try
+  ownerRetriesLeft() = 0;
+}
+
 bool passKeyFocus(const QWindow* leaving) {
   const QWindow* focus = QGuiApplication::focusWindow();
-  const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) ||
+  const bool focus_leaves = focus == nullptr || !focus->isVisible() || isGoingAway(focus) || isOrphan(focus) ||
                             (leaving != nullptr && (focus == leaving || leaving->isAncestorOf(focus)));
   if (!focus_leaves) {
     return false;
@@ -306,16 +404,25 @@ bool passKeyFocus(const QWindow* leaving) {
   // window at a time, and it is the one Android focuses.
   const QList<QWindow*> windows = QGuiApplication::allWindows();  // in the order they were created
   const auto is_heir = [&](const QWindow* w) {
-    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) &&
+    return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) && !isOrphan(w) &&
            (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
   };
   const auto heirs = std::views::reverse(windows);
   const auto it = std::ranges::find_if(heirs, is_heir);
   if (it == heirs.end()) {
+    // A visible shell window that no live Activity owns yet may be the new one, whose QtView has not stored it yet
+    // (Reviewer D, S1): try again shortly, so that it gets the focus once it is owned, without a Show of its own.
+    const bool unowned_candidate = std::ranges::any_of(windows, [&](const QWindow* w) {
+      return w != focus && isShellWindow(w) && w->isVisible() && !isGoingAway(w) && isOrphan(w) &&
+             (leaving == nullptr || (w != leaving && !leaving->isAncestorOf(w)));
+    });
+    if (unowned_candidate) {
+      retryPassUntilOwned();
+    }
     return false;
   }
   QWindow* heir = *it;
-  qInfo("OVT: the key focus passes to the newest live shell window (#1782)");
+  qInfo("OVT: the key focus passes to the newest live shell window %p (#1782)", static_cast<const void*>(heir));
   // At once: a pass queued from the watcher's focus hook must find the focus window already given, not run a second
   // time on a stale nobody's focus and pick the window that is being deleted.
   const OwnFocusChange own;
@@ -413,12 +520,18 @@ bool takeKeyFocus(QWindow* window) {
     return false;
   }
   const QWindow* focus = QGuiApplication::focusWindow();
-  if (focus == window ||
-      (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow && !isGoingAway(focus))) {
+  // The window itself is not asked whether it is owned: a new Activity's window can show before its QtView has
+  // stored it, and its next Show or Resize asks again anyway.
+  const bool orphan = isOrphan(focus);
+  if (focus == window || (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow &&
+                          !isGoingAway(focus) && !orphan)) {
     return false;
   }
-  qInfo("OVT: embedded window takes the key focus (it was %s)",
-        focus == nullptr ? "nobody's" : (focus->isVisible() ? "a going-away window's" : "a hidden window's"));
+  const char* const was = focus == nullptr      ? "nobody's"
+                          : !focus->isVisible() ? "a hidden window's"
+                          : orphan              ? "a window no live Activity owns (#1869)"
+                                                : "a going-away window's";
+  qInfo("OVT: embedded window %p takes the key focus (it was %s)", static_cast<const void*>(window), was);
   setFocusWindow(window);
   return true;
 }

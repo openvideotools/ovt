@@ -64,6 +64,11 @@ void setWindowGoingAwayCheck(bool (*going_away)(const QWindow* window));
 // a child of a foreign window, as on Android.
 void setShellWindowCheck(bool (*is_shell_window)(const QWindow* window));
 
+// #1869: installs whether a shell window has a live owner (Android: ShellBridgeNative.windowHasLiveOwner, #1742).
+// A window that has none, such as the one Qt made for an Activity already destroyed, is never given the key focus
+// (passKeyFocus) and gives it up to a new window (takeKeyFocus). nullptr: every window is owned.
+void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window));
+
 // Clears Qt's focus window, at once, when it is `window` or one of its children, then passes the key focus to a live
 // window (passKeyFocus); true if it cleared it. The watcher calls it
 // when a window's deleteLater() comes due, as QtView's deleteWindow does with the Android view's foreign window, which
