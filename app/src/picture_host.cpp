@@ -550,7 +550,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       }
       if (t.kind == DisplayTarget::Kind::AndroidWindow && sdr_on_android_window()) {
         // §10.4.3 and the RND-0050 row: a NATIVE start that ends in Srgb8 (a refused dataspace, or no 10-bit window
-        // config: SPEC-ASSUMPTION(#1826)) uses EMBEDDED Srgb8, never sRGB on the sibling's window.
+        // config, #1826) uses EMBEDDED Srgb8, never sRGB on the sibling's window.
         fall_back_to_embedded(d.generation, err);
         return;
       }

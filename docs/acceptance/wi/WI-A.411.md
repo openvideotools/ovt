@@ -46,7 +46,8 @@ yes|no|forced, subnormals yes|no'` says which format `force_half=0` used and whe
 | --- | --- | --- | --- | --- |
 | 2026-12-27 | Pixel Fold (Mali-G710), unfolded, on the Mac Mini runner | OpenGL ES 3.2 v1.r54p3, compute no, r16 yes, subnormals yes | 3.19 / 24.28 (R16 UNORM) | 13.05 / 16.89 (R16F) |
 | 2026-12-27 | Android emulator ovt-api36-arm64 on the Mac Mini (M4) | OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no, subnormals yes | 17.26 / 19.89 (R16F: no R16) | 18.99 / 22.58 (R16F) |
-| pending (WI-A.454 part b2 Mini run) | EMBEDDED context: a GLES context and `VideoSurface` of the hook's own, the app idle | pending (`EMBEDDED GL: GL_VERSION …, compute …, r16 …, subnormals …`) | pending | pending |
+| 2026-12-28 | Pixel Fold (Mali-G710), unfolded, on the Mac Mini runner; EMBEDDED context (the hook's own GLES context and `VideoSurface`, app idle) | OpenGL ES 3.2 v1.r54p3, compute no, r16 yes, subnormals yes | 3.12 / 22.06 (R16 UNORM) | 13.00 / 18.66 (R16F) |
+| 2026-12-28 | Android emulator ovt-api36-arm64 on the Mac Mini (M4), load about 24 (CI running); EMBEDDED context | OpenGL ES 3.0 (4.1 Metal - 89.4), compute no, r16 no, subnormals yes | 14.26 / 43.73 (R16F: no R16) | 15.13 / 35.84 (R16F) |
 
 The two 2026-12-27 rows ran on the sibling's own NATIVE `VideoSurface`, which WI-A.454 part b2 removes (PictureHost
 is the sibling window's only producer, #1763). So since b2 the hook times the upload on a `VideoSurface` of its own,
@@ -56,7 +57,12 @@ subnormals yes|no|n/a` (libovt-render's `gl_caps_words`, taken before the fallba
 compare with the 2026-12-27 ones, and the rows from then on say "EMBEDDED context". The `set_frame` work timed (CPU
 conversion and the GL upload call) is the same on both targets.
 
-Both runs: the debug APK of 0001+0002, whose native code is built RelWithDebInfo (`ovt.nativeBuildType` default,
+The 2026-12-28 rows: `HdrSurfaceTest#uploadTimeOfA4k10BitPictureOnBothPlaneFormats` on the debug APK of main
+b5c0615 with WI-A.454 part b1 and b2's first commit (the EMBEDDED-context hook), Mini result file
+`wi-A.454-b2-run1-result.md`. The emulator ran while CI used the Mini, so its times are high; the 2026-12-27 rows
+are the unloaded ones.
+
+The 2026-12-27 runs: the debug APK of 0001+0002, whose native code is built RelWithDebInfo (`ovt.nativeBuildType` default,
 android/app/build.gradle.kts), not -O0. Full log: the Mini's result file of 2026-12-27. The fallback's extra cost on
 the Fold (about 10 ms per 4K picture) is the scalar CPU conversion; a SIMD conversion is follow-up #1741. Devices
 with EXT_texture_norm16 (the Fold) never take the fallback outside this test. "compute no" on ES 3.2 is libplacebo's

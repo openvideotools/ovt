@@ -181,7 +181,7 @@ class HdrSurfaceTest {
     // Any device: forced HDR10 types make PictureHost take the NATIVE path on the real EGL (on the SDR emulator too):
     // dataspace before and after the surface, the 10-bit config search and the pl_opengl swapchain. Where the driver
     // has no RGB10A2 window config (SwiftShader may not), the start ends in SRGB with the 10-bit reason, and that goes
-    // EMBEDDED as a refused dataspace does (Reviewer D's ruling, SPEC-ASSUMPTION(#1826)).
+    // EMBEDDED as a refused dataspace does (§10.4.3, accepted spec-question #1826).
     @Test
     fun forcedHdrTypesDrawThroughTheGlSwapchain() {
         for (source in Source.values()) {
