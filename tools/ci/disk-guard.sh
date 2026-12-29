@@ -8,31 +8,33 @@
 # the free space measured here is what this job really has.
 #
 # Usage: tools/ci/disk-guard.sh [path]   (default: $GITHUB_WORKSPACE, else .)
-# OVT_RUNNER_MIN_FREE_GB: fail below this many GB free. Default: OVT_RUNNER_BASE_GB plus OVT_RUNNER_PER_JOB_GB for this
-# job and for each job on this machine that started before it (Runner.Worker processes, by start time, ties by pid):
-# 5 + 8 per job, so the first of three jobs that start together needs 13 GB, the second 21 and the third 29. The
-# runners of one machine share its disk: on 2026-12-29 three Mini jobs took about 25 GB in 20 minutes (build trees
-# rewritten in place, with hourly local snapshots keeping the old blocks) and filled it, although each one had passed
-# the old flat 10 GB guard (#1898). While too little is free, it looks again every OVT_RUNNER_POLL_S seconds (60) for
-# up to OVT_RUNNER_WAIT_S seconds (1200), so a job waits for the jobs before it instead of failing at once.
+# OVT_RUNNER_MIN_FREE_GB: fail below this many GB free. Default: OVT_RUNNER_BASE_GB (5) + this job's own
+# OVT_RUNNER_JOB_GB (15 when unset; the Mini jobs set theirs) + OVT_RUNNER_PER_JOB_GB (12) for each job on this machine
+# that started before it (Runner.Worker processes, by start time, ties by pid). So coverage alone needs 20 GB, a PR
+# build (10) alone 15 and beside one earlier job 27. The runners of one machine share its disk: on 2026-12-29 three
+# Mini jobs took about 25 GB in 20 minutes, and macos-asan beside coverage took it from 21 GB to 2 GB in 6 minutes
+# (build trees rewritten in place, with hourly local snapshots keeping the old blocks), although each had passed the
+# old flat 10 GB guard (#1898). While too little is free, it looks again every OVT_RUNNER_POLL_S seconds (60) for up
+# to OVT_RUNNER_WAIT_S seconds (1200), so a job waits for the jobs before it instead of failing at once.
 # Only reads; deletes nothing, needs no admin rights.
 set -euo pipefail
 
 path="${1:-${GITHUB_WORKSPACE:-.}}"
 base_gb="${OVT_RUNNER_BASE_GB:-5}"
-per_job_gb="${OVT_RUNNER_PER_JOB_GB:-8}"
+job_gb="${OVT_RUNNER_JOB_GB:-15}"
+per_job_gb="${OVT_RUNNER_PER_JOB_GB:-12}"
 wait_s="${OVT_RUNNER_WAIT_S:-1200}"
 poll_s="${OVT_RUNNER_POLL_S:-60}"
-for v in "$base_gb" "$per_job_gb" "${OVT_RUNNER_MIN_FREE_GB:-0}" "$wait_s" "$poll_s"; do
+for v in "$base_gb" "$job_gb" "$per_job_gb" "${OVT_RUNNER_MIN_FREE_GB:-0}" "$wait_s" "$poll_s"; do
   case "$v" in '' | *[!0-9]*) echo "::error::disk-guard: settings must be whole numbers, got '$v'"; exit 2 ;; esac
 done
 [ "$poll_s" -gt 0 ] || poll_s=1
 runner="${RUNNER_NAME:-this runner}"
 
-# Prints how many jobs count against this one: itself plus the Runner.Worker processes that started before its own
-# (larger elapsed time, ties by lower pid). Without a Runner.Worker among this script's ancestors, every worker counts.
+# Prints how many Runner.Worker processes started before this job's own (larger elapsed time, ties by lower pid).
+# Without a Runner.Worker among this script's ancestors, every worker counts as earlier.
 # OVT_DISK_GUARD_SELF_PID stands in for this script's pid in tests.
-jobs_before_and_me() {
+workers_before_me() {
   ps -A -o pid= -o ppid= -o etime= -o comm= 2>/dev/null | awk -v me="${OVT_DISK_GUARD_SELF_PID:-$$}" '
     function secs(t, parts, n, k, d, sum) {
       d = 0
@@ -52,8 +54,7 @@ jobs_before_and_me() {
       own = (w in worker) && worker[w]
       n = 0
       for (p in worker) if (worker[p] && p != w && (!own || age[p] > age[w] || (age[p] == age[w] && p + 0 < w + 0))) n++
-      n += own ? 1 : 0
-      print (n < 1 ? 1 : n)
+      print n
     }'
 }
 
@@ -62,10 +63,10 @@ while :; do
   if [ -n "${OVT_RUNNER_MIN_FREE_GB:-}" ]; then
     min_gb="$OVT_RUNNER_MIN_FREE_GB" why="OVT_RUNNER_MIN_FREE_GB"
   else
-    jobs="$(jobs_before_and_me)" || jobs=1
-    case "$jobs" in '' | *[!0-9]* | 0) jobs=1 ;; esac
-    min_gb=$((base_gb + per_job_gb * jobs))
-    why="this job and $((jobs - 1)) Runner.Worker process(es) started before it on this machine: ${base_gb} GB + ${per_job_gb} GB each"
+    before="$(workers_before_me)" || before=0
+    case "$before" in '' | *[!0-9]*) before=0 ;; esac
+    min_gb=$((base_gb + job_gb + per_job_gb * before))
+    why="${base_gb} GB + ${job_gb} GB for this job + ${per_job_gb} GB for each of ${before} Runner.Worker process(es) started before it on this machine"
   fi
 
   # POSIX df output (-P, 1024-byte blocks) is the same on macOS and Linux: the 4th field of line 2 is the free space.

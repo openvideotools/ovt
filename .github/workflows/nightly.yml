@@ -166,6 +166,8 @@ jobs:
     # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
     timeout-minutes: 110
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
       MVK_CONFIG_LOG_LEVEL: "1"
@@ -196,10 +198,15 @@ jobs:
 
   coverage:
     # Also on pushes to main (ci.yml); not on pull requests, the Mini is CPU-bound.
+    # After macos-asan, not beside it: the two filled the Mini (21 GB to 2 GB in 6 minutes, #1898).
+    needs: macos-asan
+    if: ${{ !cancelled() }}
     runs-on: [self-hosted, macos-arm64]
     # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
     timeout-minutes: 80
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
       # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
       # extension and device lists (#1829). Logging only; no test reads these lines.
       MVK_CONFIG_LOG_LEVEL: "1"

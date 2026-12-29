@@ -70,52 +70,53 @@ THREE = {501: "02:30", 502: "00:20", 503: "00:20"}
 
 
 @pytest.mark.parametrize(
-    ("own", "free_gb", "ok", "need", "before"),
+    ("own", "job_gb", "free_gb", "ok", "need", "before"),
     [
-        (501, 13, True, 13, 0),  # the first job counts only itself: 5 + 8
-        (501, 12, False, 13, 0),
-        (502, 21, True, 21, 1),  # the second counts the first
-        (502, 20, False, 21, 1),
-        (503, 29, True, 29, 2),  # the third counts both
-        (503, 21, False, 29, 2),  # the 2026-12-29 Mini case: three jobs took about 25 GB in 20 minutes
+        (501, None, 20, True, 20, 0),  # first, with no own value: 5 + 15
+        (501, "15", 19, False, 20, 0),  # coverage alone needs 20
+        (501, "10", 15, True, 15, 0),  # a PR build alone needs 15
+        (502, "10", 27, True, 27, 1),  # a PR build beside one earlier job: 5 + 10 + 12
+        (502, "10", 26, False, 27, 1),
+        (503, "15", 44, True, 44, 2),  # the third counts both earlier jobs: 5 + 15 + 2 x 12
+        (502, "15", 21, False, 32, 1),  # 2026-12-29: coverage beside macos-asan at 21 GB free now waits
     ],
 )
-def test_each_job_counts_only_the_jobs_that_started_before_it(
-    tmp_path: Path, own: int, free_gb: int, ok: bool, need: int, before: int
+def test_each_job_counts_its_own_need_and_the_jobs_that_started_before_it(
+    tmp_path: Path, own: int, job_gb: str | None, free_gb: int, ok: bool, need: int, before: int
 ) -> None:
-    r = guard(tmp_path, free_gb, THREE, own)
+    r = guard(tmp_path, free_gb, THREE, own, env={"OVT_RUNNER_JOB_GB": job_gb} if job_gb else None)
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
     assert f"found {free_gb} GB free" in r.stdout
     assert f"need {need} GB" in r.stdout or f"needed {need} GB" in r.stdout
-    assert f"this job and {before} Runner.Worker process(es) started before it" in r.stdout
+    assert f"+ {job_gb or 15} GB for this job + 12 GB for each of {before} Runner.Worker process(es)" in r.stdout
 
 
 def test_elapsed_days_and_hours_are_read(tmp_path: Path) -> None:
-    r = guard(tmp_path, 13, {501: "1-00:00:01", 502: "23:59:59"}, own=502)
-    assert "needed 21 GB" in r.stdout, r.stdout
-    r = guard(tmp_path / "b", 13, {501: "1-00:00:01", 502: "23:59:59"}, own=501)
-    assert r.returncode == 0 and "need 13 GB" in r.stdout, r.stdout
+    r = guard(tmp_path, 20, {501: "1-00:00:01", 502: "23:59:59"}, own=502)
+    assert "needed 32 GB" in r.stdout, r.stdout
+    r = guard(tmp_path / "b", 20, {501: "1-00:00:01", 502: "23:59:59"}, own=501)
+    assert r.returncode == 0 and "need 20 GB" in r.stdout, r.stdout
 
 
-def test_outside_a_runner_every_worker_counts(tmp_path: Path) -> None:
+def test_outside_a_runner_every_worker_counts_as_earlier(tmp_path: Path) -> None:
     r = guard(tmp_path, 100, THREE, own=None)
-    assert "need 29 GB" in r.stdout, r.stdout
+    assert "need 56 GB" in r.stdout, r.stdout  # 5 + 15 + 3 x 12
     r = guard(tmp_path / "b", 100, {}, own=None)
-    assert "need 13 GB" in r.stdout, r.stdout
+    assert "need 20 GB" in r.stdout, r.stdout
 
 
 def test_it_waits_for_space_before_failing(tmp_path: Path) -> None:
-    r = guard(tmp_path, [10, 11, 13], env={"OVT_RUNNER_WAIT_S": "5", "OVT_RUNNER_POLL_S": "1"})
+    r = guard(tmp_path, [10, 11, 20], env={"OVT_RUNNER_WAIT_S": "5", "OVT_RUNNER_POLL_S": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.count("looking again in 1 s") == 2
-    assert "found 13 GB free" in r.stdout
+    assert "found 20 GB free" in r.stdout
 
 
 def test_it_fails_once_the_wait_is_over(tmp_path: Path) -> None:
     r = guard(tmp_path, [10], env={"OVT_RUNNER_WAIT_S": "2", "OVT_RUNNER_POLL_S": "1"})
     assert r.returncode == 1
     assert "runner disk full: found 10 GB free" in r.stdout
-    assert "needed 13 GB" in r.stdout and "waited 2 s" in r.stdout
+    assert "needed 20 GB" in r.stdout and "waited 2 s" in r.stdout
 
 
 def test_an_explicit_minimum_wins_and_says_so(tmp_path: Path) -> None:
@@ -124,7 +125,7 @@ def test_an_explicit_minimum_wins_and_says_so(tmp_path: Path) -> None:
     assert "need 10 GB (OVT_RUNNER_MIN_FREE_GB)" in r.stdout
 
 
-@pytest.mark.parametrize("bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_PER_JOB_GB": "8.5"}])
+@pytest.mark.parametrize("bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_JOB_GB": "8.5"}])
 def test_a_setting_that_is_not_a_whole_number_fails(tmp_path: Path, bad: dict[str, str]) -> None:
     r = guard(tmp_path, 100, env=bad)
     assert r.returncode == 2
