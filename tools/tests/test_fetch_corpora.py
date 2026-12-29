@@ -555,3 +555,47 @@ def test_transient_failures_past_the_retry_budget_exit_3(
     assert rc == 3
     assert sleeps == [5.0, 10.0, 20.0]
     assert not (tmp_path / "c" / "d" / ".ok").exists()
+
+
+def test_patterns_entries_are_copied_from_the_repository(tmp_path: Path) -> None:
+    """#1837: the recipe-73 pattern clips have no URL; --tags patterns copies the committed files, hash-checked."""
+    manifest = fetch_corpora.load_manifest(fetch_corpora.DEFAULT_MANIFEST)
+    ids = [e["id"] for e in manifest["entries"] if "patterns" in e.get("tags", [])]
+    assert len(ids) == 5
+    cache = tmp_path / "cache"
+    assert fetch_corpora.main(["--tags", "patterns", "--cache-dir", str(cache), "--jobs", "1"]) == 0
+    for entry in manifest["entries"]:
+        if entry["id"] not in ids:
+            continue
+        record = json.loads((cache / entry["id"] / ".ok").read_text(encoding="utf-8"))
+        assert record["primary"] == entry["aliases"][0]
+        committed = fetch_corpora.PATTERNS_DIR / entry["aliases"][0]
+        assert (cache / entry["id"] / record["primary"]).read_bytes() == committed.read_bytes()
+        assert record["files"][record["primary"]] == entry["sha256"]
+    # A second run finds them cached; --verify-only re-hashes without copying.
+    assert fetch_corpora.main(["--tags", "patterns", "--cache-dir", str(cache), "--verify-only"]) == 0
+
+
+def test_a_patterns_entry_whose_committed_file_differs_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    patterns = tmp_path / "patterns"
+    patterns.mkdir()
+    (patterns / "p.mp4").write_bytes(b"not the manifest bytes")
+    monkeypatch.setattr(fetch_corpora, "PATTERNS_DIR", patterns)
+    e = {
+        "id": "syn_pat_x",
+        "source": "syn",
+        "licence": "CC0",
+        "licence_spdx": "CC0-1.0",
+        "redistributable": True,
+        "sha256": "0" * 64,
+        "size_bytes": 22,
+        "codecs": ["h265"],
+        "containers": ["mp4"],
+        "tests": ["render"],
+        "tags": ["patterns"],
+        "aliases": ["p.mp4"],
+    }
+    m = tmp_path / "m.json"
+    m.write_text(json.dumps({"schema_version": 1, "entries": [e]}), encoding="utf-8")
+    assert fetch_corpora.main(["--manifest", str(m), "--cache-dir", str(tmp_path / "c"), "--retries", "1"]) == 2
+    assert not (tmp_path / "c" / "syn_pat_x" / ".ok").exists()

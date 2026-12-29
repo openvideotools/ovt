@@ -22,6 +22,7 @@
 
 #include "app.h"
 #include "completions.h"
+#include "test_env.hpp"
 #include "test_support/corpus.h"
 
 namespace {
@@ -72,7 +73,7 @@ Result analyze_frame0(const std::filesystem::path& file) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   const std::vector<std::string> argv = {
       "--plugin-dir", OVT_AOM_PLUGIN_DIR, "--no-cache", "analyze", file.string(), "--frame", "0", "--plugin", "aom",
       "-f",           "aom-inspect"};

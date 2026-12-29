@@ -26,6 +26,11 @@ Item {
     Accessible.name: "HDR"
 
     readonly property alias currentTab: tabs.currentIndex
+    // What the test IPC reads (§14.10.3 script 5): the declared MaxCLL and the mastering display volume as the
+    // container box and the bitstream SEI declare it (the core's summary text of each).
+    readonly property int maxCll: HdrMetadataModel.declaredMaxCll
+    readonly property string mdcvFromBox: HdrMetadataModel.mdcvFromBox
+    readonly property string mdcvFromSei: HdrMetadataModel.mdcvFromSei
     // The picture's own colour description ({primaries, transfer, matrix, fullRange}; {} without a picture): the
     // main window's PictureHost.fileColor, for the "From file (…)" entries of the colour override.
     readonly property var fileColor: ExportActions.pictureHost && ExportActions.pictureHost.fileColor

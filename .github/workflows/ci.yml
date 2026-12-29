@@ -558,6 +558,9 @@ jobs:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           qt: "true"
+          # WI-1.576 scripts 1, 2 and 5 also run on the corpus files §14.10.3 names (gui_*_corpus_pytest): the fast set
+          # holds jctvc_AMP_A_Samsung_7; the syn_* files are made only by the nightly oracle image and skip here.
+          corpora: fast
           # Restore only: gui finishes before build-linux-x64, so its save (OVT_ENABLE_TEST_IPC=ON, GUI targets only)
           # took the 3-hour ccache key, and pull requests' build-linux-x64 restored it (2026-12-28).
           save-ccache: "false"

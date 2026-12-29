@@ -480,8 +480,11 @@ def encode_mp4(y4m: Path, mp4: Path, tags: Tags) -> str:
         "yuv420p10le",
         "-tag:v",
         "hvc1",
+        # chromaloc=0 signals left siting in the VUI itself (#1837). FFmpeg 7.x's enc_open() copies the frame's
+        # chroma location (unspecified from Y4M) over -chroma_sample_location, so that option alone signals nothing
+        # there; libx265 reads x265-params after the context's VUI, so this holds on 6.1 and 7.x alike.
         "-x265-params",
-        "lossless=1:frame-threads=1:pools=none:log-level=info:keyint=3:repeat-headers=0:info=0",
+        "lossless=1:frame-threads=1:pools=none:log-level=info:keyint=3:repeat-headers=0:info=0:chromaloc=0",
         "-color_range",
         "tv",
         "-colorspace",

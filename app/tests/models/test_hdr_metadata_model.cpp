@@ -409,6 +409,27 @@ TEST_CASE("HdrMetadataModel: an HDR10 file opened through the app fills the Meta
   CHECK(app.hdr.empty_text() == QStringLiteral("No HDR metadata (open a file)."));
 }
 
+// WI-1.576 script 5 (§14.10.3) reads mdcvFromBox and mdcvFromSei; its in-tree file hdr10_boxes.mp4
+// (core/tests/data/hdr/add_hdr_boxes.py) declares the mastering display in an `mdcv` box and in SEI 137.
+TEST_CASE("HdrMetadataModel: the mastering display of the mdcv box and of the SEI side by side (WI-1.576)",
+          "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  CHECK(app.hdr.mdcv_from_box().isEmpty());
+  app.open(hdr_fixture("hdr10_boxes.mp4"));
+  REQUIRE(app.hdr.has_metadata());
+  CHECK(app.hdr.declared_max_cll() == 1000);
+  const QString box = app.hdr.mdcv_from_box();
+  CHECK(box.contains(QStringLiteral("max 1000.0000 min 0.0001")));
+  CHECK(box == app.hdr.mdcv_from_sei());
+  // hdr_pq.mp4 has the SEI only: the box side is empty, so the two differ.
+  app.project.closeAll();
+  app.open(hdr_fixture("hdr_pq.mp4"));
+  REQUIRE(app.hdr.has_metadata());
+  CHECK(app.hdr.mdcv_from_box().isEmpty());
+  CHECK(app.hdr.mdcv_from_sei() == box);
+}
+
 TEST_CASE("HdrMetadataModel: HLG and SDR files opened through the app (#1262)", "[fast][gui][hdr]") {
   ovt::app::testing::qt_app();
   {

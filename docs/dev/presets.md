@@ -59,6 +59,11 @@ The lane's configure preset must have been configured and built first: `pr` read
 There is also one test preset per native configure preset (`linux-x64-debug`, `macos-arm64-release`, …)
 that runs every test of that tree. JUnit output goes to `build/<test-preset>/junit.xml`.
 
+Every test preset sets `OVT_CACHE_DIR` to `build/<test-preset>/ovt_test_cache`, so the tests read and write a cache
+folder of the build tree and never the user's cache, which outlives the run (the self-hosted Mac Mini keeps it
+between CI runs, #1555). A test that sets its own `OVT_CACHE_DIR` (CTest `ENVIRONMENT`) still wins. Running a
+test binary outside CTest uses the default cache root unless you set `OVT_CACHE_DIR` yourself.
+
 Workflow presets chain configure, build and test: `ci-linux-x64`, `ci-macos-arm64`,
 `ci-linux-asan-ubsan`, `ci-macos-asan`.
 
