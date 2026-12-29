@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc140 (2026-12-29) |
+| **Version** | 1.0-rc141 (2026-12-29) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -194,3 +194,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc138 (2026-12-28) | Analysis host A6 places AV1 tiles over several tile groups from the tile group headers (#1827): chapter 07 §7.5.3 A6, §7.9.5 `ANA-0014` third message. No requirement, acceptance, public C interface or schema change. |
 | 1.0-rc139 (2026-12-28) | Spec-amendment pass 100: FR-GUI-027 also requires opening a file the operating system hands the app at or after launch (macOS `QFileOpenEvent` per FR-MAC-008, Linux per FR-LNX-005), chapter 04 and the chapter 11 mirror, acceptance line extended (#1866). §11.3.2 "analysis failed" state for a frame whose analysis job failed, new `GUI-ANA-0001` (#1876); see CHANGELOG.md |
 | 1.0-rc140 (2026-12-29) | Spec-amendment pass 101: Spec-question rulings #1880 (§11.2.4 toolbar and WI-A.454 Notes: the HDR output request is kept while `hdr_capable` is false, the controls show it unchecked and disabled, NATIVE resumes if the capability returns) and #1901 (§7.5.3 A5: the record a not-output frame returns passes §6.9 with the virtual root as its only block and an empty grid, cached with stage mask 0); see CHANGELOG.md |
+| 1.0-rc141 (2026-12-29) | Spec-amendment pass 102: Spec-question ruling #1300 (§12.2.20 `ovt stats`: groups shape and keys, `range` object, `--by` JSON-only, toolset sources from the frame filter params, "reported" definition, no plugin for the codec = exit 4) and #1674 (§13.2.4 test presets set `OVT_CACHE_DIR` to the build tree, §14.2 sentence); see CHANGELOG.md |

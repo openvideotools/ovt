@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc141 — 2026-12-29
+
+PATCH-level: spec-amendment pass 102 folds the accepted spec-question answers #1300 (`ovt stats` output details and exit codes) and #1674 (tests never touch the user cache: the hidden `default` test preset sets `OVT_CACHE_DIR`) into the specification.
+
+- `12-cli-and-api.md` §12.2.20 (Fable ruling on `spec-question` #1300): `result` always carries the `all` aggregate and, with `--by frame|type|tid`, `groups: [{key, frames, histograms, toolset}]` shaped like the top level (frame: display or decode index, numeric key; type: `FrameType` enum order, name as string; tid: numeric), only groups with a frame; `range = {order, first, last}` (`null` when empty); `--by` other than `all` with `--format csv` or `text` is `CLI-0006` (exit 2); the toolset Sources sentence reads the frame filter params (`HevcFilterParams` SAO flags, `Av1FilterParams` `enable_cdef`/`enable_restoration`/`use_superres`), not `CellGrid.filter_idx`; a tool is reported when the codec has it and its source field is present in one analysed frame (`blocks` may be 0); two documented coarsenesses (`warped_motion` includes global motion, `obmc` counts every sub-block prediction); no plugin for the codec is exit 4 with `DEC-PLUGIN-0001`, an unknown explicit `--plugin` exit 6 as `ovt analyze`.
+- #1674 (#1555, PR #1675): the hidden `default` test preset sets `OVT_CACHE_DIR` to `${sourceDir}/build/${presetName}/ovt_test_cache`; §13.2.4 block and sentence, §14.2 sentence (tests never touch the user cache). Preset names unchanged.
+
+
 ## 1.0.0-rc140 — 2026-12-29
 
 PATCH-level: spec-amendment pass 101 folds the accepted spec-question answers #1880 (the HDR output request survives losing the display capability) and #1901 (the record §7.5.3 A5 returns for a frame the decoder does not output) into the specification.
