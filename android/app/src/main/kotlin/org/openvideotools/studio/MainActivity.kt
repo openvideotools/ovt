@@ -779,11 +779,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * #1864: the system bar icons stay readable over the root's inset area, which is light grey in the light theme
-     * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
-     * and followed through `darkThemeReported`.
-     */
-    /**
      * #1872: hands Android's night mode to the shell (`systemNight`), which the "System" theme follows. Qt 6.8.3 reports
      * the night mode only for a QtActivity, so an embedded QtQuickView's palette stays light. Calling Qt's own native
      * (QtDisplayManager.handleUiDarkModeChanged) instead also reloads Qt's Android style: on the Pixel Fold the Menu
@@ -795,6 +790,11 @@ class MainActivity : AppCompatActivity() {
         shell.write(SHELL_SYSTEM_NIGHT_PROPERTY, night)
     }
 
+    /**
+     * #1864: the system bar icons stay readable over the root's inset area, which is light grey in the light theme
+     * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
+     * and followed through `darkThemeReported`.
+     */
     private fun followShellTheme() {
         qtView.connectSignalListener(
             SHELL_DARK_THEME_SIGNAL,

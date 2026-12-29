@@ -3,8 +3,8 @@
 
 package org.openvideotools.studio
 
-import android.content.Context
 import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.graphics.Insets
