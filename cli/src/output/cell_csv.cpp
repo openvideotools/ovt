@@ -73,9 +73,35 @@ void AnalysisCsvWriter::frame(const fb::FrameAnalysis& fa, std::int64_t decode_i
   }
 }
 
+namespace {
+
+// Whether any CellGrid field other than cells_w and cells_h (fields 0 and 1) is present: a vector, whatever its kind.
+bool grid_has_values(const fb::CellGrid& g) {
+  const auto& table =
+      reinterpret_cast<const flatbuffers::Table&>(g);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  const uint8_t* vtable = table.GetVTable();
+  const auto vtable_bytes = flatbuffers::ReadScalar<flatbuffers::voffset_t>(vtable);
+  for (flatbuffers::voffset_t field = 2; 4U + (2U * field) < vtable_bytes; ++field) {
+    if (table.GetOptionalFieldOffset(static_cast<flatbuffers::voffset_t>(4U + (2U * field))) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 void AnalysisCsvWriter::cells(const fb::FrameAnalysis& fa, std::int64_t decode_index, std::int64_t display_index) {
   const fb::CellGrid* g = fa.grid();
   if (g == nullptr) {
+    return;
+  }
+  // #1903, §7.5.3 A5 (#1901): a frame the decoder does not output (ANA-0011) is recognised by shown = false with the
+  // virtual root as its only block; its grid has the coded size but no values, so it gets no rows. An AV1 hidden
+  // frame (also shown = false) has its block tree and keeps its rows, and so does a record whose plugin left shown
+  // unset but filled grid values.
+  if (fa.frame() != nullptr && !fa.frame()->shown() && (fa.blocks() == nullptr || fa.blocks()->size() <= 1) &&
+      !grid_has_values(*g)) {
     return;
   }
   const std::uint32_t w = g->cells_w();

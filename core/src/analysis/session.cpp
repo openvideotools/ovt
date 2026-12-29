@@ -667,9 +667,9 @@ ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
 }
 
 Session::Pulled Session::not_output_record(int t, const std::string& message) const {
-  // SPEC-ASSUMPTION(#1901): A5's "the index's FrameInfo, no block data" as a record §6.9 accepts: schema version
-  // 1 and the plugin's id and version (V-001), the index's FrameInfo (V-002), a grid of the coded size with every
-  // vector empty (V-003) and the virtual root block only (V-004). No partition, plane, motion vector or reference
+  // §7.5.3 A5 (#1901, spec pass 101): "the index's FrameInfo, no block data" as a record §6.9 accepts: schema
+  // version 1 and the plugin's id and version (V-001), the index's FrameInfo (V-002), a grid of the coded size with
+  // every vector empty (V-003) and the virtual root block only (V-004). No partition, plane, motion vector or reference
   // beyond the FrameInfo. ANA-0011 is also in the record's diagnostics[], as ANA-0014 and ANA-0015 are, so a cache
   // hit and `ovt analyze` carry it (#1904).
   const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
