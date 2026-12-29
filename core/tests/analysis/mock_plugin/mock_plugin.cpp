@@ -25,6 +25,7 @@
 //  add
 //    order, and a Diagnostic whose BitSpan has non-zero padding bytes: a record that is valid but not in the
 //    canonical form of chapter 6 §6.9 V-032, which the Session has to deliver canonically.
+//  - OVT_MOCK_LAYERS=<layer_id>:<temporal_id> (#1841, read at every pull): the labels written into FrameInfo.
 //  - OVT_MOCK_PARTITIONS (#1823): partitions with unit_index and file_span left unset, which the host fills in A6
 //    from its index. H.264: one Slice per pushed unit whose NAL header has nal_unit_type 1, 2 or 5; H.265: one Slice
 //    per pushed base-layer VCL NAL unit; AV1: two parentless Tiles per frame, as the aom plugin writes them.
@@ -340,6 +341,21 @@ flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<ovt::fb::RefSlot>>> 
 }
 #endif
 
+// OVT_MOCK_LAYERS=<layer_id>:<temporal_id> (#1841, read at every pull): the labels the plugin puts in FrameInfo.
+void add_mock_layers(ovt::fb::FrameInfoBuilder& info) {
+  const char* labels = std::getenv("OVT_MOCK_LAYERS");  // NOLINT(concurrency-mt-unsafe)
+  if (labels == nullptr) {
+    return;
+  }
+  char* end = nullptr;
+  const unsigned long layer = std::strtoul(labels, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
+  if (*end == ':') {
+    info.add_layer_id(static_cast<uint8_t>(layer));
+    info.add_temporal_id(static_cast<uint8_t>(
+        std::strtoul(end + 1, nullptr, 10)));  // NOLINT(*-pro-bounds-pointer-arithmetic,google-runtime-int)
+  }
+}
+
 std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder::Frame& f,
                                                       [[maybe_unused]] uint32_t stages,
                                                       [[maybe_unused]] ovt_AnalysisDecoder::Out& out) {
@@ -370,6 +386,7 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   const ovt::fb::FrameId id(f.decode_index, -1);
   const ovt::fb::Rect coded(0, 0, static_cast<int32_t>(cells_w * 4), static_cast<int32_t>(cells_h * 4));
   ovt::fb::FrameInfoBuilder info(*fbb);
+  add_mock_layers(info);
   info.add_id(&id);
   info.add_pts(f.pts);
   info.add_coded_size(&coded);

@@ -171,10 +171,60 @@ void finish_rewrite(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAna
   out.assign(bytes.begin(), bytes.end());
 }
 
+// §7.5.3 A6 and A1 (#1841): A6 fills FrameInfo.layer_id and temporal_id from the index where the plugin left 0 (no
+// plugin can know them: they come from the unit headers). A non-zero plugin value stays; when it differs from the
+// index's the record gets ANA-0015. The fill is a pure function of (record, index), so it is applied on a cache hit
+// too.
+struct LayerLabels {
+  bool fill_layer = false;
+  bool fill_temporal = false;
+  bool disagree = false;
+};
+
+LayerLabels layer_labels(const ovt::fb::FrameInfo& plugin, const ovt::fb::FrameInfo& f) {
+  LayerLabels l;
+  l.fill_layer = plugin.layer_id() == 0 && f.layer_id() != 0;
+  l.fill_temporal = plugin.temporal_id() == 0 && f.temporal_id() != 0;
+  l.disagree = (plugin.layer_id() != 0 && plugin.layer_id() != f.layer_id()) ||
+               (plugin.temporal_id() != 0 && plugin.temporal_id() != f.temporal_id());
+  return l;
+}
+
+// The record's diagnostics[] with the host's `added` after the plugin's own.
+void append_diagnostics(const ovt::fb::FrameAnalysis& fa_ref, const std::vector<HostDiagnostic>& added,
+                        FieldOverrides& root) {
+  if (added.empty()) {
+    return;
+  }
+  const auto* fa = &fa_ref;
+  root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
+    if (fa->diagnostics() != nullptr) {
+      for (const auto* d : *fa->diagnostics()) {
+        all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+      }
+    }
+    for (const auto& d : added) {
+      // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
+      const auto code = b.CreateString(d.code);
+      const auto text = b.CreateString(d.message);
+      all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
+    }
+    return b.CreateVector(all).o;
+  };
+}
+
 // A6: the index is authoritative for identity; other FrameInfo fields only where the plugin left them empty.
 flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameInfo& plugin,
                                           const ovt::fb::FrameInfo& f, int t) {
   FieldOverrides ov;
+  const LayerLabels labels = layer_labels(plugin, f);
+  if (labels.fill_layer) {
+    ov.scalars["layer_id"] = f.layer_id();
+  }
+  if (labels.fill_temporal) {
+    ov.scalars["temporal_id"] = f.temporal_id();
+  }
   ov.set_struct("id", ovt::fb::FrameId(t, f.id() != nullptr ? f.id()->display_index() : -1));
   ov.scalars["is_rap"] = f.is_rap() ? 1 : 0;
   if (plugin.pts() == 0) {
@@ -697,6 +747,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
       repair_partitions(t, stage_mask, hit->stage_mask, out);
+      repair_layer_labels(t, out);
       drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
@@ -1671,6 +1722,53 @@ void Session::rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, FieldO
   };
 }
 
+// ANA-0015 (§7.9.5, #1841): the plugin's non-zero layer or temporal id disagrees with the index; the plugin's
+// values are kept. In the record's diagnostics (`added`) and in the Session's.
+void Session::note_layer_disagreement(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f, int t,
+                                      std::vector<HostDiagnostic>& added) {
+  const ovt::fb::FrameInfo& plugin = *fa.frame();
+  if (!layer_labels(plugin, f).disagree) {
+    return;
+  }
+  std::string message =
+      fmt::format("frame {}: plugin {} reports layer {} temporal {}, the index {}/{}; the plugin's values are kept", t,
+                  plugin_.id, plugin.layer_id(), plugin.temporal_id(), f.layer_id(), f.temporal_id());
+  added.push_back({Severity::Warning, "ANA-0015", message});
+  diag(Severity::Warning, "ANA-0015", std::move(message));
+}
+
+// A1: a record cached before the fill (or by a plugin that left the labels 0) receives the same A6 fill as a fresh
+// decode, so a hit and a decode deliver the same bytes (#1841).
+void Session::repair_layer_labels(int t, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->frame() == nullptr) {
+    return;
+  }
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  const LayerLabels labels = layer_labels(*fa->frame(), f);
+  const bool has_note =
+      fa->diagnostics() != nullptr &&
+      std::any_of(fa->diagnostics()->begin(), fa->diagnostics()->end(),
+                  [](const ovt::fb::Diagnostic* d) { return d->code() != nullptr && d->code()->str() == "ANA-0015"; });
+  const bool add_note = labels.disagree && !has_note;
+  if (!labels.fill_layer && !labels.fill_temporal && !add_note) {
+    return;
+  }
+  FieldOverrides root;
+  root.offsets["frame"] = [fa, &f, t](flatbuffers::FlatBufferBuilder& b) {
+    return rebuild_frame_info(b, *fa->frame(), f, t);
+  };
+  std::vector<HostDiagnostic> added;
+  if (add_note) {
+    note_layer_disagreement(*fa, f, t, added);
+  }
+  append_diagnostics(*fa, added, root);
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<uint8_t> filled;
+  finish_rewrite(fbb, *fa, root, filled);
+  fb = std::move(filled);
+}
+
 void Session::repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb) {
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   if (fa->frame() != nullptr && fa->frame()->show_existing_of() >= 0) {
@@ -1738,6 +1836,7 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
   rewrite_refs(*fa, t, root);
   std::vector<HostDiagnostic> added;  // host diagnostics appended to the record's diagnostics[] (ANA-0014, ANA-0001)
   rewrite_partitions(*fa, t, root, added);
+  note_layer_disagreement(*fa, f, t, added);
   std::vector<uint32_t> qp_hist;
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     qp_hist = qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1);
@@ -1756,23 +1855,7 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
                      fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id)});
     diagnostics_.push_back(added.back());
   }
-  if (!added.empty()) {
-    root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
-      std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
-      if (fa->diagnostics() != nullptr) {
-        for (const auto* d : *fa->diagnostics()) {
-          all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
-        }
-      }
-      for (const auto& d : added) {
-        // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
-        const auto code = b.CreateString(d.code);
-        const auto text = b.CreateString(d.message);
-        all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
-      }
-      return b.CreateVector(all).o;
-    };
-  }
+  append_diagnostics(*fa, added, root);
   finish_rewrite(fbb, *fa, root, fb);
 }
 
