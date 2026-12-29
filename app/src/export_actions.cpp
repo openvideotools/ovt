@@ -20,6 +20,7 @@
 #include "models/selection_model.h"
 #include "models/stats_aggregator.h"
 #include "ovt/syntax.h"
+#include "platform/file_mode.h"
 #include "stream_session.h"
 
 namespace ovt::app {
@@ -414,9 +415,8 @@ QString ExportActions::finish_part(QTemporaryFile& part, const QString& path) {
     return tr("Cannot write %1: %2").arg(path, QString::fromStdString(ec.message()));
   }
   part.setAutoRemove(false);  // renamed
-  // QTemporaryFile creates 0600; the export gets the usual mode.
-  QFile::setPermissions(
-      path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+  // QTemporaryFile creates 0600; the export gets the mode of a new file under the umask.
+  QFile::setPermissions(path, new_file_permissions());
   return {};
 }
 

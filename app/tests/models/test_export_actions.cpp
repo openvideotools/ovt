@@ -41,6 +41,7 @@
 #include "ovt/syntax.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
+#include "platform/file_mode.h"
 #include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
@@ -704,6 +705,7 @@ TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's ow
   CHECK(ok);
   CHECK(message.isEmpty());
   const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
+  CHECK(QFile::permissions(f.dir.filePath(QStringLiteral("menu.csv"))) == ovt::app::new_file_permissions());
   CHECK(menu == read_file(panel));
   // The panel writes the §12.2.20 statistics CSV now (WI-2.524a); the YUView bytes check
   // moved to test_stats_aggregator.cpp, against the core writer.
@@ -782,5 +784,26 @@ TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and
   session.close();
   REQUIRE(spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s));
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST_CASE("ExportActions: an export gets the mode of a new file under the umask", "[fast][gui][export]") {
+  // main()'s capture_umask() keeps the startup mask (the fallback off Linux).
+  const mode_t saved = ovt::app::detail::startup_umask();
+  const mode_t before = ::umask(027);
+  ovt::app::capture_umask();
+  ::umask(before);
+  CHECK(ovt::app::detail::startup_umask() == 027);
+  ovt::app::detail::startup_umask() = saved;
+
+  const QFileDevice::Permissions p = ovt::app::new_file_permissions(027);  // not the process's cached mask
+  CHECK(p.testFlag(QFileDevice::ReadOwner));
+  CHECK(p.testFlag(QFileDevice::WriteOwner));
+  CHECK(p.testFlag(QFileDevice::ReadGroup));
+  CHECK_FALSE(p.testFlag(QFileDevice::WriteGroup));
+  CHECK_FALSE(p.testFlag(QFileDevice::ReadOther));
+  CHECK_FALSE(p.testFlag(QFileDevice::WriteOther));
+  CHECK_FALSE(p.testFlag(QFileDevice::ExeOwner));
+}
+#endif
 
 #include "test_export_actions.moc"

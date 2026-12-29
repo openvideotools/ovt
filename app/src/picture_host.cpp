@@ -7,6 +7,7 @@
 
 #include "picture_host.h"
 #include "platform/external_window_handover.h"
+#include "platform/file_mode.h"
 #if defined(OVT_ANDROID_NATIVE_HOST)
 #include "hdr_frame.h"             // android/app/src/main/cpp: the WI-0.052 pattern (showPatternPictureForTest)
 #include "platform/android_egl.h"  // render/src: the SDR NATIVE test switch and the HDR-disabled reason
@@ -430,9 +431,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (!exported) {
       return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     }
-    // QTemporaryFile creates 0600; an exported picture gets the usual mode.
-    part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
-                        QFileDevice::ReadOther);
+    // QTemporaryFile creates 0600; an exported picture gets the mode of a new file under the umask.
+    part.setPermissions(new_file_permissions());
     std::error_code ec;
     std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
                             std::filesystem::path(r.path.toStdU16String()), ec);
