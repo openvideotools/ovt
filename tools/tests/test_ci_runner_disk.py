@@ -50,7 +50,7 @@ def guard(
     free_gb: int | list[int],
     workers: dict[int, str] | None = None,
     own: int | None = None,
-    **env: str,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     if workers is None:
         workers, own = {500: "10:00"}, 500
@@ -61,7 +61,7 @@ def guard(
         PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
         RUNNER_NAME="Mini-2",
     )
-    full.update(env)
+    full.update(env or {})
     return subprocess.run(["bash", str(GUARD), str(tmp_path)], env=full, capture_output=True, text=True, check=False)
 
 
@@ -105,28 +105,28 @@ def test_outside_a_runner_every_worker_counts(tmp_path: Path) -> None:
 
 
 def test_it_waits_for_space_before_failing(tmp_path: Path) -> None:
-    r = guard(tmp_path, [10, 11, 13], OVT_RUNNER_WAIT_S="5", OVT_RUNNER_POLL_S="1")
+    r = guard(tmp_path, [10, 11, 13], env={"OVT_RUNNER_WAIT_S": "5", "OVT_RUNNER_POLL_S": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.count("looking again in 1 s") == 2
     assert "found 13 GB free" in r.stdout
 
 
 def test_it_fails_once_the_wait_is_over(tmp_path: Path) -> None:
-    r = guard(tmp_path, [10], OVT_RUNNER_WAIT_S="2", OVT_RUNNER_POLL_S="1")
+    r = guard(tmp_path, [10], env={"OVT_RUNNER_WAIT_S": "2", "OVT_RUNNER_POLL_S": "1"})
     assert r.returncode == 1
     assert "runner disk full: found 10 GB free" in r.stdout
     assert "needed 13 GB" in r.stdout and "waited 2 s" in r.stdout
 
 
 def test_an_explicit_minimum_wins_and_says_so(tmp_path: Path) -> None:
-    r = guard(tmp_path, 15, THREE, 503, OVT_RUNNER_MIN_FREE_GB="10")
+    r = guard(tmp_path, 15, THREE, 503, env={"OVT_RUNNER_MIN_FREE_GB": "10"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "need 10 GB (OVT_RUNNER_MIN_FREE_GB)" in r.stdout
 
 
 @pytest.mark.parametrize("bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_PER_JOB_GB": "8.5"}])
 def test_a_setting_that_is_not_a_whole_number_fails(tmp_path: Path, bad: dict[str, str]) -> None:
-    r = guard(tmp_path, 100, **bad)
+    r = guard(tmp_path, 100, env=bad)
     assert r.returncode == 2
     assert "whole numbers" in r.stdout
 
