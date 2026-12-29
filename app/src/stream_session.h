@@ -395,6 +395,8 @@ class StreamSessions : public QObject {
   void record_analysis_failure(const QString& id, int decode_index, int status, const QString& shown);
   // OVT_E_PLUGIN: block analysis of file `id` goes off for its stream (no-plugin state, "Analysis plugin failed ...").
   void switch_off_analysis(const QString& id, const QString& shown);
+  // Queued by switch_off_analysis, once the store that emitted the failure is off the stack.
+  Q_SLOT void finish_analysis_switch_off(const QString& id);
   void update_active();
   void publish_container(const StreamSession* session);
   void connect_project_diagnostics();

@@ -1096,17 +1096,17 @@ void StreamSessions::switch_off_analysis(const QString& id, const QString& shown
   }
   session->disableAnalysis(QStringLiteral("GUI-ANA-0001: ") +
                            tr("Analysis plugin failed (%1); playback continues").arg(shown));
-  // The store that emitted this is still on the stack: drop it from the event loop. Slot B's host follows the signal
-  // (DualViewController::attach_b).
-  QMetaObject::invokeMethod(
-      this,
-      [this, id] {
-        if (host_ != nullptr && active_ != nullptr && active_->fileId() == id && !active_->hasAnalysis()) {
-          host_->detach();
-        }
-        Q_EMIT analysisAvailabilityChanged();
-      },
-      Qt::QueuedConnection);
+  // The store that emitted this is still on the stack: drop it from the event loop. By name: the functor overload
+  // trips clang-analyzer's NewDeleteLeaks inside Qt's header (as in hex_model.cpp).
+  QMetaObject::invokeMethod(this, "finish_analysis_switch_off", Qt::QueuedConnection, Q_ARG(QString, id));
+}
+
+// Slot B's host follows the signal (DualViewController::attach_b).
+void StreamSessions::finish_analysis_switch_off(const QString& id) {
+  if (host_ != nullptr && active_ != nullptr && active_->fileId() == id && !active_->hasAnalysis()) {
+    host_->detach();
+  }
+  Q_EMIT analysisAvailabilityChanged();
 }
 
 QString StreamSessions::pictureUnavailable(const QString& file_id) const {
