@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc140 — 2026-12-29
+
+PATCH-level: spec-amendment pass 101 folds the accepted spec-question answers #1880 (the HDR output request survives losing the display capability) and #1901 (the record §7.5.3 A5 returns for a frame the decoder does not output) into the specification.
+
+- `11-gui.md` §11.2.4 toolbar and the WI-A.454 Notes (accepted `spec-question` #1880): the request `HdrView.hdrOutput` is kept while `DisplayCaps.hdr_capable` is false; the HDR output controls then show it unchecked and disabled with the reason, and NATIVE resumes if `hdr_capable` turns true again (a desktop window moving to an HDR display; never on Android after a process-wide fallback). No code change.
+- `07-bitstream-and-decoders.md` §7.5.3 A5 and the ANA-0011 row (accepted `spec-question` #1901 with Reviewer D's wording): a frame the index marks `shown = false` that the decoder does not output returns a record that passes §6.9 V-001 to V-004 with no block data (plugin id and version, the index's FrameInfo, a grid of the coded size with empty vectors, `blocks` = the virtual root alone); A6 runs with stage mask 0, so no ANA-0001; the record is cached as an entry of no stages, so a later request for a stage decodes again; a consumer recognises it by `shown = false` with only the root block, and per-cell outputs write no rows for it.
+
+
 ## 1.0.0-rc139 — 2026-12-28
 
 PATCH-level: spec-amendment pass 100 extends FR-GUI-027 to files the operating system hands the app (#1866) and gives Studio an "analysis failed" picture state with the new GUI-ANA-0001 diagnostic (#1876).
