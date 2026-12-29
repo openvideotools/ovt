@@ -2088,7 +2088,7 @@ Labels labels_of(const std::vector<uint8_t>& out) {
 Labels deliver(uint8_t layer, uint8_t temporal, const char* plugin, ovt::analysis::SessionCache* cache = nullptr,
                std::vector<uint8_t>* bytes = nullptr) {
   if (plugin[0] != '\0') {
-    REQUIRE(setenv("OVT_MOCK_LAYERS", plugin, 1) == 0);
+    REQUIRE(setenv("OVT_MOCK_LAYERS", plugin, 1) == 0);  // NOLINT(concurrency-mt-unsafe): single-threaded test
   }
   const auto mock = spy_plugin("mock", "mock");
   auto script = labelled_script(layer, temporal);
@@ -2097,7 +2097,7 @@ Labels deliver(uint8_t layer, uint8_t temporal, const char* plugin, ovt::analysi
   Session session(*script->file, script->index, mock, std::move(options));
   std::vector<uint8_t> out;
   REQUIRE(session.frame(1, 0, nullptr, out) == OVT_OK);
-  unsetenv("OVT_MOCK_LAYERS");
+  unsetenv("OVT_MOCK_LAYERS");  // NOLINT(concurrency-mt-unsafe): single-threaded test
   if (bytes != nullptr) {
     *bytes = out;
   }
