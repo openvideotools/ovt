@@ -11,7 +11,6 @@
 // scissor rectangle (no stencil), and no texture is needed per row, as a Canvas would (Reviewer D).
 
 import QtQuick
-import QtQuick.Shapes
 import OvtStudio
 
 Item {
@@ -26,22 +25,25 @@ Item {
     implicitWidth: 14
     implicitHeight: 14
 
-    // TEMPORARY (#1875 lane demo, reverted in the next commit): the QtQuick.Shapes triangle that drew nothing on the
-    // Pixel Fold. It draws in the offscreen (software) suite and must fail the OpenGL lane.
-    Shape {
+    Item {
+        id: cut
+
         objectName: "treeArrowCut"
         width: arrow.expanded ? arrow.size : arrow.size / 2
         height: arrow.expanded ? arrow.size / 2 : arrow.size
         anchors.centerIn: parent
+        clip: true
 
-        ShapePath {
-            strokeWidth: -1
-            fillColor: arrow.color
-            startX: 0
-            startY: 0
-            PathLine { x: arrow.expanded ? arrow.size : arrow.size / 2; y: arrow.expanded ? 0 : arrow.size / 2 }
-            PathLine { x: arrow.expanded ? arrow.size / 2 : 0; y: arrow.expanded ? arrow.size / 2 : arrow.size }
-            PathLine { x: 0; y: 0 }
+        Rectangle {
+            // A square whose diagonal is the triangle's long side, centred on the cut box's left edge (pointing right)
+            // or top edge (pointing down), so that only the half beyond that edge shows.
+            width: arrow.size / Math.SQRT2
+            height: width
+            x: arrow.expanded ? (cut.width - width) / 2 : -width / 2
+            y: arrow.expanded ? -height / 2 : (cut.height - height) / 2
+            rotation: 45
+            antialiasing: true
+            color: arrow.color
         }
     }
 }
