@@ -10,7 +10,8 @@
 // panel's Export CSV calls, WI-2.524a) of the same frames; the panel side runs in
 // app/tests/models/test_stats_csv_identity.cpp against this binary. Acceptance test 2: "--by type --toolset".
 //
-// SPEC-ASSUMPTION(#1300): the json shape of `range` and `groups`, csv with --by, exit 6 without a plugin.
+// SPEC-ASSUMPTION(#1300): the json shape of `range` and `groups`, csv with --by, exit 4 without a plugin and 6 for
+// an unknown --plugin.
 
 #include <flatbuffers/flatbuffers.h>
 #include <unistd.h>
@@ -44,6 +45,7 @@
 #include "ovt/io.h"
 #include "ovt/plugins.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -78,7 +80,7 @@ Result invoke(const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string& /*name*/) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   Result r;
   r.code = ovt::cli::run(args, ctx);
   r.out = slurp(out);
@@ -268,22 +270,24 @@ TEST_CASE("ovt stats: usage errors", "[cli][stats][fast]") {
 
   const Result fb = invoke({"stats", clip.file, "-f", "fb", "--plugin-dir", mock_dir("mock")});
   CHECK(fb.code == 2);
-
-  const Result unknown =
-      invoke({"stats", clip.file, "--plugin", "nosuch", "-f", "csv", "--plugin-dir", mock_dir("mock")});
-  CHECK(unknown.code == 2);
-  CHECK(unknown.err.find("CLI-0001") != std::string::npos);
 }
 
-TEST_CASE("ovt stats: no plugin for the codec is exit 6", "[cli][stats][fast]") {
+TEST_CASE("ovt stats: no plugin for the codec is exit 4, an unknown --plugin exit 6", "[cli][stats][fast]") {
   const Clip clip;
-  // No plugin for the codec: exit 6 (§12.2.20), nothing on stdout.
+  // No plugin for the codec: exit 4 (§12.1.3 UNSUPPORTED), nothing on stdout.
   const fs::path empty = clip.dir / "no_plugins";
   fs::create_directories(empty);
   const Result none = invoke({"stats", clip.file, "-f", "json", "--plugin-dir", empty.string()});
-  CHECK(none.code == 6);
+  CHECK(none.code == 4);
   CHECK(none.out.empty());
-  CHECK_FALSE(none.err.empty());
+  CHECK(none.err.find("DEC-PLUGIN-0001") != std::string::npos);
+
+  // Run after the empty directory: plugins scanned once stay loaded in this process.
+  const Result unknown =
+      invoke({"stats", clip.file, "--plugin", "nosuch", "-f", "csv", "--plugin-dir", mock_dir("mock")});
+  CHECK(unknown.code == 6);
+  CHECK(unknown.err.find("CLI-0008") != std::string::npos);
+  CHECK(unknown.out.empty());
 }
 
 namespace {

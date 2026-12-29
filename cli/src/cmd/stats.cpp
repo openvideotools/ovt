@@ -13,7 +13,7 @@
 // groups:[...]}`.
 // SPEC-ASSUMPTION(#1300): `range` = {order, first, last}; with `--by` other than `all` a `groups` array of
 // {key, frames, histograms, toolset} in key order (frame: its index in --order, type: FrameType enum order with the
-// name as key, tid: numeric); csv and text with such a `--by` are CLI-0006; no plugin for the codec is exit 6.
+// name as key, tid: numeric); csv and text with such a `--by` are CLI-0006; no plugin for the codec is exit 4.
 
 #include "cmd/stats.h"
 
@@ -454,15 +454,17 @@ StatsOutcome run_stats(const StatsArgs& args, const Globals& g, std::FILE* out) 
   const ovt_status open_st =
       ovt_analysis_open(in.stream.get(), args.plugin.empty() ? nullptr : args.plugin.c_str(), &an);
   const std::unique_ptr<ovt_Analysis, AnalysisClose> analysis(an);
+  // SPEC-ASSUMPTION(#1300) point 5: an unknown or wrong-codec --plugin is exit 6, as in `ovt analyze`; no plugin for
+  // the codec is OVT_E_UNSUPPORTED, exit 4 (§12.1.3), with the library's DEC-PLUGIN-0001.
   if (open_st == OVT_E_INVALID_ARG && !args.plugin.empty()) {
-    o.usage = usage("CLI-0001", fmt::format("--plugin: no analysis plugin '{}' for this stream's codec", args.plugin));
+    o.code = ExitCode::Plugin;
+    o.diagnostics.push_back(make_diag("Error", "CLI-0008", fmt::format("plugin '{}' not found", args.plugin)));
     return o;
   }
   if (open_st != OVT_OK) {
-    // §12.2.20: exit 6 when there is no plugin (DEC-PLUGIN-0001 is the library's diagnostic).
-    o.code = open_st == OVT_E_UNSUPPORTED ? ExitCode::Plugin : from_status(open_st);
+    o.code = from_status(open_st);
     o.diagnostics.push_back(last_error_or(make_diag(
-        "Error", "DEC-PLUGIN-0001", fmt::format("no analysis plugin for {}", fb::EnumNameCodec(idx.codec())))));
+        "Error", "DEC-PLUGIN-0001", fmt::format("decoder plugin not installed ({})", fb::EnumNameCodec(idx.codec())))));
     return o;
   }
 
