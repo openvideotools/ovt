@@ -568,11 +568,21 @@ ovt_status Decoder::push(const uint8_t* unit, size_t len, int32_t decode_index_h
       last_error_ = "frame count mismatch at decode index " + std::to_string(decode_index_hint);
       return OVT_E_PLUGIN;
     }
+  } else if (!tu_frames_.empty() && decode_index_hint != collected_hint_) {
+    // §7.6.1 "Decoder driving" (#1831): a unit with another decode index hint ends the collected frame, like a
+    // temporal delimiter or flush: the first unit of the next frame ends the frame collected so far. Samples of ISOBMFF
+    // and Matroska carry no temporal delimiter (§8.7.4), so waiting for one would hold every frame back until flush();
+    // and libaom decodes one frame per aom_codec_decode() call in inspection mode anyway, so a frame needs none of its
+    // temporal unit's later frames. A failure belongs to the frame that was collected, not to this push: its diagnostic
+    // is recorded and the frame produces nothing, which the host's A5 reports as "no analysis for that frame" on that
+    // frame's own call.
+    decode_temporal_unit();
   }
   if (type == kObuFrame || type == kObuFrameHeader) {
     if (tu_frames_.empty()) {
       tu_first_hint_ = decode_index_hint;
     }
+    collected_hint_ = decode_index_hint;
     tu_frames_.push_back(FrameObu{tu_.size(), pts});
   }
   if (type == kObuFrame || type == kObuTileGroup) {
