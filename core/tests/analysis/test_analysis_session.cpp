@@ -736,6 +736,12 @@ TEST_CASE("#1839: a frame the index marks not shown and the decoder drops gives 
   CHECK(fa->grid()->qp() == nullptr);
   CHECK(fa->planes() == nullptr);
   CHECK(fa->partitions() == nullptr);
+  // In the record too (#1904), so `ovt analyze` and a cache hit carry it.
+  REQUIRE(fa->diagnostics() != nullptr);
+  REQUIRE(fa->diagnostics()->size() == 1);
+  CHECK(fa->diagnostics()->Get(0)->code()->string_view() == "ANA-0011");
+  CHECK(fa->diagnostics()->Get(0)->severity() == ovt::fb::Severity::Info);
+  CHECK(fa->diagnostics()->Get(0)->message()->string_view() == "frame 3 is not output by the decoder; no block data");
   // The GOP goes on: frame 4 decodes from the BLA again.
   out = ovt::test::analysis_frame(session, 4, 0);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 4);
@@ -947,6 +953,35 @@ TEST_CASE("#1815: a first-field target is cached, its look-ahead field is not", 
   REQUIRE(session.frame(0, 0, nullptr, again) == OVT_OK);
   CHECK(g_spy.pushes.empty());
   CHECK(again == out);
+  g_spy.held.clear();
+}
+
+// #1839/#1904: the not-output record is cached (no stages) and a hit gives the same bytes, ANA-0011 in its
+// diagnostics[], without a decode.
+TEST_CASE("#1839: a frame the decoder does not output is a cache hit with ANA-0011", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("hevc", "mockhevc");
+  std::vector<ScriptFrame> frames(5);
+  frames[0] = {.rap = true, .vcl_type = 19};
+  frames[2] = {.rap = true, .vcl_type = 16};
+  frames[3] = {.vcl_type = 8, .shown = false, .coded_size = ovt::fb::Rect(0, 0, 64, 32), .bit_depth = 8};
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  FakeCache cache;
+  ovt::analysis::SessionOptions options;
+  options.cache = &cache;
+  Session session(*s->file, s->index, plugin, std::move(options));
+  g_spy.held = {3};
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  CHECK(cache.entries.contains(3));
+  g_spy.clear_calls();
+  std::vector<uint8_t> again;
+  REQUIRE(session.frame(3, 0, nullptr, again) == OVT_OK);
+  CHECK(g_spy.pushes.empty());
+  CHECK(again == out);
+  const auto* diags = as_fa(again)->diagnostics();
+  REQUIRE(diags != nullptr);
+  CHECK(std::any_of(diags->begin(), diags->end(),
+                    [](const ovt::fb::Diagnostic* d) { return d->code()->string_view() == "ANA-0011"; }));
   g_spy.held.clear();
 }
 

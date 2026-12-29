@@ -168,8 +168,9 @@ class Session {
   // A5: flush, drain again, destroy the decoder. When frame t still did not come out: the index's FrameInfo with Info
   // ANA-0011 if the index marks t not shown (#1839), else OVT_E_CORRUPT with ANA-0004.
   ovt_status flush_for(int t, uint32_t stage_mask, Pulled& result);
-  // A5 (#1839): a record of frame t that holds only the index's FrameInfo (no blocks, no planes).
-  [[nodiscard]] Pulled not_output_record(int t) const;
+  // A5 (#1839): a record of frame t that holds only the index's FrameInfo (no blocks, no planes) and ANA-0011 with
+  // `message` in its diagnostics[].
+  [[nodiscard]] Pulled not_output_record(int t, const std::string& message) const;
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
