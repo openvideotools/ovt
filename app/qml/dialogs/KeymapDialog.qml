@@ -13,6 +13,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "keymapDialog"
     // The action waiting for a key press, "" when none.
     property string capturing: ""

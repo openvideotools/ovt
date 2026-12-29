@@ -349,6 +349,54 @@ TestCase {
         tryVerify(() => !menu.opened)
     }
 
+    // #1884 (Pixel Fold): the idle Jobs popup shows its "No jobs" line whole, and Escape and Back close it, as a second
+    // tap on Jobs does; the shell's Back route then has nothing left to consume, so a further Back goes to the system.
+    function test_jobsPopupShowsNoJobsAndClosesOnEscapeAndBack() {
+        const touchWas = OvtStyle.touch
+        OvtStyle.touch = true  // the device's chrome sizes
+        try {
+            const shell = createShell()
+            const button = findChild(shell, "jobsButton")
+            tryVerify(() => button.visible && button.width > 0)
+            const jobs = shell.shellItem.jobsPopoverItem
+            host.requestActivate()  // the key window, as the device's is after a tap
+            tryVerify(() => host.active)
+            JobsModel.cancelAll()  // earlier tests' jobs: the idle popup is the one that was cut
+            tryVerify(() => JobsModel.activeCount === 0)
+            JobsModel.clearFinished()
+            // Escape (a hardware keyboard, adb's KEYCODE_ESCAPE), then the system Back that MainActivity's callback sends
+            // while the popup is open. A Key_Back reaching Qt closes a focused popup only in Android builds of Qt.
+            for (const how of ["Escape", "Back"]) {
+                mouseClick(button)
+                tryVerify(() => jobs.opened)
+                const empty = findChild(jobs.contentItem, "jobsEmpty")
+                compare(JobsModel.rowCount(), 0)
+                tryVerify(() => empty.visible, 2000, "\"No jobs\" shows")
+                verify(empty.height >= empty.implicitHeight - 0.5, "\"No jobs\" at its full height")
+                // Whole inside the popup and inside every clipping item on the way (the list clips its rows).
+                for (let item = empty.parent; item; item = item.parent) {
+                    const r = empty.mapToItem(item, 0, 0)
+                    if (item.clip || item === jobs.contentItem)
+                        verify(r.y >= -0.5 && r.y + empty.height <= item.height + 0.5,
+                               "\"No jobs\" whole in " + item + ": y " + r.y + ", height " + item.height)
+                    if (item === jobs.contentItem)
+                        break
+                }
+                tryVerify(() => shell.backConsumable)
+                if (how === "Escape") {
+                    tryVerify(() => jobs.activeFocus, 2000, "the Jobs popup has the key focus")
+                    verify(testSetup.keyClickIn(host, Qt.Key_Escape))
+                } else {
+                    shell.backRequests += 1  // what MainActivity writes
+                }
+                tryVerify(() => !jobs.visible, 2000, how + " closes the Jobs popup")
+                tryVerify(() => !shell.backConsumable)
+            }
+        } finally {
+            OvtStyle.touch = touchWas
+        }
+    }
+
     function test_backClosesTheTopmostPopupThenTheDrawer() {
         const shell = createShell()
         backSpy.target = shell
@@ -527,6 +575,37 @@ TestCase {
     function wholeInBanners(banners, item) {
         const top = item.mapToItem(banners, 0, 0).y
         return item.visible && top >= -0.5 && top + item.height <= banners.height + 0.5
+    }
+
+    // #1872: with the "System" theme the shell follows the night mode MainActivity reports (`systemNight`), not
+    // Qt's palette, which stays light in an embedded QtQuickView. The Light and Dark settings win over it, and without
+    // a report the palette decides, as on the desktop.
+    function test_systemThemeFollowsTheReportedNightMode() {
+        const themeWas = Settings.theme
+        const shell = createShell()
+        try {
+            Settings.theme = "system"
+            const paletteDark = OvtStyle.systemPalette.window.hslLightness < 0.5
+            shell.systemNight = true
+            compare(OvtStyle.dark, true)
+            compare(shell.darkTheme, true)
+            // The shared ToolTip of `ToolTip.text` follows too (a popup takes the window's palette otherwise).
+            compare(shell.ToolTip.toolTip.palette.toolTipBase, OvtStyle.panel)
+            compare(shell.ToolTip.toolTip.palette.toolTipText, OvtStyle.text)
+            shell.systemNight = false
+            compare(OvtStyle.dark, false)
+            Settings.theme = "dark"
+            compare(OvtStyle.dark, true)
+            Settings.theme = "light"
+            shell.systemNight = true
+            compare(OvtStyle.dark, false)
+            Settings.theme = "system"
+            shell.systemNight = undefined
+            compare(OvtStyle.dark, paletteDark)
+        } finally {
+            shell.systemNight = undefined
+            Settings.theme = themeWas
+        }
     }
 
     // #1567: the debug handle (DebugInfoOverlay, debuggable builds) sits `debugHandleLift` dp above the bottom inset:

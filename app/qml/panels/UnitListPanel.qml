@@ -169,6 +169,8 @@ Item {
     Menu {
         id: rowMenu
 
+        palette: OvtStyle.popupPalette
+
         property int row: -1
 
         function openFor(r) {

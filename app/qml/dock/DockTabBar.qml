@@ -86,6 +86,8 @@ Rectangle {
                     Menu {
                         id: menu
 
+                        palette: OvtStyle.popupPalette
+
                         objectName: "dockTabMenu_" + tab.modelData
                         MenuItem {
                             text: qsTr("Detach")

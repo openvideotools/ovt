@@ -63,6 +63,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "severityFilter"
                         model: ["All", "Warnings and errors", "Errors"]
@@ -162,6 +163,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "logLevel"
                         model: ["Trace", "Debug", "Info", "Warn", "Error"]
@@ -231,6 +233,8 @@ Item {
     // instead of a native file dialog keeps the panel free of QtQuick.Dialogs and testable offscreen.
     Popup {
         id: saveLogPopup
+
+        palette: OvtStyle.popupPalette
 
         objectName: "saveLogPopup"
         parent: Overlay.overlay

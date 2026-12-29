@@ -54,6 +54,8 @@ Item {
             ComboBox {
                 id: rowBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rowModeBox"
                 model: ["Temporal layers", "Decode vs display", "Flat"]
@@ -68,6 +70,8 @@ Item {
             }
             ComboBox {
                 id: axisBox
+
+                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "axisBox"
@@ -132,6 +136,8 @@ Item {
                 ToolTip {
                     id: tip
 
+                    palette: OvtStyle.popupPalette
+
                     visible: false
                 }
                 onFrameHovered: decodeIndex => {
@@ -177,6 +183,8 @@ Item {
                 }
                 Menu {
                     id: contextMenu
+
+                    palette: OvtStyle.popupPalette
 
                     objectName: "refGraphMenu"
                     MenuItem {

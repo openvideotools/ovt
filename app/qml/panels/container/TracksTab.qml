@@ -43,6 +43,8 @@ ColumnLayout {
     ToolTip {
         id: tip
 
+        palette: OvtStyle.popupPalette
+
         parent: table
         objectName: "containerTracksToolTip"
     }
