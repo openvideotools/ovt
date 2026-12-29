@@ -24,11 +24,13 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -36,6 +38,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "metrics/sidecar/sidecar_host.h"
@@ -148,7 +151,38 @@ LedgerDirOverride& ledger_dir_override() {
   return o;
 }
 
+// set_acquire_gap_hook_for_tests(): runs inside acquire(), between open() and flock().
+struct AcquireGapHook {
+  std::mutex mutex;
+  std::function<void()> hook;
+};
+
+AcquireGapHook& acquire_gap_hook() {
+  static AcquireGapHook h;
+  return h;
+}
+
+void run_acquire_gap_hook() {
+  std::function<void()> hook;
+  {
+    auto& h = acquire_gap_hook();
+    const std::scoped_lock lock(h.mutex);
+    hook = h.hook;
+  }
+  if (hook) {
+    hook();
+  }
+}
+
+constexpr int kAcquireAttempts = 3;
+
 }  // namespace
+
+void set_acquire_gap_hook_for_tests(std::function<void()> hook) {
+  auto& h = acquire_gap_hook();
+  const std::scoped_lock lock(h.mutex);
+  h.hook = std::move(hook);
+}
 
 void set_ledger_dir_for_tests(std::string dir) {
   auto& o = ledger_dir_override();
@@ -181,21 +215,35 @@ Result<std::unique_ptr<LedgerEntry>> LedgerEntry::acquire(pid_t pid, uint32_t jo
     return R::error(dir.status(), dir.message());
   }
   std::string path = dir.value() + "/" + std::to_string(pid) + "-" + std::to_string(job);
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open() is variadic
-  const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
-  if (fd < 0) {
-    return R::error(OVT_E_IO, "cannot create ledger entry " + path + ": " + errno_text(errno));
-  }
-  // A sweeper may have taken and removed the file between open() and flock(): only a lock on the inode that is still
-  // at `path` protects the objects.
-  struct stat held{};
-  struct stat named{};
-  if (::flock(fd, LOCK_EX | LOCK_NB) != 0 || ::fstat(fd, &held) != 0 || ::lstat(path.c_str(), &named) != 0 ||
-      held.st_ino != named.st_ino || held.st_dev != named.st_dev) {
+  // A sweeper in another process may open our new entry between our open() and flock(), find its lock free and no
+  // objects, and unlink it (#1883). Only a lock on the inode that is still at `path` protects the objects, so that
+  // case is retried with a fresh entry: up to kAcquireAttempts in all. On a retry the sweeper may still be removing
+  // the old file, so EEXIST is retried too; on the first attempt it is an error as before.
+  for (int attempt = 1;; ++attempt) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open() is variadic
+    const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+      const int err = errno;
+      if (err == EEXIST && attempt > 1 && attempt < kAcquireAttempts) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      return R::error(OVT_E_IO, "cannot create ledger entry " + path + ": " + errno_text(err));
+    }
+    run_acquire_gap_hook();
+    struct stat held{};
+    struct stat named{};
+    if (::flock(fd, LOCK_EX | LOCK_NB) == 0 && ::fstat(fd, &held) == 0 && ::lstat(path.c_str(), &named) == 0 &&
+        held.st_ino == named.st_ino && held.st_dev == named.st_dev) {
+      return R::ok(std::unique_ptr<LedgerEntry>(new LedgerEntry(pid, job, std::move(path), fd)));
+    }
     ::close(fd);
-    return R::error(OVT_E_IO, "ledger entry " + path + " was taken by another process");
+    if (attempt == kAcquireAttempts) {
+      return R::error(OVT_E_IO, "ledger entry " + path + " was taken by another process " +
+                                    std::to_string(kAcquireAttempts) + " times");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-  return R::ok(std::unique_ptr<LedgerEntry>(new LedgerEntry(pid, job, std::move(path), fd)));
 }
 
 LedgerEntry::~LedgerEntry() {

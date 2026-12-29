@@ -16,6 +16,8 @@ import OvtStudio
 Dialog {
     id: recoveryDialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "recoveryDialog"
     anchors.centerIn: parent
     modal: true

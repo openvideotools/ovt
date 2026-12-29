@@ -12,6 +12,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     property alias path: format.path
     readonly property alias format: format
 
@@ -51,6 +53,7 @@ Dialog {
             }
             Label { text: "Chroma format" }
             ComboBox {
+                popup.palette: OvtStyle.popupPalette
                 objectName: "rawChroma"
                 model: ["400", "420", "422", "444"]
                 currentIndex: Math.max(0, model.indexOf(format.chromaFormat))

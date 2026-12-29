@@ -35,6 +35,8 @@ Item {
     component OverrideCombo: ComboBox {
         id: combo
 
+        popup.palette: OvtStyle.popupPalette
+
         required property string field
         // The file's code of this field; undefined without a picture.
         property var fileCode
@@ -262,6 +264,7 @@ Item {
 
                     Label { text: qsTr("Tone map") }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "toneMapCombo"
                         model: ["Auto", "BT.2390", "BT.2446a", "Spline", "Clip", "None"]
@@ -286,6 +289,7 @@ Item {
 
                     Label { text: qsTr("Gamut map") }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "gamutMapCombo"
                         model: ["Perceptual", "Relative", "Saturation", "Absolute", "Desaturate", "Darken", "Clip",
@@ -395,6 +399,7 @@ Item {
                         visible: Platform.isMacOS
                     }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "macEncodingCombo"
                         visible: Platform.isMacOS

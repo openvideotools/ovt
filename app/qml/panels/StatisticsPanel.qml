@@ -75,6 +75,8 @@ Item {
             ComboBox {
                 id: scopeBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "scopeBox"
                 model: [qsTr("Frame"), qsTr("Selection"), qsTr("Range")]
@@ -107,6 +109,8 @@ Item {
             ComboBox {
                 id: chartBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartBox"
                 model: [qsTr("Block size"), qsTr("Pred kind"), qsTr("Intra mode Y"), qsTr("Intra mode C"),
@@ -119,6 +123,8 @@ Item {
             ComboBox {
                 id: normBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "normBox"
                 model: [qsTr("Count"), qsTr("Area (cells)"), qsTr("Bits")]
@@ -128,6 +134,8 @@ Item {
             }
             ComboBox {
                 id: kindBox
+
+                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartKindBox"

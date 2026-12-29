@@ -12,6 +12,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     // The file that was opened or dropped.
     property string path: ""
     // Emitted for "New window": the caller starts another instance with `path`.

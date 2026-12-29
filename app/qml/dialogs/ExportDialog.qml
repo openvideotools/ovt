@@ -15,6 +15,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "exportDialog"
     // The Export ▸ action id shown (file.export.*).
     property string itemId: "file.export.framePng"
@@ -71,6 +73,7 @@ Dialog {
     }
 
     property Dialog replaceDialog: Dialog {
+        palette: OvtStyle.popupPalette
         objectName: "exportReplace"
         parent: dialog.parent
         anchors.centerIn: parent
@@ -119,6 +122,8 @@ Dialog {
 
         ComboBox {
             id: itemBox
+
+            popup.palette: OvtStyle.popupPalette
 
             objectName: "exportItem"
             Layout.fillWidth: true

@@ -111,6 +111,37 @@ TestCase {
         return null
     }
 
+    // The shown arrows of rows with children (TreeArrow with objectName `name`) under `item`.
+    function shownArrows(item, name, out) {
+        if (item.objectName === name && item.visible && item.opacity === 1)
+            out.push(item)
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i)
+            shownArrows(kids[i], name, out)
+        return out
+    }
+
+    // The pixels of `item`'s grab that differ from its top-left corner, which a TreeArrow never covers.
+    function drawnPixelCount(item) {
+        // grabImage(item) crops the window at the item's position in its PARENT (seen with Qt 6.8.3), so crop the whole window here.
+        const image = grabImage(testCase)
+        const origin = item.mapToItem(testCase, 0, 0)
+        const x0 = Math.round(origin.x)
+        const y0 = Math.round(origin.y)
+        const w = Math.round(item.width)
+        const h = Math.round(item.height)
+        const bg = image.pixel(x0, y0)
+        const drawn = function (c) { return Math.abs(c.r - bg.r) + Math.abs(c.g - bg.g) + Math.abs(c.b - bg.b) > 0.3 }
+        let n = 0
+        for (let y = 0; y < h; ++y) {
+            for (let x = 0; x < w; ++x) {
+                if (drawn(image.pixel(x0 + x, y0 + y)))
+                    ++n
+            }
+        }
+        return n
+    }
+
     function initTestCase() {
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         FrameNavigator.bind(StreamSessions, Selection)
@@ -378,6 +409,11 @@ TestCase {
         }
         verify(found)
         tryVerify(function () { return panel.tree.rows > 0 })
+        // #1863: a row with children shows an arrow that really draws (pixels, not only properties).
+        waitForRendering(panel)
+        const arrows = shownArrows(panel, "syntaxTreeArrow", [])
+        verify(arrows.length > 0, "a Syntax row with children shows its arrow")
+        verify(drawnPixelCount(arrows[0]) >= 10, "the Syntax row's arrow draws")
         verify(FrameNavigator.goToPosition(4))
         const unit = Selection.unitIndex
         panel.tree.activeRow = 0
