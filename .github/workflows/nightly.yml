@@ -80,6 +80,7 @@ jobs:
           save-tp: "false"
           # The PR lane's corpus subset: 42 of the 43 ids the corpus-backed ovt_plugin_hm_tests cases and
           # ovt_plugin_hm_smoke_wpp_a cite are tagged fast (#1874 first run: 10 of 13 tests skipped without them).
+          # The one id that isn't in the fast subset still skips its case here.
           corpora: fast
 
       # Same retry as static-analysis.yml: vcpkg and the HM fetch reach github.com and vcgit, which answer hosted

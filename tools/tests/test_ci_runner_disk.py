@@ -92,10 +92,25 @@ def test_each_job_counts_its_own_need_and_the_jobs_that_started_before_it(
 
 
 def test_elapsed_days_and_hours_are_read(tmp_path: Path) -> None:
-    r = guard(tmp_path, 20, {501: "1-00:00:01", 502: "23:59:59"}, own=502)
+    week = {"OVT_RUNNER_FRESH_S": str(7 * 86400)}
+    r = guard(tmp_path, 20, {501: "1-00:00:01", 502: "23:59:59"}, own=502, env=week)
     assert "needed 32 GB" in r.stdout, r.stdout
-    r = guard(tmp_path / "b", 20, {501: "1-00:00:01", 502: "23:59:59"}, own=501)
+    r = guard(tmp_path / "b", 20, {501: "1-00:00:01", 502: "23:59:59"}, own=501, env=week)
     assert r.returncode == 0 and "need 20 GB" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize(
+    ("earlier", "counted"),
+    [("29:59", 1), ("30:00", 0), ("02:00:00", 0)],
+)
+def test_only_jobs_started_in_the_last_30_minutes_are_charged(tmp_path: Path, earlier: str, counted: int) -> None:
+    # A job running for 30 minutes or more has written most of its tree already, so df shows it.
+    r = guard(tmp_path, 100, {501: earlier, 502: "00:10"}, own=502, env={"OVT_RUNNER_JOB_GB": "10"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"need {15 + 12 * counted} GB" in r.stdout, r.stdout
+    assert (
+        f"each of {counted} Runner.Worker process(es) started before it on this machine in the last 1800 s" in r.stdout
+    )
 
 
 def test_outside_a_runner_every_worker_counts_as_earlier(tmp_path: Path) -> None:
@@ -125,7 +140,9 @@ def test_an_explicit_minimum_wins_and_says_so(tmp_path: Path) -> None:
     assert "need 10 GB (OVT_RUNNER_MIN_FREE_GB)" in r.stdout
 
 
-@pytest.mark.parametrize("bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_JOB_GB": "8.5"}])
+@pytest.mark.parametrize(
+    "bad", [{"OVT_RUNNER_MIN_FREE_GB": "ten"}, {"OVT_RUNNER_JOB_GB": "8.5"}, {"OVT_RUNNER_FRESH_S": "-1"}]
+)
 def test_a_setting_that_is_not_a_whole_number_fails(tmp_path: Path, bad: dict[str, str]) -> None:
     r = guard(tmp_path, 100, env=bad)
     assert r.returncode == 2
