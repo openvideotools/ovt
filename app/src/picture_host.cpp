@@ -7,6 +7,10 @@
 
 #include "picture_host.h"
 #include "platform/external_window_handover.h"
+#if defined(OVT_ANDROID_NATIVE_HOST)
+#include "hdr_frame.h"             // android/app/src/main/cpp: the WI-0.052 pattern (showPatternPictureForTest)
+#include "platform/android_egl.h"  // render/src: the SDR NATIVE test switch and the HDR-disabled reason
+#endif
 
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
@@ -97,6 +101,7 @@ struct HostState {
   QString render_error_for_test;  // PictureHost::setRenderErrorForTest()
   OverlaySnapshot overlay;  // WI-2.481b: the mode's OverlayConfig and the frame's FrameAnalysis (revision 0 = none)
   NativeTargetDesc target;  // the NativeSurfaceHost's target (WI-1.463); EMBEDDED without a host
+  bool native_requested = false;  // the NativeSurfaceHost's request (View ▸ HDR output): keeps native_fallback_error_
 };
 
 // The CompareMode of §10.2.4 for the state (allow_scale_b stays false: a size mismatch is RND-0010).
@@ -163,9 +168,9 @@ QShader load_shader(const char* path) {
 // One render() of an external target (WI-A.454): begin_frame() on construction, end_frame() on destruction.
 class ExternalFrame {
  public:
-  explicit ExternalFrame(ExternalWindowHandover* handover) : handover_(handover) {
+  ExternalFrame(ExternalWindowHandover* handover, const void* renderer) : handover_(handover) {
     if (handover_ != nullptr) {
-      frame = handover_->begin_frame();
+      frame = handover_->begin_frame(renderer);
     }
   }
   ~ExternalFrame() {
@@ -206,6 +211,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     {
       const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
       surface_.reset();
+    }
+    // #1868: an Activity destroyed while NATIVE renders no frame that leaves the sibling's window (Qt hid its window at
+    // pause), so the renderer lets go of its hold here, now that the surface's EGL surface is off the window. Only its
+    // own hold: the new shell's renderer may have taken the new window already.
+    if (handover_in_use_ != nullptr && handover_take_ != 0) {
+      qInfo("OVT: the picture renderer goes and lets the sibling window go");
+      handover_in_use_->release_renderer(handover_take_);
     }
     gl_.reset();
   }
@@ -282,6 +294,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
                          ? host->overlay_source_->overlay_snapshot()
                          : OverlaySnapshot{};
     state_.target = host->native_host_ != nullptr ? host->native_host_->target() : NativeTargetDesc{};
+    state_.native_requested = host->native_host_ != nullptr && host->native_host_->requested();
     if (host->window() != nullptr) {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
@@ -296,13 +309,14 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   void render(QRhiCommandBuffer* cb) override {
     // WI-A.454: an external window (Android) is taken from its handover for the whole frame, and given back at its end
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
-    const ExternalFrame external(state_.target.handover);
+    const ExternalFrame external(state_.target.handover, this);
     {
       const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
       apply_target(external.frame);
     }
     if (state_.target.handover == nullptr && handover_in_use_ != nullptr && !native_) {
-      handover_in_use_->release_renderer();  // the host went EMBEDDED and the surface has left the window
+      handover_in_use_->release_renderer(handover_take_);  // the host went EMBEDDED, the surface has left the window
+      handover_take_ = 0;
       handover_in_use_ = nullptr;
     }
     QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
@@ -316,7 +330,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (native_) {
       const SurfaceGlScope scope(gl_);
       src = render_native();
-    } else {
+    }
+    if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
       src = render_surface(updates);
     }
     run_png_exports();
@@ -488,6 +503,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       d.native = d.native && frame.window != nullptr;
       d.generation = (d.generation << 32U) ^ frame.generation;
       handover_in_use_ = d.handover;
+      handover_take_ = frame.take;  // 0 when this frame has no window (its end_frame() drops the hold)
     }
     if (d.generation == applied_generation_) {
       return;
@@ -528,10 +544,19 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         const QString why = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
         retarget_embedded();
         stats_.error = why;
+        keep_fallback_error(why);
         stats_.native_failed = d.generation;
         return;
       }
+      if (t.kind == DisplayTarget::Kind::AndroidWindow && sdr_on_android_window()) {
+        // §10.4.3 and the RND-0050 row: a NATIVE start that ends in Srgb8 (a refused dataspace, or no 10-bit window
+        // config: SPEC-ASSUMPTION(#1826)) uses EMBEDDED Srgb8, never sRGB on the sibling's window.
+        fall_back_to_embedded(d.generation, err);
+        return;
+      }
       native_ = true;
+      native_fallback_error_.clear();
+      stats_.fallback_warning.clear();
       native_size_ = QSize(d.width, d.height);
       stats_.native = true;
       stats_.native_presented = 0;
@@ -622,6 +647,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       ++stats_.native_presented;
     }
     if (handover_in_use_ != nullptr && state_.target.handover != nullptr) {
+      if (sdr_on_android_window()) {  // the window surface was rebuilt as Srgb8 on this frame (§10.4.3 step 5)
+        handover_in_use_->set_presented(false);
+        fall_back_to_embedded(applied_generation_, err);
+        return nullptr;
+      }
       handover_in_use_->set_presented(err.empty());
       if (!err.empty()) {
         // Android (D's M1): a picture the NATIVE path cannot draw (a 12-bit picture without r16, RND-0001; a
@@ -631,10 +661,59 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         const std::uint64_t failed = applied_generation_;
         retarget_embedded();
         stats_.error = why;
+        keep_fallback_error(why);
         stats_.native_failed = failed != 0 ? failed : 1;
       }
     }
     return nullptr;
+  }
+
+  // Android: the NATIVE window surface was asked for Pq10 or Hlg10 and is Srgb8 (RND-0050, or no 10-bit config).
+  // HdrSurfaceTest's allowSdrNativeForTest keeps it on the window when it is only the missing 10-bit config (the
+  // emulator's hand-over tests); a refused dataspace (RND-0050) goes EMBEDDED whatever the switch says.
+  [[nodiscard]] bool sdr_on_android_window() const {
+    const bool sdr_window = state_.target.kind == static_cast<int>(DisplayTarget::Kind::AndroidWindow) &&
+                            surface_->active_encoding() == DisplayTarget::OutputEncoding::Srgb8;
+#if defined(OVT_ANDROID_NATIVE_HOST)
+    // Srgb8 with HDR still on for the process is not expected; it goes EMBEDDED too.
+    return sdr_window &&
+           (!ovt::render::detail::android_hdr_disabled() || ovt::render::detail::android_native_hdr_off_for_process());
+#else
+    return sdr_window;
+#endif
+  }
+
+  // Back to EMBEDDED Srgb8 (the item draws the picture; the host lets the window go, PictureHost::report_stats) for
+  // a NATIVE start that is not HDR. HDR output is already off for the process (android_egl_rules: hdr_disabled), so
+  // the host does not claim again. The panel keeps the surface's message, if any.
+  void fall_back_to_embedded(std::uint64_t generation, std::string_view err) {
+    const QString why = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+    retarget_embedded();
+    stats_.error = why;
+    keep_fallback_error(why);
+    stats_.encoding = encoding_name(DisplayTarget::OutputEncoding::Srgb8);
+    stats_.native_failed = generation != 0 ? generation : 1;
+#if defined(OVT_ANDROID_NATIVE_HOST)
+    // SPEC-ASSUMPTION(#1844): RND-0050 is a Warning: libovt-render logs it; the panel adds one Diagnostics row per
+    // surface and no badge. SPEC-ASSUMPTION(#1844): the missing 10-bit config has no code until RND-0051, so it gets no
+    // row and no badge for now (the Display panel's reason says why).
+    if (ovt::render::detail::android_hdr_disabled_reason() == ovt::render::detail::kHdrReasonDataspace) {
+      // §10.8's message; the rc is in libovt-render's own log line.
+      stats_.fallback_warning =
+          QStringLiteral("RND-0050 ANativeWindow_setBuffersDataSpace failed; HDR output disabled for this session");
+    }
+#endif
+  }
+
+  // The badge keeps a fallback's reason while HDR output stays requested, for an Error only: a Warning is one
+  // Diagnostics row and never a lasting red badge (§11.7, #1533).
+  void keep_fallback_error(const QString& why) {
+    const RenderErrorView view = render_error_view(why, false);
+    if (!view.badge.isEmpty() && view.severity >= 2) {
+      native_fallback_error_ = why;
+    } else {
+      native_fallback_error_.clear();
+    }
   }
 
   // Spec rc126 (#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
@@ -787,7 +866,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_marks();
       surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
       const std::string_view err = surface_->last_error();
-      stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      if (!state_.native_requested) {
+        native_fallback_error_.clear();
+      }
+      // A NATIVE start that went back to EMBEDDED keeps its reason on the badge while HDR output stays requested: the
+      // same frame draws EMBEDDED, and the surface's own last_error() is "" again (WI-A.454 part b1).
+      stats_.error =
+          err.empty() ? native_fallback_error_ : QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
       read_caps();
       ext = surface_->output_texture();
     }
@@ -962,13 +1047,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   bool native_ = false;                   // the surface presents to the host's target (WI-1.463)
   QSize native_size_;                     // its drawable size in device pixels
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
+  QString
+      native_fallback_error_;  // why the last NATIVE start went back to EMBEDDED, until a NATIVE start or no request
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
   std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
   ExternalWindowHandover* handover_in_use_ = nullptr;  // the handover of the last external target (render thread)
-  void* target_window_ = nullptr;  // the window of the last retarget, nullptr = the offscreen texture
+  std::uint64_t handover_take_ = 0;  // this renderer's hold on the handover's window (Frame::take), 0: none
+  void* target_window_ = nullptr;    // the window of the last retarget, nullptr = the offscreen texture
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
@@ -1105,6 +1193,41 @@ void PictureHost::showTestPictureForTest(int bitDepth, int code) {
     }
   }
   set_picture(frame);
+}
+
+// Q_INVOKABLE, called on the instance from QML; it only draws on Android, so elsewhere it uses no member.
+void PictureHost::showPatternPictureForTest(bool hlg) {  // NOLINT(readability-convert-member-functions-to-static)
+#if defined(OVT_ANDROID_NATIVE_HOST)
+  namespace shell = ovt::android_shell;
+  const shell::HdrFrame pattern =
+      shell::build_pattern_frame(hlg ? shell::OutputEncoding::Hlg10 : shell::OutputEncoding::Pq10);
+  // hdr_frame.h's description, as hdr_surface.cpp sends it: 4:4:4 identity matrix (planes G, B, R), full range,
+  // BT.2020 primaries, 10-bit codes in 16-bit little-endian samples.
+  ovt_ColorDescription color = {};
+  color.bit_depth = 10;
+  color.chroma_format = 3;
+  color.primaries = shell::kH273PrimariesBt2020;
+  color.transfer = pattern.transfer;
+  color.matrix = shell::kH273MatrixIdentity;
+  color.full_range = 1;
+  color.chroma_siting = 0;
+  const std::shared_ptr<PictureFrame> frame =
+      make_picture_frame(static_cast<std::uint32_t>(pattern.width), static_cast<std::uint32_t>(pattern.height), color);
+  if (frame == nullptr) {
+    return;
+  }
+  for (int plane = 0; plane < 3; ++plane) {
+    for (int y = 0; y < pattern.height; ++y) {
+      for (int x = 0; x < pattern.width; ++x) {
+        frame->set(static_cast<std::size_t>(plane), static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                   pattern.at(plane, x, y));
+      }
+    }
+  }
+  set_picture(frame);
+#else
+  static_cast<void>(hlg);
+#endif
 }
 
 void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) {
@@ -1646,11 +1769,14 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
                        (stats.native_presented > 0) != (stats_.native_presented > 0) ||
                        stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
-                       stats.measurements_available != stats_.measurements_available;
+                       stats.measurements_available != stats_.measurements_available ||
+                       stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
-    // On the GUI thread: the host hides its child window and stays EMBEDDED until the request or display changes.
+    // On the GUI thread: the host hides its child window and stays EMBEDDED until the request changes (or the item
+    // moves to another window; on the desktop also when the probed hdr_capable changes; SPEC-ASSUMPTION(#1844)).
     QMetaObject::invokeMethod(native_host_.data(), "reportNativeFailure", Qt::QueuedConnection,
                               Q_ARG(QString, stats.error));
+    QMetaObject::invokeMethod(this, "nativeFellBack", Qt::QueuedConnection);
   }
   stats_ = stats;
   if (changed) {

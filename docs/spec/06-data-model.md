@@ -182,7 +182,7 @@ table FrameInfo {
   type:FrameType;                  // codec-native; I/P/B for H.26x (slice-majority), Key/Inter/IntraOnly/Switch for AV1
   shown:bool; show_existing_of:int = -1;
   structure:PictureStructure;
-  temporal_id:ubyte; layer_id:ubyte;
+  temporal_id:ubyte; layer_id:ubyte;  // from the unit headers; the host fills them from the index when the plugin leaves 0 (#1841)
   is_rap:bool;                     // random access point (IDR/CRA/BLA/Key)
   poc:long;                        // PicOrderCntVal / frame_num-derived / order_hint
   pts:long; dts:long; timebase_num:int; timebase_den:int;
@@ -300,8 +300,8 @@ table PartitionInfo {
   kind:PartitionKind;
   index:ushort;                    // 0-based in decode order within the frame; equals CellGrid.partition_id values for Slice/SliceSegment/Tile
   parent:short = -1;               // index of the enclosing partition (Tile -> TileGroup, Substream -> SliceSegment, SliceSegment -> Slice); -1 none
-  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME)
-  file_span:ByteSpan;              // exact bytes of this partition's data in the file (slice NAL payload / tile bytes incl. tile_size_minus_1 field)
+  unit_index:uint;                 // Unit.index carrying this partition (slice NAL / OBU_TILE_GROUP or OBU_FRAME), or the unit where its data starts when it spans several units (a Tile over several slice segments)
+  file_span:ByteSpan;              // Slice/SliceSegment/TileGroup: the carrier unit's whole Unit.file_span, header included (§6.2); Tile: the tile bytes incl. the tile_size_minus_1 field, empty until a plugin gives them
   data_bit_offset:uint;            // RBSP bit position where slice_data()/tile data starts inside unit (after slice header + byte_alignment); 0 for AV1 tiles
   bit_count:ulong;                 // EXACT bit length of the entropy-coded data (slice_data incl. trailing bits; AV1 tile size*8). Not an estimate.
   header:SyntaxNode;               // slice_segment_header() / slice_header() / tile_group_obu header; null for Tile/Substream
@@ -1451,7 +1451,7 @@ table MetricsReport {
   reference_name:string; distorted_name:string;   // basenames only
   ovt_version:string;                          // "ovt 0.3.0+gabcdef" — allowed here because a report is an export, not an analysis record
   diagnostics:[Diagnostic];
-  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (SPEC-ASSUMPTION(#1621) 3b); absent for a report not produced by a job
+  spec_json:string;                            // the MetricsJobSpec text exactly as given to ovt_metrics_job_create (chapter 12 §12.3.13), so that the §9.9.2 JSON export can show it (#1621 ruling 3b); absent for a report not produced by a job
 }
 
 root_type MetricsReport;
@@ -1854,7 +1854,7 @@ Comparison rule (WI-0.090, chapter 14 §14.4.5): an OVT export and an `inspect -
 | **V-014** | `refs[k].index == k` (contiguous); every `grid.ref0[i]`/`ref1[i]` is `-1` or `< refs.size()`; every `RefSlot.frame.decode_index` is `>= -1`; `RefSlot.slot ∈ {-1} ∪ [0,7]`. **AV1:** `refs.size() == 8` whenever `refs` is non-empty, `refs[0].name == "INTRA"`, `refs[0].usage_cells == 0`, `refs[t].slot ∈ [0,7]` for `t ≥ 1` on inter frames and `-1` on intra frames; no cell has `ref0 == 0` or `ref1 == 0`. |
 | **V-015** | For every `MotionVector m`: `m.block_id < blocks.size()`; `m.list <= 1`; `0 <= m.ref < refs.size()`; `m.rect` lies within `blocks[m.block_id].rect`; if `grid.mv{list}_x` is non-empty then for every cell inside `m.rect`, `grid.mv{list}_x[i] == m.mv_x`, `grid.mv{list}_y[i] == m.mv_y` and `grid.ref{list}[i] == m.ref`. |
 | **V-016** | `refs[k].usage_cells` equals the number of cells `i` with `grid.ref0[i] == k` plus those with `grid.ref1[i] == k` (0 when both vectors are empty). |
-| **V-017** | `partitions[p].index == p`; every `grid.partition_id[i] < partitions.size()`; `PartitionInfo.parent` is `-1` or `< p`; `kind` is codec-consistent (H264: Slice only; H265: Slice, SliceSegment, Tile, Substream; AV1: TileGroup, Tile); for every Tile `rect` lies within `coded_size` and tiles do not overlap; `unit_index` is a valid `Unit.index` of the frame (`frame.units` contains it), except in a record whose `frame.show_existing_of >= 0`, whose partitions are the hidden frame's and name its units (§7.5.3 A0, #1840); `bit_count <= file_span.length * 8`. |
+| **V-017** | `partitions[p].index == p`; every `grid.partition_id[i] < partitions.size()`; `PartitionInfo.parent` is `-1` or `< p`; `kind` is codec-consistent (H264: Slice only; H265: Slice, SliceSegment, Tile, Substream; AV1: TileGroup, Tile); for every Tile `rect` lies within `coded_size` and tiles do not overlap; `unit_index` is a valid `Unit.index` of the frame (`frame.units` contains it), except in a record whose `frame.show_existing_of >= 0`, whose partitions are the hidden frame's and name its units (§7.5.3 A0, #1840); a `Slice`, `SliceSegment` or `TileGroup` partition has a `file_span` (the host sets it with `unit_index`, #1840); `bit_count <= file_span.length * 8`. |
 | **V-018** | `MotionVector.flags` bit 4 (field) is set **iff** `frame.structure ∈ {TopField, BottomField}` or the owning MB has `AvcMb.mb_field_decoding_flag == 1`. Non-H.264 frames never set bit 4. FFmpeg plugin without the block-params patch: bit 4 follows `AV_FRAME_FLAG_INTERLACED` (chapter 7 §7.6.3, `ANA-H264-0001`); the validator exempts it (issue #303). |
 | **V-019** | For every block with children: `bits_x8 >= Σ children.bits_x8` when `bits_x8 != 0` and all children have `bits_x8 != 0` (zero means unknown and exempts the comparison). |
 | **V-020** | If `grid.bits_x8` is non-empty: for every leaf block `b` of the V-011 kinds, `Σ_{cells of b} grid.bits_x8[i] == b.bits_x8`, and the per-cell values follow the floor + remainder distribution of §6.3.4 (first `remainder` cells in raster order carry `+1`). |

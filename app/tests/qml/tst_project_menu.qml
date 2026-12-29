@@ -180,6 +180,31 @@ TestCase {
         verify(!testSetup.shellRecoveryShown())
     }
 
+    // #1866: a file the operating system hands to the app while the recovery prompt is up waits for the answer; it is
+    // then opened like any file (here a second file, so it asks "Open as").
+    function test_systemOpenWaitsForTheRecoveryPrompt() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        Project.openFile(clip)
+        tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        const path = projectPath("c.ovtproj")
+        verify(Project.saveAs(path))
+        addBookmark()
+        verify(Project.autosaveNow())
+        verify(Project.hasRecovery())
+
+        verify(testSetup.launchShell(path))
+        tryVerify(function () { return testSetup.shellRecoveryShown() }, 5000, "the recovery prompt")
+        const before = testSetup.shellFileCount()
+        testSetup.shellOpenFromSystem(other.toString())
+        wait(200)
+        verify(!testSetup.shellOpenAsVisible())  // held: the prompt is still up
+        compare(testSetup.shellFileCount(), before)
+        testSetup.shellChooseRecovery(false)
+        tryVerify(function () { return testSetup.shellOpenAsVisible() }, 5000, "the held file asks Open as")
+        testSetup.closeShell()
+    }
+
     // AT3: with a main file and a reference open, Close File with the reference active closes only the reference;
     // closing the last file returns to the Welcome page and leaves no stream session. Only the close that would
     // empty an unsaved project asks.

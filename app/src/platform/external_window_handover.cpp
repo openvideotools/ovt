@@ -31,7 +31,7 @@ void ExternalWindowHandover::publish(void* window, int width, int height) {
 bool ExternalWindowHandover::withdraw() {
   std::unique_lock lock(mutex_);
   void* const gone = published_.window;
-  published_ = Frame{nullptr, 0, 0, published_.generation + 1};
+  published_ = Frame{nullptr, 0, 0, published_.generation + 1, 0};
   if (gone != nullptr) {
     withdrawn_ = true;
   }
@@ -42,7 +42,7 @@ bool ExternalWindowHandover::withdraw() {
   return frame_ended_.wait_for(lock, bound_, [this] { return !in_frame_; });
 }
 
-ExternalWindowHandover::Frame ExternalWindowHandover::begin_frame() {
+ExternalWindowHandover::Frame ExternalWindowHandover::begin_frame(const void* renderer) {
   const std::scoped_lock lock(mutex_);
   const bool same_again = withdrawn_ && renderer_window_ != nullptr && published_.window == renderer_window_;
   if (published_.window != renderer_window_ || same_again) {
@@ -57,17 +57,24 @@ ExternalWindowHandover::Frame ExternalWindowHandover::begin_frame() {
     renderer_window_ = same_again ? nullptr : published_.window;
     if (renderer_window_ != nullptr) {
       acquire_(renderer_window_);
+      ++take_;
+      take_renderer_ = renderer;
     }
+  } else if (renderer_window_ != nullptr && renderer != take_renderer_) {
+    ++take_;  // another renderer continues the hold on the same window: it is that renderer's now
+    take_renderer_ = renderer;
   }
   withdrawn_ = false;
   in_frame_ = true;
   frame_window_ = renderer_window_;
   if (same_again) {
-    const Frame leave{nullptr, 0, 0, published_.generation};
+    const Frame leave{nullptr, 0, 0, published_.generation, 0};
     ++published_.generation;
     return leave;
   }
-  return published_;
+  Frame frame = published_;
+  frame.take = renderer_window_ != nullptr ? take_ : 0;
+  return frame;
 }
 
 void ExternalWindowHandover::end_frame() {
@@ -84,13 +91,16 @@ void ExternalWindowHandover::end_frame() {
   }
 }
 
-void ExternalWindowHandover::release_renderer() {
+void ExternalWindowHandover::release_renderer(std::uint64_t take) {
   void* drop = nullptr;
   void* left = nullptr;
   {
     const std::scoped_lock lock(mutex_);
     if (in_frame_) {
       return;  // end_frame() first; never drop the window of a frame in flight
+    }
+    if (take != take_) {
+      return;  // another hold since (the new shell's renderer): not this renderer's to drop
     }
     drop = std::exchange(renderer_window_, nullptr);
     left = std::exchange(leaving_, nullptr);

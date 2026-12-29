@@ -200,6 +200,15 @@ The condition "no Mac bundle may be handed out until the Qt notices are in" (run
 bundle out still waits for signing and notarisation (WI-0.061), the patent-notice decision (Karl's, issue #1805) and
 AT2 below.
 
+### FR-MAC-008: Open With and `open -a` (found 2026-12-28, fixed by the PR for #1866)
+
+FR-MAC-008 (claimed by this WI and WI-1.454) says Studio supports Finder "Open With" and drag to the dock icon; its
+acceptance line is `open -a ovt-studio corpus/syn_h264_gop60_1080p` opens the file. **That line failed until the PR
+for #1866:** on the bundle from main bc2b2c965 the Mini saw `open -a "OVT Studio.app" file.mp4` start the app at the
+welcome screen and never load the file (File ▸ Open worked). The app handled no `QFileOpenEvent`. The fix (a relay
+that queues such events until the window is ready) is in that PR; the cases to run on the Mini are in
+`/mnt/project-files/patches/issue-1866/mini-run.md`, and the result is recorded here when they have run.
+
 ## Test 2: a clean macOS 13 VM launches the bundle (manual)
 
 Pending; needs a macOS 13 VM, which the Mini does not have. Steps for whoever has one: copy

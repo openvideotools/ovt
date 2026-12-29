@@ -112,6 +112,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 90
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -142,6 +145,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 60
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -162,6 +168,9 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 120
     env:
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
       OVT_REQUIRE_CORPORA: "1"
@@ -330,19 +339,33 @@ jobs:
 
       # hdr_hdr10plus_dv81's mp4box_dv_remux post step needs MP4Box and hdr10plus_tool, which the runner lacks, so
       # setup-ovt leaves the entry unavailable; the oracle image has both (ORACLE_VERSIONS.md, #1026). Fetched again
-      # here in the image, into the same cache dir. A failure is an error, and the job goes on (continue-on-error):
-      # the tests that cite the entry then fail on the missing file, as before.
+      # here in the image, into the same cache dir. The image's Python has no jsonschema, which fetch_corpora.py needs
+      # for its manifest check (its only non-stdlib import), so the hash-pinned wheels of
+      # tools/ci/fetch-in-image-requirements.txt are installed on the runner (CPython 3.12, as in the image) and put on
+      # sys.path for this one call. A failure is a warning with the exit code plus an error, and the job goes on
+      # (continue-on-error): the tests that cite the entry then fail on the missing file, as before.
       - name: Fetch hdr_hdr10plus_dv81 with its post step in the oracle image
         continue-on-error: true
         env:
           IMAGE: ghcr.io/openvideotools/ovt-oracles:main
         run: |
-          docker pull "${IMAGE}"
-          docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" -w /repo \
-            -e HOME=/tmp "${IMAGE}" python3 -I tools/fetch_corpora.py --cache-dir /corpora --ids hdr_hdr10plus_dv81 \
-            --retries 6
+          rc=0
+          python -m pip install --quiet --require-hashes --no-deps --only-binary :all: --python-version 3.12 \
+            --platform manylinux_2_17_x86_64 --implementation cp --target build/fetch-pylib \
+            -r tools/ci/fetch-in-image-requirements.txt || rc=$?
+          if [ "${rc}" = 0 ]; then
+            docker pull "${IMAGE}" &&
+              docker run --rm --user "$(id -u):$(id -g)" -v "${PWD}:/repo:ro" -v "${PWD}/build/corpora:/corpora" \
+                -v "${PWD}/build/fetch-pylib:/pylib:ro" -w /repo -e HOME=/tmp "${IMAGE}" python3 -I -c \
+                "import runpy, sys; sys.path.insert(0, '/pylib'); sys.argv = ['tools/fetch_corpora.py', '--cache-dir', '/corpora', '--ids', 'hdr_hdr10plus_dv81', '--retries', '6']; runpy.run_path('tools/fetch_corpora.py', run_name='__main__')" ||
+              rc=$?
+          fi
+          rm -rf build/fetch-pylib
+          if [ "${rc}" != 0 ]; then
+            echo "::warning::the oracle-image fetch of hdr_hdr10plus_dv81 exited ${rc}"
+          fi
           if [ ! -f build/corpora/hdr_hdr10plus_dv81/.ok ]; then
-            echo "::error::hdr_hdr10plus_dv81 is still unavailable after the oracle-image fetch"
+            echo "::error::hdr_hdr10plus_dv81 is still unavailable after the oracle-image fetch (exit ${rc})"
             exit 1
           fi
 

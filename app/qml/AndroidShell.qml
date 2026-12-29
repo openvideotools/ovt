@@ -86,35 +86,66 @@ Page {
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
+    // The Overlays menu's mode, for DecodePictureTest (#1776): writing overlayModeRequest (1 to 12) runs that mode's
+    // menu action, and overlayMode is the mode now. Its colour-bar scan needs Plain picture, with no block grid.
+    property int overlayModeRequest: 0
+    readonly property int overlayMode: OverlayModes.mode
+    onOverlayModeRequestChanged: {
+        if (overlayModeRequest >= 1 && overlayModeRequest <= 12)
+            shell.actions.trigger("overlays.mode.f" + overlayModeRequest)
+    }
     // Whether this window is Qt's focus window, which takes hardware keys, for HardwareKeysTest (#1782).
     readonly property bool windowActive: Window.active
-    // SiblingSurfaceTest (WI-A.454; debuggable builds write it, MainActivity.forceHdrDisplayForTest): the app's
-    // DisplayCaps as an HDR PQ display, so that View > HDR output (Ctrl+H) is enabled on the SDR emulator, whose
-    // display WI-4.458's probe rightly reports as SDR (§11.10 WI-A.454 notes); false re-probes.
-    property bool hdrDisplayForTest: false
+    // SiblingSurfaceTest, HdrSurfaceTest (WI-A.454; debuggable builds write it, MainActivity.forceHdrDisplayForTest):
+    // "<hdr|sdr|>:<sequence>", the app's DisplayCaps as an HDR PQ display, so that View > HDR output (Ctrl+H) is
+    // enabled on the SDR emulator, whose display WI-4.458's probe rightly reports as SDR (§11.10 WI-A.454 notes), or
+    // as an SDR one (on an HDR panel too); empty probes again, at once, so that a later request is not overwritten.
+    property string displayRequestForTest: ""
     readonly property bool hdrCapable: DisplayCaps.hdrCapable
     // SiblingSurfaceTest: the main Picture panel's host (the one File > Export uses) shows a synthetic PQ picture,
-    // "<bits>:<luma code>", for a picture no file gives; and what the test reports when it fails.
+    // "<bits>:<luma code>", for a picture no file gives, or the WI-0.052 test pattern, "pattern:pq" or "pattern:hlg"
+    // (HdrSurfaceTest, D's P6); and what the test reports when it fails.
     property string testPictureForTest: ""
     onTestPictureForTestChanged: {
         const parts = testPictureForTest.split(":")
-        if (parts.length === 2 && ExportActions.pictureHost !== null)
-            ExportActions.pictureHost.showTestPictureForTest(parseInt(parts[0]), parseInt(parts[1]))
+        if (parts.length === 2 && ExportActions.pictureHost !== null) {
+            if (parts[0] === "pattern")
+                ExportActions.pictureHost.showPatternPictureForTest(parts[1] === "hlg")
+            else
+                ExportActions.pictureHost.showTestPictureForTest(parseInt(parts[0]), parseInt(parts[1]))
+        }
         console.info("OVT: test picture " + testPictureForTest + " host=" + (ExportActions.pictureHost !== null)
                      + " " + pictureStateForTest)
     }
     readonly property bool hdrOutputForTest: HdrView.hdrOutput
+    // HdrSurfaceTest (WI-A.454 part b): View ▸ HDR output set without a key (the CI emulator's key injection is not
+    // shown to work, HardwareKeysTest), as Ctrl+H sets it. Debuggable builds write it (MainActivity.setHdrOutputForTest).
+    // "<true|false>:<sequence>", so that each write applies, whatever HdrView.hdrOutput became since.
+    property string hdrOutputRequestForTest: ""
+    onHdrOutputRequestForTestChanged: HdrView.hdrOutput = hdrOutputRequestForTest.startsWith("true:")
+    // HdrSurfaceTest: one more frame of the main Picture panel's still picture each time it changes.
+    property int redrawForTest: 0
+    onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
-          + " error=" + ExportActions.pictureHost.lastError
+          + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
+          + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
+          + ExportActions.pictureHost.lastError
+    // SiblingSurfaceTest AT2 (WI-A.454): the selected frame and the main Picture panel's zoom (0 = fit), which a
+    // rotation must keep.
+    readonly property string viewStateForTest: "frame=" + Selection.frameDecodeIndex + " zoom="
+        + (ExportActions.pictureHost === null ? "none" : ExportActions.pictureHost.zoom)
     readonly property string diagnosticsForTest: DiagnosticsModel.errorCount + DiagnosticsModel.warningCount >= 0
         ? DiagnosticsModel.filtered.allText() : ""
-    onHdrDisplayForTestChanged: {
-        if (hdrDisplayForTest)
-            DisplayCaps.setCaps({ "hdr_capable": true, "supports_pq": true, "supports_hlg": true, "max_nits": 1000,
+    onDisplayRequestForTestChanged: {
+        const mode = displayRequestForTest.split(":")[0]
+        if (mode === "hdr" || mode === "sdr") {
+            const hdr = mode === "hdr"
+            DisplayCaps.setCaps({ "hdr_capable": hdr, "supports_pq": hdr, "supports_hlg": hdr, "max_nits": hdr ? 1000 : 0,
                                   "source": "SiblingSurfaceTest" })
-        else
-            DisplayCaps.reprobe()
+        } else {
+            DisplayCaps.probeNow()
+        }
     }
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
