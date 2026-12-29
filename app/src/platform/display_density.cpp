@@ -324,10 +324,6 @@ void setShellWindowCheck(bool (*is_shell_window)(const QWindow* window)) {
   shellWindowCheck() = is_shell_window;
 }
 
-void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window)) {
-  ownedCheck() = is_owned;
-}
-
 namespace {
 
 // #1869, Reviewer D's S1: how often, and how far apart, passKeyFocus tries again while the only visible shell window
@@ -340,6 +336,20 @@ int& ownerRetriesLeft() {
   return left;
 }
 
+// Whether a visible shell window that is not going away has no live owner (the new window before its store, or an
+// orphan).
+bool unownedShellWindowShown() {
+  const QList<QWindow*> windows = QGuiApplication::allWindows();
+  return std::ranges::any_of(
+      windows, [](const QWindow* w) { return isShellWindow(w) && w->isVisible() && !isGoingAway(w) && isOrphan(w); });
+}
+
+// Bumped by setWindowOwnedCheck: a chain started under another check ends at its next try (Reviewer D, A2).
+int& ownerRetryGeneration() {
+  static int generation = 0;
+  return generation;
+}
+
 void retryPassUntilOwned() {
   if (ownerRetriesLeft() > 0 || QCoreApplication::instance() == nullptr) {
     return;  // a chain runs already; a failed try inside it must not extend it
@@ -349,10 +359,17 @@ void retryPassUntilOwned() {
   // only while nobody has the focus and the application is in the foreground (Active, or Inactive: a desktop platform
   // makes an application with no focus window Inactive); in the background (Hidden, Suspended) the focus stays cleared.
   struct Retry {
-    static void next() {
-      QTimer::singleShot(kOwnerRetryMs, QCoreApplication::instance(), [] {
+    static void next(int generation) {
+      QTimer::singleShot(kOwnerRetryMs, QCoreApplication::instance(), [generation] {
+        if (generation != ownerRetryGeneration() || ownedCheck() == nullptr) {
+          return;  // the check changed or went (tests): this chain is over
+        }
         if (--ownerRetriesLeft() <= 0) {
           ownerRetriesLeft() = 0;
+          if (QGuiApplication::focusWindow() == nullptr && unownedShellWindowShown()) {
+            qInfo("OVT: no owned shell window within %d ms; the key focus stays with nobody (#1869)",
+                  kOwnerRetries * kOwnerRetryMs);
+          }
           return;
         }
         const Qt::ApplicationState state = QGuiApplication::applicationState();
@@ -361,14 +378,20 @@ void retryPassUntilOwned() {
           ownerRetriesLeft() = 0;
           return;
         }
-        next();
+        next(generation);
       });
     }
   };
-  Retry::next();
+  Retry::next(ownerRetryGeneration());
 }
 
 }  // namespace
+
+void setWindowOwnedCheck(bool (*is_owned)(const QWindow* window)) {
+  ownedCheck() = is_owned;
+  ++ownerRetryGeneration();  // a running chain ends at its next try
+  ownerRetriesLeft() = 0;
+}
 
 bool passKeyFocus(const QWindow* leaving) {
   const QWindow* focus = QGuiApplication::focusWindow();
