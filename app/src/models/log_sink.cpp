@@ -34,6 +34,9 @@ void library_log(int level, const char* module, const char* msg, void* user) {
   }
 }
 
+// The installed sink (GUI thread only: constructed and destroyed there, read by the QML singleton factory).
+LogSink* g_application = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
 }  // namespace
 
 void LogFilterModel::setMinLevel(int level) {
@@ -73,7 +76,20 @@ LogSink::LogSink(bool install, QObject* parent) : QAbstractListModel(parent), in
   timer_.start();
   if (installed_) {
     ovt_set_logger(&library_log, this);
+    g_application = this;
   }
+}
+
+LogSink* LogSink::create(QQmlEngine* /*qml*/, QJSEngine* /*js*/) {
+  if (g_application != nullptr) {
+    QJSEngine::setObjectOwnership(g_application, QJSEngine::CppOwnership);  // main() owns it, not the engine
+    return g_application;
+  }
+  return new LogSink();  // the engine owns it (QML singleton default)
+}
+
+LogSink* LogSink::application() {
+  return g_application;
 }
 
 LogSink::~LogSink() {
@@ -81,6 +97,9 @@ LogSink::~LogSink() {
   // sink must outlive any thread that can still log: the application owns it for its whole lifetime.
   if (installed_) {
     ovt_set_logger(nullptr, nullptr);
+    if (g_application == this) {
+      g_application = nullptr;
+    }
   }
 }
 
