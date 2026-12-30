@@ -5,6 +5,8 @@
 
 #include "models/selection_info_model.h"
 
+#include "copy_as_json.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -612,6 +614,14 @@ QString SelectionInfoModel::blockJson() const {
                          {QStringLiteral("ext"), object(ext_rows_)},
                          {QStringLiteral("mvs"), mvs}};
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
+}
+
+QString SelectionInfoModel::blockTableJson() const {
+  const auto* a = analysis();
+  if (a == nullptr || selection_ == nullptr || selection_->block_id() == SelectionModel::kNoBlock) {
+    return {};
+  }
+  return fb_table_json(find_block(*a, selection_->block_id()), fb::BlockTypeTable());
 }
 
 }  // namespace ovt::app

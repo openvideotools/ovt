@@ -285,6 +285,12 @@ QString DiagnosticsFilterModel::rowJson(int row) const {
   d.code = e.code.toStdString();
   d.message = e.message.toStdString();
   d.spec_ref = e.spec_ref.toStdString();
+  // The span as the DiagnosticList exports write it (#1936): a unit's bit span, or the file offset times 8.
+  if (e.location.kind == DiagnosticLocation::Kind::UnitBits) {
+    d.span = std::make_unique<fb::BitSpan>(e.location.bit_offset, e.location.bit_length);
+  } else if (e.location.kind == DiagnosticLocation::Kind::FileOffset) {
+    d.span = std::make_unique<fb::BitSpan>(e.location.file_offset * 8U, 0U);
+  }
   return fb_native_json<fb::Diagnostic>(d, fb::DiagnosticTypeTable());
 }
 

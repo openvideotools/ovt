@@ -137,7 +137,7 @@ Item {
             return true
         // No silent drop: a panel with nothing to copy, a placeholder, or a record that is not valid JSON says so.
         if (actions !== null)
-            actions.note(CopyAsJson.lastError !== "" ? CopyAsJson.lastError : qsTr("This panel has no JSON record to copy."))
+            actions.showNote(CopyAsJson.lastError !== "" ? CopyAsJson.lastError : qsTr("This panel has no JSON record to copy."))
         return false
     }
 

@@ -196,7 +196,15 @@ TEST_CASE("a Diagnostics row copies as a Diagnostic table that round-trips", "[a
   entry.code = QStringLiteral("SYN-H265-0007");
   entry.message = QStringLiteral("a \"quoted\" message");
   entry.spec_ref = QStringLiteral("H.265 7.4.3.2");
-  diagnostics.setSource(QStringLiteral("test"), {entry});
+  entry.location.kind = DiagnosticLocation::Kind::UnitBits;
+  entry.location.unit_index = 3;
+  entry.location.bit_offset = 24;
+  entry.location.bit_length = 5;
+  DiagnosticEntry at_offset = entry;
+  at_offset.location = {};
+  at_offset.location.kind = DiagnosticLocation::Kind::FileOffset;
+  at_offset.location.file_offset = 100;
+  diagnostics.setSource(QStringLiteral("test"), {entry, at_offset});
   auto* filtered = qobject_cast<DiagnosticsFilterModel*>(diagnostics.filtered());
   REQUIRE(filtered != nullptr);
   const auto back =
@@ -205,7 +213,14 @@ TEST_CASE("a Diagnostics row copies as a Diagnostic table that round-trips", "[a
   CHECK(back->code == "SYN-H265-0007");
   CHECK(back->message == "a \"quoted\" message");
   CHECK(back->spec_ref == "H.265 7.4.3.2");
-  CHECK(filtered->rowJson(1).isEmpty());
+  REQUIRE(back->span != nullptr);  // a unit's bit span (#1936)
+  CHECK(back->span->bit_offset() == 24);
+  CHECK(back->span->bit_length() == 5);
+  const auto offset_back =
+      parse_back<ovt::fb::Diagnostic>(filtered->rowJson(1), ovt::model::SchemaId::Model, "ovt.fb.Diagnostic");
+  REQUIRE(offset_back->span != nullptr);  // a file offset times 8
+  CHECK(offset_back->span->bit_offset() == 800);
+  CHECK(filtered->rowJson(2).isEmpty());
 }
 
 TEST_CASE("the HDR panel copies the HdrMetadata table the core returned, and it round-trips", "[app][copyjson][fast]") {

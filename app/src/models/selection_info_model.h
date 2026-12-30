@@ -97,6 +97,8 @@ class SelectionInfoModel : public QObject {
   Q_INVOKABLE bool followMv(int mv_index);
   // The block at the current level as JSON (Copy JSON): block fields, the extension table and the vectors.
   Q_INVOKABLE [[nodiscard]] QString blockJson() const;
+  // The selected `Block` table as JSON ("Copy as JSON", WI-2.488c); empty without a block on show.
+  Q_INVOKABLE [[nodiscard]] QString blockTableJson() const;
   // Asks the store to analyse the selected frame (the "Analyse" button of the pending state).
   Q_INVOKABLE void analyse();
   Q_INVOKABLE void refresh();

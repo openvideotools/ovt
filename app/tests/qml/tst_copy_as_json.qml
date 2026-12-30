@@ -91,7 +91,7 @@ TestCase {
     // Acceptance test 1: every panel with something to copy puts JSON on the clipboard.
     function test_every_panel_copies_json() {
         const window = openedWindow()
-        const copying = ["picture", "timeline", "syntax", "hex", "units", "container", "stream_info", "selection_info",
+        const copying = ["picture", "timeline", "syntax", "hex", "units", "container", "stream_info",
                          "block_samples", "ref_graph", "overlay_legend", "display_caps", "bookmarks"]
         for (const id of copying) {
             const text = copyFrom(window, id)
@@ -161,7 +161,7 @@ TestCase {
         verify(copyFrom(window, "units").length > 0)
         const kept = clipboardText()
         const lastPanel = CopyAsJson.lastPanel
-        for (const id of ["buffer", "histogram", "statistics"]) {
+        for (const id of ["buffer", "histogram", "statistics", "selection_info"]) {
             const workspace = find(window.contentItem, "dockWorkspace")
             DockModel.openPanel(id)
             workspace.focusPanel(id)

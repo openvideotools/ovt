@@ -248,7 +248,7 @@ QtObject {
     }
 
     // Shows `text` in the status bar for a moment (the status note of a disabled item).
-    function note(text) {
+    function showNote(text) {
         statusNote = text
         statusNoteTimer.restart()
     }
