@@ -15,6 +15,10 @@
      "file": "h265/jctvc_AMP_A_Samsung_7.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/jctvc_AMP_A_Samsung_7.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_AMP_A_Samsung_7.trace_headers.json.gz",
      "pictures": 6
@@ -29,9 +33,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 7709477 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_AMP_D_Hisilicon_3": {
    "codec": "h265",
@@ -40,6 +42,10 @@
     "gstparse": {
      "file": "h265/jctvc_AMP_D_Hisilicon_3.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/jctvc_AMP_D_Hisilicon_3.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_AMP_D_Hisilicon_3.trace_headers.json.gz",
@@ -55,9 +61,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3883228 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_Bitdepth_A_RExt_Sony_1": {
    "codec": "h265",
@@ -66,11 +70,14 @@
     "gstparse": {
      "file": "h265/jctvc_Bitdepth_A_RExt_Sony_1.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/jctvc_Bitdepth_A_RExt_Sony_1.hm-grid.json.gz",
+     "pictures": 2
     }
    },
    "input_sha256": "0519f266d11fad0a25878f29d5dac153ba00629aacef34ecd78f5f5ad0fb2174",
    "skipped": {
-    "hm": "the golden of one picture is 3913387 bytes (limit 1000000)",
     "trace_headers": "FFmpeg 7.1 cannot open a muxer for this stream's codec parameters (RExt extended precision), so trace_headers never runs"
    }
   },
@@ -84,7 +91,7 @@
     },
     "hm": {
      "file": "h265/jctvc_CAINIT_A_SHARP_4.hm-grid.json.gz",
-     "pictures": 1
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_CAINIT_A_SHARP_4.trace_headers.json.gz",
@@ -138,6 +145,10 @@
      "file": "h265/jctvc_DSLICE_A_HHI_5.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/jctvc_DSLICE_A_HHI_5.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_DSLICE_A_HHI_5.trace_headers.json.gz",
      "pictures": 6
@@ -152,9 +163,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3885963 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_ENTP_A_QUALCOMM_1": {
    "codec": "h265",
@@ -163,6 +172,10 @@
     "gstparse": {
      "file": "h265/jctvc_ENTP_A_QUALCOMM_1.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/jctvc_ENTP_A_QUALCOMM_1.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_ENTP_A_QUALCOMM_1.trace_headers.json.gz",
@@ -178,9 +191,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3952013 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_EXT_A_ericsson_4": {
    "codec": "h265",
@@ -444,7 +455,7 @@
     },
     "hm": {
      "file": "h265/jctvc_NoOutPrior_A_Qualcomm_1.hm-grid.json.gz",
-     "pictures": 1
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_NoOutPrior_A_Qualcomm_1.trace_headers.json.gz",
@@ -498,6 +509,10 @@
      "file": "h265/jctvc_PICSIZE_A_Bossen_1.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/jctvc_PICSIZE_A_Bossen_1.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_PICSIZE_A_Bossen_1.trace_headers.json.gz",
      "pictures": 6
@@ -512,9 +527,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 16920965 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_PMERGE_A_TI_3": {
    "codec": "h265",
@@ -582,7 +595,7 @@
     },
     "hm": {
      "file": "h265/jctvc_PPS_A_qualcomm_7.hm-grid.json.gz",
-     "pictures": 1
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_PPS_A_qualcomm_7.trace_headers.json.gz",
@@ -850,6 +863,10 @@
      "file": "h265/jctvc_SDH_A_Orange_4.gstparse.json.gz",
      "pictures": 2
     },
+    "hm": {
+     "file": "h265/jctvc_SDH_A_Orange_4.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_SDH_A_Orange_4.trace_headers.json.gz",
      "pictures": 2
@@ -864,9 +881,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3890180 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_SLIST_A_Sony_5": {
    "codec": "h265",
@@ -878,7 +893,7 @@
     },
     "hm": {
      "file": "h265/jctvc_SLIST_A_Sony_5.hm-grid.json.gz",
-     "pictures": 1
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_SLIST_A_Sony_5.trace_headers.json.gz",
@@ -906,7 +921,7 @@
     },
     "hm": {
      "file": "h265/jctvc_STRUCT_B_Samsung_7.hm-grid.json.gz",
-     "pictures": 1
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/jctvc_STRUCT_B_Samsung_7.trace_headers.json.gz",
@@ -932,6 +947,10 @@
      "file": "h265/jctvc_TILES_B_Cisco_1.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/jctvc_TILES_B_Cisco_1.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_TILES_B_Cisco_1.trace_headers.json.gz",
      "pictures": 6
@@ -946,9 +965,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3961801 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_TSCL_A_VIDYO_5": {
    "codec": "h265",
@@ -986,6 +1003,10 @@
      "file": "h265/jctvc_TSKIP_A_MS_3.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/jctvc_TSKIP_A_MS_3.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/jctvc_TSKIP_A_MS_3.trace_headers.json.gz",
      "pictures": 6
@@ -1000,9 +1021,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 1763757 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "jctvc_VPSID_A_VIDYO_2": {
    "codec": "h265",
@@ -2002,6 +2021,10 @@
      "file": "h265/syn_h265_amp_sao_on.gstparse.json.gz",
      "pictures": 6
     },
+    "hm": {
+     "file": "h265/syn_h265_amp_sao_on.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_h265_amp_sao_on.trace_headers.json.gz",
      "pictures": 6
@@ -2016,9 +2039,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 1771557 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_bpyramid": {
    "codec": "h265",
@@ -2027,6 +2048,10 @@
     "gstparse": {
      "file": "h265/syn_h265_bpyramid.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_bpyramid.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_bpyramid.trace_headers.json.gz",
@@ -2042,9 +2067,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 1771071 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_crop_1080_in_1088": {
    "codec": "h265",
@@ -2053,6 +2076,10 @@
     "gstparse": {
      "file": "h265/syn_h265_crop_1080_in_1088.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_crop_1080_in_1088.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_crop_1080_in_1088.trace_headers.json.gz",
@@ -2068,9 +2095,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 4010170 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_gop60_1080p": {
    "codec": "h265",
@@ -2079,6 +2104,10 @@
     "gstparse": {
      "file": "h265/syn_h265_gop60_1080p.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_gop60_1080p.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_gop60_1080p.trace_headers.json.gz",
@@ -2094,9 +2123,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3982066 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_hdr10plus": {
    "codec": "h265",
@@ -2105,6 +2132,10 @@
     "gstparse": {
      "file": "h265/syn_h265_hdr10plus.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_hdr10plus.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_hdr10plus.trace_headers.json.gz",
@@ -2120,9 +2151,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3952900 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_hrd_cbr": {
    "codec": "h265",
@@ -2131,6 +2160,10 @@
     "gstparse": {
      "file": "h265/syn_h265_hrd_cbr.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_hrd_cbr.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_hrd_cbr.trace_headers.json.gz",
@@ -2146,9 +2179,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3981700 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_hrd_vbr": {
    "codec": "h265",
@@ -2157,6 +2188,10 @@
     "gstparse": {
      "file": "h265/syn_h265_hrd_vbr.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_hrd_vbr.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_hrd_vbr.trace_headers.json.gz",
@@ -2172,9 +2207,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3982066 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_main10_hev1": {
    "codec": "h265",
@@ -2183,6 +2216,10 @@
     "gstparse": {
      "file": "h265/syn_h265_main10_hev1.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_main10_hev1.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_main10_hev1.trace_headers.json.gz",
@@ -2198,9 +2235,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3952900 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_main10_pq_hdr": {
    "codec": "h265",
@@ -2209,6 +2244,10 @@
     "gstparse": {
      "file": "h265/syn_h265_main10_pq_hdr.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_main10_pq_hdr.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_main10_pq_hdr.trace_headers.json.gz",
@@ -2224,9 +2263,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3952900 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_multi_pps": {
    "codec": "h265",
@@ -2235,6 +2272,10 @@
     "gstparse": {
      "file": "h265/syn_h265_multi_pps.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_multi_pps.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_multi_pps.trace_headers.json.gz",
@@ -2250,9 +2291,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 1771557 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_pq_colr_only": {
    "codec": "h265",
@@ -2261,6 +2300,10 @@
     "gstparse": {
      "file": "h265/syn_h265_pq_colr_only.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_pq_colr_only.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_pq_colr_only.trace_headers.json.gz",
@@ -2276,9 +2319,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3945213 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_pq_sei_only": {
    "codec": "h265",
@@ -2287,6 +2328,10 @@
     "gstparse": {
      "file": "h265/syn_h265_pq_sei_only.gstparse.json.gz",
      "pictures": 6
+    },
+    "hm": {
+     "file": "h265/syn_h265_pq_sei_only.hm-grid.json.gz",
+     "pictures": 2
     },
     "trace_headers": {
      "file": "h265/syn_h265_pq_sei_only.trace_headers.json.gz",
@@ -2302,9 +2347,7 @@
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3952900 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_h265_sei_unknown_200": {
    "codec": "h265",

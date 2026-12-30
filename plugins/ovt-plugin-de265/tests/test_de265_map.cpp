@@ -877,7 +877,8 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
 
 // The `jctvc` Main / Main 10 fast streams that have an HM grid golden (WI-2.582 AT1): every one of them but
 // MVCLIP_A_qualcomm_3 (nightly, below) and SLIST_A_Sony_5, which libde265 1.0.15 mis-decodes (#254). AMP_A, DBLK_A,
-// TILES_B and TSKIP_A have no grid golden (tests/golden/h26x-index.json); AT1 uses AMP_A's hm-cutree golden instead.
+// TILES_B and TSKIP_A are not in it: they had no grid golden before #1916, and adding them is #1920. AT1 uses AMP_A's
+// hm-cutree golden.
 constexpr std::array<std::string_view, 30> kGoldenStreams = {
     "jctvc_CAINIT_A_SHARP_4",
     "jctvc_CONFWIN_A_Sony_1",
