@@ -11,6 +11,8 @@
 #include <QTimer>
 #include <QVariantMap>
 
+#include <unistd.h>
+
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -108,7 +110,9 @@ QString write_content(const QString& uri, const QByteArray& bytes) {
   }
   QFile file;
   if (!file.open(fd, QIODevice::WriteOnly, QFileDevice::AutoCloseHandle)) {
-    return file.errorString();
+    const QString why = file.errorString();
+    ::close(fd);  // QFile owns the descriptor only once open() succeeded
+    return why;
   }
   if (file.write(bytes) != bytes.size() || !file.flush()) {
     return file.errorString();

@@ -475,6 +475,12 @@ TestCase {
         verify(actions.isEnabled("file.export.containerJson"))
         actions.trigger("file.export.containerJson")
         compare(exportSpy.count, 1)
+        // WI-A.452c: the signal carries the suggested name, a .json file.
+        verify(String(exportSpy.signalArguments[0][0]).endsWith(".json"), "name: " + exportSpy.signalArguments[0][0])
+        // The picked document comes back as exportTarget and runs the export; on the desktop there is no ContentFds,
+        // so the write descriptor is refused and the status note says the export failed.
+        shell.exportTarget = JSON.stringify({"uri": "content://org.example.documents/document/1", "name": "c.json", "seq": 1})
+        tryVerify(function () { return actions.statusNote.indexOf("ailed") >= 0 }, 3000, "note: " + actions.statusNote)
     }
 
     function test_recentListAndRequestsGoBackToKotlin() {

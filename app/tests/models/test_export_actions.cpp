@@ -473,6 +473,10 @@ TEST_CASE("ExportActions: a content:// URI is written through its write descript
   REQUIRE(existing.open(QIODevice::WriteOnly));
   existing.write(QByteArray(4096, 'x'));  // a longer document the user picked: the export must truncate it
   existing.close();
+  // The opener is static and its lambdas capture locals: restore the default on every exit.
+  struct OpenerGuard {
+    ~OpenerGuard() { ExportActions::setContentWriteOpener({}); }
+  } const guard;
   QStringList opened;
   ExportActions::setContentWriteOpener([&](const QString& uri) {
     opened << uri;
@@ -494,8 +498,7 @@ TEST_CASE("ExportActions: a content:// URI is written through its write descript
   REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
   const QList<QVariant> failed = spy.takeFirst();
   CHECK_FALSE(failed.at(2).toBool());
-  CHECK(failed.at(3).toString().contains(QStringLiteral("write")));
-  ExportActions::setContentWriteOpener({});
+  CHECK(failed.at(3).toString().contains(QStringLiteral("for writing")));
 }
 
 TEST_CASE("ExportActions: Frame as PNG asks the Picture host for SdrPng8 or HdrPng16 and notes HDR input",

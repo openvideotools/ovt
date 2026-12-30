@@ -85,15 +85,27 @@ object ContentFds {
         val parsed = Uri.parse(uri)
         return try {
             // "wt" truncates; a provider that does not know the "t" flag rejects it, and then a plain "w" is left.
+            var truncated = true
             val pfd =
                 try {
                     resolver.openFileDescriptor(parsed, "wt")
                 } catch (e: FileNotFoundException) {
+                    truncated = false
                     resolver.openFileDescriptor(parsed, "w")
                 } catch (e: IllegalArgumentException) {
+                    truncated = false
                     resolver.openFileDescriptor(parsed, "w")
+                } ?: return -1
+            if (!truncated) {
+                // "w" has not reliably truncated since Android 10: a shorter export would leave old bytes at the end
+                // and corrupt the JSON. A pipe or other non-seekable provider file refuses; that needs no truncation.
+                try {
+                    Os.ftruncate(pfd.fileDescriptor, 0)
+                } catch (e: ErrnoException) {
+                    Log.w(TAG, "OVT: cannot truncate $uri: ${e.message}")
                 }
-            pfd?.detachFd() ?: -1
+            }
+            pfd.detachFd()
         } catch (e: FileNotFoundException) {
             Log.e(TAG, "OVT: cannot open $uri for writing: ${e.message}")
             -1

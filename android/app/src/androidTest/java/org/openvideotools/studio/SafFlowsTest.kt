@@ -311,7 +311,7 @@ class SafFlowsTest {
                 // AT2: openRequested runs the document picker.
                 onMain { activity.onOpenRequested() }
                 waitUntil("the document picker was started") { picker.started > 0 }
-                // AT3: exportRequested runs ACTION_CREATE_DOCUMENT for the open document's info JSON.
+                // AT3: exportRequested runs ACTION_CREATE_DOCUMENT for the container JSON (WI-A.452c).
                 onMain { activity.onExportRequested() }
                 waitUntil("the export picker was started") { create.started > 0 }
                 assertNotNull(OvtSession.current)
