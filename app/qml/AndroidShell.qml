@@ -503,10 +503,19 @@ Page {
         workspace: shell.dockWorkspace
         actions: shell.actions
         active: root.playerActive
+        sheetComponents: ({
+            "more": moreSheet
+        })
         insetLeft: root.insetLeft
         insetTop: root.insetTop
         insetRight: root.insetRight
         insetBottom: root.insetBottom
+    }
+
+    Component {
+        id: moreSheet
+
+        MoreSheet {}
     }
 
     footer: StatusBar {
