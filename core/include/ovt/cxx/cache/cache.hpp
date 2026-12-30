@@ -88,7 +88,7 @@ enum class InvalidationReason : std::uint8_t {
   Frame,              ///< I5: a frame file does not decompress or verify, names another decode_index or plugin
   Plane,              ///< I6: a plane file has no matching PlaneRef or the wrong size
   OvtVersion,         ///< I7: meta.ovt_version differs from the running version (informational, no action)
-  IndexRevision,      ///< I4b: index.fb was written below kIndexRevision and is deleted; frames/ and planes/ stay
+  IndexRevision,      ///< I4b: index.fb was written below kIndexRevision; index.fb is deleted, frames/ and planes/ stay
 };
 
 /// "I1 source hash", "I2 cache format", ... ("none" for None).

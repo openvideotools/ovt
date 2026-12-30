@@ -924,8 +924,7 @@ void Entry::put_index(std::span<const std::uint8_t> stream_index) {
   const std::vector<std::uint8_t> prefixed = add_size_prefix(stream_index);
   {
     const std::lock_guard<std::mutex> lock(impl_->mu);
-    impl_->drop_stale_index_locked();
-    impl_->replace_file_locked(dir_ / kIndexFb, prefixed);
+    impl_->replace_file_locked(dir_ / kIndexFb, prefixed);  // replaces an older-revision index.fb too (I4b)
     impl_->meta.codec = fb::EnumNameCodec(index->codec());
     impl_->meta.frame_count = index->frames() != nullptr ? index->frames()->size() : 0U;
     impl_->meta.index_complete = true;
@@ -950,11 +949,12 @@ std::optional<std::vector<std::uint8_t>> Entry::get_index_uncounted() const {
   if (!impl_->index_file) {
     return std::nullopt;
   }
-  // §6.7.3 I4b (#1539): an index built by an older builder is a miss; put_index() replaces it.
+  // §6.7.3 I4b (#1539): an index built by an older builder is a miss; put_index() replaces it. Cache::open_entry
+  // already said so at Info once per entry, so a caller that reads again before rebuilding only logs at Debug.
   if (check_index_revision(impl_->meta) != InvalidationReason::None) {
-    OVT_LOG(log::Level::Info, kModule, "entry {} fails {}: index.fb has revision {}, the builder writes {}; rebuilding",
-            impl_->hex_hash, to_string(InvalidationReason::IndexRevision), impl_->meta.index_revision.value_or(0),
-            kIndexRevision);
+    OVT_LOG(log::Level::Debug, kModule,
+            "entry {} fails {}: index.fb has revision {}, the builder writes {}; rebuilding", impl_->hex_hash,
+            to_string(InvalidationReason::IndexRevision), impl_->meta.index_revision.value_or(0), kIndexRevision);
     return std::nullopt;
   }
   return strip_size_prefix(impl_->index_view.bytes);
