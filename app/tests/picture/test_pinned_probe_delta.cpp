@@ -28,6 +28,9 @@
 #include "picture_frame.h"
 #include "picture_host.h"
 
+// test_picture_host.cpp: the executable's QGuiApplication, created on first use; nullptr when Linux has no display.
+QGuiApplication* ovt_picture_test_app();
+
 namespace {
 
 using ovt::app::PictureFrame;
@@ -52,8 +55,8 @@ std::shared_ptr<PictureFrame> frame_with(int decode, int display, std::uint32_t 
 // Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_CASE("pinned_probe_keeps_the_previous_frame", "[fast][gui][picture]") {
-  if (QGuiApplication::instance() == nullptr) {
-    SKIP("no application (the picture host tests create it; run under xvfb-run)");
+  if (ovt_picture_test_app() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
   }
   PictureHost host;
   constexpr bool kDisplay = true;

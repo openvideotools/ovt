@@ -123,6 +123,15 @@ bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::
   return s.native && s.native_presented > 0 && !s.native_shown;
 }
 
+// WI-1.474b: the renderer's VideoSurface::pick() of one luma sample of one picture, for the cursor read-out's nit
+// value.
+struct LuminancePick {
+  QPoint sample{-1, -1};         // the sample asked for (PictureHost::luminanceAt); (-1, -1) = none
+  std::uint64_t generation = 0;  // ovt::render::Picture::generation of the picture picked
+  double nits = -1.0;            // Pick::nits_luminance; -1 when unavailable
+  bool operator==(const LuminancePick&) const = default;
+};
+
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
 // frame and reported back with `ok` and `error` through a queued pngExported().
 // Shared by the GUI thread (cancelPngExport) and the render thread (the write): under `mutex`, the renderer writes only
@@ -391,6 +400,12 @@ class PictureHost : public QQuickRhiItem {
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
   Q_INVOKABLE [[nodiscard]] QString exportPlane(int plane, const QString& format, const QString& path) const;
+  // WI-1.474b (§11.2.4 cursor read-out): the `nits_luminance` that VideoSurface::pick() returns at luma sample (x, y)
+  // of the shown picture, or -1 while it is unknown (no renderer or picture, the sample is not drawn, a colour system
+  // the probe does not convert, or the renderer has not picked that sample of this picture yet). The surface lives on
+  // the render thread, so this asks the renderer to pick (x, y) after its next frame and answers from the last pick;
+  // luminanceChanged() follows when a new answer arrives.
+  Q_INVOKABLE double luminanceAt(int x, int y);
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
@@ -461,6 +476,8 @@ class PictureHost : public QQuickRhiItem {
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& reported);
+  // Called by the renderer during synchronize(): its last pick of the sample luminanceAt() asked for (WI-1.474b).
+  void report_luminance(const LuminancePick& picked);
   // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
@@ -480,6 +497,7 @@ class PictureHost : public QQuickRhiItem {
   void overlaySourceChanged();
   void followChanged();
   void pngExported(quint64 id, bool ok, const QString& error);
+  void luminanceChanged();  // WI-1.474b: luminanceAt() may answer differently (queued from the renderer)
   // A NATIVE start went back to EMBEDDED (RND-0002, a render error, or Android's §10.4.3 SDR start). The display's
   // caps may have changed with it: on Android the renderer turns HDR off for the process (RND-0050), which
   // display_probe() then reports, so the Picture panel re-probes DisplayCaps (WI-A.454 part b1).
@@ -538,6 +556,8 @@ class PictureHost : public QQuickRhiItem {
   // WI-1.475: the picture shown before source_ (while a probe is pinned).
   std::shared_ptr<const PictureFrame> previous_;
   QRect selection_rect_;
+  QPoint luminance_wanted_{-1, -1};  // WI-1.474b: the sample the renderer picks after each frame
+  LuminancePick luminance_;          // its last pick, as synchronize() reported it
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture

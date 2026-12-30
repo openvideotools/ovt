@@ -316,6 +316,12 @@ std::size_t background_pixels(const std::vector<std::uint8_t>& px) {
 
 }  // namespace
 
+// The application of this executable, shared with the other picture tests (test_pinned_probe_delta.cpp): any test case
+// may run first or alone, so each one asks for it instead of relying on another having created it.
+QGuiApplication* ovt_picture_test_app() {
+  return app_or_null();
+}
+
 // Catch2's REQUIRE/CHECK/INFO expand to branches; the test's own control flow is a short loop at most.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_CASE("picture_host_matches_sdr_png8_of_frame_0", "[fast][gui]") {
