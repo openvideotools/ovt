@@ -46,11 +46,17 @@ class GlShareContext {
   [[nodiscard]] EGLContext context() const noexcept { return context_; }
   [[nodiscard]] EGLContext share_parent() const noexcept { return parent_; }
 
-  // Makes the shared context current for its lifetime and restores the previous display, surfaces and context.
-  // A Scope of an invalid GlShareContext (or of nullptr) does nothing.
+  // Puts back the binding that was current before a Scope, in place of eglMakeCurrent with the saved handles; gets
+  // the context that was current. Returns false to have the Scope use the saved handles. Issue #1968: a caller that
+  // owns that context (Qt's) restores it through its owner, because the saved draw surface may be one Android has
+  // destroyed meanwhile (an Activity going away), and binding it again would fail with EGL_BAD_SURFACE.
+  using RestoreFn = bool (*)(void* arg, EGLContext previous);
+
+  // Makes the shared context current for its lifetime and restores the previous display, surfaces and context
+  // (through `restore` first, when given). A Scope of an invalid GlShareContext (or of nullptr) does nothing.
   class Scope {
    public:
-    explicit Scope(const GlShareContext* share);
+    explicit Scope(const GlShareContext* share, RestoreFn restore = nullptr, void* restore_arg = nullptr);
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
     Scope(Scope&&) = delete;
@@ -60,6 +66,8 @@ class GlShareContext {
 
    private:
     bool active_ = false;
+    RestoreFn restore_ = nullptr;
+    void* restore_arg_ = nullptr;
     EGLDisplay display_ = EGL_NO_DISPLAY;
     EGLSurface draw_ = EGL_NO_SURFACE;
     EGLSurface read_ = EGL_NO_SURFACE;

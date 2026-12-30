@@ -78,7 +78,8 @@ class DecodePictureTest {
         // Not an ActivityScenario: the VIEW intent reaches the Activity through onNewIntent, which setIntent()s it, and
         // the scenario then ignores the Activity's lifecycle (the intent no longer matches) and fails its close().
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var activity: MainActivity? = null
@@ -235,6 +236,7 @@ class DecodePictureTest {
     private fun viewIntent(file: File): Intent =
         Intent(Intent.ACTION_VIEW)
             .setClass(context, MainActivity::class.java)
+            .also { TestLaunch.pin(it) }
             .setDataAndType(Uri.fromFile(file), "video/mp4")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 

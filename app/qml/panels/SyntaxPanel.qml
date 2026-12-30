@@ -165,6 +165,7 @@ Item {
                     Accessible.name: "Expand to level"
                 }
                 Button {
+                    objectName: "syntaxExpandToLevel"  // the syntax_tree_hex_selected screenshot scene clicks it (WI-1.576)
                     implicitHeight: OvtStyle.hitHeight(this)
                     implicitWidth: OvtStyle.hitWidth(this)
                     text: qsTr("Expand to level")

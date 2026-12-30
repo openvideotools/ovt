@@ -14,7 +14,6 @@ import android.provider.DocumentsContract
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -83,7 +82,7 @@ class SiblingSurfaceTest {
         // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
         // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
         onMain { OvtNativeTest.allowSdrNativeForTest(true) }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             val main = activity!!
@@ -146,7 +145,7 @@ class SiblingSurfaceTest {
         // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
         // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
         onMain { OvtNativeTest.allowSdrNativeForTest(true) }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             val main = activity!!
@@ -219,7 +218,7 @@ class SiblingSurfaceTest {
     // lets the window go, and stays so.
     @Test
     fun m1ARenderErrorNeverCutsTheHoleAndGoesBackToEmbedded() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             val main = activity!!

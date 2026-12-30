@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2026-12-30
+Subject: [PATCH 3/3] inspection: snapshot the reconstruction of every frame
+
+A frame with show_frame = 0 (a hidden ALTREF, for example) produces no
+output image, so an inspection user cannot read its reconstruction
+through aom_codec_get_frame(). While an inspection callback is set,
+av1_decode_tg_tiles_and_wrapup() now also copies the frame buffer after
+every in-loop filter (and super-resolution), right before the callback
+runs: insp_frame_data.snapshots[INSP_SNAPSHOT_RECON] is the picture that
+enters the reference buffers, before film grain synthesis, for shown and
+hidden frames alike.
+
+The copy reuses the snapshot code and buffers of patch 2/3 (a fourth
+stage of the same array) and is made only when inspect_cb != NULL. The
+default build without CONFIG_INSPECTION is unchanged.
+INSPECTION_HIDDEN_FRAME_RECON in inspection.h tells users the snapshot
+exists.
+
+Upstream-Status: Pending [to be submitted to aomedia-review.googlesource.com by OVT WI-2.160]
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: BSD-2-Clause
+Rationale: libaom keeps a hidden frame only in its reference buffers; no control returns the
+  reconstruction of the frame just decoded unless it is shown.
+---
+ av1/decoder/decodeframe.c | 2 ++
+ av1/decoder/inspection.h  | 7 +++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/av1/decoder/decodeframe.c b/av1/decoder/decodeframe.c
+index d1018a2..73bf0f8 100644
+--- a/av1/decoder/decodeframe.c
++++ b/av1/decoder/decodeframe.c
+@@ -5451,6 +5451,8 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
+ 
+ #if CONFIG_INSPECTION
+   if (pbi->inspect_cb != NULL) {
++    // The frame as it enters the reference buffers: shown or not.
++    inspection_snapshot(pbi, INSP_SNAPSHOT_RECON);
+     (*pbi->inspect_cb)(pbi, pbi->inspect_ctx);
+   }
+ #endif
+diff --git a/av1/decoder/inspection.h b/av1/decoder/inspection.h
+index 617d787..06c6bf7 100644
+--- a/av1/decoder/inspection.h
++++ b/av1/decoder/inspection.h
+@@ -100,9 +100,16 @@ enum {
+   INSP_SNAPSHOT_PRE_DEBLOCK,    // reconstruction before the deblocking filter
+   INSP_SNAPSHOT_PRE_CDEF,       // after deblocking, before CDEF
+   INSP_SNAPSHOT_PRE_LR,         // after CDEF and super-resolution, before LR
++  INSP_SNAPSHOT_RECON,          // after every in-loop filter
+   INSP_SNAPSHOTS
+ };
+ 
++// INSP_SNAPSHOT_RECON (INSPECTION_HIDDEN_FRAME_RECON): the reconstructed
++// frame as it enters the reference buffers, before film grain synthesis, for
++// every decoded frame. A frame with show_frame = 0 has no output image, so
++// this snapshot is the only way to read its reconstruction.
++#define INSPECTION_HIDDEN_FRAME_RECON 1
++
+ typedef struct insp_plane insp_plane;
+ 
+ // One plane of a snapshot: height rows of width samples, stride bytes apart,

@@ -3,6 +3,8 @@
 
 package org.openvideotools.studio
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
@@ -38,7 +40,8 @@ class WindowInsetsTest {
     @Test
     fun qtViewIsFullWindowAndTheShellPadsByTheInsets() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var activity: MainActivity? = null
@@ -70,13 +73,82 @@ class WindowInsetsTest {
     }
 
     /**
+     * WI-A.460 (§11.5.8 items 1 and 3): the player layout runs under the system bars and the cutout, but its top bar
+     * keeps clear of them, and a tap on the top bar's Open button lands on it (the #1182 mapping, in the player).
+     */
+    @Test
+    fun playerTopBarKeepsClearOfTheInsetsAndTakesTaps() {
+        val picker = OpenDocumentMonitor().also { instrumentation.addMonitor(it) }
+        context.startActivity(
+            TestLaunch
+                .mainActivity(context, TestLaunch.PLAYER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        var activity: MainActivity? = null
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_NS) {
+            activity = resumedMainActivity()
+            activity?.isShellReady == true
+        }
+        val a = activity!!
+        try {
+            val widthDp = a.resources.configuration.screenWidthDp
+            assumeTrue("the player layout applies below 1200 dp (window $widthDp dp)", widthDp < TestLaunch.PLAYER_MAX_DP)
+            var geometry: MainActivity.ShellGeometry? = null
+            waitUntil("the QML root has the window insets") {
+                geometry = a.shellGeometryForTest()
+                geometry!!.windowInsets != Insets.NONE && geometry!!.shellInsets == geometry!!.windowInsets
+            }
+            var rect = ""
+            waitUntil("the player shows its top bar (no file)") {
+                rect = a.shellValue("playerOpenRectForTest") as? String ?: ""
+                a.shellValue("playerActive") == true && rect.isNotEmpty()
+            }
+            val (x, y, w, h) = rect.split(",").map { it.toFloat() }
+            val density = a.resources.displayMetrics.density
+            val insets = geometry!!.windowInsets
+            val g = geometry!!
+            assertTrue("Open below the status bar and cutout: y=$y dp, inset ${insets.top / density} dp", y >= insets.top / density - 0.5f)
+            assertTrue("Open right of the left inset: x=$x dp", x >= insets.left / density - 0.5f)
+            assertTrue(
+                "Open left of the right inset: ${x + w} dp",
+                x + w <= (g.windowWidth - insets.right) / density + 0.5f,
+            )
+            assertTrue("48 dp target: ${w}x$h", w >= 48f && h >= 48f)
+
+            // A tap at the button's centre, in screen pixels: the document picker starts.
+            val origin = IntArray(2)
+            instrumentation.runOnMainSync { a.window.decorView.getLocationOnScreen(origin) }
+            val px = origin[0] + (x + w / 2) * density
+            val py = origin[1] + (y + h / 2) * density
+            TestLaunch.tap(instrumentation, a, px, py)
+            waitUntil("the tap on Open started the document picker") { picker.started > 0 }
+        } finally {
+            instrumentation.removeMonitor(picker)
+            instrumentation.runOnMainSync { a.finish() }
+            waitUntil("the Activity finishes") { a.isDestroyed }
+        }
+    }
+
+    /** Answers the document picker's intent at once, counting it. */
+    private class OpenDocumentMonitor : Instrumentation.ActivityMonitor() {
+        @Volatile var started = 0
+
+        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+            if (intent.action != Intent.ACTION_OPEN_DOCUMENT) return null
+            started += 1
+            return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+    }
+
+    /**
      * #1864: the system bars are drawn over the QML root's inset area, which is light grey in the light theme, so their
      * icons follow the app's theme: dark icons in the light theme, light icons in the dark theme, also after a switch.
      */
     @Test
     fun systemBarIconsFollowTheAppTheme() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var activity: MainActivity? = null
@@ -107,7 +179,8 @@ class WindowInsetsTest {
     @Test
     fun debugOverlayStartsAsAHandle() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var activity: MainActivity? = null
@@ -145,7 +218,8 @@ class WindowInsetsTest {
         assumeTrue("setApplicationNightMode needs API 31", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val uiModes = context.getSystemService(UiModeManager::class.java)
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var activity: MainActivity? = null

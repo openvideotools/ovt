@@ -26,6 +26,15 @@
 #if defined(INSPECTION_FRAME_SNAPSHOTS)
 #define OVT_AOM_SNAPSHOTS 1
 #endif
+// Patch 0003 (WI-2.159b) adds the snapshot after the last in-loop filter, INSP_SNAPSHOT_RECON, which the plugin serves
+// as the Reconstruction of hidden frames (shown frames keep their output image, zero-copy, which equals it).
+// OVT_AOM_NO_HIDDEN_RECON builds the plugin as if the patch were absent: the test build of WI-2.159b acceptance test 2,
+// which must still meet the chapter 12 §12.2.6 stop of `ovt dump --order decode` at a hidden frame.
+// SPEC-ASSUMPTION(#1965): §7.6.1 says the snapshot is used for every frame, and acceptance test 2 wants a plugin built
+// without the patch; both as read here.
+#if defined(OVT_AOM_SNAPSHOTS) && defined(INSPECTION_HIDDEN_FRAME_RECON) && !defined(OVT_AOM_NO_HIDDEN_RECON)
+#define OVT_AOM_HIDDEN_RECON 1
+#endif
 
 #include <algorithm>
 #include <array>
@@ -377,6 +386,7 @@ struct Decoder::Impl {
   bool monochrome = false;           // sequence-level, from the last output image
   BlockData blocks;                  // filled by the callback
   std::array<Picture, 3> snapshots;  // filled by the callback (patch 0002)
+  Picture hidden_recon;              // filled by the callback for a hidden frame (patch 0003)
 
   Impl() = default;
   ~Impl() {
@@ -428,6 +438,10 @@ struct Decoder::Impl {
       monochrome = img->monochrome != 0;
       f.recon = pool.retain(*img);
     }
+    if (!f.shown) {
+      f.recon = std::move(hidden_recon);  // empty without patch 0003: the host then adds ANA-0001
+    }
+    hidden_recon = {};
     f.chroma_format = have_fmt ? chroma_format_of(fmt, monochrome) : 1;
     f.blocks = std::move(blocks);
     blocks = BlockData{};
@@ -462,6 +476,13 @@ struct Decoder::Impl {
     for (size_t k = 0; k < self->snapshots.size(); ++k) {
       self->snapshots.at(k) = copy_snapshot(self->fd.snapshots[k], num_planes, static_cast<uint8_t>(seq.bit_depth));
     }
+#if defined(OVT_AOM_HIDDEN_RECON)
+    // A hidden frame has no output image: its Reconstruction is the frame as it entered the reference buffers.
+    if (!self->show_frame) {
+      self->hidden_recon =
+          copy_snapshot(self->fd.snapshots[INSP_SNAPSHOT_RECON], num_planes, static_cast<uint8_t>(seq.bit_depth));
+    }
+#endif
 #endif
 #if CONFIG_ACCOUNTING
     if (self->blocks.valid) {
@@ -484,6 +505,14 @@ bool Decoder::has_mi_extension() {
 
 bool Decoder::has_snapshots() {
 #if defined(OVT_AOM_SNAPSHOTS)
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool Decoder::has_hidden_recon() {
+#if defined(OVT_AOM_HIDDEN_RECON)
   return true;
 #else
   return false;

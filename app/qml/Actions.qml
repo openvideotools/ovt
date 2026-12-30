@@ -127,6 +127,9 @@ QtObject {
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
             return desktopRecents && RecentFiles.entries.length > 0
+        // File ▸ Extract… (WI-2.492): while an indexed H.264, H.265 or AV1 stream is open.
+        if (id === "file.extract")
+            return ExtractActions.unavailableReason === ""
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
         if (id === "file.export.menu")
             return true
@@ -162,10 +165,14 @@ QtObject {
             // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
             // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
             return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+        if (id === "view.playerLayout")
+            return playerLayoutAvailable
         return enabledIds.indexOf(id) >= 0
     }
 
     function isChecked(id) {
+        if (id === "view.playerLayout")
+            return Settings.revision >= 0 && Settings.value("android", "layout", "player") !== "panels"
         if (id === "view.order")
             return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
@@ -193,6 +200,9 @@ QtObject {
     // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
     // AndroidShell.recentDocuments instead (WI-A.453c). (#1273) The tests set it.
     property bool desktopRecents: !Platform.isAndroid
+    // The Android shell's player layout (§11.5.8, WI-A.460): View ▸ Player layout, below 1200 dp only. The desktop
+    // never shows the entry.
+    property bool playerLayoutAvailable: false
 
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
@@ -281,6 +291,8 @@ QtObject {
             JobsModel.cancelAll()
         else if (id.indexOf("view.theme.") === 0)
             Settings.theme = id.substring("view.theme.".length)
+        else if (id === "view.playerLayout")
+            Settings.setValue("android", "layout", isChecked(id) ? "panels" : "player")
         else if (presetIds[id] !== undefined)
             DockModel.applyPreset(presetIds[id])
         else if (id === "view.resetLayout")
@@ -334,6 +346,7 @@ QtObject {
             item("file.closeAll", "Close All Files"),
             {"text": "Switch File", "switchFiles": true, "items": [item("file.switch.none", "No file open")]},
             separator,
+            item("file.extract", "Extract…"),
             {"text": "Export", "items": [
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),
                 item("file.export.plane", "Plane as PGM/Y4M…"),
@@ -365,6 +378,7 @@ QtObject {
             item("view.resetLayout", "Reset Layout"),
             {"text": "Panels", "items": panelItems()},
             item("view.pictureOnly", "Picture only", true),
+            ...(playerLayoutAvailable ? [item("view.playerLayout", "Player layout", true)] : []),
             item("view.dualView", "Dual view", true),
             {"text": "Arrangement", "items": [
                 item("view.arrangement.horizontal", "Horizontal", true),
