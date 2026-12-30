@@ -73,6 +73,14 @@ object OvtNativeTest {
         forceHalf: Boolean,
         frames: Int,
     ): String?
+
+    /**
+     * WI-A.407 (#1089): `probe_codes_for_test()`, a 256x128 10-bit picture of distinct codes shown EMBEDDED on a GLES
+     * context of the hook's own; every sample is picked and Pick.code[] compared with the CPU copy (the R16F fallback
+     * forced when [forceHalf]). Call on the main thread.
+     */
+    @JvmStatic
+    external fun probeCodes(forceHalf: Boolean): String?
 }
 
 /**

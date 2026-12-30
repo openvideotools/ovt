@@ -551,6 +551,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
   }
   [[nodiscard]] uint64_t window_downloads() const { return windows_a_.downloads(); }
+  // WI-A.407: slots A and B read through the renderable copy, as on a GLES device without plane readback.
+  void force_probe_copy(bool force) {
+    windows_a_.force_copy(force);
+    windows_b_.force_copy(force);
+  }
+  [[nodiscard]] size_t window_plane_bytes() const { return windows_a_.last_plane_bytes(); }
   uint32_t id_at(int px, int py) { return overlay_gpu_ != nullptr ? overlay_gpu_->lookup_id(px, py) : 0; }
 
   // §10.7.9: never blocks. SPEC-ASSUMPTION(#478): region_psnr (Difference) reduces the visible region of the last
@@ -1734,6 +1740,8 @@ class VideoSurfaceImpl final : public VideoSurface {
       plane_views_.destroy(gpu_);
       sample_grid_.destroy(gpu_);
       detail::destroy_slot(gpu_, slot_b_);
+      windows_a_.release(gpu_);  // the probe copy pass of WI-A.407 belongs to this pl_gpu
+      windows_b_.release(gpu_);
     }
     slot_a_ = detail::FrameSlot{};
     slot_b_ = detail::FrameSlot{};
@@ -1741,7 +1749,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     b_converted_ = false;
     psnr_pending_ = false;
     psnr_ = {-1.0F, -1.0F, -1.0F};
-    windows_a_.reset();
+    windows_a_.reset();  // also without a pl_gpu
     windows_b_.reset();
     compare_.destroy();
     pl_renderer_destroy(&renderer_);
@@ -1909,6 +1917,18 @@ uint32_t id_buffer_at(VideoSurface& surface, int px, int py) {
 uint64_t probe_window_downloads(const VideoSurface& surface) {
   const auto* impl = dynamic_cast<const VideoSurfaceImpl*>(&surface);
   return impl != nullptr ? impl->window_downloads() : 0;
+}
+
+void force_probe_code_copy(VideoSurface& surface, bool force) {
+  auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
+  if (impl != nullptr) {
+    impl->force_probe_copy(force);
+  }
+}
+
+size_t probe_window_plane_bytes(const VideoSurface& surface) {
+  const auto* impl = dynamic_cast<const VideoSurfaceImpl*>(&surface);
+  return impl != nullptr ? impl->window_plane_bytes() : 0;
 }
 
 bool slot_a_chroma_shift(const VideoSurface& surface, float& shift_x, float& shift_y) {
