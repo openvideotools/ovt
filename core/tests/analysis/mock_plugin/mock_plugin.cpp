@@ -31,8 +31,6 @@
 //    per pushed base-layer VCL NAL unit; AV1: two parentless Tiles per frame, as the aom plugin writes them.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
-//  - OVT_MOCK_PRED (WI-2.524b): also a pred grid: cell i is PCM when (decode_index + i) % 5 == 0, else Intra, for
-//    the `ovt stats --toolset` tests.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -381,6 +379,8 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
 
   auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(1024);
 #ifdef OVT_MOCK_PRED
+  // OVT_MOCK_PRED (WI-2.524b): a pred grid for the `ovt stats --toolset` tests: cell i is PCM when
+  // (decode_index + i) % 5 == 0, else Intra.
   std::vector<uint8_t> pred(cells);
   for (std::size_t i = 0; i < cells; ++i) {
     pred[i] = static_cast<uint8_t>((static_cast<std::size_t>(f.decode_index) + i) % 5 == 0 ? ovt::fb::PredKind::PCM
