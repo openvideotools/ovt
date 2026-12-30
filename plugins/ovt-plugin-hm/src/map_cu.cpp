@@ -365,8 +365,13 @@ class Mapper {
                    int x, int y, int s) {
     const fb::PredKind pred = pred_of(cu, z);
     const auto qp = qp_of(cu, z);
+    // An inter CU has a transform tree when rqt_root_cbf is 1. HM does not keep that flag: getQtRootCbf() is the OR
+    // of the leaves' cbf, which is 0 for a coded tree whose root is split and whose leaves all have cbf 0 (legal,
+    // and coded by the Ericsson conformance streams, #1609). Such a tree leaves TrIdx > 0 on the CU, while
+    // rqt_root_cbf = 0 stores TrIdx = 0 (TDecEntropy::decodeCoeff), and an unsplit root always has a cbf (cbf_luma
+    // is inferred 1 when both chroma cbf are 0).
     const bool transform = pred != fb::PredKind::PCM && pred != fb::PredKind::Skip &&
-                           (pred == fb::PredKind::Intra || cu.getQtRootCbf(z) != 0);
+                           (pred == fb::PredKind::Intra || cu.getQtRootCbf(z) != 0 || cu.getTransformIdx(z) != 0);
     const PartSize part = cu.getPartitionSize(z);
     std::vector<uint8_t> modes_c;
     BlockRec b;

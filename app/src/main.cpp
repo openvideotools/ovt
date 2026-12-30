@@ -37,6 +37,7 @@
 #include "file_open_relay.h"
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
+#include "platform/file_mode.h"
 #include "platform/platform.h"
 #if defined(OVT_LINUX_NATIVE_HOST)
 #include "platform/linux_child_window.h"
@@ -97,6 +98,7 @@ int print_version() {
 // Exported: on Android this binary is libovt_studio_<ABI>.so and Qt finds main() with dlsym(), but
 // ovt::flags compiles with -fvisibility=hidden (chapter 13 §13.2.5).
 Q_DECL_EXPORT int main(int argc, char* argv[]) {
+  ovt::app::capture_umask();    // first, while few threads run: exports take the mode of a new file (file_mode.h)
   QElapsedTimer startup_clock;  // covers QGuiApplication construction and engine.load(), where startup is slow
   startup_clock.start();
   if (wants_version(std::span<char*>(argv, static_cast<std::size_t>(argc)))) {

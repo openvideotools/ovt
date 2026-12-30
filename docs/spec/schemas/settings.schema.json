@@ -22,6 +22,21 @@
     "hdr": { "type": "object" },
     "metrics": { "type": "object" },
     "keyboard": { "type": "object" },
-    "privacy": { "type": "object" }
+    "privacy": { "type": "object" },
+    "android": {
+      "type": "object",
+      "description": "Android shell, chapter 11 section 11.5.8 (player layout); read on Android only.",
+      "properties": {
+        "layout": { "enum": ["player", "panels"], "default": "player" },
+        "player_cards": {
+          "type": "array", "items": { "enum": ["frame", "bitrate", "issues", "probe"] },
+          "default": ["frame", "issues"]
+        },
+        "player_pins": {
+          "type": "array", "items": { "enum": ["frame", "bitrate", "issues", "probe"] },
+          "default": []
+        }
+      }
+    }
   }
 }
