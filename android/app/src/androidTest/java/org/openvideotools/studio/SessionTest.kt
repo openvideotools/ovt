@@ -56,7 +56,7 @@ class SessionTest {
     // Acceptance test 2: an ACTION_VIEW intent opens the file in the running Activity, which is not recreated.
     @Test
     fun viewIntentOpensFileInRunningActivity() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             var first: MainActivity? = null
             var launchIntent: Intent? = null
             scenario.onActivity {
@@ -165,6 +165,7 @@ class SessionTest {
     private fun viewIntent(file: File): Intent =
         Intent(Intent.ACTION_VIEW)
             .setClass(context, MainActivity::class.java)
+            .also { TestLaunch.pin(it) }
             .setDataAndType(Uri.fromFile(file), "application/octet-stream")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 

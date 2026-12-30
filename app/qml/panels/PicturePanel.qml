@@ -48,6 +48,10 @@ Rectangle {
     // A short window (AppShell.shortWindow, a phone in landscape, #1616): the header never takes a second row; the
     // compare controls scroll sideways beside the planes instead, so the frame keeps its height.
     property bool compactHeader: false
+    // The Android player layout (§11.5.8, WI-A.460): the panel fills the window with no header and no status strip;
+    // the player's own controls carry what they showed. The Welcome page keeps clear of the player's top bar.
+    property bool bare: false
+    property real welcomeTopMargin: 0
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
@@ -62,12 +66,21 @@ Rectangle {
         origin: panel.panelId
         // The H / D toggle (FR-PLN-002): code values in hex while on.
         hexValues: OverlayModes.hex
+        // The nit value of the cursor read-out (WI-1.474b): VideoSurface::pick()'s nits_luminance at a luma sample.
+        luminanceReader: function (x, y) { return panel.host ? panel.host.luminanceAt(x, y) : -1 }
         viewportWidth: slotA.width * canvas.dpr
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
         // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
         previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
+    }
+
+    // The renderer's pick for the read-out arrives a frame later (WI-1.474b).
+    Connections {
+        target: panel.host
+
+        function onLuminanceChanged() { controller.refreshReadout() }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).
@@ -171,6 +184,7 @@ Rectangle {
 
     WelcomePage {
         anchors.fill: parent
+        anchors.topMargin: panel.welcomeTopMargin
         visible: !panel.showsPicture && !panel.monitor
         actions: panel.shellActions
     }
@@ -189,7 +203,7 @@ Rectangle {
 
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
-        visible: panel.showsPicture
+        visible: panel.showsPicture && !panel.bare
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
@@ -353,7 +367,7 @@ Rectangle {
         objectName: "dualHeader"
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: visible ? OvtStyle.minHitTarget + 4 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         SyncLockRow {
@@ -799,15 +813,14 @@ Rectangle {
     }
 
     // ---- Status strip: Dual view's status only (§11.3.2) ---------------------------------------------------------------
-    // The probe read-out and the zoom moved to the status bar (WI-1.474); SPEC-ASSUMPTION(#1931) item 6: the strip stays
-    // for Dual view's status.
+    // The probe read-out and the zoom moved to the status bar (WI-1.474); the strip stays for Dual view's status.
     Rectangle {
         id: statusStrip
 
         objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: visible ? dualLabel.implicitHeight + 6 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.

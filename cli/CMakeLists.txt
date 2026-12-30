@@ -258,6 +258,31 @@ if(OVT_BUILD_TESTS)
     add_dependencies(ovt_tests_cli_analyze_aom ovt_plugin_aom)
     ovt_set_license(ovt_tests_cli_analyze_aom "GPL-3.0-or-later")
     ovt_catch_discover_tests(ovt_tests_cli_analyze_aom)
+
+    # WI-2.159b acceptance tests 1 and 2: `dump --order decode` of every decode index (oracle: libaom itself, so the
+    # test links libaom.a and the plugin tests' oracle) and, against the plugin built without patch 0003's
+    # hidden-frame branch, the §12.2.6 stop. One executable per plugin directory: the plugin host is a process
+    # singleton.
+    foreach(_variant IN ITEMS "" "_no0003")
+      if(NOT TARGET ovt_plugin_aom${_variant})
+        continue()
+      endif()
+      set(_t ovt_tests_cli_dump_aom_hidden${_variant})
+      add_executable(${_t} tests/test_dump_aom_hidden.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+      target_link_libraries(${_t} PRIVATE ovt_cli_lib ovt::flags ${Catch2_TARGET} ${nlohmann_json_TARGET})
+      target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/core/tests")
+      target_compile_definitions(${_t} PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom${_variant}>\""
+                                               "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+      if(_variant STREQUAL "")
+        target_link_libraries(${_t} PRIVATE tp::aom_inspection)
+        target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-aom/tests")
+      else()
+        target_compile_definitions(${_t} PRIVATE OVT_AOM_PLUGIN_NO0003=1)
+      endif()
+      add_dependencies(${_t} ovt_plugin_aom${_variant})
+      ovt_set_license(${_t} "GPL-3.0-or-later")
+      ovt_catch_discover_tests(${_t})
+    endforeach()
   endif()
 
   # WI-2.521d: `ovt analyze --verify-with` over the two plane-emitting mocks (own executable, same reason).

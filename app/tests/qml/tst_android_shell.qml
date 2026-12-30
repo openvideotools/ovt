@@ -61,8 +61,15 @@ TestCase {
         }
     }
 
+    // These cases check the panel layout of the compact classes (§11.5.2); the player layout below 1200 dp, the
+    // default, is tst_player_shell.qml's (WI-A.460).
     function init() {
         Project.closeAll()
+        Settings.setValue("android", "layout", "panels")
+    }
+
+    function cleanup() {
+        Settings.setValue("android", "layout", "player")
     }
 
     function visibleOnScreen(item) {

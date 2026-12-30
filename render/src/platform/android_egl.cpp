@@ -186,7 +186,12 @@ class AndroidEglBackend final : public EglBackend {
       return;
     }
     if (prev_context_ != EGL_NO_CONTEXT && prev_context_ != context_ && prev_display_ != EGL_NO_DISPLAY) {
-      eglMakeCurrent(prev_display_, prev_draw_, prev_read_, prev_context_);
+      if (eglMakeCurrent(prev_display_, prev_draw_, prev_read_, prev_context_) != EGL_TRUE) {
+        // #1968: names the call behind the error libEGL just logged (the binding before make_current() is normally
+        // PictureHost's shared context, see SurfaceGlScope, not a window surface).
+        __android_log_write(ANDROID_LOG_WARN, kLogTag,
+                            egl_error("android_egl: eglMakeCurrent of the previous binding").c_str());
+      }
     } else {
       eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }

@@ -50,8 +50,9 @@ namespace {
 
 // Strings and caps are built once from the linked libaom (static locals: thread-safe initialisation).
 struct Info {
-  std::string version = std::string("0.1.2+libaom.") +
-                        aom_codec_version_str();  // 0.1.1: canonical ext (#1809); 0.1.2: frames out a unit late (#1831)
+  // 0.1.1: canonical ext (#1809); 0.1.2: frames out a unit late (#1831); 0.1.3: hidden frames' Reconstruction
+  // (WI-2.159b), so cached records of hidden frames without planes are not reused.
+  std::string version = std::string("0.1.3+libaom.") + aom_codec_version_str();
   std::string notes =
       std::string("AV1 analysis via libaom ") + aom_codec_version_str() +
       " inspection (blocks, motion vectors, reference slots, tiles, reconstruction and symbol accounting)";

@@ -17,7 +17,7 @@
 #
 # Extension-patch hook (WI-2.154): every OVT_AOM_PATCH_DIR/NNNN-*.patch (default plugins/ovt-plugin-aom/patches,
 # where WI-2.159 puts 0001-inspection-extend-mi-data.patch and 0002-inspection-frame-snapshots.patch of chapter 07
-# §7.6.1), in lexical order, each with its `Upstream-Status:` header (chapter 15 §15.5). tools/apply_patches.py
+# §7.6.1 and WI-2.159b 0003-inspection-hidden-frame-recon.patch), in lexical order, each with its `Upstream-Status:` header (chapter 15 §15.5). tools/apply_patches.py
 # --check dry-runs every patch against the pristine tarball first and fails the build naming the first one that does
 # not apply (never a silent skip), applies them once and records them in <prefix>/share/ovt/patches.json. A missing
 # or empty directory is a no-op. SPEC-ASSUMPTION(#274): the patches live under the plugin (chapter 07), not
