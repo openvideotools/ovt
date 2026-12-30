@@ -69,6 +69,8 @@ class HdrHeadroomTest {
                 a.shellValue("systemBarsMode") == "player" &&
                     surface.desiredHeadroomApplied == DisplayCaps.HEADROOM_FULL_WINDOW
             }
+            // The Activity's window asks for the same, or its default request (5 on the Fold) would keep the display up.
+            assertEquals("window request, player", 8.0f, onMain { a.window.attributes.desiredHdrHeadroom })
             assertTrue("player layout: the picture fills the window", onMain { surface.pictureFillsWindow })
             assertEquals(8.0f, onMain { surface.desiredHeadroomApplied })
 
@@ -78,7 +80,8 @@ class HdrHeadroomTest {
                 a.shellValue("systemBarsMode") == "panels" &&
                     surface.desiredHeadroomApplied == DisplayCaps.HEADROOM_MIXED
             }
-            result("AT1", "PASS panels=2.0 player=8.0 panels=2.0 api=${Build.VERSION.SDK_INT}")
+            assertEquals("window request, panels", 2.0f, onMain { a.window.attributes.desiredHdrHeadroom })
+            result("AT1", "PASS panels=2.0 player=8.0 panels=2.0 window=2.0 api=${Build.VERSION.SDK_INT}")
         }
     }
 

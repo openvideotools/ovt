@@ -10,9 +10,12 @@ Spec: 1.0-rc147. WI-A.404 is the Kotlin side of the Android display capabilities
   `setDesiredHdrHeadroom(8.0f)` while the picture fills the window (the §11.5.8 player layout, controls shown or
   hidden) and `2.0f` in the panel layout. Before this WI it was always 8.0, and only on HDR displays.
   SPEC-ASSUMPTION(#1998): that is what "full-screen picture mode" means, and the call is made on SDR displays too.
+- The Activity's window is asked for the same value (`Window.setDesiredHdrHeadroom`). The Fold run showed that the
+  window (COLOR_MODE_HDR) otherwise asks for 5 by itself. The display follows the largest request of its layers, so in
+  the panel layout it stayed at about 5 although the sibling asked for 2.
 - Each change logs `OVT: desired HDR headroom <value> (picture fills window: <bool>)` under the tag `OVT`.
 
-**WI-A.404 is not Done until the AT1 emulator row and the AT2 Pixel Tablet row below are filled in.**
+**WI-A.404 is not Done until the AT2 Pixel Tablet row below is filled in.**
 
 ## How to run (any device)
 
@@ -37,8 +40,25 @@ AT1 needs API 35+ and a window under 1200 dp. AT2 needs an SDR panel.
 
 | Device | Android / API | Build | Date | Result |
 | --- | --- | --- | --- | --- |
-| Mini emulator | owed | owed | owed | owed (run file `/mnt/project-files/patches/wi-A.404/run.md`) |
-| Pixel Fold (HDR, optional) | owed | owed | owed | owed |
+| Mac Mini emulator `ovt-api36-arm64` (SwiftShader, 1080x2400, 411 dp) | Android 16 / 36 | patch of ca7ea24 on main 3ed3638 | 2026-12-30 | **PASS** 3/3: `AT1 PASS panels=2.0 player=8.0 panels=2.0 api=36`; PlayerLayoutTest OK, HdrSurfaceTest OK (9) |
+| Pixel Fold (HDR10/HLG/HDR10+, unfolded) | Android 17 / 37 | same | 2026-12-30 | **PASS** `AT1 PASS panels=2.0 player=8.0 panels=2.0 api=37` |
+
+The window request was added after this run (at the Fold's panel-layout finding below), and AT1 now also asserts
+`window.attributes.desiredHdrHeadroom`. Its rows on the new head: owed (a short rerun).
+
+**Fold, by hand (pq_patches_1000.mp4, HDR10, View ▸ HDR output on, NATIVE `dataspace=BT2020_PQ`), before the window
+request:**
+
+| Layout | App log | SurfaceFlinger | Display headroom |
+| --- | --- | --- | --- |
+| Player (controls shown) | `desired HDR headroom 8.0 (picture fills window: true)` | sibling `desiredHdrSdrRatio=8`, parent `maxDesiredHdrSdrRatio=8`; app window `desiredHdrSdrRatio=5` | ramps 5.346 → 7.755 within about 100 ms of NATIVE starting |
+| Panels | `desired HDR headroom 2.0 (picture fills window: false)` | sibling `desiredHdrSdrRatio=2`, parent `maxDesiredHdrSdrRatio=2`; display `desiredHdrSdrRatio=5` | 5.009 (held by the app window's own 5) |
+
+**Cold start with the test's panels extra:** 2.0 (onCreate), then 8.0 for 27 ms, then 2.0. The extra is written to the
+QML root only once it is READY (`MainActivity.applyLayoutForTest`), so for that moment the shell shows the default
+player layout. With the user's `android.layout = panels` setting the root reads the setting before its first layout,
+and no 8.0 is asked. Even in the test case, the request lasts 27 ms, and the display ramps over about 100 ms, so it
+doesn't show.
 
 ## AT2: Pixel Tablet → `hdrTypes` empty, the HDR toggle stays disabled
 
@@ -50,5 +70,6 @@ AT1 needs API 35+ and a window under 1200 dp. AT2 needs an SDR panel.
 
 | Device | Android / API | Build | Date | Result |
 | --- | --- | --- | --- | --- |
-| Mini emulator (stand-in, SDR) | owed | owed | owed | owed |
+| Mac Mini emulator (stand-in, SDR) | Android 16 / 36 | patch of ca7ea24 | 2026-12-30 | **PASS** 3/3 `AT2 PASS hdrTypes=[] hdrCapable=false device=Google sdk_gphone64_arm64` |
+| Pixel Fold | Android 17 / 37 | same | 2026-12-30 | SKIPPED (HDR panel, types [2, 3, 4]), as expected |
 | Pixel Tablet | owed | owed | owed | **owed (no device)** |

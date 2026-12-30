@@ -3,6 +3,7 @@
 
 package org.openvideotools.studio
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -99,12 +100,16 @@ class HdrSurfaceView
         /**
          * Asked on every API 35+ display, an SDR one too: the request only matters while HDR content is shown, so it
          * is harmless there, and the call then does not wait for an HDR mode to come on.
+         * The Activity's window (COLOR_MODE_HDR) is asked for the same value: without a request of its own it asked
+         * for 5 on the Pixel Fold, and the display follows the largest request of its layers, so in the panel layout
+         * it stayed at 5 although the sibling asked for 2 (Fold run of WI-A.404, 12-30).
          */
         private fun applyDesiredHeadroom() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
             val headroom = DisplayCaps.desiredHeadroom(pictureFillsWindow)
             if (headroom == desiredHeadroomApplied) return
             setDesiredHdrHeadroom(headroom)
+            (context as? Activity)?.window?.setDesiredHdrHeadroom(headroom)
             desiredHeadroomApplied = headroom
             Log.i(TAG, "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow)")
         }

@@ -22,3 +22,4 @@ org.openvideotools.studio.HdrSurfaceTest
 org.openvideotools.studio.DisplayCapsProbeTest
 org.openvideotools.studio.SiblingSurfaceTest
 org.openvideotools.studio.PlayerLayoutTest
+org.openvideotools.studio.HdrHeadroomTest
