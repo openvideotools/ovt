@@ -91,4 +91,3 @@ desiredRatio = automaticRatio`). For `COLOR_MODE_HDR`, which renders into 8-bit 
 AOSP main, read 2026-12-30). The 8 that lifts the display comes from the sibling, a separate SurfaceFlinger layer, as
 the `Display.hdrSdrRatio` of 7.73 shows. That source does not explain why the dump's display line read 5 at the same
 moment. `Display.hdrSdrRatio` is the value the renderer uses (§10.4.5).
-
