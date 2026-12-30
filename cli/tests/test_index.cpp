@@ -477,8 +477,8 @@ TEST_CASE("index: an encrypted selected track exits 4 with CNT-0040 and caches n
 
 TEST_CASE("index: the four CENC files of the nal-list goldens are refused with CNT-0040 (WI-1.571b AT2, WI-1.224f)",
           "[cli][index][needs-corpus][fast]") {
-  for (const char* id : {"gpac_dolby_vision_cenc", "gpac_enc_cenc", "mpegff_video_cenc_128iv",
-                         "mpegff_video_cenc_roll_frag1s"}) {
+  for (const char* id :
+       {"gpac_dolby_vision_cenc", "gpac_enc_cenc", "mpegff_video_cenc_128iv", "mpegff_video_cenc_roll_frag1s"}) {
     const fs::path path = ovt::test::corpus_or_skip(id);
     const Result r = invoke({"index", path.string(), "--no-cache", "-f", "json"});
     CAPTURE(id, r.err);
