@@ -1207,6 +1207,8 @@ namespace {
 // AT1: indexes the whole stream with the builder and compares every picture HM decoded with HM's record. HM does
 // not decode the RASL pictures of a CRA with NoRaslOutputFlag = 1; in the index those are the RASL frames that are
 // not shown. declared_refs resolved to POCs equals RefPicList0 ∪ RefPicList1 of HM (unique, L0 first).
+std::array<Ints, 2> ref_lists_of(const fb::FrameInfo& f);
+
 void check_index_against_hm(std::string_view id, std::string_view hm_text) {
   const Bytes stream = read_bytes(ovt::test::corpus_or_skip(id));
   const Bytes index = index_h265(stream);
@@ -1234,8 +1236,47 @@ void check_index_against_hm(std::string_view id, std::string_view hm_text) {
       }
     }
     CHECK(pocs_of(si, to_ints(f.declared_refs())) == expected);
+    // FrameInfo.ref_state (#1599): the serialised RefPicList0/1 equal HM's lists, POC by POC and in order.
+    const auto lists = ref_lists_of(f);
+    CHECK(lists[0] == hm[i].l0);
+    CHECK(lists[1] == hm[i].l1);
+    CHECK((hm[i].l0.empty() && hm[i].l1.empty()) == (f.ref_state_type() == nullptr));
   }
   CHECK(count_diag(si, "SYN-H265-0102", fb::Severity::Error) == 0);
+}
+
+// The POCs of RefPicList0/1 in FrameInfo.ref_state (HevcRps); empty lists when the frame carries none.
+std::array<Ints, 2> ref_lists_of(const fb::FrameInfo& f) {
+  std::array<Ints, 2> out;
+  if (f.ref_state_type() == nullptr || f.ref_state_type()->string_view() != "HevcRps" || f.ref_state() == nullptr) {
+    return out;
+  }
+  flatbuffers::Verifier v(f.ref_state()->data(), f.ref_state()->size());
+  REQUIRE(v.VerifyBuffer<fb::HevcRps>(nullptr));
+  const fb::HevcRps& rps = *flatbuffers::GetRoot<fb::HevcRps>(f.ref_state()->data());
+  for (size_t x = 0; x < 2; ++x) {
+    const auto* list = x == 0 ? rps.RefPicList0() : rps.RefPicList1();
+    for (const fb::HevcRpsPic* pic : *list) {
+      out[x].push_back(pic->PicOrderCntVal());
+    }
+  }
+  return out;
+}
+
+// Every list entry of `f` (HevcRps) with the predicate `missing` (frame.decode_index < 0) or not.
+template <class Pred>
+size_t count_entries(const fb::FrameInfo& f, Pred pred) {
+  size_t n = 0;
+  if (f.ref_state_type() == nullptr || f.ref_state() == nullptr) {
+    return 0;
+  }
+  const fb::HevcRps& rps = *flatbuffers::GetRoot<fb::HevcRps>(f.ref_state()->data());
+  for (const auto* list : {rps.RefPicList0(), rps.RefPicList1()}) {
+    for (const fb::HevcRpsPic* pic : *list) {
+      n += pred(*pic) ? 1U : 0U;
+    }
+  }
+  return n;
 }
 
 }  // namespace
@@ -1270,6 +1311,50 @@ TEST_CASE("h265_refpiclist_vs_hm: the builder's declared_refs equal HM's RefPicL
   }
   SECTION("NUT_A_ericsson_5") {
     check_index_against_hm("jctvc_NUT_A_ericsson_5", e::kHm_NUT_A_ericsson_5);
+  }
+}
+
+TEST_CASE("ref_state: long-term and missing H.265 references in the serialised lists (#1599)",
+          "[index][h265][ref_state][fast][needs-corpus]") {
+  SECTION("LTRPSPS_A_Qualcomm_1: long-term entries are flagged and name a decoded frame of that POC") {
+    const Bytes index = index_h265(read_bytes(ovt::test::corpus_or_skip("jctvc_LTRPSPS_A_Qualcomm_1")));
+    const fb::StreamIndex& si = root_of(index);
+    size_t long_term = 0;
+    for (const fb::FrameInfo* f : *si.frames()) {
+      long_term += count_entries(*f, [&](const fb::HevcRpsPic& pic) {
+        if (!pic.is_long_term()) {
+          return false;
+        }
+        REQUIRE(pic.frame() != nullptr);
+        REQUIRE(pic.frame()->decode_index() >= 0);
+        const fb::FrameInfo& ref = *si.frames()->Get(static_cast<uint32_t>(pic.frame()->decode_index()));
+        CHECK(ref.poc() == pic.PicOrderCntVal());
+        CHECK(ref.id()->display_index() == pic.frame()->display_index());
+        return true;
+      });
+    }
+    CHECK(long_term > 0);
+  }
+  SECTION("RAP_B_Bossen_2: a RASL picture whose references were never decoded names no frame for them") {
+    // The RASL pictures of a CRA that starts a coded video sequence reference pictures before it, which the
+    // stream does not contain: their entries keep frame.decode_index -1, so the host leaves the slot unresolved
+    // rather than show another picture.
+    const Bytes index = index_h265(read_bytes(ovt::test::corpus_or_skip("jctvc_RAP_B_Bossen_2")));
+    const fb::StreamIndex& si = root_of(index);
+    size_t skipped_rasl = 0;
+    size_t missing = 0;
+    for (const fb::FrameInfo* f : *si.frames()) {
+      const bool skipped = is_rasl(si, *f) && !f->shown();
+      skipped_rasl += skipped ? 1 : 0;
+      const size_t n = count_entries(
+          *f, [](const fb::HevcRpsPic& pic) { return pic.frame() == nullptr || pic.frame()->decode_index() < 0; });
+      if (!skipped) {
+        CHECK(n == 0);  // every decodable picture's references exist
+      }
+      missing += n;
+    }
+    CHECK(skipped_rasl > 0);
+    CHECK(missing > 0);
   }
 }
 
