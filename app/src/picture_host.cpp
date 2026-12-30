@@ -1318,10 +1318,12 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
     ++picture_epoch_;  // whatever is shown next comes from a source opened later
     epoch_reason_ = 0;
   }
+  // WI-1.475: the first picture of a new file has no previous one; the picture still shown is the old file's.
+  const bool first_of_source = awaiting_source_picture_;
   awaiting_source_picture_ = false;  // a picture of the current source, or none
   // WI-1.475: keep the picture that goes off screen while a probe is pinned. The same frame again (a re-decode of the
   // frame shown) keeps the previous picture it already had.
-  if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr) {
+  if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr && !first_of_source) {
     const ovt::fb::FrameId& old_id = source_->picture.id;
     const ovt::fb::FrameId& new_id = frame->picture.id;
     if (old_id.decode_index() != new_id.decode_index() || old_id.display_index() != new_id.display_index()) {
