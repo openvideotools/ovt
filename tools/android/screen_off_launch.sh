@@ -47,6 +47,9 @@ mkdir -p "$out"
 . "$(dirname "${BASH_SOURCE[0]}")/adb_link.sh"
 adb_link_fail() { echo "FAIL: $* (screen off)" >&2; exit 1; }
 adb_link_scope="in this script"
+# The log checks ready_lines and activity_counts (shared with relaunch_race.sh).
+# shellcheck source=tools/android/log_checks.sh
+. "$(dirname "${BASH_SOURCE[0]}")/log_checks.sh"
 
 failures=0
 n=0
@@ -60,6 +63,22 @@ fix_runs=0
 # off). Only "no such folder" is tolerated, on the device side; a broken run-as or adb fails the caller.
 pipeline_cache_files() {
   adb shell "run-as $PKG sh -c 'ls cache/qtpipelinecache-*/ 2>/dev/null || true'" | tr -d '\r' | tr '\n' ' '
+}
+
+# root_verdict <log>: the failures, as words for `bad`, of the roots and Activities in one run's log. Roots are counted
+# per Activity (ready_lines, as in relaunch_race.sh): one root in each of two Activities is right only when the app
+# recreated the first one itself, once, with #1652's recovery line (a stop before the first frame, here the screen
+# going off; #1861). A second root in one Activity, a root of the old Activity after the new one was created, a second
+# start, a second process or any other recreation fails. tools/tests/test_relaunch_race_checks.py runs it on saved logs.
+root_verdict() {
+  local log="$1" bad="" ready n p r u e
+  ready="$(ready_lines < "$log")"
+  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  read -r n p r u e <<< "$(activity_counts < "$log")"
+  if [ "$n" -gt 1 ] || [ "$p" -gt 1 ]; then bad="$bad too-many-activities($n Activities started, $p processes; want 1 in 1)"; fi
+  if [ "$r" -gt 1 ] || [ "$u" -gt 0 ]; then bad="$bad unexplained-recreation($r recreated, $u without the #1652 recovery line; want at most 1, with it)"; fi
+  if [ "$e" -gt 0 ]; then bad="$bad unreadable-pid($e onCreate lines: logcat format changed?)"; fi
+  echo "$bad"
 }
 
 # run_one <delay ms> <label: fix|nofix> [extra am start args...]
@@ -114,8 +133,7 @@ run_one() {
   local bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
   if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
-  ready="$(grep -c 'OVT: QML root ready' "$log" || true)"
-  if [ "$ready" != 1 ]; then bad="$bad qml-root-ready=$ready(want 1)"; fi
+  bad="$bad$(root_verdict "$log")"
   if [ "$found" != 1 ]; then bad="$bad no-frame(no \"$APP_TEXT\" node in 40 s)"; fi
   # (the view count shows that a view exists, not that its surface is valid)
   # uiautomator finds the node through Qt's accessibility tree even when nothing is drawn (#1651), so the surface view
@@ -167,7 +185,11 @@ run_one() {
       echo "info: repair off, after $d ms:$bad, but Qt has a surface view (not the bug; never fails the job)"
     fi
   else
-    echo "ok ($label) after $d ms (UI found, one QML root)"
+    if grep -q 'recreating the Activity (#1652)' "$log"; then
+      echo "ok ($label) after $d ms (UI found; the app recreated the Activity once with the #1652 recovery, one QML root each)"
+    else
+      echo "ok ($label) after $d ms (UI found, one QML root)"
+    fi
   fi
 }
 
