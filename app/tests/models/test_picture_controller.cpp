@@ -292,6 +292,48 @@ TEST_CASE("the cursor text of the status bar follows the H / D toggle", "[fast][
   CHECK(c.zoom_text() == QStringLiteral("3.1 %"));
 }
 
+// WI-1.474b (§11.2.4): the cursor read-out ends with the pick's nits_luminance, rounded, and has no tail while it is
+// below 0 or unknown; the pinned probe's read-out too.
+// Catch2's CHECK expands to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.474b: the cursor read-out ends with the nit value of the pick", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.zoomTo(1.0);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [723, 512, 512] })")));
+  engine.globalObject().setProperty(QStringLiteral("nits"), 1000.4);
+  c.set_luminance_reader(
+      engine.evaluate(QStringLiteral("(function (x, y) { return x === 300 && y === 200 ? nits : -1 })")));
+  const QPointF at = c.devicePoint(300.5, 200.5);
+  c.hoverAt(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 1000 nit"));
+  c.set_hex_values(true);
+  CHECK(c.cursor_text() ==
+        QStringLiteral("x 300 y 200 · Y 0x2D3 U 0x200 V 0x200 · 1000 nit"));  // the nits stay decimal
+  c.set_hex_values(false);
+  // Another sample, where the reader answers -1: no tail.
+  const QPointF other = c.devicePoint(301.5, 200.5);
+  c.hoverAt(other.x(), other.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 301 y 200 · Y 723 U 512 V 512"));
+  // The answer changes (the renderer's pick arrived): refreshReadout() builds the text again.
+  c.hoverAt(at.x(), at.y());
+  engine.globalObject().setProperty(QStringLiteral("nits"), 0.49);
+  c.refreshReadout();
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 0 nit"));
+  engine.globalObject().setProperty(QStringLiteral("nits"), -1);
+  c.refreshReadout();
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512"));
+  // The pinned probe's read-out carries it as well.
+  engine.globalObject().setProperty(QStringLiteral("nits"), 203.0);
+  c.leave();
+  c.toggleProbe(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("Probe x 300 y 200 · Y 723 U 512 V 512 · 203 nit"));
+}
+
 TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][picture]") {
   ovt::app::testing::qt_app();
   SelectionModel sel;
