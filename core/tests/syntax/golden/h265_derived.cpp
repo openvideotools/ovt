@@ -285,6 +285,19 @@ void add_h265_sps_derived(const h265::Sps& sps, ParsedUnit& u) {
     sets.push_back(&s);
   }
   put_st_rps(u, sets, sps.st_ref_pic_set, kSpsRpsSets);
+  if (sps.long_term_ref_pics_present_flag) {
+    // GstH265SPS holds all 32 rows of lt_ref_pic_poc_lsb_sps[] and used_by_curr_pic_lt_sps_flag[], zero past
+    // num_long_term_ref_pics_sps; the tree has only the signalled ones.
+    std::vector<int64_t> lsb;
+    std::vector<int64_t> used;
+    for (size_t i = 0; i < sps.lt_ref_pic_poc_lsb_sps.size(); ++i) {
+      const bool signalled = i < sps.num_long_term_ref_pics_sps;
+      lsb.push_back(signalled ? sps.lt_ref_pic_poc_lsb_sps.at(i) : 0);
+      used.push_back(signalled ? flag(sps.used_by_curr_pic_lt_sps_flag.at(i)) : 0);
+    }
+    put(u, "lt_ref_pic_poc_lsb_sps", std::move(lsb));
+    put(u, "used_by_curr_pic_lt_sps_flag", std::move(used));
+  }
   if (sps.scaling_list_enabled_flag) {
     put_scaling(u, sps.scaling_list);
   }

@@ -384,6 +384,7 @@ if(OVT_STUDIO_PICTURE_HOST)
   add_executable(
     ovt_tests_app_picture
     picture/test_picture_host.cpp
+    picture/test_pinned_probe_delta.cpp
     "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
     ../src/picture_host.cpp
     ../src/picture_host.h
@@ -437,6 +438,17 @@ add_subdirectory(screenshots)
 # ---- Interaction-script lane (chapter 14 §14.10.3): app/tests/scripts/test_*.py via pytest --------------------
 # The IPC client fixtures and the harness tests live here (WI-0.568); WI-1.576 adds the required scripts.
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+# Fail, don't vanish (as #1875): on a Linux CI runner the screenshot tests of WI-1.576 must register; if xvfb-run or
+# the Python test modules are missing there, a failing entry names the cause instead of the tests silently dropping out.
+# Locally they stay optional. GitHub Actions sets CI=true.
+function(_ovt_screenshots_missing reason)
+  if(DEFINED ENV{CI} AND NOT APPLE AND NOT ANDROID)
+    message(WARNING "screenshot tests (WI-1.576): ${reason} on a CI runner")
+    add_test(NAME "gui_screenshot:not_registered" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("gui_screenshot:not_registered" PROPERTIES LABELS "gui;screenshot")
+  endif()
+endfunction()
+
 if(Python3_Interpreter_FOUND)
   execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pytest, numpy, skimage" RESULT_VARIABLE _ovt_no_gui_py
                   OUTPUT_QUIET ERROR_QUIET)
@@ -525,9 +537,46 @@ if(Python3_Interpreter_FOUND)
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_syntax_lazy_units_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 180 SKIP_REGULAR_EXPRESSION
                                                                  "[1-9][0-9]* skipped")
+    # WI-1.576 part c: the screenshot scenes of §14.10.2, rendered by the harness and compared with the Linux
+    # references by `imgdiff.py --mode ui`. Qt's software scene graph draws no custom geometry (the Timeline bars), so
+    # they render through the RHI under xvfb. SPEC-ASSUMPTION(#1959): on OpenGL with Mesa llvmpipe, as the OpenGL QML
+    # lane above, not on lavapipe Vulkan as §14.10.2 says: on the gui runner Qt's Vulkan instance has no window
+    # surface (vkCreateXcbSurfaceKHR missing), so every scene hung. Only this pinned Linux runner compares: the label
+    # is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
+    # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
+    if(OVT_XVFB_RUN)
+      foreach(_ovt_scene IN ITEMS syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+        foreach(_ovt_theme IN ITEMS light dark)
+          add_test(
+            NAME gui_screenshot_${_ovt_scene}_${_ovt_theme}
+            COMMAND
+              "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24" "${Python3_EXECUTABLE}" -I
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/compare_scene.py" --harness
+              "$<TARGET_FILE:ovt_studio_screenshots>" --scene ${_ovt_scene} --theme ${_ovt_theme} --references
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
+          set_tests_properties(
+            gui_screenshot_${_ovt_scene}_${_ovt_theme}
+            PROPERTIES
+              LABELS
+              "gui;screenshot"
+              TIMEOUT
+              120
+              ENVIRONMENT
+              "OVT_RENDER_STUB=1;QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1"
+          )
+        endforeach()
+      endforeach()
+      unset(_ovt_scene)
+      unset(_ovt_theme)
+    else()
+      _ovt_screenshots_missing("xvfb-run not found")
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
+    _ovt_screenshots_missing("pytest, numpy or scikit-image not found")
   endif()
   unset(_ovt_no_gui_py)
+else()
+  _ovt_screenshots_missing("no Python 3 interpreter")
 endif()

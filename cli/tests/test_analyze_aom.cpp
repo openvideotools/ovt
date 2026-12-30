@@ -9,6 +9,8 @@
 // corpus files come from tools/fetch_corpora.py (`fast` set); a missing one skips the stream (OVT_REQUIRE_CORPORA=1
 // fails instead).
 
+#include <unistd.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -65,7 +67,7 @@ struct Result {
   std::string err;
 };
 
-Result analyze_frame0(const std::filesystem::path& file) {
+Result run_ovt(const std::vector<std::string>& args) {
   std::FILE* out = std::tmpfile();
   std::FILE* err = std::tmpfile();
   REQUIRE((out != nullptr && err != nullptr));
@@ -74,9 +76,8 @@ Result analyze_frame0(const std::filesystem::path& file) {
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
   ctx.getenv = ovt::cli::testing::isolated_getenv;
-  const std::vector<std::string> argv = {
-      "--plugin-dir", OVT_AOM_PLUGIN_DIR, "--no-cache", "analyze", file.string(), "--frame", "0", "--plugin", "aom",
-      "-f",           "aom-inspect"};
+  std::vector<std::string> argv = {"--plugin-dir", OVT_AOM_PLUGIN_DIR, "--no-cache"};
+  argv.insert(argv.end(), args.begin(), args.end());
   Result r;
   r.code = ovt::cli::run(argv, ctx);
   r.out = slurp(out);
@@ -84,6 +85,10 @@ Result analyze_frame0(const std::filesystem::path& file) {
   static_cast<void>(std::fclose(out));
   static_cast<void>(std::fclose(err));
   return r;
+}
+
+Result analyze_frame0(const std::filesystem::path& file) {
+  return run_ovt({"analyze", file.string(), "--frame", "0", "--plugin", "aom", "-f", "aom-inspect"});
 }
 
 // One per-MI layer of our output flattened row-major, one field per element of a cell, times `scale`: the block-grid
@@ -142,4 +147,44 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
   if (streams == 0) {
     SKIP("no AV1 corpus file of this test fetched (tools/fetch_corpora.py)");
   }
+}
+
+// WI-2.521c AT1, second half: `dump --order decode` writes one picture per decode index (hidden frames included),
+// which the playback path cannot (`ovt_decoder_next()` returns shown pictures only). A stream with an alt-ref has fewer
+// shown than decoded frames. The range ends before the first hidden frame, so it holds with and without libaom patch
+// 0003; the dump of every decode index and the stop at a hidden frame without that patch are
+// cli/tests/test_dump_aom_hidden.cpp (WI-2.159b, #1946).
+TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
+          "[cli][analyze][dump][fast][third_party]") {
+  // The in-tree stream of core/tests/data/av1: 60 decoded frames, 48 shown, 12 hidden.
+  const std::string file =
+      (std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/av1/hidden_altref_64x48.ivf").string();
+  REQUIRE(std::filesystem::exists(file));
+  const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
+  INFO(decoded.err);
+  REQUIRE(decoded.code == 0);
+  const std::size_t n = json::parse(decoded.out).at("result").size();
+  const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
+  REQUIRE(shown.code == 0);
+  const std::size_t m = json::parse(shown.out).at("result").size();
+  WARN("hidden_altref_64x48.ivf: " << n << " decoded frames, " << m << " shown");
+  REQUIRE(n > m);  // the stream must have hidden frames, or the test proves nothing
+
+  const std::filesystem::path out =
+      std::filesystem::temp_directory_path() / ("ovt_aom_decode_order_" + std::to_string(::getpid()) + ".yuv");
+  const Result dump = run_ovt({"dump", file, "--order", "decode", "--stage", "recon", "--plugin", "aom", "--container",
+                               "yuv", "--frames", "0-19", "-o", out.string(), "-f", "json"});
+  INFO(dump.err << dump.out);
+  REQUIRE(dump.code == 0);
+  const json manifest = json::parse(dump.out).at("result");
+  CHECK(manifest.at("order") == "decode");
+  CHECK(manifest.at("decoder_id") == "aom");
+  const std::size_t kFrames = 20;
+  CHECK(manifest.at("outputs").at(0).at("frames_written") == kFrames);
+  const auto& o = manifest.at("outputs").at(0);
+  const std::size_t frame_bytes = o.at("width").get<std::size_t>() * o.at("height").get<std::size_t>() * 3 / 2 *
+                                  (o.at("bit_depth").get<int>() > 8 ? 2 : 1);
+  CHECK(std::filesystem::file_size(out) == frame_bytes * kFrames);
+  std::error_code ec;
+  std::filesystem::remove(out, ec);
 }
