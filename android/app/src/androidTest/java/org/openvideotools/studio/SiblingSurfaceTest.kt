@@ -53,6 +53,7 @@ class SiblingSurfaceTest {
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
     private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
+    private var firstFrameChecks = 0 // requireFirstFrameKnown calls where the extension is listed
 
     @Before
     fun setUp() {
@@ -808,8 +809,21 @@ class SiblingSurfaceTest {
                 .substringAfter(" first=", "")
                 .substringBefore(' ')
         val ext = eglListsFrameTimestamps()
+        if (ext) ++firstFrameChecks
         if (first == "assumed-invalid") ++invalidFirstFrames
-        Log.i(TAG, "OVT: SiblingSurfaceTest $what: first=$first ext=$ext assumed-invalid so far $invalidFirstFrames")
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest $what: first=$first ext=$ext assumed-invalid so far $invalidFirstFrames of " +
+                "$firstFrameChecks",
+        )
+        if (ext && 2 * invalidFirstFrames > firstFrameChecks) {
+            // Reviewer D (#2002): an occasional assumed-invalid is the compositor's own answer, but most starts coming
+            // out invalid means the timestamps are not working here, and the present-count fallback would hide that.
+            throw AssertionError(
+                "$what: $invalidFirstFrames of $firstFrameChecks NATIVE starts counted frame 1 as assumed-invalid " +
+                    "with EGL_ANDROID_get_frame_timestamps listed: more than half ${state(main)}",
+            )
+        }
         val accepted = if (ext) setOf("shown", "assumed-invalid") else setOf("assumed-no-timestamps")
         if (first !in accepted) {
             throw AssertionError(
