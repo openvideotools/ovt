@@ -67,20 +67,46 @@ class HdrSurfaceView
             visibility = GONE
         }
 
+        /** WI-A.404: true while the picture fills the window (§10.4.3 full-screen picture mode; UI thread). */
+        var pictureFillsWindow = false
+            private set
+
+        /** WI-A.404 test hook: the last value given to `setDesiredHdrHeadroom` (API 35+), 0 before the first (UI thread). */
+        var desiredHeadroomApplied = 0.0f
+            private set
+
         /**
          * Sets the buffer format for [caps] (RGBA_1010102 on an HDR display, RGBA_8888 otherwise), hands the display
-         * figures to native code and asks the compositor for [desiredHeadroom] on API 35+ (§10.4.3;
-         * SPEC-ASSUMPTION(#436): the API is 35, not 34).
+         * figures to native code and asks the compositor for the headroom of the layout ([setPictureFillsWindow]) on
+         * API 35+ (§10.4.3; SPEC-ASSUMPTION(#436): the API is 35, not 34).
          */
-        fun configure(
-            caps: DisplayCaps,
-            desiredHeadroom: Float,
-        ) {
+        fun configure(caps: DisplayCaps) {
             holder.setFormat(if (caps.hdrCapable) PixelFormat.RGBA_1010102 else PixelFormat.RGBA_8888)
             caps.pushToNative(session)
-            if (caps.hdrCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                setDesiredHdrHeadroom(desiredHeadroom)
-            }
+            applyDesiredHeadroom()
+        }
+
+        /**
+         * WI-A.404 step 3: the picture fills the window (the player layout) or shares it with SDR panels; the
+         * compositor is asked for [DisplayCaps.desiredHeadroom] of it (8.0 or 2.0) on API 35+. UI thread.
+         */
+        fun setPictureFillsWindow(fills: Boolean) {
+            if (fills == pictureFillsWindow) return
+            pictureFillsWindow = fills
+            applyDesiredHeadroom()
+        }
+
+        /**
+         * Asked on every API 35+ display, an SDR one too: the request only matters while HDR content is shown, so it
+         * is harmless there, and the call then does not wait for an HDR mode to come on.
+         */
+        private fun applyDesiredHeadroom() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+            val headroom = DisplayCaps.desiredHeadroom(pictureFillsWindow)
+            if (headroom == desiredHeadroomApplied) return
+            setDesiredHdrHeadroom(headroom)
+            desiredHeadroomApplied = headroom
+            Log.i(TAG, "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow)")
         }
 
         /** WI-A.400: the picture area in window pixels (`mapToItem(null)` × DPR); any thread, next frame. */
