@@ -239,6 +239,9 @@ int on_frame(const ovt_Buffer* buffer, void* user) noexcept {
       return 1;
     }
     const auto& fa = *flatbuffers::GetRoot<fb::FrameAnalysis>(buffer->data);
+    if (analysis::not_output(fa)) {
+      return 0;  // #1915: not an analysed frame
+    }
     agg.all.stats.add(fa);
     agg.all.tools.add(fa);
     ++agg.all.frames;

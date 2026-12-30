@@ -83,6 +83,10 @@ struct ScatterBin {
 inline constexpr int kScatterRange = 64;
 inline constexpr int kMvMagnitudeMax = 64;  // the last MV magnitude bin holds every vector of >= 64 samples
 
+// A frame the decoder does not output (#1839, §7.5.3 A5): its placeholder record carries ANA-0011 and no block data.
+// The aggregators skip it, so it adds no frame and no area (#1915).
+[[nodiscard]] bool not_output(const fb::FrameAnalysis& frame);
+
 class StatsAggregator {
  public:
   // Adds one frame. With `region` only the cells inside it (and the vectors whose prediction block centre is inside
