@@ -9,9 +9,12 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <QJSEngine>
+#include <QObject>
 #include <QPoint>
+#include <QQmlEngine>
 #include <QRect>
 #include <QSignalSpy>
+#include <QVariantList>
 
 #include <array>
 #include <cmath>
@@ -334,6 +337,39 @@ TEST_CASE("WI-1.474b: the cursor read-out ends with the nit value of the pick", 
   CHECK(c.cursor_text() == QStringLiteral("Probe x 300 y 200 · Y 723 U 512 V 512 · 203 nit"));
 }
 
+namespace {
+
+// A stand-in for PictureHost's codeValues() and luminanceAt(): a Q_INVOKABLE that returns a QVariantList, as the
+// Picture panel's sampleReader calls it, rather than a JavaScript array (the gui job's AT1 on Qt 6.8 found the read-out
+// without code values when only an Array counted, WI-1.474b).
+class FakeSampleHost : public QObject {
+  Q_OBJECT
+
+ public:
+  Q_INVOKABLE [[nodiscard]] static QVariantList codeValues(int /*x*/, int /*y*/) { return {723, 512, 512}; }
+  Q_INVOKABLE [[nodiscard]] static double luminanceAt(int /*x*/, int /*y*/) { return 1000.0; }
+};
+
+}  // namespace
+
+TEST_CASE("WI-1.474b: the read-out takes code values a Q_INVOKABLE returns as a QVariantList", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  FakeSampleHost host;
+  engine.globalObject().setProperty(QStringLiteral("host"), engine.newQObject(&host));
+  QQmlEngine::setObjectOwnership(&host, QQmlEngine::CppOwnership);
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.zoomTo(1.0);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return host.codeValues(x, y) })")));
+  c.set_luminance_reader(engine.evaluate(QStringLiteral("(function (x, y) { return host.luminanceAt(x, y) })")));
+  const QPointF at = c.devicePoint(300.5, 200.5);
+  c.hoverAt(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 1000 nit"));
+}
+
 TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][picture]") {
   ovt::app::testing::qt_app();
   SelectionModel sel;
@@ -344,3 +380,5 @@ TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][pictur
   REQUIRE(spy.count() == 1);
   CHECK(spy.at(0).at(0).toInt() == 7);
 }
+
+#include "test_picture_controller.moc"

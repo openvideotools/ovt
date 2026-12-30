@@ -101,6 +101,9 @@ TestCase {
         const nits = Math.round(panel.host.luminanceAt(32, 24))
         tryVerify(function () { return cursor.text.endsWith(" · " + nits + " nit") }, 5000, cursor.text)
         verify(/^x 32 y 24 · Y \d+ U \d+ V \d+ · \d+ nit$/.test(cursor.text), cursor.text)
-        verify(nits > 0)  // a PQ picture of testsrc colours: some light
+        // Light above PQ black: a 10-bit limited-range luma code above 64 gives a luminance above 0.
+        const raw = panel.host.luminanceAt(32, 24)
+        const y = panel.host.codeValues(32, 24)[0]
+        verify(y <= 64 || raw > 0, "Y " + y + " but " + raw + " nit")
     }
 }
