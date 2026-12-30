@@ -55,3 +55,18 @@ def test_a_row_only_in_the_committed_index_fails(tmp_path: Path) -> None:
     com = tree(tmp_path / "c", {"a": ROW, "b": ROW}, files)
     gen = tree(tmp_path / "g", {"a": ROW}, files)
     assert cmp.compare(com, gen) == (["b"], [], [])
+
+
+def test_a_committed_golden_no_row_names_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    files = {"h265/a.trace_headers.json.gz": b"x"}
+    com = tree(
+        tmp_path / "c", {"a": ROW}, {**files, "h265/old.hm-grid.json.gz": b"o", "h265/a.hm-cutree.json.gz": b"c"}
+    )
+    gen = tree(tmp_path / "g", {"a": ROW}, files)
+    assert cmp.main(["--committed", str(com), "--generated", str(gen)]) == 1
+    assert "1 committed goldens no index row names: h265/old.hm-grid.json.gz" in capsys.readouterr().err
+
+
+def test_the_committed_tree_has_no_unnamed_golden() -> None:
+    golden = Path(__file__).resolve().parents[2] / "tests" / "golden"
+    assert cmp.orphans(golden, json.loads((golden / cmp.INDEX).read_text(encoding="utf-8"))) == []

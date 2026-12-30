@@ -4,7 +4,8 @@
 """Compare the goldens gen_h26x.py wrote with the committed ones (goldens-h26x.yml, #1916).
 
 The generated h26x-index.json must equal the committed one, and every golden file it names (plus the EPB golden)
-must be byte-identical to the committed file. With ``--print`` the files that differ or are new are written to
+must be byte-identical to the committed file; a committed golden of a gen_h26x.py kind that no index row names fails
+too. With ``--print`` the files that differ or are new are written to
 stdout as ``== <path>`` and one base64 line, so they can be committed by hand when the artifact cannot be fetched.
 
 Exit 0 when everything matches, 1 when anything differs.
@@ -20,11 +21,25 @@ from pathlib import Path
 
 INDEX = "h26x-index.json"
 EPB = "epb/syn_h264_epb_dense.json"
+# The file suffixes gen_h26x.py writes (GOLDEN_SUFFIX); other goldens in h264/ and h265/ come from other generators.
+SUFFIXES = ("trace_headers", "gstparse", "jm-trace", "ffmpeg-mvs", "hm-grid")
 
 
 def golden_files(index: dict) -> list[str]:
     files = {g["file"] for e in index.get("entries", {}).values() for g in e.get("goldens", {}).values()}
     return sorted(files)
+
+
+def orphans(committed: Path, index: dict) -> list[str]:
+    """Committed files of a gen_h26x.py kind that no row of ``index`` names."""
+    named = set(golden_files(index))
+    found = {
+        f"{codec}/{f.name}"
+        for codec in ("h264", "h265")
+        for suffix in SUFFIXES
+        for f in (committed / codec).glob(f"*.{suffix}.json.gz")
+    }
+    return sorted(found - named)
 
 
 def compare(committed: Path, generated: Path) -> tuple[list[str], list[str], list[str]]:
@@ -54,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--print", action="store_true", help="print the rows and files that differ or are new")
     args = ap.parse_args(argv)
     bad_ids, differ, new = compare(args.committed, args.generated)
+    unnamed = orphans(args.committed, json.loads((args.committed / INDEX).read_text(encoding="utf-8")))
     if args.print and bad_ids:
         gen = json.loads((args.generated / INDEX).read_text(encoding="utf-8"))
         rows = {i: gen.get("entries", {}).get(i) for i in bad_ids if not i.startswith("(")}
@@ -65,10 +81,15 @@ def main(argv: list[str] | None = None) -> int:
         for name in differ + new:
             print(f"== {name}")
             print(base64.b64encode((args.generated / name).read_bytes()).decode())
-    for label, items in (("index rows differ", bad_ids), ("goldens differ", differ), ("goldens are new", new)):
+    for label, items in (
+        ("index rows differ", bad_ids),
+        ("goldens differ", differ),
+        ("goldens are new", new),
+        ("committed goldens no index row names", unnamed),
+    ):
         if items:
             print(f"{len(items)} {label}: {' '.join(items)}", file=sys.stderr)
-    return 1 if bad_ids or differ or new else 0
+    return 1 if bad_ids or differ or new or unnamed else 0
 
 
 if __name__ == "__main__":
