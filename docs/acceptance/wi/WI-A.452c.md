@@ -17,6 +17,6 @@ File: `syn_h264_gop60_1080p.mp4` (6 867 071 bytes), opened on the emulator with
    `18a1c1bbf8da31b971427311592ffc07e518e790065bc67bfe9c0dbc33a4c5a0`.
 
 Result: pass. Also: `SafFlowsTest` 11 tests pass; under File ▸ Export only Container as JSON… is enabled
-(`SPEC-ASSUMPTION(#1964)`).
+(spec #1964).
 
 Not recorded: the "Exported container JSON" status note was not seen in screenshots 1 s and 7 s after SAVE (#1962).
