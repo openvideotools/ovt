@@ -7,6 +7,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QJSEngine>
+#include <QQmlEngine>
 #include <QTemporaryDir>
 
 #include <thread>
@@ -129,4 +131,36 @@ TEST_CASE("LogSink: installed as the core logger it receives library lines", "[f
   }
   ovt_set_log_level(OVT_LOG_WARN);
   SUCCEED();
+}
+
+TEST_CASE("LogSink: the application sink keeps lines logged before any QML engine exists (#1938)", "[fast][gui][log]") {
+  ovt_set_log_level(OVT_LOG_WARN);
+  {
+    LogSink sink(true, nullptr);  // as main() does, right after the QGuiApplication
+    CHECK(LogSink::application() == &sink);
+    // An early renderer line, before the Diagnostics panel (or any engine) exists.
+    ovt_log_write(OVT_LOG_ERROR, "render", "RND-0002", "renderer init failed: target: test");
+
+    QQmlEngine engine;
+    LogSink* singleton = LogSink::create(&engine, &engine);
+    CHECK(singleton == &sink);  // every engine shares the application sink
+    CHECK(QJSEngine::objectOwnership(singleton) == QJSEngine::CppOwnership);
+    singleton->flush();
+    REQUIRE(singleton->rowCount() == 1);
+    CHECK(singleton->data(singleton->index(0), LogSink::ModuleRole).toString() == QStringLiteral("render"));
+    CHECK(singleton->data(singleton->index(0), LogSink::MessageRole).toString() ==
+          QStringLiteral("[RND-0002] renderer init failed: target: test"));
+  }
+  CHECK(LogSink::application() == nullptr);
+  ovt_log_write(OVT_LOG_ERROR, "render", nullptr, "after the sink is gone: dropped, no crash");
+}
+
+TEST_CASE("LogSink: without an application sink each engine gets an installed sink of its own", "[fast][gui][log]") {
+  REQUIRE(LogSink::application() == nullptr);
+  QQmlEngine engine;
+  LogSink* singleton = LogSink::create(&engine, &engine);
+  REQUIRE(singleton != nullptr);
+  CHECK(LogSink::application() == singleton);
+  delete singleton;  // NOLINT(cppcoreguidelines-owning-memory): the engine would own it as a QML singleton
+  CHECK(LogSink::application() == nullptr);
 }

@@ -35,6 +35,7 @@
 
 #include "about_info.h"
 #include "file_open_relay.h"
+#include "models/log_sink.h"
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/file_mode.h"
@@ -119,6 +120,12 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   QGuiApplication::setApplicationVersion(QStringLiteral(OVT_VERSION_FULL));
   QGuiApplication::setOrganizationDomain(QStringLiteral("ovt.dev"));
   QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/OvtStudio/resources/icons/ovt-studio.svg")));
+  // The core's and the renderer's logger from here on (#1938): the Log tab keeps the lines logged before the
+  // Diagnostics panel is first built, on Android too, where QtQuickView's engine is created after exec() starts. Every
+  // engine's LogSink singleton is this object. A child of `app`, not a local: ~QCoreApplication waits for the
+  // QThreadPool::globalInstance() tasks (which may still be logging) before it deletes its children, and Android's
+  // QtQuickView engine can outlive main()'s locals; the sink must outlive both (log_sink.cpp).
+  static_cast<void>(new ovt::app::LogSink(true, &app));  // NOLINT(cppcoreguidelines-owning-memory): owned by app
 
   QCommandLineParser parser;
   parser.setApplicationDescription(QStringLiteral(OVT_PRODUCT_NAME_VALUE));
