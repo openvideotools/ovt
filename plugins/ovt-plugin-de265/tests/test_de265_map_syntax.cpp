@@ -466,6 +466,53 @@ TEST_CASE("de265 map_blocks: patch-0002 syntax and bit counts of a hand-made pic
   CHECK(total == s.ctb_bits[0] - 40);
 }
 
+TEST_CASE("de265 map_blocks: a signalled rqt_root_cbf of 0 leaves the CU without a transform tree (#1599)", "[fast]") {
+  // H.265 7.3.8.5: an inter CU reads a transform_tree() only when rqt_root_cbf is 1, signalled or inferred (2Nx2N
+  // merge). Without one there is no TU and the transform cells stay 255 (chapter 06 §6.3).
+  Pic p(64, 16, 6, 4);
+  p.d.slices[0].slice_type = 1;
+  p.d.slices[0].num_ref_idx_active = {1, 0};
+  add_syntax(p);
+  SyntaxData& s = p.d.syn;
+  const auto inter_cu = [&](int32_t x, const PuSyntax& pu) {
+    p.cu(x, 0, 4, Mode::Inter);
+    p.motion(x, 0, 16, 16, 0, 0, 1, 1, 0);
+    p.each(x, 0, 16, 16, [&](std::size_t i) { s.pu[i] = pu; });
+  };
+  inter_cu(0, amvp_pu(0));   // no transform_unit() read: rqt_root_cbf 0
+  inter_cu(16, amvp_pu(0));  // one coded TU with luma coefficients: rqt_root_cbf 1
+  p.nonzero(16, 0, 4);
+  s.tu[p.cell(16, 0)] = coded_tu(4, 1, 0, 0);
+  inter_cu(32, amvp_pu(0));  // chroma-only residual: rqt_root_cbf 1, no luma coefficient flag
+  s.tu[p.cell(32, 0)] = coded_tu(4, 0, 1, 0);
+  inter_cu(48, merge_pu(0));  // 2Nx2N merge: rqt_root_cbf not signalled, inferred 1, tree read
+  s.tu[p.cell(48, 0)] = coded_tu(4, 0, 0, 1);
+  const de265_test::Analysis a = analyse(p);
+  de265_test::check_valid(a.bytes());
+  const fb::FrameAnalysis& fa = a.fa();
+  const auto* blocks = fa.blocks();
+  const fb::Block* ctu = blocks->Get(blocks->Get(0)->children()->Get(0));
+  REQUIRE(ctu->children()->size() == 4);
+  const auto cu = [&](uint32_t k) { return blocks->Get(ctu->children()->Get(k)); };
+  const auto tx = [&](int32_t x) {
+    return fa.grid()->tx_log2_w()->Get(static_cast<flatbuffers::uoffset_t>(p.cell(x, 4)));
+  };
+  CHECK(ext<fb::HevcCu>(cu(0))->rqt_root_cbf() == 0);
+  CHECK(cu(0)->children()->size() == 1);  // the PU only
+  CHECK(tx(4) == 255);
+  CHECK(fa.grid()->tx_type()->Get(static_cast<flatbuffers::uoffset_t>(p.cell(4, 4))) == 255);
+  CHECK(ext<fb::HevcCu>(cu(1))->rqt_root_cbf() == 1);
+  CHECK(cu(1)->children()->size() == 2);  // PU and TU
+  CHECK(tx(20) == 4);
+  CHECK(ext<fb::HevcCu>(cu(2))->rqt_root_cbf() == 1);
+  CHECK(cu(2)->children()->size() == 2);
+  CHECK(tx(36) == 4);
+  CHECK(fa.grid()->cbf()->Get(static_cast<flatbuffers::uoffset_t>(p.cell(36, 4))) == 2);
+  CHECK(ext<fb::HevcCu>(cu(3))->rqt_root_cbf() == 255);
+  CHECK(cu(3)->children()->size() == 2);
+  CHECK(tx(52) == 4);
+}
+
 TEST_CASE("de265 map_blocks: syntax that does not fit the picture is ignored", "[fast]") {
   Pic p(16, 16, 4, 3);
   p.d.slices[0].slice_type = 1;
