@@ -224,7 +224,7 @@ TEST_CASE("Platform: rssText formats the resident size and residentBytes reads t
   CHECK(Platform::rssText(1288490189LL) == QStringLiteral("RSS 1.2 GB"));  // 1.2 GiB
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
   const qint64 rss = Platform::residentBytes();
-  CHECK(rss > 1024 * 1024);  // a test binary with Qt loaded is well over 1 MiB
+  CHECK(rss > 1024LL * 1024);  // a test binary with Qt loaded is well over 1 MiB
   CHECK(rss < 64LL * 1024 * 1024 * 1024);
 #endif
 }

@@ -256,6 +256,7 @@ class PictureController : public QObject {
   bool panning_ = false;
   QPointF pan_last_;
   QJSValue sample_reader_;
+  [[nodiscard]] QString sample_codes(QPoint at);
   QString readout_;
   QString cursor_text_;
   bool hex_values_ = false;
