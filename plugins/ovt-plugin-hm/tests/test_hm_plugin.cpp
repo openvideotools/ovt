@@ -523,7 +523,8 @@ bool subtree_has_cbf(const ovt::fb::FrameAnalysis& fa, const ovt::fb::Block& b) 
   if (b.children() == nullptr) {
     return false;
   }
-  for (const uint32_t id : *b.children()) {  // a loop, not a lambda: clang-tidy would flag the lambda's recursion
+  // NOLINTNEXTLINE(readability-use-anyofallof): any_of needs a lambda, whose recursion misc-no-recursion flags
+  for (const uint32_t id : *b.children()) {
     if (subtree_has_cbf(fa, *fa.blocks()->Get(id))) {
       return true;
     }
