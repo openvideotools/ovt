@@ -549,9 +549,10 @@ QString PictureController::sample_codes(QPoint at) {
   if (at.x() < 0 || !sample_reader_.isCallable()) {
     return codes;
   }
-  // SPEC-ASSUMPTION(#1931): no `· 1000 nit` tail (items 1, 2); each component is hex as `Y 0x2D3`.
   const QJSValue values = sample_reader_.call(QJSValueList{at.x(), at.y()});
-  const int n = values.isArray() ? values.property(QStringLiteral("length")).toInt() : 0;
+  // Any array-like with a length, not only an Array: a list a Q_INVOKABLE returns can reach JavaScript as a sequence
+  // wrapper.
+  const int n = values.isObject() ? values.property(QStringLiteral("length")).toInt() : 0;
   static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
   for (int i = 0; i < std::min(n, 3); ++i) {
     const QJSValue c = values.property(static_cast<quint32>(i));
@@ -563,6 +564,26 @@ QString PictureController::sample_codes(QPoint at) {
     }
   }
   return codes;
+}
+
+void PictureController::set_luminance_reader(const QJSValue& reader) {
+  luminance_reader_ = reader;
+  Q_EMIT hoverChanged();
+  update_readout();
+}
+
+// The " · 1000 nit" end of the read-out at luma sample `at` (§11.2.4, WI-1.474b): the `nits_luminance` of
+// VideoSurface::pick() at the sample, rounded to a whole nit; empty without a sample or while the luminance reader
+// does not know it (nits_luminance < 0).
+QString PictureController::nit_tail(QPoint at) {
+  if (at.x() < 0 || !luminance_reader_.isCallable()) {
+    return {};
+  }
+  const QJSValue nits = luminance_reader_.call(QJSValueList{at.x(), at.y()});
+  if (!nits.isNumber() || !(nits.toNumber() >= 0.0)) {  // also NaN
+    return {};
+  }
+  return QStringLiteral(" · %1 nit").arg(std::llround(nits.toNumber()));
 }
 
 void PictureController::set_previous_sample_reader(const QJSValue& reader) {
@@ -580,7 +601,8 @@ std::vector<int> read_codes(const QJSValue& reader, QPoint at) {
     return codes;
   }
   const QJSValue values = reader.call(QJSValueList{at.x(), at.y()});
-  const int n = values.isArray() ? values.property(QStringLiteral("length")).toInt() : 0;
+  // Any array-like with a length, as in sample_codes() (#1969).
+  const int n = values.isObject() ? values.property(QStringLiteral("length")).toInt() : 0;
   for (int i = 0; i < std::min(n, 3); ++i) {
     const QJSValue c = values.property(static_cast<quint32>(i));
     if (!c.isNumber() || c.toInt() < 0) {
@@ -627,7 +649,7 @@ void PictureController::update_readout() {
     at = probe();
     prefix = QStringLiteral("Probe ");
   }
-  const QString codes = sample_codes(at);
+  const QString codes = sample_codes(at) + nit_tail(at);
   const QString cursor = at.x() >= 0 ? prefix + QStringLiteral("x %1 y %2").arg(at.x()).arg(at.y()) + codes : QString();
   QString text;
   if (at.x() >= 0) {

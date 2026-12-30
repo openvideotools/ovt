@@ -304,6 +304,36 @@ TEST_CASE("SelectionModel: setField maps every field to the oracle byte offsets 
   CHECK(f.model.frame() == FrameId{0, 0});
 }
 
+// WI-A.461: the player's Info sheet creates a second Selection Info model next to the panel's.
+TEST_CASE("SelectionModel: chain lengths of two owners; one going leaves the other", "[fast][gui][selection]") {
+  Fixture f;
+  int first = 0;
+  int second = 0;
+  f.model.setChainLength([](std::uint32_t) { return 3; }, &first);
+  f.model.setChainLength([](std::uint32_t) { return 3; }, &second);
+  f.model.setFrame(FrameId{0, -1}, QStringLiteral("picture"));
+  f.model.setChainLength({}, &second);  // the newer owner goes away
+  f.model.setBlock(5, 9, QStringLiteral("picture"));
+  CHECK(f.model.level() == 2);  // the first owner's chain still clamps
+  f.model.setChainLength({}, &first);
+  f.model.setBlock(6, 9, QStringLiteral("picture"));
+  CHECK(f.model.level() == 9);  // none left: stored as given
+}
+
+// A Selection Info model with no analysis for the frame answers 1; it must not cut the other's chain short.
+TEST_CASE("SelectionModel: the longest chain length of the owners counts", "[fast][gui][selection]") {
+  Fixture f;
+  int panel = 0;
+  int sheet = 0;
+  f.model.setChainLength([](std::uint32_t) { return 3; }, &panel);
+  f.model.setChainLength([](std::uint32_t) { return 1; }, &sheet);  // the newer owner, no analysis
+  f.model.setFrame(FrameId{0, -1}, QStringLiteral("picture"));
+  for (const int expected : {0, 1, 2, 0}) {
+    f.model.setBlock(5, -1, QStringLiteral("picture"));
+    CHECK(f.model.level() == expected);
+  }
+}
+
 TEST_CASE("SelectionModel: setBlock cycles the level chain", "[fast][gui][selection]") {
   Fixture f;
   f.model.setChainLength([](std::uint32_t) { return 3; });  // e.g. HEVC CTU, CU, PU

@@ -517,7 +517,6 @@ QString HdrMetadataModel::dolby_label() const {
   return label;
 }
 
-// SPEC-ASSUMPTION(#1931) item 4: the label format.
 QString HdrMetadataModel::status_label() const {
   if (!has_) {
     return {};

@@ -226,7 +226,7 @@ SelectionInfoModel::SelectionInfoModel(QObject* parent) : QObject(parent) {}
 
 SelectionInfoModel::~SelectionInfoModel() {
   if (selection_ != nullptr) {
-    selection_->setChainLength({});
+    selection_->setChainLength({}, this);
   }
 }
 
@@ -252,12 +252,12 @@ void SelectionInfoModel::setSelection(SelectionModel* selection) {
   }
   if (selection_ != nullptr) {
     disconnect(selection_, nullptr, this, nullptr);
-    selection_->setChainLength({});
+    selection_->setChainLength({}, this);
   }
   selection_ = selection;
   if (selection_ != nullptr) {
     connect(selection_, &SelectionModel::changed, this, [this](int mask) { on_selection_changed(mask); });
-    selection_->setChainLength([this](std::uint32_t id) { return chain_length(id); });
+    selection_->setChainLength([this](std::uint32_t id) { return chain_length(id); }, this);
   }
   Q_EMIT selectionChanged();
   refresh();
@@ -360,6 +360,31 @@ void SelectionInfoModel::selectLevel(int level) {
       level < static_cast<int>(levels_.size())) {
     selection_->setBlock(selection_->block_id(), level, kOrigin);
   }
+}
+
+bool SelectionInfoModel::selectBlockAt(int x, int y) {
+  const auto* a = analysis();
+  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
+    return false;
+  }
+  const QPoint pos(x, y);
+  const fb::Block* best = nullptr;
+  std::int64_t best_area = 0;
+  for (const auto* b : *a->blocks()) {
+    if (!contains(*b, pos)) {
+      continue;
+    }
+    const std::int64_t area = static_cast<std::int64_t>(b->rect()->w()) * b->rect()->h();
+    if (best == nullptr || area <= best_area) {  // a tie goes to the later block: a PU or TU over its CU
+      best = b;
+      best_area = area;
+    }
+  }
+  if (best == nullptr) {
+    return false;
+  }
+  selection_->setBlock(best->id(), static_cast<int>(kMaxChain), kOrigin);  // the level clamps to the last of the chain
+  return true;
 }
 
 void SelectionInfoModel::selectMv(int mv_index) {
@@ -483,7 +508,6 @@ void SelectionInfoModel::build_block(const Shown& sh) {
   for (const auto& [name, value] : fields) {
     block_rows_.push_back(row(name, value));
   }
-  // SPEC-ASSUMPTION(#1931) item 5: the prediction kind stands where §11.2.4 has `Inter L0`.
   // The status bar's one-line form, always decimal: "CU 14 32×32 @ (992,480) · Inter · bits 2,913".
   const QLocale english(QLocale::English);
   summary_ = QStringLiteral("%1 %2").arg(level_name_).arg(b.id());

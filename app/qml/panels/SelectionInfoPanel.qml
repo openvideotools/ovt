@@ -20,6 +20,8 @@ Item {
     property string previousText: ""
     property string deltaText: ""
     property alias model: info
+    // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip, no value menu, nothing in Overlay.overlay.
+    property bool popups: true
 
     objectName: "selectionInfoPanel"
     implicitWidth: 520
@@ -78,7 +80,7 @@ Item {
                     font.family: "monospace"
                     Layout.preferredWidth: 190
                     elide: Text.ElideRight
-                    ToolTip.visible: nameHover.hovered && rowItem.modelData.doc.length > 0
+                    ToolTip.visible: panel.popups && nameHover.hovered && rowItem.modelData.doc.length > 0
                     ToolTip.text: rowItem.modelData.doc
                     HoverHandler {
                         id: nameHover
@@ -91,6 +93,7 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
                     ContextMenuArea {
+                        enabled: panel.popups
                         onRequested: (x, y) => {
                             valueMenu.value = rowItem.modelData.value
                             valueMenu.specRef = section.explain ? rowItem.modelData.specRef : ""

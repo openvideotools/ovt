@@ -16,6 +16,8 @@ Item {
     // Set by the dock workspace when it creates the panel item (it passes {"panelId": id}).
     property string panelId: "stream_info"
     property alias model: summary
+    // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip.
+    property bool popups: true
 
     objectName: "streamInfoPanel"
     implicitWidth: 360
@@ -115,7 +117,7 @@ Item {
                                     font.underline: row.modelData.link !== ""
                                     Layout.fillWidth: true
                                     wrapMode: Text.WrapAnywhere
-                                    ToolTip.visible: valueHover.hovered && row.modelData.tip !== ""
+                                    ToolTip.visible: panel.popups && valueHover.hovered && row.modelData.tip !== ""
                                     ToolTip.text: row.modelData.tip
                                     HoverHandler {
                                         id: valueHover

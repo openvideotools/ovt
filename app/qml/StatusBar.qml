@@ -26,7 +26,6 @@ ToolBar {
         return index !== null && index.frameCount > 0 ? index.frameSummary(Selection.frameDecodeIndex) : ""
     }
 
-    // SPEC-ASSUMPTION(#1931) item 3: the text format and the peak rule below.
     // The tone-map function the renderer applies and the display peak (FR-HDR-004), as the ToneMapBadge names them
     // (ToneMap::Auto is Spline, §10.3.4): the peak is the HDR panel's override, the clip threshold for Clip, the
     // display's headroom over the 203 nit reference white on an HDR output, else the SDR peak of 100 nit.

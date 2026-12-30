@@ -77,6 +77,9 @@ class StreamIndexModel : public QObject {
   Q_INVOKABLE [[nodiscard]] QString frameJson(int decode_index) const;
   // The `Unit` record of a unit as JSON, likewise.
   Q_INVOKABLE [[nodiscard]] QString unitJson(int unit_index) const;
+  // One frame's row for the Android player's Info sheet (§11.5.8 item 4, WI-A.461): decode, display, type ("I", "P",
+  // "B", "Key", ...), sizeBytes, qp, temporalId, poc, pts and key; an empty map for an index that is not a frame.
+  Q_INVOKABLE [[nodiscard]] QVariantMap frameDetails(int decode_index) const;
 
   Q_INVOKABLE void setRange(int first, int last);
   Q_INVOKABLE void clearRange();

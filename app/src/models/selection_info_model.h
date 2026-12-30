@@ -99,6 +99,9 @@ class SelectionInfoModel : public QObject {
   Q_INVOKABLE [[nodiscard]] QString blockJson() const;
   // The selected `Block` table as JSON ("Copy as JSON", WI-2.488c); empty without a block on show.
   Q_INVOKABLE [[nodiscard]] QString blockTableJson() const;
+  // Selects the smallest block of the selected frame that contains the luma sample (x, y), at the deepest level of its
+  // chain (WI-A.461: the player's long-press on a block); false, and nothing changes, when no block contains it.
+  Q_INVOKABLE bool selectBlockAt(int x, int y);
   // Asks the store to analyse the selected frame (the "Analyse" button of the pending state).
   Q_INVOKABLE void analyse();
   Q_INVOKABLE void refresh();

@@ -121,6 +121,24 @@ int StreamIndexModel::displayIndexOf(int decode_index) const {
   return table_.display_index_of(decode_index);
 }
 
+QVariantMap StreamIndexModel::frameDetails(int decode_index) const {
+  if (decode_index < 0 || static_cast<std::size_t>(decode_index) >= table_.size()) {
+    return {};
+  }
+  // The names of ovt::fb::FrameType, as the Timeline's tooltip writes them.
+  static constexpr std::array<const char*, 8> kTypes{"I", "P", "B", "Key", "Inter", "IntraOnly", "Switch", "?"};
+  const auto type = static_cast<std::size_t>(table_.type(decode_index));
+  return {{QStringLiteral("decode"), decode_index},
+          {QStringLiteral("display"), table_.display_index_of(decode_index)},
+          {QStringLiteral("type"), QString::fromLatin1(kTypes.at(std::min<std::size_t>(type, kTypes.size() - 1)))},
+          {QStringLiteral("sizeBytes"), static_cast<qulonglong>(table_.size_bytes(decode_index))},
+          {QStringLiteral("qp"), table_.qp_base(decode_index)},
+          {QStringLiteral("temporalId"), table_.temporal_id(decode_index)},
+          {QStringLiteral("poc"), static_cast<qlonglong>(table_.poc(decode_index))},
+          {QStringLiteral("pts"), static_cast<qlonglong>(table_.pts(decode_index))},
+          {QStringLiteral("key"), table_.is_rap(decode_index)}};
+}
+
 int StreamIndexModel::positionOf(int decode_index) const {
   const auto position = table_.position_of(decode_index);
   return position ? static_cast<int>(*position) : -1;
