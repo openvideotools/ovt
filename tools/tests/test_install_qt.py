@@ -227,6 +227,13 @@ FAKE_POOL = textwrap.dedent(
 
     if __name__ == "__main__":
         out = os.environ["FAKE_POOL_PIDS"]
+        if sys.argv[1] == "fake-tracker":  # a resource tracker that is still starting up: SIGTERM would kill it
+            code = (
+                "from multiprocessing.resource_tracker import main; import os, sys, time; "
+                "open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(1.0); open(sys.argv[2], 'w').write('done')"
+            )
+            subprocess.Popen([sys.executable, "-c", code, out, out + ".cleaned"])
+            time.sleep(60)
         if sys.argv[1] == "leave-child":
             child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
             open(out, "w").write(f"{child.pid}\\n")
@@ -329,6 +336,21 @@ def test_a_signal_kills_aqt_and_its_worker_pool(tmp_path: Path, signum: str) -> 
     names = (tmp_path / "sems.txt").read_text().split()
     assert names, "the fake pool recorded no semaphores"
     assert _leaked_semaphores(tmp_path) == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
+def test_the_resource_tracker_is_never_signalled_and_finishes_its_clean_up(tmp_path: Path) -> None:
+    # #1951: the tracker ignores SIGTERM only once it has started up, so a signal to the whole group in its first
+    # moments killed it and leaked the pool's semaphores. This one keeps the default SIGTERM action throughout.
+    import signal
+
+    proc, pids_file = _run_aqt_driver(tmp_path, "fake-tracker")
+    assert _wait_until(lambda: len(_pids(pids_file)) >= 1, timeout=60), "the fake tracker did not start"
+    tracker = _pids(pids_file)[0]
+    proc.send_signal(signal.SIGTERM)
+    assert proc.wait(timeout=20) == 128 + signal.SIGTERM
+    assert _wait_until(lambda: (tmp_path / "pids.txt.cleaned").exists(), timeout=10), "the tracker was killed"
+    assert _wait_until(lambda: not _alive(tracker)), "the tracker did not exit by itself"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
