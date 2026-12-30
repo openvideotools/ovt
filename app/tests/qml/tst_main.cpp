@@ -133,9 +133,6 @@ class Setup : public QObject {
   Q_OBJECT
 
  public Q_SLOTS:
-  // Ends the waiting jobs of startWaitingJob(), so that none outlives the run.
-  ~Setup() override { job_stop_->store(true); }
-
   void qmlEngineAvailable(QQmlEngine* engine) {
     using namespace ovt::app;
     using namespace ovt::app::testing;
@@ -143,6 +140,9 @@ class Setup : public QObject {
     // The Timeline tests (tst_timeline.qml) need an index: 300 frames, 60 fps in a 90 kHz time base, a GOP of 60.
     index_model_.setIndex(StreamIndexHandle::adopt(build_index(gop60(300, 1500), 1, 90000)));
     engine_ = engine;
+    // The waiting jobs of startWaitingJob() end with the run, so that none keeps the process from exiting.
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            [stop = job_stop_] { stop->store(true); });
     engine->rootContext()->setContextProperty(QStringLiteral("testIndex"), &index_model_);
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
