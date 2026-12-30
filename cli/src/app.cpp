@@ -951,6 +951,46 @@ int dispatch_analyze(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+int dispatch_stats(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "stats", {Format::Text, Format::Json, Format::Csv})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::StatsOutcome outcome = cmd::run_stats(cli.stats(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json carries the diagnostics in the envelope when the result is written; otherwise they go to stderr.
+  const bool in_output = code == ExitCode::Ok && g.format == Format::Json;
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 // `ovt dump --diff A B` (WI-1.507b): no input stream; -o is the report, as for the other commands.
 int dispatch_dump_diff(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = cmd::check_diff_usage(cli.dump(), g)) {
@@ -1052,6 +1092,9 @@ std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context
   }
   if (cli.frames().app->parsed()) {
     return dispatch_frames(cli, g, ctx);
+  }
+  if (cli.stats().app->parsed()) {
+    return dispatch_stats(cli, g, ctx);
   }
   if (cli.analyze().app->parsed()) {
     return dispatch_analyze(cli, g, ctx);
@@ -1235,6 +1278,7 @@ Cli::Cli()
   cmd::add_index_command(*this, index_);
   cmd::add_frames_command(*this, frames_);
   cmd::add_hdr_command(*this, hdr_);
+  cmd::add_stats_command(*this, stats_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);

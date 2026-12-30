@@ -329,6 +329,10 @@ jobs:
     # 100 since 2026-12-25: main's fd468a4, with the ccache and the third_party prefix both cold after #1515's pin change,
     # took 79 of the 80 minutes (setup 2, configure + build + test 77). The third_party step below has its own 40.
     timeout-minutes: 100
+    env:
+      # ffmpeg-container below gives the pinned FFmpeg 6.1 + x265: tools_pytest's byte-exact pattern check must run
+      # here, so a missing or different encoder fails it instead of skipping it (#1909).
+      OVT_REQUIRE_PATTERN_ENCODER: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -573,10 +577,17 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
-          ovt_tests_app_display_density
+          ovt_tests_app_display_density ovt
+
+      # WI-1.457c: syn_h264_lazy_10100 is generated, not fetched, so the job makes it with the recipe's tools; the script
+      # fails instead of skipping here (OVT_REQUIRE_GENERATED_CORPORA), and compares with the `ovt` CLI built above.
+      - name: x264 for the generated corpora (setup-ovt installs ffmpeg)
+        run: sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends x264
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)
+        env:
+          OVT_REQUIRE_GENERATED_CORPORA: "1"
         run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
 
       - name: Upload JUnit

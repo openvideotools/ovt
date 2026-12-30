@@ -370,6 +370,8 @@
       {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=2", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "genre=Genre", "-metadata", "album=Album", "-metadata", "date=2026", "-metadata", "location=+48.8584+002.2945/", "-f", "3gp", "syn_3gp_asset.3gp"]}]},
     {"recipe": "80", "id": "syn_mov_text_chapters", "features": ["mov", "text"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc"], "files": ["syn_mov_text_chapters.mov"], "aliases": ["text_chapters.mov"], "steps": [
       {"cmd": ["ffmpeg", "-i", "syn_h264_multislice_cavlc.264", "-i", "{repo}/tests/corpora/synthetic/chapters.ffmeta", "-map_metadata", "1", "-c", "copy", "-f", "mov", "syn_mov_text_chapters.mov"]}]},
+    {"recipe": "81", "id": "syn_h264_lazy_10100", "features": ["lazy", "gui"], "tags": ["fast"], "files": ["syn_h264_lazy_10100.264"], "steps": [
+      {"pipe": [["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc2=size=32x32:rate=30", "-frames:v", "10100", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "-"], ["x264", "--threads", "1", "--preset", "ultrafast", "--keyint", "250", "--min-keyint", "250", "--no-scenecut", "--bframes", "0", "--demuxer", "y4m", "--output", "syn_h264_lazy_10100.264", "-"]]}]},
     {"recipe": "79", "id": "syn_mp4_sv3d_equi", "features": ["sv3d", "spherical"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc_mp4"], "files": ["syn_mp4_sv3d_equi.mp4"], "aliases": ["spherical_equi.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/inject_sv3d.py", "syn_h264_multislice_cavlc.mp4", "syn_mp4_sv3d_equi.mp4"]}]},
     {"recipe": "70", "id": "syn_avif_10bit", "features": ["avif"], "tags": ["fast"], "needs": ["src_1080p_10bit.y4m"], "files": ["syn_avif_10bit.avif"], "aliases": ["avif_10bit.avif"], "steps": [

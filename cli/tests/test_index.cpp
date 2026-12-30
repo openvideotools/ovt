@@ -469,7 +469,8 @@ TEST_CASE("#1555: without --cache-dir the CLI tests cache in OVT_CACHE_DIR, the 
           "[cli][index][fast]") {
   const fs::path root = ovt::cli::testing::isolated_getenv("OVT_CACHE_DIR").value_or("");
   if (root.empty()) {
-    // In CI every ctest call goes through a test preset, which sets it: a lane that lost the preset fails here.
+    // In CI a test preset sets it, and the nightly steps that run `ctest --test-dir` without a preset set it in the
+    // step's env (nightly.yml): a lane that lost both fails here.
     if (std::getenv("CI") != nullptr) {  // NOLINT(concurrency-mt-unsafe): read before the command runs
       FAIL("OVT_CACHE_DIR is unset under CI: the test preset (CMakePresets.json `default`) must set it");
     }
