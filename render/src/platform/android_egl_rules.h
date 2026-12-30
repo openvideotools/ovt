@@ -290,6 +290,9 @@ class OVT_RENDER_API GlNativeOutput {
 // #1986: first_frame() of the GlNativeOutput on `window` (the DisplayTarget.native of its Kind::AndroidWindow target),
 // None when there is none. PictureHost asks it on the render thread, after the frame's render.
 OVT_RENDER_API FirstFrame native_first_frame(const void* window);
+// #1968 (debug tests): EGL_FIRST_COMPOSITION_START_TIME_ANDROID of the last NATIVE start's frame 1 (CLOCK_MONOTONIC
+// ns), 0 until a start's frame 1 is known as shown. Process-wide: the last start of any window.
+OVT_RENDER_API std::int64_t native_first_composition_ns_for_test();
 
 // The GlNativeOutput of a Kind::AndroidWindow target (§10.4.3, #1630): create_android_gl_output() on its
 // ANativeWindow on Android; elsewhere the factory a GLES render test installed, else nullptr with `why`.

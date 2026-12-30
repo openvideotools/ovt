@@ -488,6 +488,14 @@ static void ovt_jni_native_readback_points(JNIEnv* env, jclass /*clazz*/, jintAr
 #endif
 }
 
+static jlong ovt_jni_native_first_composition(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return static_cast<jlong>(ovt::render::detail::native_first_composition_ns_for_test());
+#else
+  return 0;
+#endif
+}
+
 static jstring ovt_jni_native_readback(JNIEnv* env, jclass /*clazz*/) noexcept {
 #if OVT_HDR_SURFACE_NATIVE
   try {
@@ -620,6 +628,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         {"nativeReadbackPointsForTest", "([I)V", reinterpret_cast<void*>(&ovt_jni_native_readback_points)},
         {"nativeReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_readback)},
         {"nativeFirstReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_first_readback)},
+        {"nativeFirstCompositionNsForTest", "()J", reinterpret_cast<void*>(&ovt_jni_native_first_composition)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));

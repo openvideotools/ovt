@@ -1126,23 +1126,30 @@ class SiblingSurfaceTest {
                     .filter { it.ready > activeAt }
                     .sortedBy { it.ready }
             val hole = window.firstOrNull()
-            val known = sibling != null && hole != null && hole.present != PENDING_PRESENT
+            // The Pixel Fold (API 37) gives only zero rows for the sibling's layer: then the sibling's frame 1 time is
+            // the renderer's own EGL_FIRST_COMPOSITION_START_TIME_ANDROID (the same clock), logged as the source.
+            val egl = OvtNativeTest.nativeFirstCompositionNsForTest()
+            val siblingAt = sibling?.present ?: egl.takeIf { it > since }
+            val source = if (sibling != null) "SurfaceFlinger" else "EGL composition start"
+            val known = siblingAt != null && hole != null && hole.present != PENDING_PRESENT
             if (known || SystemClock.uptimeMillis() > deadline) {
                 val line =
-                    "since=$since activeAt=$activeAt sibling first=$sibling hole frame=$hole " +
+                    "since=$since activeAt=$activeAt sibling first=$sibling egl=$egl ($source) hole frame=$hole " +
                         "next=${window.drop(1).take(2)}"
                 Log.i(TAG, "OVT: SiblingSurfaceTest $what order $line")
                 when {
-                    sibling == null ->
-                        throw AssertionError("$what: SurfaceFlinger lists no sibling frame since the start ($line)")
+                    siblingAt == null ->
+                        throw AssertionError(
+                            "$what: no sibling frame since the start, from SurfaceFlinger or EGL ($line)",
+                        )
                     hole == null || hole.present == PENDING_PRESENT ->
                         throw AssertionError(
                             "$what: SurfaceFlinger has no presented window frame after nativeActive ($line)",
                         )
-                    sibling.present > hole.present ->
+                    siblingAt > hole.present ->
                         throw AssertionError(
                             "$what: the hole frame was presented " +
-                                "${(sibling.present - hole.present) / 1_000_000.0} ms " +
+                                "${(siblingAt - hole.present) / 1_000_000.0} ms " +
                                 "before the sibling's first frame (black flash) ($line) ${state(main)}",
                         )
                 }
@@ -1374,7 +1381,7 @@ class SiblingSurfaceTest {
                 "$what: the renderer's inputs differ between frame 1 {$firstLine} and the last frame {$lastLine} by " +
                     "more than the headroom ${state(main)}",
             )
-        } else {
+        } else if (first != last) {
             Log.i(TAG, "OVT: SiblingSurfaceTest $what: inputs moved by the headroom only: $first -> $last")
         }
     }

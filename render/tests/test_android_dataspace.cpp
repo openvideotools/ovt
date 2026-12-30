@@ -511,6 +511,7 @@ TEST_CASE("render_android_dataspace: frame 1 counts as shown once it was compose
   REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
   CHECK(r.count_call("timestamps on") == 1);
   CHECK(out->first_frame() == d::FirstFrame::None);
+  CHECK(d::native_first_composition_ns_for_test() == 0);  // a new start: no time yet
   CHECK(d::native_first_frame(&key) == d::FirstFrame::None);
 
   REQUIRE(out->swap_buffers());  // queued: not shown yet
@@ -524,6 +525,7 @@ TEST_CASE("render_android_dataspace: frame 1 counts as shown once it was compose
   CHECK(r.count_call("frame id") == 1);         // only frame 1's id is asked, before its swap
   CHECK(r.count_call("composition 100") == 3);  // and only frame 1's time
   CHECK(r.count_log("NATIVE first frame shown: composed after 3 present(s)") == 1);
+  CHECK(d::native_first_composition_ns_for_test() == 16'000'000);  // #1968: frame 1's time for the order check
   REQUIRE(out->swap_buffers());
   CHECK(r.count_call("composition") == 3);  // shown stays shown, no more queries
   CHECK(out->presents() == 4);

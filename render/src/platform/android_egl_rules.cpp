@@ -340,7 +340,16 @@ void GlNativeOutput::teardown() {
   publish_first_frame();
 }
 
+namespace {
+std::atomic<std::int64_t> g_first_composition_ns{0};
+}  // namespace
+
+std::int64_t native_first_composition_ns_for_test() {
+  return g_first_composition_ns.load();
+}
+
 void GlNativeOutput::start_first_frame() {
+  g_first_composition_ns.store(0);
   first_ = FirstFrame::None;
   have_first_id_ = false;
   presents_ = 0;
@@ -365,8 +374,10 @@ void GlNativeOutput::follow_first_frame(bool have_id, std::uint64_t id) {
     const std::int64_t t = backend_->composition_start(first_id_);
     if (t > 0) {
       first_ = FirstFrame::Shown;
+      g_first_composition_ns.store(t);
       backend_->log(EglBackend::Level::Info, kLogTag,
-                    "NATIVE first frame shown: composed after " + std::to_string(presents_) + " present(s)");
+                    "NATIVE first frame shown: composed after " + std::to_string(presents_) + " present(s), at " +
+                        std::to_string(t));
       return;
     }
     if (t == EglBackend::kTimestampPending) {
