@@ -31,13 +31,18 @@ into its config directory) and a short script of test-IPC requests (chapter 14 �
 `select-syntax-node`, `wait-idle`, ...), run in-process through the same dispatch the test IPC uses. The phase-1 scenes
 are `syntax_tree_hex_selected`, `timeline_1000_frames` (fixture made by
 `app/tests/data/screenshots/make_screenshot_fixtures.sh`) and
-`hdr_metadata_panel`; `container_tree_selected` follows with WI-1.576 part d.
+`hdr_metadata_panel`; `container_tree_selected` follows with WI-1.576 part d. `planes_y_u_v` (part e) is a *picture
+scene*: it shows a decoded picture (`core/tests/data/hdr/sdr_bars.265`), so it needs the renderer, refuses
+`OVT_RENDER_STUB=1` and turns dithering off (`HdrView.dither`, §14.10.2). The window shows the Y plane; the harness then
+presses `3` and `4` and puts the picture area of the U and V planes side by side in a strip under the window image, so
+one reference per theme holds all three planes (the image is wider and taller than 1600×1000 for that reason).
 
 **The CI comparison:** `gui_screenshot_<scene>_<theme>` (labels `gui;screenshot`, not `fast`) runs
 `compare_scene.py`: it renders the scene and compares it with `linux/<scene>_<theme>.png`. It renders through Qt
-Quick on OpenGL under xvfb (Mesa llvmpipe, like the OpenGL QML lane; lavapipe Vulkan has no window surface on the
-`gui` runner, #1959), because Qt's software scene graph draws no custom geometry (the Timeline bars), with
-`OVT_RENDER_STUB=1` for the picture area. Only the pinned Linux `gui` runner compares; macOS and the Mac Mini do not.
+Quick on OpenGL under xvfb (Mesa llvmpipe, like the OpenGL QML lane; §14.10.2, #1959), because Qt's software scene
+graph draws no custom geometry (the Timeline bars), with `OVT_RENDER_STUB=1` for the picture area except in picture
+scenes, which run only in builds with the renderer. Two Linux CI jobs compare: `gui` and `build-linux-x64`; macOS and
+the Mac Mini do not.
 A missing reference fails. The renders and any diffs go to `build/<preset>/screenshots/`, which the `gui` job uploads
 as the `screenshots-linux` artifact. A new or changed reference is taken from that artifact after a person has looked
 at it, never from the test itself. The references depend on the runner's Mesa llvmpipe and on the bundled font, so

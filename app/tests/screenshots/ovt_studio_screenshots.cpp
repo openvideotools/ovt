@@ -16,6 +16,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFont>
@@ -26,18 +27,26 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QList>
 #include <QObject>
+#include <QPainter>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRect>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -57,6 +66,8 @@ constexpr int kWindowWidth = 1600;
 constexpr int kWindowHeight = 1000;
 constexpr int kRenderTimeoutMs = 20000;
 constexpr int kKickIntervalMs = 50;
+constexpr int kPictureWaitMs = 10000;  // how long a picture scene waits for its decoded picture
+constexpr int kPicturePollMs = 20;
 constexpr int kSettleFrames = 3;  // frames to wait for after the scene is shown, so animations and layouts settle
 
 // The bundled UI font. System fonts are never used in tests, so a missing file is reported on stderr.
@@ -67,11 +78,18 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // requests of chapter 14 §14.10.3 run in-process through the same CommandDispatch the test IPC uses, so a scene is
 // set up exactly as an interaction script would set it up. `%SRC%` in a request stands for the source directory.
 // WI-1.576 lists the phase-1 scenes of §14.10.2; container_tree_selected arrives with its part d.
+//
+// A picture scene shows a decoded picture, so it needs the renderer and fails under OVT_RENDER_STUB=1 or in a build
+// without one. Its picture_keys are pressed one by one after the window is grabbed; after each, the picture area alone
+// is grabbed again and the crops go side by side in a strip under the window image (planes_y_u_v: Y in the window,
+// then U and V), so one reference per theme holds every plane. The image widens when the strip is wider.
 struct Scene {
   std::string_view name;
   const char* url;
   const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
   std::array<const char*, 6> script{};  // JSON requests, run in order; nullptr ends the list
+  bool picture = false;
+  std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
 };
 
 constexpr const char* kMain = "qrc:/qt/qml/OvtStudio/Main.qml";
@@ -98,7 +116,7 @@ constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"
 
 // `welcome` (WI-1.464): a fresh profile (the harness uses an empty config directory), so the window shows the Welcome
 // page and the privacy banner.
-constexpr std::array<Scene, 5> kScenes{{
+constexpr std::array<Scene, 6> kScenes{{
     {"main_window", kMain, nullptr, {}},
     {"welcome", kMain, nullptr, {}},
     // The SPS field of script 1 (§14.10.3) selected: its row in the Syntax tree and its bits in the Hex view.
@@ -123,6 +141,15 @@ constexpr std::array<Scene, 5> kScenes{{
      kHdrLayout,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/hdr/hdr10_boxes.mp4"]})",
       R"({"cmd":"wait-idle","args":[10000]})"}},
+    // The three planes of 8-bit SDR colour bars (§11.3.2 plane selector, keys 2/3/4 = Y/U/V), rendered by libplacebo
+    // with dithering off (§14.10.2): the Y plane in the window, the U and V planes in the strip under it.
+    {"planes_y_u_v",
+     kMain,
+     nullptr,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/hdr/sdr_bars.265"]})", R"({"cmd":"wait-idle","args":[10000]})",
+      R"({"cmd":"key","args":["2"]})"},
+     true,
+     {"3", "4"}},
 }};
 
 const Scene* find_scene(const QString& name) {
@@ -197,12 +224,12 @@ bool wait_frames(QQuickWindow* window, int count) {
   return result == kExitOk;
 }
 
-// Runs the scene's script through the test IPC's dispatch, in order; any request that fails stops the scene.
-bool run_script(QQmlApplicationEngine* engine, QQuickWindow* window, const Scene& scene) {
-  ovt::app::testipc::CommandDispatch dispatch(engine, window);
+// Runs test-IPC requests through the test IPC's dispatch, in order; any request that fails stops the scene.
+template <std::size_t N>
+bool run_requests(ovt::app::testipc::CommandDispatch* dispatch, const std::array<const char*, N>& lines) {
   const QString source_dir = QStringLiteral(OVT_SOURCE_DIR);
   int id = 0;
-  for (const char* line : scene.script) {
+  for (const char* line : lines) {
     if (line == nullptr) {
       break;
     }
@@ -217,7 +244,7 @@ bool run_script(QQmlApplicationEngine* engine, QQuickWindow* window, const Scene
     bool answered = false;
     QJsonObject response;
     QEventLoop loop;
-    dispatch.execute(request, [&](const QJsonObject& reply) {
+    dispatch->execute(request, [&](const QJsonObject& reply) {
       response = reply;
       answered = true;
       loop.quit();
@@ -231,6 +258,80 @@ bool run_script(QQmlApplicationEngine* engine, QQuickWindow* window, const Scene
     }
   }
   return true;
+}
+
+// The first item named `name` in the window's visual tree (panels are Loader contents: visual children only).
+QQuickItem* find_item(QQuickWindow* window, const QString& name) {
+  QList<QQuickItem*> queue{window->contentItem()};
+  while (!queue.isEmpty()) {
+    QQuickItem* item = queue.takeFirst();
+    if (item->objectName() == name) {
+      return item;
+    }
+    queue.append(item->childItems());
+  }
+  return nullptr;
+}
+
+// The picture item of a picture scene, once it shows a decoded picture; nullptr (and a report) otherwise.
+QQuickItem* shown_picture(QQuickWindow* window) {
+  QQuickItem* host = find_item(window, QStringLiteral("pictureHost"));
+  // The picture is decoded off the GUI thread after the selection settles, so wait-idle can return before it.
+  QElapsedTimer clock;
+  clock.start();
+  while (host != nullptr && !host->property("hasPicture").toBool() && clock.elapsed() < kPictureWaitMs) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, kPicturePollMs);
+  }
+  if (host == nullptr || !host->property("hasPicture").toBool()) {
+    report(QStringLiteral("the Picture panel shows no decoded picture (is this build without the renderer?)"));
+    return nullptr;
+  }
+  return host;
+}
+
+// Presses each of the scene's picture keys and grabs the picture area after it; the crops go side by side, left to
+// right, in a strip appended under `image`. Returns a null image on failure.
+QImage append_picture_strip(ovt::app::testipc::CommandDispatch* dispatch, QQuickWindow* window, const Scene& scene,
+                            const QImage& image) {
+  QList<QImage> crops;
+  for (const char* key : scene.picture_keys) {
+    if (key == nullptr) {
+      break;
+    }
+    const std::string request = std::string(R"({"cmd":"key","args":[")") + key + R"("]})";
+    QQuickItem* host = shown_picture(window);
+    const QVariant view_before = host == nullptr ? QVariant() : host->property("planeMode");
+    if (host == nullptr || !run_requests(dispatch, std::array<const char*, 1>{request.c_str()}) ||
+        !wait_frames(window, kSettleFrames)) {
+      return {};
+    }
+    if (host->property("planeMode") == view_before) {  // the key reached no plane selector: the crop would repeat
+      report(QStringLiteral("key %1 did not change the picture's plane").arg(QString::fromLatin1(key)));
+      return {};
+    }
+    const QRect area = host->mapRectToScene(QRectF(0, 0, host->width(), host->height())).toAlignedRect();
+    crops.append(window->grabWindow().copy(area).convertToFormat(QImage::Format_RGB888));
+  }
+  if (crops.isEmpty()) {
+    return image;
+  }
+  int strip_width = 0;
+  int strip_height = 0;
+  for (const QImage& crop : crops) {
+    strip_width += crop.width();
+    strip_height = std::max(strip_height, crop.height());
+  }
+  QImage out(std::max(image.width(), strip_width), image.height() + strip_height, QImage::Format_RGB888);
+  out.fill(Qt::black);
+  QPainter painter(&out);
+  painter.drawImage(0, 0, image);
+  int x = 0;
+  for (const QImage& crop : crops) {
+    painter.drawImage(x, image.height(), crop);
+    x += crop.width();
+  }
+  painter.end();
+  return out;
 }
 
 }  // namespace
@@ -317,13 +418,27 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
   settings->setTheme(theme);
+  if (scene->picture) {
+    // §14.10.2: the picture area is rendered by libplacebo and is deterministic with dithering off.
+    if (qgetenv("OVT_RENDER_STUB") == QByteArrayLiteral("1")) {
+      report(QStringLiteral("scene %1 shows a decoded picture: run it without OVT_RENDER_STUB=1")
+                 .arg(parser.value(scene_option)));
+      return kExitFailure;
+    }
+    QObject* hdr_view = engine.singletonInstance<QObject*>(qmlTypeId("OvtStudio", 1, 0, "HdrView"));
+    if (hdr_view == nullptr || !hdr_view->setProperty("dither", false)) {
+      report(QStringLiteral("cannot turn dithering off (HdrView.dither)"));
+      return kExitFailure;
+    }
+  }
   window->setMinimumSize({0, 0});
   window->resize(kWindowWidth, kWindowHeight);
 
   // Wait for a few swapped frames (the scene graph is then up to date), run the script, and wait again.
   window->show();
-  if (!wait_frames(window, kSettleFrames) || !run_script(&engine, window, *scene) ||
-      !wait_frames(window, kSettleFrames)) {
+  ovt::app::testipc::CommandDispatch dispatch(&engine, window);
+  if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
+      !wait_frames(window, kSettleFrames) || (scene->picture && shown_picture(window) == nullptr)) {
     return kExitFailure;
   }
 
@@ -333,7 +448,10 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
   // PNG with an opaque RGB format: no alpha channel and no colour-space chunk, so the bytes are reproducible.
-  image = image.convertToFormat(QImage::Format_RGB888);
+  image = append_picture_strip(&dispatch, window, *scene, image.convertToFormat(QImage::Format_RGB888));
+  if (image.isNull()) {
+    return kExitFailure;
+  }
   const QString path = out_dir.filePath(parser.value(scene_option) + QLatin1Char('_') + theme + QStringLiteral(".png"));
   if (!image.save(path, "PNG")) {
     report(QStringLiteral("cannot write %1").arg(path));
