@@ -61,6 +61,7 @@ using Bytes = std::vector<std::uint8_t>;
 const QString kFramePng = QStringLiteral("file.export.framePng");
 const QString kPlane = QStringLiteral("file.export.plane");
 const QString kStatisticsCsv = QStringLiteral("file.export.statisticsCsv");
+const QString kDiagnostics = QStringLiteral("file.export.diagnostics");
 const QString kMetrics = QStringLiteral("file.export.metrics");
 const QString kSyntaxJson = QStringLiteral("file.export.syntaxJson");
 const QString kContainerJson = QStringLiteral("file.export.containerJson");
@@ -272,8 +273,8 @@ class FakePictureHost : public QObject {
 TEST_CASE("ExportActions: the §11.2.3 items; Metrics stays disabled with a reason", "[fast][gui][export]") {
   ovt::app::testing::qt_app();
   ExportActions actions;
-  CHECK(actions.items() ==
-        QStringList({kFramePng, kPlane, kStatisticsCsv, kMetrics, kSyntaxJson, kContainerJson, kUnitBytes}));
+  CHECK(actions.items() == QStringList({kFramePng, kPlane, kStatisticsCsv, kDiagnostics, kMetrics, kSyntaxJson,
+                                        kContainerJson, kUnitBytes}));
   CHECK(actions.title(kFramePng) == QStringLiteral("Frame as PNG (SDR/HDR)…"));
   CHECK(actions.title(kUnitBytes) == QStringLiteral("Selected Unit bytes…"));
   CHECK(actions.enabledItems().isEmpty());  // no file, no panels

@@ -61,6 +61,8 @@ add_executable(
   ../src/models/hrd_model.cpp
   models/test_export_actions.cpp
   ../src/export_actions.cpp
+  models/test_extract_and_fa_export.cpp
+  ../src/extract_actions.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
