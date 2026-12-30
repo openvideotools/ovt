@@ -1,6 +1,6 @@
 # WI-A.404 acceptance record
 
-Spec: 1.0-rc147. WI-A.404 is the Kotlin side of the Android display capabilities and headroom (chapter 10 §10.4.3).
+Spec: 1.0-rc149. WI-A.404 is the Kotlin side of the Android display capabilities and headroom (chapter 10 §10.4.3).
 
 - What was already on main: the query (`DisplayCaps.query`: `Display.Mode.getSupportedHdrTypes()` on API 34+,
   `Display.getHdrCapabilities()` below, luminance from the latter), the push to native code (`nativeSetDisplayCaps`
