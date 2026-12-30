@@ -8,7 +8,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
@@ -47,6 +49,7 @@ class SiblingSurfaceTest {
     private val context: Context = instrumentation.targetContext
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
+    private var blackShots = 0
 
     @Before
     fun setUp() {
@@ -131,6 +134,44 @@ class SiblingSurfaceTest {
             requirePqPatches(main, screenshot("closed"), "NATIVE after the popup")
             Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
 
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
+            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+            onMain { main.forceHdrDisplayForTest(false) }
+        }
+    }
+
+    /**
+     * #1986 (Reviewer D): the hole over the sibling is cut only once the compositor shows the sibling's first frame.
+     * Before the fix, nativeActive turned true as soon as the first eglSwapBuffers returned, and the picture area could
+     * be black over a correctly drawn frame (the Mini's #1968 runs: 5 of 20 for the whole 500 ms, most others at
+     * first). Every NATIVE start here, Ctrl+H and then each popup closing (the sibling's new window), is screenshotted
+     * from the moment nativeActive is true, without settle time, and no screenshot may show a black picture area.
+     */
+    @Test
+    fun nativeStartsNeverShowABlackPicture() {
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) } // as AT1: an SDR NATIVE start stays on the window
+        TestLaunch.scenario().use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            openDecoded(main, PQ_CLIP)
+            forceHdrDisplay(main)
+            keys.awaitFocus(main)
+            requireHdrOutput(main, on = false)
+            requireNoBlackStart(main, "Ctrl+H") {
+                keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            }
+            for (start in 1..POPUP_STARTS) {
+                keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
+                waitUntil("the Keyboard map is open ($start)") { main.shellValueNow("dialogOpen") == true }
+                waitUntil("the renderer left the window ($start)", detail = { state(main) }) {
+                    !SiblingWindow.nativeRendererHoldsWindow() &&
+                        !main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+                }
+                SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the dialog
+                requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
+            }
+            Log.i(TAG, "OVT: SiblingSurfaceTest no-black PASS ${state(main)}")
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
@@ -382,6 +423,78 @@ class SiblingSurfaceTest {
     }
 
     /**
+     * #1986: runs [start] (a NATIVE start: Ctrl+H, or the popup closing), then captures the screen through `screencap`
+     * as fast as it goes, from the start until [NO_BLACK_WATCH_MS] after the hole is cut (nativeActive), and fails on a
+     * black picture area (all six patches darker than [BLACK_LUMA]), whose capture is kept as sibling-black-<n>.png.
+     * Before the hole the item must show the held EMBEDDED picture, after it the sibling's frame. `screencap`, not
+     * UiAutomation's screenshot, which on the Pixel Fold returns black for the PQ sibling (#1968 v6, Reviewer D).
+     */
+    private fun requireNoBlackStart(
+        main: MainActivity,
+        what: String,
+        start: () -> Unit,
+    ) {
+        start()
+        val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
+        var activeAt = 0L
+        var shots = 0
+        var before = 0
+        while (activeAt == 0L || SystemClock.uptimeMillis() < activeAt + NO_BLACK_WATCH_MS) {
+            if (SystemClock.uptimeMillis() > timeout) {
+                throw AssertionError("timed out waiting until the hole is cut ($what) ${state(main)}")
+            }
+            val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
+            ++shots
+            if (activeAt == 0L) ++before
+            val luma = patchesIn(main, shot).map { (r, g, b) -> (r + g + b) / 3 }
+            if (luma.max() < BLACK_LUMA) {
+                save(shot, "black-${++blackShots}")
+                throw AssertionError(
+                    "$what: the picture area is black in capture $shots (screencap; " +
+                        "${if (activeAt == 0L) "before" else "after"} nativeActive turned true, #1986): luma $luma " +
+                        state(main),
+                )
+            }
+            if (activeAt == 0L && main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")) {
+                activeAt = SystemClock.uptimeMillis()
+            }
+        }
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest $what: $shots captures (screencap), $before before nativeActive, none black",
+        )
+    }
+
+    /** The screen through `screencap -p` (SurfaceFlinger's capture, run by the shell). */
+    private fun screencap(): Bitmap? =
+        runCatching {
+            val fd = instrumentation.uiAutomation.executeShellCommand("screencap -p")
+            ParcelFileDescriptor.AutoCloseInputStream(fd).use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+
+    /** The six patch centres of the fitted pq_patches_1000 picture in [shot], on the middle row, as (r, g, b). */
+    private fun patchesIn(
+        main: MainActivity,
+        shot: Bitmap,
+    ): List<Triple<Int, Int, Int>> {
+        val area =
+            onMain {
+                val at = IntArray(2)
+                main.hdrSurfaceView.getLocationOnScreen(at)
+                intArrayOf(at[0], at[1], main.hdrSurfaceView.width, main.hdrSurfaceView.height)
+            }
+        val (left, top, width, height) = area.toList()
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val x0 = left + (width - shown) / 2
+        val y = (top + height / 2).coerceIn(0, shot.height - 1)
+        return (0 until 6).map { i ->
+            val x = (x0 + shown * (2 * i + 1) / 12).toInt().coerceIn(0, shot.width - 1)
+            val p = shot.getPixel(x, y)
+            Triple((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+        }
+    }
+
+    /**
      * The picture area of [shot] shows the decoded pq_patches_1000 picture: six vertical patches of 1, 100, 203, 1000,
      * 4000 and 10000 cd/m² (tests/corpora/patterns/pq_patches_1000.expected.json), neutral. Whatever the tone mapping
      * (SDR fallback on the emulator, PQ on an HDR display), the 1 cd/m² patch is darker than the 100 one, which is
@@ -394,23 +507,8 @@ class SiblingSurfaceTest {
         what: String,
     ) {
         if (shot == null) throw AssertionError("no screenshot for $what")
-        val area =
-            onMain {
-                val at = IntArray(2)
-                main.hdrSurfaceView.getLocationOnScreen(at)
-                intArrayOf(at[0], at[1], main.hdrSurfaceView.width, main.hdrSurfaceView.height)
-            }
-        val (left, top, width, height) = area.toList()
-        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
-        val x0 = left + (width - shown) / 2
-        val y = (top + height / 2).coerceIn(0, shot.height - 1)
-        val patches =
-            (0 until 6).map { i ->
-                val x = (x0 + shown * (2 * i + 1) / 12).toInt().coerceIn(0, shot.width - 1)
-                val p = shot.getPixel(x, y)
-                Triple((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
-            }
-        Log.i(TAG, "OVT: SiblingSurfaceTest $what patches at y=$y: $patches")
+        val patches = patchesIn(main, shot)
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what patches: $patches")
         val luma = patches.map { (r, g, b) -> (r + g + b) / 3 }
         val neutral = patches.all { (r, g, b) -> maxOf(r, g, b) - minOf(r, g, b) <= GREY_SPREAD }
         val ordered = luma[0] + MIN_STEP <= luma[1] && luma[1] <= luma[3] + 1
@@ -423,10 +521,17 @@ class SiblingSurfaceTest {
     private fun screenshot(name: String): Bitmap? {
         SystemClock.sleep(SETTLE_MS) // a frame or two after the state change
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return null
-        val dir = context.getExternalFilesDir(null) ?: return bitmap
+        save(bitmap, name)
+        return bitmap
+    }
+
+    private fun save(
+        bitmap: Bitmap,
+        name: String,
+    ) {
+        val dir = context.getExternalFilesDir(null) ?: return
         File(dir, "sibling-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         Log.i(TAG, "OVT: SiblingSurfaceTest screenshot ${File(dir, "sibling-$name.png")}")
-        return bitmap
     }
 
     /** The test APK's asset [name], copied into the test provider, as a document URI. */
@@ -488,5 +593,8 @@ class SiblingSurfaceTest {
         const val GREY_SPREAD = 40
         const val MIN_STEP = 20
         const val TAG = "OVT"
+        const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
+        const val NO_BLACK_WATCH_MS = 500L
+        const val BLACK_LUMA = 8 // the six patches' darkest is 1 cd/m², well above it on every tone mapping
     }
 }
