@@ -31,7 +31,12 @@ index − 1, Δ = shown − previous), computed from that table:
 | 49 / 49 | 51 / 48 | 133 176 63 | +13 +11 +2 |
 | 50 / 51 | 48 / 50 | 68 176 71 | +19 +5 −2 |
 
-Still to dump on the Mini (`ovt frames … --format csv` for the display index of each decode index, then
-`ovt dump --frames <list> --pixel 1260,780`): decode 8 (previous of display 11, which is decode 9: the key Dec case at
-frame 11), decode 12 (previous of display 13), decode 5 (previous of display 8) and decode 47 (previous of display 51).
-Their display indices are not in the table above.
+The Mini's v3 run (2026-12-30) added the four frames the table above lacked (display of decode 8 = 7, decode 12 = 15,
+decode 5 = 4, decode 47 = 46), which give these rows:
+
+| Shown (display / decode) | Previous (display / decode) | Previous Y U V | Δ Y U V |
+| --- | --- | --- | --- |
+| 11 / 9 | 7 / 8 | 130 178 62 | +9 −1 +7 |
+| 13 / 13 | 15 / 12 | 142 172 57 | +5 −7 +3 |
+| 8 / 6 | 4 / 5 | 57 186 67 | +19 −13 0 |
+| 51 / 48 | 46 / 47 | 45 175 65 | +88 +1 −2 |
