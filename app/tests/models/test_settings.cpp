@@ -227,4 +227,8 @@ TEST_CASE("Platform: rssText formats the resident size and residentBytes reads t
   CHECK(rss > 1024LL * 1024);  // a test binary with Qt loaded is well over 1 MiB
   CHECK(rss < 64LL * 1024 * 1024 * 1024);
 #endif
+  Platform::setResidentBytesOverride(1288490189LL);  // the screenshot harness fixes it
+  CHECK(Platform::residentBytes() == 1288490189LL);
+  Platform::setResidentBytesOverride(-1);
+  CHECK(Platform::residentBytes() != 1288490189LL);
 }

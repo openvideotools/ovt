@@ -45,6 +45,9 @@ namespace ovt::app {
 
 namespace {
 
+// Set by setResidentBytesOverride; negative = read the process (the default).
+qint64 g_resident_bytes_override = -1;
+
 QSGRendererInterface::GraphicsApi g_selected = QSGRendererInterface::Unknown;
 
 #if defined(Q_OS_ANDROID)
@@ -195,10 +198,13 @@ bool Platform::isMacOS() {
 #endif
 }
 
+void Platform::setResidentBytesOverride(qint64 bytes) {
+  g_resident_bytes_override = bytes;
+}
+
 qint64 Platform::residentBytes() {
-  // A test fixes the value: the screenshot harness needs byte-identical shots (OVT_TEST_RSS_BYTES).
-  if (qEnvironmentVariableIsSet("OVT_TEST_RSS_BYTES")) {
-    return qEnvironmentVariable("OVT_TEST_RSS_BYTES").toLongLong();
+  if (g_resident_bytes_override >= 0) {
+    return g_resident_bytes_override;
   }
 #if defined(Q_OS_MACOS)
   mach_task_basic_info info{};
