@@ -8,8 +8,6 @@
 //                           binary PGM, or every plane as a one-frame Y4M with `ovt dump --container y4m`'s header.
 //   Statistics CSV          the Statistics panel's own Export CSV (the §12.2.20 statistics CSV of the panel's
 //                           scope, WI-2.524a).
-//   Diagnostics             every row of the Diagnostics panel's model as a DiagnosticList, JSON (ovt_fb_to_json) or
-//                           CSV (WI-2.492).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Metrics                 disabled: metrics export is WI-3.450.
@@ -40,7 +38,6 @@
 
 namespace ovt::app {
 
-class DiagnosticsModel;
 class SelectionModel;
 class StreamSession;
 class StreamSessions;
@@ -55,9 +52,6 @@ class ExportActions : public QObject {
   Q_PROPERTY(QObject* pictureHost READ pictureHost WRITE setPictureHost NOTIFY targetsChanged)
   // The Statistics panel's StatisticsModel; the panel sets it while it lives.
   Q_PROPERTY(ovt::app::StatisticsModel* statistics READ statistics WRITE setStatistics NOTIFY targetsChanged)
-  // The Diagnostics panel's DiagnosticsModel (a DiagnosticsModel*, QObject* so QML can pass the singleton); Main.qml
-  // sets it. Export ▸ Diagnostics writes every row of the model, not only the rows the panel's filters show.
-  Q_PROPERTY(QObject* diagnostics READ diagnostics WRITE setDiagnostics NOTIFY targetsChanged)
   // The Export ▸ ids that can run now (the menus enable exactly these).
   Q_PROPERTY(QStringList enabledItems READ enabledItems NOTIFY availabilityChanged)
   // True while an export runs (the dialog's Export button waits).
@@ -87,8 +81,6 @@ class ExportActions : public QObject {
   void setPictureHost(QObject* host);
   [[nodiscard]] StatisticsModel* statistics() const { return statistics_; }
   void setStatistics(StatisticsModel* model);
-  [[nodiscard]] QObject* diagnostics() const;
-  void setDiagnostics(QObject* model);
   [[nodiscard]] QStringList enabledItems() const;
   [[nodiscard]] bool busy() const { return !pending_.isEmpty() || !pending_png_.isEmpty(); }
   // How long a Frame as PNG request may wait for its frame before it fails (the window may never render again).
@@ -160,8 +152,6 @@ class ExportActions : public QObject {
   bool run_session(const QString& id, const QString& path);
   // "" or the error.
   QString export_statistics(const QString& path);
-  // Every row of the DiagnosticsModel as a DiagnosticList in `option` ("json" or "csv"); "" or the error.
-  QString export_diagnostics(const QString& path, const QString& option);
   void complete(const QString& id, const QString& path, const QString& error);
 
   QPointer<StreamSessions> sessions_;
@@ -169,8 +159,6 @@ class ExportActions : public QObject {
   QPointer<StreamSession> fixed_session_;
   QPointer<QObject> picture_host_;
   QPointer<StatisticsModel> statistics_;
-  QPointer<DiagnosticsModel> diagnostics_;
-  QMetaObject::Connection diagnostics_counts_;
   QMetaObject::Connection host_picture_;
   QMetaObject::Connection host_exported_;
   QMetaObject::Connection host_destroyed_;

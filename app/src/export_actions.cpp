@@ -13,18 +13,13 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <memory>
 #include <optional>
-#include <span>
 #include <system_error>
 #include <utility>
-#include <vector>
 
-#include "models/diagnostics_model.h"
 #include "models/selection_model.h"
 #include "models/stats_aggregator.h"
 #include "ovt/syntax.h"
-#include "ovt_model_generated.h"
 #include "platform/file_mode.h"
 #include "stream_session.h"
 
@@ -36,7 +31,6 @@ namespace {
 const QString kFramePng = QStringLiteral("file.export.framePng");
 const QString kPlane = QStringLiteral("file.export.plane");
 const QString kStatisticsCsv = QStringLiteral("file.export.statisticsCsv");
-const QString kDiagnostics = QStringLiteral("file.export.diagnostics");
 const QString kMetrics = QStringLiteral("file.export.metrics");
 const QString kSyntaxJson = QStringLiteral("file.export.syntaxJson");
 const QString kContainerJson = QStringLiteral("file.export.containerJson");
@@ -45,8 +39,6 @@ const QString kUnitBytes = QStringLiteral("file.export.unitBytes");
 const QString kSdr = QStringLiteral("sdr");
 const QString kHdr = QStringLiteral("hdr");
 const QString kY4m = QStringLiteral("y4m");
-const QString kJson = QStringLiteral("json");
-const QString kCsv = QStringLiteral("csv");
 const QString kPgmPrefix = QStringLiteral("pgm:");  // + the plane index 0..2
 constexpr int kAllPlanes = -1;                      // ovt_picture_export_plane: every plane (y4m)
 
@@ -114,8 +106,8 @@ QString write_file(const QString& path, const QByteArray& bytes) {
 
 }  // namespace
 
-const QStringList ExportActions::kItems{kFramePng, kPlane,      kStatisticsCsv, kDiagnostics,
-                                        kMetrics,  kSyntaxJson, kContainerJson, kUnitBytes};
+const QStringList ExportActions::kItems{kFramePng,   kPlane,         kStatisticsCsv, kMetrics,
+                                        kSyntaxJson, kContainerJson, kUnitBytes};
 
 ExportActions::ExportActions(QObject* parent) : QObject(parent) {}
 
@@ -177,27 +169,6 @@ void ExportActions::setStatistics(StatisticsModel* model) {
   Q_EMIT availabilityChanged();
 }
 
-QObject* ExportActions::diagnostics() const {
-  return diagnostics_.data();
-}
-
-void ExportActions::setDiagnostics(QObject* model) {
-  auto* typed = qobject_cast<DiagnosticsModel*>(model);
-  if (typed == diagnostics_) {
-    return;
-  }
-  disconnect(diagnostics_counts_);
-  diagnostics_ = typed;
-  if (typed != nullptr) {
-    diagnostics_counts_ = connect(typed, &DiagnosticsModel::countsChanged, this, &ExportActions::availabilityChanged);
-    connect(typed, &QAbstractItemModel::rowsInserted, this, &ExportActions::availabilityChanged, Qt::UniqueConnection);
-    connect(typed, &QAbstractItemModel::modelReset, this, &ExportActions::availabilityChanged, Qt::UniqueConnection);
-    connect(typed, &QAbstractItemModel::rowsRemoved, this, &ExportActions::availabilityChanged, Qt::UniqueConnection);
-  }
-  Q_EMIT targetsChanged();
-  Q_EMIT availabilityChanged();
-}
-
 QStringList ExportActions::enabledItems() const {
   QStringList ids;
   for (const QString& id : kItems) {
@@ -210,11 +181,9 @@ QStringList ExportActions::enabledItems() const {
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QString ExportActions::title(const QString& id) const {
-  const std::array<QString, 8> titles{
-      tr("Frame as PNG (SDR/HDR)…"), tr("Plane as PGM/Y4M…"),
-      tr("Statistics CSV…"),         tr("Diagnostics…"),
-      tr("Metrics CSV/JSON…"),       tr("Syntax as JSON…"),
-      tr("Container as JSON…"),      tr("Selected Unit bytes…")};  // the order of kItems
+  const std::array<QString, 7> titles{tr("Frame as PNG (SDR/HDR)…"), tr("Plane as PGM/Y4M…"), tr("Statistics CSV…"),
+                                      tr("Metrics CSV/JSON…"),       tr("Syntax as JSON…"),   tr("Container as JSON…"),
+                                      tr("Selected Unit bytes…")};  // the order of kItems
   const auto at = kItems.indexOf(id);
   return at >= 0 ? titles.at(static_cast<std::size_t>(at)) : QString();
 }
@@ -262,12 +231,6 @@ QString ExportActions::unavailableReason(const QString& id) const {
     }
     return statistics_->store() != nullptr ? QString() : tr("The Statistics panel has no analysed frames.");
   }
-  if (id == kDiagnostics) {
-    if (diagnostics_ == nullptr) {
-      return tr("The Diagnostics panel is not available.");
-    }
-    return diagnostics_->rowCount() > 0 ? QString() : tr("There are no diagnostics to export.");
-  }
   if (id == kSyntaxJson || id == kContainerJson || id == kUnitBytes) {
     const StreamSession* s = session();
     if (s == nullptr) {
@@ -299,13 +262,6 @@ QVariantList ExportActions::options(const QString& id) const {
             QVariantMap{{QStringLiteral("value"), kY4m},
                         {QStringLiteral("text"), tr("All planes as a one-frame Y4M (as ovt dump writes it)")}}};
   }
-  if (id == kDiagnostics) {
-    return {
-        QVariantMap{{QStringLiteral("value"), kJson},
-                    {QStringLiteral("text"), tr("JSON (a DiagnosticList, as the core writes it)")}},
-        QVariantMap{{QStringLiteral("value"), kCsv},
-                    {QStringLiteral("text"), tr("CSV (severity, code, message, spec_ref, bit_offset, bit_length)")}}};
-  }
   if (id != kFramePng) {
     return {};
   }
@@ -319,9 +275,6 @@ QVariantList ExportActions::options(const QString& id) const {
 QString ExportActions::defaultOption(const QString& id) const {
   if (id == kPlane) {
     return kPgmPrefix + QLatin1Char('0');
-  }
-  if (id == kDiagnostics) {
-    return kJson;
   }
   return id == kFramePng ? kSdr : QString();
 }
@@ -362,9 +315,6 @@ QString ExportActions::defaultFileName(const QString& id, const QString& option)
   }
   if (id == kStatisticsCsv) {
     return stream + QStringLiteral("_statistics.csv");
-  }
-  if (id == kDiagnostics) {
-    return stream + QStringLiteral("_diagnostics.") + (option == kCsv ? kCsv : kJson);
   }
   if (id == kSyntaxJson) {
     return QStringLiteral("%1_unit%2_syntax.json").arg(stream).arg(unit);
@@ -416,13 +366,6 @@ bool ExportActions::run(const QString& id, const QString& path, const QString& o
     complete(id, path, export_statistics(path));
     return true;
   }
-  if (id == kDiagnostics) {
-    if (option != kJson && option != kCsv) {
-      return false;
-    }
-    complete(id, path, export_diagnostics(path, option));
-    return true;
-  }
   return run_session(id, path);
 }
 
@@ -439,85 +382,6 @@ QString ExportActions::export_statistics(const QString& path) {
     return QFileInfo(part.fileName()).size() == 0 ? tr("Nothing to export in the panel's scope.")
                                                   : tr("Cannot write %1.").arg(path);
   }
-  return finish_part(part, path);
-}
-
-namespace {
-
-// RFC 4180 as the CLI's csv output (§12.1.4): a field with a comma, a quote, CR or LF is quoted, quotes doubled.
-QString csv_field(const QString& s) {
-  if (!s.contains(QLatin1Char(',')) && !s.contains(QLatin1Char('"')) && !s.contains(QLatin1Char('\n')) &&
-      !s.contains(QLatin1Char('\r'))) {
-    return s;
-  }
-  QString q = s;
-  q.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-  return QLatin1Char('"') + q + QLatin1Char('"');
-}
-
-// The BitSpan a Diagnostic of the table can carry: a unit's bit span, or a file offset as bits; none for the other
-// locations (a box path, a frame block), which the DiagnosticList does not hold.
-std::optional<std::pair<std::uint64_t, std::uint32_t>> diagnostic_span(const DiagnosticLocation& where) {
-  if (where.kind == DiagnosticLocation::Kind::UnitBits) {
-    return std::pair{where.bit_offset, where.bit_length};
-  }
-  if (where.kind == DiagnosticLocation::Kind::FileOffset) {
-    return std::pair{where.file_offset * 8U, std::uint32_t{0}};
-  }
-  return std::nullopt;
-}
-
-}  // namespace
-
-// SPEC-ASSUMPTION(#1936): the CSV columns are the Diagnostic table's fields (severity, code, message, spec_ref, then
-// the BitSpan's bit_offset and bit_length); the JSON is the DiagnosticList of the model's rows.
-QString ExportActions::export_diagnostics(const QString& path, const QString& option) {
-  // Every row, in the model's order; the filter proxy of the panel is not applied.
-  std::vector<DiagnosticEntry> rows;
-  for (int i = 0; i < diagnostics_->rowCount(); ++i) {
-    rows.push_back(diagnostics_->entry(i));
-  }
-  QByteArray out;
-  if (option == kCsv) {
-    out = "severity,code,message,spec_ref,bit_offset,bit_length\n";
-    for (const DiagnosticEntry& e : rows) {
-      const auto span = diagnostic_span(e.location);
-      const QString line = DiagnosticsModel::severity_name(e.severity) + QLatin1Char(',') + csv_field(e.code) +
-                           QLatin1Char(',') + csv_field(e.message) + QLatin1Char(',') + csv_field(e.spec_ref) +
-                           QLatin1Char(',') + (span ? QString::number(span->first) : QString()) + QLatin1Char(',') +
-                           (span ? QString::number(span->second) : QString()) + QLatin1Char('\n');
-      out += line.toUtf8();
-    }
-  } else {
-    fb::DiagnosticListT list;
-    for (const DiagnosticEntry& e : rows) {
-      auto d = std::make_unique<fb::DiagnosticT>();
-      d->severity = static_cast<fb::Severity>(static_cast<int>(e.severity));
-      d->code = e.code.toStdString();
-      d->message = e.message.toStdString();
-      d->spec_ref = e.spec_ref.toStdString();
-      if (const auto span = diagnostic_span(e.location)) {
-        d->span = std::make_unique<fb::BitSpan>(span->first, span->second);
-      }
-      list.diagnostics.push_back(std::move(d));
-    }
-    flatbuffers::FlatBufferBuilder fbb;
-    fbb.Finish(fb::DiagnosticList::Pack(fbb, &list));
-    const std::span<const std::uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
-    QString error;
-    out = fb_json(std::vector<std::uint8_t>(bytes.begin(), bytes.end()), QStringLiteral("DiagnosticList"), error);
-    if (!error.isEmpty()) {
-      return error;
-    }
-  }
-  QTemporaryFile part(path + QStringLiteral(".XXXXXX.part"));
-  if (!part.open()) {
-    return tr("Cannot write %1: %2").arg(path, part.errorString());
-  }
-  if (part.write(out) != out.size() || !part.flush()) {
-    return tr("Cannot write %1: %2").arg(path, part.errorString());
-  }
-  part.close();
   return finish_part(part, path);
 }
 

@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-2.492 (chapter 11 §11.2.3, FR-GUI-028): File ▸ Extract… and Export ▸ Diagnostics.
+// WI-2.492 part a (chapter 11 §11.2.3, FR-GUI-028): File ▸ Extract….
 //   AT1  Extract… with minimum CVS writes the bytes `ovt extract --frames N` writes; the same for exact units, RAPs,
 //   the
 //        whole track, --no-min-cvs --no-sei and AV1 in IVF (the built `ovt`, skipped in a build without the CLI).
-//   AT3  Export ▸ Diagnostics as JSON parses as a DiagnosticList and lists every row of the Diagnostics model; CSV has
-//        the same rows.
-// AT2 (Export ▸ FrameAnalysis as YUView CSV) is part b of WI-2.492 (SPEC-ASSUMPTION(#1936): split per §16.2.6).
+// AT2 (Export ▸ FrameAnalysis as YUView CSV) and AT3 (Export ▸ Diagnostics) are part b of WI-2.492
+// (SPEC-ASSUMPTION(#1936): split per §16.2.6).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,43 +16,28 @@
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
-#include <QVariantMap>
 
 #include <chrono>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <vector>
 
-#include "export_actions.h"
 #include "extract_actions.h"
-#include "flatbuffers/flatbuffers.h"
-#include "models/diagnostics_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_adapter.h"
-#include "ovt/syntax.h"
-#include "ovt_model_generated.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
 
 namespace {
 
 using namespace std::chrono_literals;
-using ovt::app::DiagnosticEntry;
-using ovt::app::DiagnosticLocation;
-using ovt::app::DiagnosticsModel;
-using ovt::app::DiagSeverity;
-using ovt::app::ExportActions;
 using ovt::app::ExtractActions;
-using ovt::app::ExtractBy;
 using ovt::app::JobsModel;
 using ovt::app::SelectionModel;
 using ovt::app::StreamIndexAdapter;
 using ovt::app::StreamSession;
 using ovt::app::testing::spin_until;
-
-const QString kDiagnostics = QStringLiteral("file.export.diagnostics");
 
 QString fixture(const char* name) {
   return QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromUtf8(name);
@@ -305,93 +289,4 @@ TEST_CASE("WI-2.492: an existing file is replaced only when asked, and a closed 
   // The byte count and unit count reported are those written.
   CHECK(spy.at(0).at(3).toInt() == 1);
   CHECK(spy.at(0).at(4).toLongLong() == QFile(target).size());
-}
-
-TEST_CASE("WI-2.492 AT3: Export ▸ Diagnostics as JSON parses as a DiagnosticList of every row the panel holds",
-          "[fast][gui][extract]") {
-  ovt::app::testing::qt_app();
-  DiagnosticsModel model;
-  DiagnosticEntry unit;
-  unit.severity = DiagSeverity::Error;
-  unit.code = QStringLiteral("SYN-H265-0007");
-  unit.message = QStringLiteral("a message, with \"quotes\" and a comma");
-  unit.spec_ref = QStringLiteral("H.265 7.3.2.2.1");
-  unit.location.kind = DiagnosticLocation::Kind::UnitBits;
-  unit.location.unit_index = 4;
-  unit.location.bit_offset = 102;
-  unit.location.bit_length = 3;
-  DiagnosticEntry box;
-  box.severity = DiagSeverity::Warning;
-  box.code = QStringLiteral("CNT-2007");
-  box.message = QStringLiteral("stco beyond EOF");
-  box.location.kind = DiagnosticLocation::Kind::Box;
-  box.location.box_path = QStringLiteral("moov/trak[1]/stbl/stco");
-  DiagnosticEntry info;
-  info.severity = DiagSeverity::Info;
-  info.code = QStringLiteral("CNT-0003");
-  info.message = QStringLiteral("note");
-  info.location.kind = DiagnosticLocation::Kind::FileOffset;
-  info.location.file_offset = 0x1f4;
-  model.setSource(QStringLiteral("f0/index"), {unit, box});
-  model.setSource(QStringLiteral("f0/container"), {info});
-  REQUIRE(model.rowCount() == 3);
-
-  ExportActions actions;
-  CHECK_FALSE(actions.unavailableReason(kDiagnostics).isEmpty());  // no model yet
-  actions.setDiagnostics(&model);
-  CHECK(actions.unavailableReason(kDiagnostics).isEmpty());
-  CHECK(actions.enabledItems().contains(kDiagnostics));
-  CHECK(actions.options(kDiagnostics).size() == 2);
-  CHECK(actions.defaultOption(kDiagnostics) == QStringLiteral("json"));
-  CHECK(actions.defaultFileName(kDiagnostics, QStringLiteral("csv")) == QStringLiteral("ovt_diagnostics.csv"));
-  const QTemporaryDir dir;
-  REQUIRE(dir.isValid());
-
-  const QString json_path = dir.filePath(QStringLiteral("d.json"));
-  QSignalSpy spy(&actions, &ExportActions::finished);
-  REQUIRE(actions.run(kDiagnostics, json_path, QStringLiteral("json")));
-  REQUIRE(spy.size() == 1);
-  INFO(spy.at(0).at(3).toString().toStdString());
-  REQUIRE(spy.at(0).at(2).toBool());
-  const QByteArray json = read_file(json_path);
-  ovt_Buffer fb{nullptr, 0};
-  REQUIRE(ovt_json_to_fb(json.constData(), "DiagnosticList", &fb) == OVT_OK);
-  flatbuffers::Verifier verifier(fb.data, fb.size);
-  REQUIRE(verifier.VerifyBuffer<ovt::fb::DiagnosticList>(nullptr));
-  const auto* list = flatbuffers::GetRoot<ovt::fb::DiagnosticList>(fb.data);
-  REQUIRE(list->diagnostics() != nullptr);
-  REQUIRE(list->diagnostics()->size() == 3);
-  for (int row = 0; row < model.rowCount(); ++row) {
-    const DiagnosticEntry& want = model.entry(row);
-    const ovt::fb::Diagnostic* got = list->diagnostics()->Get(static_cast<flatbuffers::uoffset_t>(row));
-    CHECK(QString::fromStdString(got->code()->str()) == want.code);
-    CHECK(QString::fromStdString(got->message()->str()) == want.message);
-    CHECK(static_cast<int>(got->severity()) == static_cast<int>(want.severity));
-  }
-  const ovt::fb::Diagnostic* first = list->diagnostics()->Get(0);
-  REQUIRE(first->span() != nullptr);
-  CHECK(first->span()->bit_offset() == 102);
-  CHECK(first->span()->bit_length() == 3);
-  CHECK(list->diagnostics()->Get(1)->span() == nullptr);  // a box path is not a BitSpan
-  REQUIRE(list->diagnostics()->Get(2)->span() != nullptr);
-  CHECK(list->diagnostics()->Get(2)->span()->bit_offset() == 0x1f4U * 8U);
-  ovt_buffer_free(&fb);
-
-  // CSV: RFC 4180, a header and one row per diagnostic.
-  const QString csv_path = dir.filePath(QStringLiteral("d.csv"));
-  REQUIRE(actions.run(kDiagnostics, csv_path, QStringLiteral("csv")));
-  REQUIRE(spy.size() == 2);
-  REQUIRE(spy.at(1).at(2).toBool());
-  const QList<QByteArray> lines = read_file(csv_path).split('\n');
-  REQUIRE(lines.size() == 5);  // header, three rows, the empty tail after the final newline
-  CHECK(lines.at(0) == "severity,code,message,spec_ref,bit_offset,bit_length");
-  CHECK(lines.at(1) == "Error,SYN-H265-0007,\"a message, with \"\"quotes\"\" and a comma\",H.265 7.3.2.2.1,102,3");
-  CHECK(lines.at(2) == "Warning,CNT-2007,stco beyond EOF,,,");
-  CHECK(lines.at(3).startsWith("Info,CNT-0003,note,,4000,0"));
-
-  // An unknown variant starts nothing, and an empty model has nothing to export.
-  CHECK_FALSE(actions.run(kDiagnostics, dir.filePath(QStringLiteral("x")), QStringLiteral("xml")));
-  model.clear();
-  CHECK_FALSE(actions.unavailableReason(kDiagnostics).isEmpty());
-  CHECK_FALSE(actions.enabledItems().contains(kDiagnostics));
 }

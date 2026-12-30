@@ -335,7 +335,6 @@ QtObject {
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),
                 item("file.export.plane", "Plane as PGM/Y4M…"),
                 item("file.export.statisticsCsv", "Statistics CSV…"),
-                item("file.export.diagnostics", "Diagnostics…"),
                 item("file.export.metrics", "Metrics CSV/JSON…"),
                 item("file.export.syntaxJson", "Syntax as JSON…"),
                 item("file.export.containerJson", "Container as JSON…"),
