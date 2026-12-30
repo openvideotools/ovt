@@ -324,4 +324,35 @@ TestCase {
             verify(item.width >= 48 && item.height >= 48, name)
         }
     }
+
+    // WI-A.460b AT1: a frame chosen on the strip (the Timeline chart's own tap and drag, §11.3.1) becomes the
+    // selected frame. AT2: each transport button runs its Navigate action, so it steps exactly as the menu and the
+    // keys do (the action's stepping is the Navigate tests'; this file has no stream index to step through).
+    function test_stripAndTransportDriveTheSelection() {
+        const shell = createShell()
+        const player = shell.playerItem
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        player.showControls()
+        const chart = findChild(player, "playerTimeline")
+        chart.frameClicked(30, 30)
+        compare(Selection.frameDecodeIndex, 30)
+        compare(chart.selectedFrame, 30)
+
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        waitForRendering(player)
+        const transport = findChild(player, "playerTransport")
+        const triggered = []
+        transport.actions = {
+            "isEnabled": function (id) { return true },
+            "trigger": function (id) { triggered.push(id) }
+        }
+        for (const id of ["navigate.nextKey", "navigate.previousKey", "navigate.next", "navigate.previous",
+                          "navigate.playPause"]) {
+            const button = findChild(player, "playerTransport." + id)
+            tryVerify(function () { return button.enabled }, 1000, id)
+            mouseClick(button)
+            compare(triggered[triggered.length - 1], id)
+        }
+        compare(triggered.length, 5)
+    }
 }

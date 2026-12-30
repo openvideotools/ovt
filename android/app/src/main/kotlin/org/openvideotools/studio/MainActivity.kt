@@ -910,6 +910,7 @@ class MainActivity : AppCompatActivity() {
      * Test hook (PlayerLayoutTest, WI-A.460b): whether the status bar and the navigation bar are shown now, in that
      * order. Each type on its own: `isVisible(systemBars())` is true only when every type in the mask is, and that mask
      * also holds the caption bar, which a full-screen window does not have (the Fold's round 3 never saw it true).
+     * WI-A.460b acceptance test 3 asks for exactly this (§11.5.8, spec pass 107).
      */
     @VisibleForTesting
     internal fun systemBarsShownForTest(): Pair<Boolean, Boolean> {
