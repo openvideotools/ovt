@@ -583,11 +583,17 @@ class SiblingSurfaceTest {
             SystemClock.sleep(QUICK_POPUP_GAP_MS) // long enough to withdraw NATIVE, short of the hide delay
             popup.close()
         }
+        // NATIVE again: one snapshot of pictureStateForTest (its fields come from one renderer report) after the leave,
+        // with the hole cut and frame 1 settled. The Mini's 0011 run read nativeActive and leaves= in two reads, so a
+        // pre-leave nativeActive=true passed with the restart still pending. A restart that never settles fails at the
+        // watch's timeout. A popup too quick to withdraw NATIVE at all settles without a leave after a while.
         watchForBlack(main, "${popup.name} opened and closed at once", "NATIVE again", start, popup.row, area) {
             val picture = main.shellValueNow("pictureStateForTest").toString()
+            val left = (leavesIn(picture)?.second ?: 0) > leavesBefore
             !popup.isOpen() &&
                 picture.contains("nativeActive=true") &&
-                (leaves(main).second > leavesBefore || SystemClock.uptimeMillis() > startAt + QUICK_POPUP_LEAVE_MS)
+                FIRST_SETTLED.containsMatchIn(picture) &&
+                (left || SystemClock.uptimeMillis() > startAt + QUICK_POPUP_LEAVE_MS)
         }
         Log.i(
             TAG,
@@ -598,12 +604,12 @@ class SiblingSurfaceTest {
     }
 
     /** PictureHost's "<drawn>/<leaves>" from pictureStateForTest's leaves=. */
-    private fun leaves(main: MainActivity): Pair<Int, Int> {
-        val text =
-            Regex("leaves=(\\d+)/(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())
-                ?: throw AssertionError("pictureStateForTest has no leaves= ${state(main)}")
-        return text.groupValues[1].toInt() to text.groupValues[2].toInt()
-    }
+    private fun leaves(main: MainActivity): Pair<Int, Int> =
+        leavesIn(main.shellValueNow("pictureStateForTest").toString())
+            ?: throw AssertionError("pictureStateForTest has no leaves= ${state(main)}")
+
+    private fun leavesIn(picture: String): Pair<Int, Int>? =
+        Regex("leaves=(\\d+)/(\\d+)").find(picture)?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
     /**
      * Reviewer D: the Keyboard map covers the middle of the picture, the row the starts sample. Opens it once while
@@ -932,6 +938,7 @@ class SiblingSurfaceTest {
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
         const val QUICK_POPUP_GAP_MS = 150L
+        val FIRST_SETTLED = Regex(" first=(shown|assumed-[a-z-]+) ") // frame 1 known: not "", "none" or "pending"
         const val QUICK_POPUP_LEAVE_MS = 2_000L // a quick popup that never withdrew NATIVE: settled without a leave
         const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
         const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
