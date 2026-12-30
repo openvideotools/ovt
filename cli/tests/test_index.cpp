@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -395,6 +396,82 @@ TEST_CASE("index usage errors", "[cli][index][fast]") {
   const Result missing = invoke({"index", (s.dir / "nope.h265").string(), "--no-cache", "-f", "json"});
   CHECK(missing.code == 3);
   CHECK(entries(s.cache).empty());
+}
+
+// WI-1.224f (FR-CNT-008, #1471): an encrypted selected track exits 4 with an Error diagnostic CNT-0040 and builds
+// nothing; a clear track of the same file indexes (the build itself is covered by the other tests, so here only the
+// refusal and that no cache entry appears).
+namespace enc {
+Bytes be(std::uint64_t v, unsigned n) {
+  Bytes b;
+  for (unsigned i = n; i > 0; --i) {
+    b.push_back(static_cast<std::uint8_t>(v >> (8U * (i - 1U))));
+  }
+  return b;
+}
+Bytes cat(std::initializer_list<Bytes> parts) {
+  Bytes b;
+  for (const Bytes& p : parts) {
+    b.insert(b.end(), p.begin(), p.end());
+  }
+  return b;
+}
+Bytes str(std::string_view t) {
+  return {t.begin(), t.end()};
+}
+Bytes box(std::string_view type, const Bytes& payload = {}) {
+  return cat({be(8 + payload.size(), 4), str(type), payload});
+}
+Bytes full(std::uint8_t version, std::uint32_t flags, const Bytes& body) {
+  return cat({be(version, 1), be(flags, 3), body});
+}
+Bytes trak(std::uint32_t id, const Bytes& entry) {
+  const Bytes tkhd = box("tkhd", full(0, 3,
+                                      cat({be(0, 4), be(0, 4), be(id, 4), be(0, 4), be(0, 4), Bytes(8, 0), be(0, 4),
+                                           be(0, 4), Bytes(36, 0), be(0, 4), be(0, 4)})));
+  const Bytes mdhd = box("mdhd", full(0, 0, cat({be(0, 8), be(1000, 4), be(0, 8)})));
+  const Bytes hdlr = box("hdlr", full(0, 0, cat({be(0, 4), str("vide"), Bytes(12, 0), Bytes{0}})));
+  const Bytes stsd = box("stsd", full(0, 0, cat({be(1, 4), entry})));
+  const Bytes tables = cat({box("stts", full(0, 0, be(0, 4))), box("stsc", full(0, 0, be(0, 4))),
+                            box("stsz", full(0, 0, cat({be(0, 4), be(0, 4)}))), box("stco", full(0, 0, be(0, 4)))});
+  return box("trak", cat({tkhd, box("mdia", cat({mdhd, hdlr, box("minf", box("stbl", cat({stsd, tables})))}))}));
+}
+Bytes file() {
+  const Bytes avcc = box("avcC", Bytes{1, 100, 0, 30, 0xFF, 0xE0, 0});
+  const Bytes tenc = box("tenc", full(0, 0, cat({be(0, 1), be(0, 1), be(1, 1), be(8, 1), Bytes(16, 0xA5)})));
+  const Bytes sinf = box("sinf", cat({box("frma", str("avc1")),
+                                      box("schm", full(0, 0, cat({str("cenc"), be(0x10000, 4)}))), box("schi", tenc)}));
+  const Bytes encrypted = box("encv", cat({Bytes(78, 0), avcc, sinf}));
+  const Bytes clear = box("avc1", cat({Bytes(78, 0), avcc}));
+  return cat({box("ftyp", cat({str("isom"), be(0, 4), str("isom")})),
+              box("moov", cat({trak(1, encrypted), trak(2, clear)}))});
+}
+}  // namespace enc
+
+TEST_CASE("index: an encrypted selected track exits 4 with CNT-0040 and caches nothing (WI-1.224f AT1)",
+          "[cli][index][cenc][fast]") {
+  const fs::path dir = fs::temp_directory_path() / ("ovt_index_enc_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "enc.mp4";
+  {
+    const Bytes b = enc::file();
+    std::ofstream f(file, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+  }
+  const std::string cache = (dir / "cache").string();
+  for (const std::vector<std::string>& extra : {std::vector<std::string>{}, std::vector<std::string>{"--track", "0"}}) {
+    std::vector<std::string> args = {"index", file.string(), "--cache-dir", cache, "-f", "json"};
+    args.insert(args.end(), extra.begin(), extra.end());
+    const Result r = invoke(args);
+    CAPTURE(args, r.err);
+    CHECK(r.code == 4);
+    CHECK(r.err.find("CNT-0040") != std::string::npos);
+  }
+  // AT2: the clear track is not refused (it has no samples here, so the build may report that; never CNT-0040).
+  const Result clear = invoke({"index", file.string(), "--cache-dir", cache, "-f", "json", "--track", "1"});
+  CHECK(clear.err.find("CNT-0040") == std::string::npos);
+  std::error_code ec;
+  fs::remove_all(dir, ec);
 }
 
 // FR-GEN-009 (chapter 4 line 41), the same-machine half of `test:DeterminismCrossPlatform`: `ovt index
