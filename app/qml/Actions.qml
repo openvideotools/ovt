@@ -126,6 +126,9 @@ QtObject {
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
             return desktopRecents && RecentFiles.entries.length > 0
+        // File ▸ Extract… (WI-2.492): while an indexed H.264, H.265 or AV1 stream is open.
+        if (id === "file.extract")
+            return ExtractActions.unavailableReason === ""
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
         if (id === "file.export.menu")
             return true
@@ -336,6 +339,7 @@ QtObject {
             item("file.closeAll", "Close All Files"),
             {"text": "Switch File", "switchFiles": true, "items": [item("file.switch.none", "No file open")]},
             separator,
+            item("file.extract", "Extract…"),
             {"text": "Export", "items": [
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),
                 item("file.export.plane", "Plane as PGM/Y4M…"),

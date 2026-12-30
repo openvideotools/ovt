@@ -506,7 +506,6 @@ void SelectionInfoModel::build_block(const Shown& sh) {
   for (const auto& [name, value] : fields) {
     block_rows_.push_back(row(name, value));
   }
-  // SPEC-ASSUMPTION(#1931) item 5: the prediction kind stands where §11.2.4 has `Inter L0`.
   // The status bar's one-line form, always decimal: "CU 14 32×32 @ (992,480) · Inter · bits 2,913".
   const QLocale english(QLocale::English);
   summary_ = QStringLiteral("%1 %2").arg(level_name_).arg(b.id());

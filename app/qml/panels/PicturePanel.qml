@@ -69,12 +69,21 @@ Rectangle {
         origin: panel.panelId
         // The H / D toggle (FR-PLN-002): code values in hex while on.
         hexValues: OverlayModes.hex
+        // The nit value of the cursor read-out (WI-1.474b): VideoSurface::pick()'s nits_luminance at a luma sample.
+        luminanceReader: function (x, y) { return panel.host ? panel.host.luminanceAt(x, y) : -1 }
         viewportWidth: slotA.width * canvas.dpr
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
         // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
         previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
+    }
+
+    // The renderer's pick for the read-out arrives a frame later (WI-1.474b).
+    Connections {
+        target: panel.host
+
+        function onLuminanceChanged() { controller.refreshReadout() }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).
@@ -814,8 +823,7 @@ Rectangle {
     }
 
     // ---- Status strip: Dual view's status only (§11.3.2) ---------------------------------------------------------------
-    // The probe read-out and the zoom moved to the status bar (WI-1.474); SPEC-ASSUMPTION(#1931) item 6: the strip stays
-    // for Dual view's status.
+    // The probe read-out and the zoom moved to the status bar (WI-1.474); the strip stays for Dual view's status.
     Rectangle {
         id: statusStrip
 

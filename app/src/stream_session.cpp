@@ -126,6 +126,13 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  ovt_status min_cvs_units(ovt_Stream* stream, int decode_index, bool with_sei,
+                           std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_stream_min_cvs_units(stream, decode_index, with_sei ? 1 : 0, &buffer);
+    out = take(buffer);
+    return status;
+  }
   ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out) override {
     // Owned by the handle (rule 3b): copied, never freed.
     const ovt_Buffer tree = ovt_container_tree(container);
@@ -244,6 +251,11 @@ ovt_status StreamCoreApi::unit_syntax(ovt_Stream* /*stream*/, std::uint32_t /*un
 
 ovt_status StreamCoreApi::extract(ovt_Stream* /*stream*/, const std::vector<std::uint32_t>& /*units*/,
                                   const char* /*to_format*/, std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::min_cvs_units(ovt_Stream* /*stream*/, int /*decode_index*/, bool /*with_sei*/,
+                                        std::vector<std::uint8_t>& /*out*/) {
   return OVT_E_UNSUPPORTED;
 }
 
@@ -609,7 +621,7 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
         const auto container_lock = container_guard && request->tree_copy ? container_guard->exclusive()
                                                                           : std::unique_lock<std::shared_mutex>();
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
-        if (request->status != OVT_OK) {
+        if (request->status != OVT_OK && request->error.isEmpty()) {  // a call may have set its own
           request->error = api->last_error();
         }
         return request->status;
