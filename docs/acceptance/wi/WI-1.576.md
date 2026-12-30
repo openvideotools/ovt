@@ -103,7 +103,7 @@ What the small files cover and what they do not (deviation logged on #1535):
   picture.
 - The spec fixtures for scripts 2 and 5 are made only by the nightly oracle image, and the nightly lane has no GUI
   build, so their run is owed on the Mac Mini (run file `/mnt/project-files/wi-1.576/partb-mini-run.md`). Part b
-  is not Done until that record is added here.
+  is not Done until that record is added here. Recorded below under "Mac Mini runner: spec fixtures".
 
 Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-26, on this PR's tree
 rebased on main 24b30a8, after the scripts were changed to poll until the app state is ready):
@@ -125,6 +125,43 @@ The corpus cases skip here because itu.int is blocked in this container; in the 
 `jctvc_AMP_A_Samsung_7`. Also run here: `ovt_tests_index_builder "index_av1_hidden_altref_64x48*"` (99 assertions
 pass), `ovt_tests_app_models` "HdrMetadataModel: the mastering display of the mdcv box and of the SEI side by side
 (WI-1.576)" and "SyntaxTreeModel*" (pass) and `ctest -R ovt_tests_app_qml` (Passed, 47.90 s).
+
+### Mac Mini runner: spec fixtures (AT3, required for Done)
+
+Mac Mini runner, 2026-12-29 (Pacific), commit `954daf6039fdcf404c5ad07161ffb4cae128ed45` (#1703), macOS 15.8.2 (arm64),
+Qt 6.8.3. Release build (`cmake --preset macos-arm64-release -DOVT_ENABLE_TEST_IPC=ON`, targets `ovt_studio
+ovt_studio_screenshots`), a throwaway Python 3.11 environment with pytest, numpy and scikit-image (deleted afterwards),
+and the three corpus files from the runner's corpus cache, all present with `.ok`: `jctvc_AMP_A_Samsung_7`,
+`syn_av1_hidden_altref_showexisting`, `syn_h265_main10_pq_hdr`. Result: **6 passed, 0 skipped** (no "skip" anywhere in
+the verbose log).
+
+```console
+$ ctest --preset macos-arm64-release -R "gui_(open_click_field_hex|timeline_scrub|hdr_panel)(_corpus)?_pytest" -V
+1/6 Test #745: gui_open_click_field_hex_pytest ..........   Passed    3.10 sec
+2/6 Test #746: gui_open_click_field_hex_corpus_pytest ...   Passed    0.78 sec
+3/6 Test #747: gui_timeline_scrub_pytest ................   Passed    0.74 sec
+4/6 Test #748: gui_timeline_scrub_corpus_pytest .........   Passed    0.80 sec
+5/6 Test #749: gui_hdr_panel_pytest .....................   Passed    0.92 sec
+6/6 Test #750: gui_hdr_panel_corpus_pytest ..............   Passed    0.90 sec
+100% tests passed out of 6
+```
+
+The lines the scripts print (committed fixture first, then the spec fixture):
+
+```text
+hevc.265: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 13, 'bitOffset': 124, 'firstByte': 50, 'lastByte': 52, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=124, bit_length=13, value=64), bytes 50..52
+AMP_A_Samsung_7.bin: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 23, 'bitOffset': 140, 'firstByte': 57, 'lastByte': 60, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=140, bit_length=23, value=2560), bytes 57..60
+hidden_altref_64x48.ivf: click 37 -> decode 37, display 30, hidden 12; expected Av1Frame(decode_index=37, shown=True, show_existing=False, display_index=30), hidden 12
+syn_av1_hidden_altref_showexisting.ivf: click 37 -> decode 37, display 24, hidden 28; expected Av1Frame(decode_index=37, shown=True, show_existing=True, display_index=24), hidden 28
+hdr10_boxes.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
+syn_h265_main10_pq_hdr.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
+```
+
+Against AT3: script 1's span on `jctvc_AMP_A_Samsung_7` is the `trace_headers` golden span the script asserts
+(unit 1, bit 140, 23 bits, value 2560); script 2 on the spec AV1 file reaches a `show_existing_frame` frame (decode 37 →
+display 24, 28 hidden frames), the check that only the spec file can exercise; script 5 shows the mdcv box and the SEI
+side by side on the spec HDR file. Each value comes from that file's own index, and none of the spec-fixture cases
+skipped.
 
 ## Part c: screenshot scenes (AT2)
 
