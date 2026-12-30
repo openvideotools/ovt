@@ -86,8 +86,8 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // without one. Its picture_keys are pressed one by one after the window is grabbed; after each, the picture area alone
 // is grabbed again and the crops go side by side in a strip under the window image (planes_y_u_v: Y in the window,
 // then U and V), so one reference per theme holds every plane. The image widens when the strip is wider.
-// SPEC-ASSUMPTION(#1973): §14.10.2 fixes the grab at 1600x1000; the window keeps that size, but a picture scene's
-// reference is the larger composite, because the plane selector shows one plane at a time.
+// §14.10.2 (#1973): the window keeps the fixed 1600x1000 size, and a picture scene's reference is the larger
+// composite, because the plane selector shows one plane at a time.
 struct Scene {
   std::string_view name;
   const char* url;
