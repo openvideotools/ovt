@@ -187,7 +187,7 @@ enum class FirstFrame : std::uint8_t {
 inline constexpr int kFallbackPresents = 4;
 // Presents after which a frame 1 still pending counts as shown (about a second of follow-up frames at 60 Hz).
 inline constexpr int kFirstFramePresents = 60;
-[[nodiscard]] const char* first_frame_name(FirstFrame f);
+OVT_RENDER_API const char* first_frame_name(FirstFrame f);
 // Shown, or counted as shown: the hole may be cut.
 [[nodiscard]] constexpr bool first_frame_shown(FirstFrame f) {
   return f != FirstFrame::None && f != FirstFrame::Pending;
