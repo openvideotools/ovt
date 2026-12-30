@@ -19,6 +19,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -202,6 +203,45 @@ class AndroidEglBackend final : public EglBackend {
   [[nodiscard]] void* egl_context() const override { return context_; }
 
   bool swap_buffers() override { return eglSwapBuffers(display_, surface_) == EGL_TRUE; }
+
+  template <typename Proc>
+  static Proc egl_proc(const char* name) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): eglGetProcAddress returns a generic pointer
+    return reinterpret_cast<Proc>(eglGetProcAddress(name));
+  }
+
+  // #1986: EGL_ANDROID_get_frame_timestamps. The entry points come from eglGetProcAddress (no NDK stubs for them).
+  bool enable_frame_timestamps() override {
+    next_id_ = egl_proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID");
+    timestamps_ = egl_proc<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>("eglGetFrameTimestampsANDROID");
+    auto supported = egl_proc<PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC>("eglGetFrameTimestampSupportedANDROID");
+    if (next_id_ == nullptr || timestamps_ == nullptr || surface_ == EGL_NO_SURFACE) {
+      return false;
+    }
+    if (supported != nullptr && supported(display_, surface_, EGL_FIRST_COMPOSITION_START_TIME_ANDROID) != EGL_TRUE) {
+      return false;
+    }
+    return eglSurfaceAttrib(display_, surface_, EGL_TIMESTAMPS_ANDROID, EGL_TRUE) == EGL_TRUE;
+  }
+
+  bool next_frame_id(std::uint64_t& id) override {
+    EGLuint64KHR value = 0;
+    if (next_id_ == nullptr || next_id_(display_, surface_, &value) != EGL_TRUE) {
+      return false;
+    }
+    id = value;
+    return true;
+  }
+
+  std::int64_t composition_start(std::uint64_t id) override {
+    const EGLint which = EGL_FIRST_COMPOSITION_START_TIME_ANDROID;
+    EGLnsecsANDROID value = EGL_TIMESTAMP_INVALID_ANDROID;
+    if (timestamps_ == nullptr || timestamps_(display_, surface_, id, 1, &which, &value) != EGL_TRUE) {
+      return kTimestampInvalid;  // EGL_BAD_ACCESS: the frame's timestamps are no longer kept
+    }
+    return value;
+  }
+
   bool set_swap_interval(int interval) override { return eglSwapInterval(display_, interval) == EGL_TRUE; }
 
   void log(Level level, const char* tag, const std::string& line) override {
@@ -263,6 +303,8 @@ class AndroidEglBackend final : public EglBackend {
   EGLSurface prev_draw_ = EGL_NO_SURFACE;
   EGLSurface prev_read_ = EGL_NO_SURFACE;
   EGLContext prev_context_ = EGL_NO_CONTEXT;
+  PFNEGLGETNEXTFRAMEIDANDROIDPROC next_id_ = nullptr;
+  PFNEGLGETFRAMETIMESTAMPSANDROIDPROC timestamps_ = nullptr;
 };
 
 }  // namespace

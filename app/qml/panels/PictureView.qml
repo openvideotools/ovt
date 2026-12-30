@@ -121,7 +121,9 @@ Item {
     ShaderEffect {
         objectName: "nativeHole"
         anchors.fill: host
-        visible: Platform.isAndroid && host.nativeActive
+        // #1986: off as soon as the host withdraws NATIVE (a popup, HDR output off), in the same frame as the request,
+        // not one or more frames later when the renderer's stats arrive: the sibling is going away meanwhile.
+        visible: Platform.isAndroid && host.nativeActive && nativeHost.native
         blending: false
         fragmentShader: "qrc:/qt/qml/OvtStudio/shaders/alpha_hole.frag.qsb"
     }

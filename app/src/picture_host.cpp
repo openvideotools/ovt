@@ -308,6 +308,14 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     host->report_luminance(picked_);
     reported_pick_ = picked_;
     host_ = host;
+    if (held_ != nullptr) {
+      // #1986: QML cuts the hole once it sees nativeActive, in this frame or the next; the held picture stays under it
+      // for kHeldSyncs synchronize() calls after that, so that the item never shows its bare background in between.
+      hole_syncs_ = host->native_active() ? hole_syncs_ + 1 : 0;
+      if (hole_syncs_ > kHeldSyncs) {
+        drop_held_picture();
+      }
+    }
     for (PngExportRequest& r : host->take_png_exports()) {
       todo_exports_.push_back(std::move(r));
     }
@@ -317,9 +325,22 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     // WI-A.454: an external window (Android) is taken from its handover for the whole frame, and given back at its end
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
     const ExternalFrame external(state_.target.handover, this);
+    const bool was_native = native_;
+    if (goes_to_android_window(external.frame)) {
+      hold_embedded_picture(cb);  // #1986: in Qt's context, before the retarget frees the surface's texture
+    }
     {
       const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
       apply_target(external.frame);
+    }
+    if (!native_) {
+      drop_held_picture();  // EMBEDDED (or the retarget failed): the surface's own texture again
+    }
+    if (!state_.target.native && native_) {
+      // #1986 (Reviewer D): QML's hole follows the host's target_.native, and synchronize() copied this frame's target
+      // from that same field, so a withdrawn target leaves NATIVE in this render (frame_target() keeps native only
+      // while the target is). A surface that stayed NATIVE here would leave the item empty with the hole off.
+      ++stats_.hole_off_while_native;
     }
     if (state_.target.handover == nullptr && handover_in_use_ != nullptr && !native_) {
       handover_in_use_->release_renderer(handover_take_);  // the host went EMBEDDED, the surface has left the window
@@ -338,6 +359,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       const SurfaceGlScope scope(gl_);
       src = render_native();
     }
+    if (native_ && src == nullptr && held_ != nullptr) {
+      src = held_.get();  // #1986: the last EMBEDDED picture until the hole is cut over a shown frame
+    }
     if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
       src = render_surface(updates);
     }
@@ -347,6 +371,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
     cb->beginPass(renderTarget(), clear, {1.0F, 0}, updates);
+    bool drew = false;
     if (src != nullptr && pipeline_ != nullptr && update_bindings(src)) {
       const QSize size = renderTarget()->pixelSize();
       cb->setGraphicsPipeline(pipeline_.get());
@@ -356,17 +381,29 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       cb->setVertexInput(0, 1, &input);
       cb->draw(4);
       ++stats_.frames_rendered;
+      drew = true;
     }
     cb->endPass();
+    if (was_native && !native_) {
+      // #1986, the way back: QML drops the hole in the frame the host withdraws NATIVE, which is this one, so the
+      // picture must be drawn here (the EMBEDDED texture is re-made from the frame the item holds, uploads included).
+      ++stats_.native_leaves;
+      stats_.native_leaves_drawn += drew ? 1 : 0;
+    }
     if (!state_.render_error_for_test.isEmpty()) {
       stats_.error = state_.render_error_for_test;
     }
-    if (stats_need_follow_up_frame(reported_, stats_) || picked_ != reported_pick_) {
+    const bool changed = stats_need_follow_up_frame(reported_, stats_) || picked_ != reported_pick_;
+    if (changed) {
       // WI-A.454: the item learns what this frame changed only in the next synchronize(), and a still picture brings
       // none (the Mini's run 3: NATIVE presented, nativeActive stayed false, the hole was never cut). The same for a
       // new pick of the cursor read-out's sample (WI-1.474b).
       reported_ = stats_;  // one request per change
       reported_pick_ = picked_;
+    }
+    // #1986: while frame 1 waits to be shown, and while the held picture waits for the hole, a still picture needs more
+    // frames too (each NATIVE frame presents again and asks the compositor once more). Both are bounded.
+    if (changed || stats_wait_for_first_frame(stats_) || (held_ != nullptr && hole_syncs_ > 0)) {
       PictureHost::request_frame(host_);
     }
   }
@@ -530,15 +567,30 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
   // WI-1.463: follows the NativeSurfaceHost's target. retarget() keeps the surface's uploaded frames (§10.2.7).
-  void apply_target(const ExternalWindowHandover::Frame& frame) {
+  // The host's target for this frame: with a handover, its window and size (no window, surfaceDestroyed, means
+  // EMBEDDED this frame).
+  [[nodiscard]] NativeTargetDesc frame_target(const ExternalWindowHandover::Frame& frame) const {
     NativeTargetDesc d = state_.target;
     if (d.handover != nullptr) {
-      // The window and its size come from the handover; no window (surfaceDestroyed) means EMBEDDED this frame.
       d.handle = frame.window;
       d.width = frame.width;
       d.height = frame.height;
       d.native = d.native && frame.window != nullptr;
       d.generation = (d.generation << 32U) ^ frame.generation;
+    }
+    return d;
+  }
+
+  // #1986: this frame's apply_target() will move an EMBEDDED surface to an Android window.
+  [[nodiscard]] bool goes_to_android_window(const ExternalWindowHandover::Frame& frame) const {
+    const NativeTargetDesc d = frame_target(frame);
+    return !native_ && surface_ != nullptr && d.generation != applied_generation_ && d.native && d.handle != nullptr &&
+           d.width > 0 && d.height > 0 && d.kind == static_cast<int>(DisplayTarget::Kind::AndroidWindow);
+  }
+
+  void apply_target(const ExternalWindowHandover::Frame& frame) {
+    const NativeTargetDesc d = frame_target(frame);
+    if (d.handover != nullptr) {
       handover_in_use_ = d.handover;
       handover_take_ = frame.take;  // 0 when this frame has no window (its end_frame() drops the hold)
     }
@@ -597,6 +649,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       native_size_ = QSize(d.width, d.height);
       stats_.native = true;
       stats_.native_presented = 0;
+      stats_.native_shown = false;
+      stats_.native_first = QStringLiteral("none");
+      native_window_ = t.kind == DisplayTarget::Kind::AndroidWindow ? d.handle : nullptr;
       stats_.encoding = encoding_name(surface_->active_encoding());
       return;
     }
@@ -630,6 +685,10 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     native_ = false;
     stats_.native = false;
     stats_.native_presented = 0;
+    stats_.native_shown = false;
+    stats_.native_first.clear();
+    native_window_ = nullptr;
+    drop_held_picture();  // #1986: the hole is gone, the item draws the surface's texture again
     if (handover_in_use_ != nullptr) {
       handover_in_use_->set_presented(false);
     }
@@ -677,12 +736,23 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     surface_->render(view_for(state_, native_size_.width(), native_size_.height()));
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+    if (err.empty()) {
+      stats_.native_picture = uploaded_generation_;  // #1986: what this present drew
+    }
     read_caps();
     stats_.encoding = encoding_name(surface_->active_encoding());
     ++stats_.native_frames;
     if (err.empty()) {
       ++stats_.native_presented;
     }
+    // Bounded here too: a window whose first frame the render library never reports counts as shown at last.
+    stats_.native_first = stats_.native_presented > 0 ? native_first_frame_state() : QStringLiteral("none");
+    if (stats_.native_presented >= kFirstFramePollLimit &&
+        (stats_.native_first == QLatin1String("pending") || stats_.native_first == QLatin1String("none"))) {
+      stats_.native_first = QStringLiteral("assumed-host-limit");  // the render library never reported frame 1
+    }
+    stats_.native_shown = stats_.native_presented > 0 && stats_.native_first != QLatin1String("pending") &&
+                          stats_.native_first != QLatin1String("none");
     if (handover_in_use_ != nullptr && state_.target.handover != nullptr) {
       if (sdr_on_android_window()) {  // the window surface was rebuilt as Srgb8 on this frame (§10.4.3 step 5)
         handover_in_use_->set_presented(false);
@@ -703,6 +773,45 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       }
     }
     return nullptr;
+  }
+
+  // #1986: whether the compositor has shown the first NATIVE frame on the window. Android windows only: the render
+  // library follows it on each swap (frame timestamps, else a second present). Other NATIVE targets (child windows on
+  // the desktop, no hole) count a presented frame as shown, as before.
+  // Its state as pictureStateForTest's first= shows it: "shown", "pending", "none" or "assumed-<why>"; Reviewer D wants
+  // an assumed one visible to the device tests.
+  [[nodiscard]] QString native_first_frame_state() const {
+#if defined(OVT_ANDROID_NATIVE_HOST)
+    if (native_window_ != nullptr) {
+      return QString::fromLatin1(
+          ovt::render::detail::first_frame_name(ovt::render::detail::native_first_frame(native_window_)));
+    }
+#else
+    static_cast<void>(native_window_);
+#endif
+    return QStringLiteral("shown");
+  }
+
+  // #1986 (the coordinator's case): an EMBEDDED -> NATIVE switch keeps what the item showed. The surface's offscreen
+  // texture goes with its GPU state at the retarget, so the item copies it first and draws the copy until the hole is
+  // cut (and a little after, PictureHost::native_active() reaches QML one synchronize() late), instead of its
+  // background. Android windows only. Runs before the retarget, outside the surface's GL scope (Qt's context).
+  void hold_embedded_picture(QRhiCommandBuffer* cb) {
+    hole_syncs_ = 0;
+    if (!hold_texture_copy(rhi_, cb, src_texture_, held_)) {
+      held_.reset();
+    }
+  }
+
+  void drop_held_picture() {
+    if (held_ == nullptr) {
+      return;
+    }
+    if (src_texture_ == held_.get()) {
+      src_texture_ = nullptr;  // the bindings are made again for whatever is drawn next
+    }
+    held_.reset();
+    hole_syncs_ = 0;
   }
 
   // Android: the NATIVE window surface was asked for Pq10 or Hlg10 and is Srgb8 (RND-0050, or no 10-bit config).
@@ -1114,6 +1223,12 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::unique_ptr<QRhiTexture> cpu_texture_;
   QByteArray cpu_bytes_;
   QRhiTexture* src_texture_ = nullptr;  // what bindings_ samples
+  // #1986: the last EMBEDDED picture, drawn while an Android NATIVE start waits for its first frame to be shown.
+  std::unique_ptr<QRhiTexture> held_;
+  int hole_syncs_ = 0;                  // synchronize() calls since the item reported nativeActive with held_ alive
+  void* native_window_ = nullptr;       // the Android window NATIVE presents to (its first frame state), else null
+  static constexpr int kHeldSyncs = 3;  // statsChanged is queued: QML may cut the hole a frame later
+  static constexpr int kFirstFramePollLimit = 120;  // twice the render library's own bound (kFirstFramePresents)
   std::unique_ptr<QRhiSampler> sampler_;
   std::unique_ptr<QRhiBuffer> vbuf_;
   std::array<float, 16> quad_{};
@@ -1811,11 +1926,34 @@ void PictureHost::request_frame(const QPointer<PictureHost>& host) {
   }
 }
 
+bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::unique_ptr<QRhiTexture>& held) {
+  if (rhi == nullptr || cb == nullptr || src == nullptr) {
+    return false;
+  }
+  // Reviewer D: a QRhi copy needs the same format on both sides, and the EMBEDDED texture may be RGBA16F.
+  const QSize size = src->pixelSize();
+  if (held == nullptr || held->pixelSize() != size || held->format() != src->format()) {
+    held.reset(rhi->newTexture(src->format(), size, 1));
+    if (!held->create()) {
+      held.reset();
+      return false;
+    }
+  }
+  QRhiResourceUpdateBatch* copy = rhi->nextResourceUpdateBatch();
+  copy->copyTexture(held.get(), src);
+  cb->resourceUpdate(copy);
+  rhi->finish();  // the copy runs now, before the retarget frees the source
+  return true;
+}
+
 bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered) {
   return rendered.native != reported.native || (rendered.native_presented > 0) != (reported.native_presented > 0) ||
-         rendered.native_failed != reported.native_failed || rendered.error != reported.error ||
-         rendered.encoding != reported.encoding || rendered.no_picture != reported.no_picture ||
-         rendered.unavailable_passes != reported.unavailable_passes ||
+         rendered.native_shown != reported.native_shown || rendered.native_leaves != reported.native_leaves ||
+         rendered.native_leaves_drawn != reported.native_leaves_drawn ||
+         rendered.hole_off_while_native != reported.hole_off_while_native ||
+         rendered.native_picture != reported.native_picture || rendered.native_failed != reported.native_failed ||
+         rendered.error != reported.error || rendered.encoding != reported.encoding ||
+         rendered.no_picture != reported.no_picture || rendered.unavailable_passes != reported.unavailable_passes ||
          rendered.measurements_available != reported.measurements_available;
 }
 
@@ -1860,13 +1998,16 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
       stats.measurements_error = QStringLiteral("forced by the test");
     }
   }
-  const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
-                       stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
-                       stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
-                       (stats.native_presented > 0) != (stats_.native_presented > 0) ||
-                       stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
-                       stats.measurements_available != stats_.measurements_available ||
-                       stats.fallback_warning != stats_.fallback_warning;
+  const bool changed =
+      stats.interop != stats_.interop || stats.error != stats_.error || stats.no_picture != stats_.no_picture ||
+      stats.surface_resizes != stats_.surface_resizes || stats.frames_rendered != stats_.frames_rendered ||
+      stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
+      stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
+      stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
+      stats.hole_off_while_native != stats_.hole_off_while_native || stats.native_picture != stats_.native_picture ||
+      stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
+      stats.measurements_available != stats_.measurements_available ||
+      stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
     // On the GUI thread: the host hides its child window and stays EMBEDDED until the request changes (or the item
     // moves to another window; on the desktop also when the probed hdr_capable changes; §10.4.3 and the RND-0002 row).
