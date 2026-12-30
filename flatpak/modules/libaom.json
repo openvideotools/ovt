@@ -40,6 +40,10 @@
     {
       "path": "../../plugins/ovt-plugin-aom/patches/0002-inspection-frame-snapshots.patch",
       "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-aom/patches/0003-inspection-hidden-frame-recon.patch",
+      "type": "patch"
     }
   ]
 }
