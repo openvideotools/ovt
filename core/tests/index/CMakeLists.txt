@@ -60,6 +60,7 @@ add_executable(
   container_stream_test.cpp
   test_unit_cursor.cpp
   test_index_timing.cpp
+  test_stream_encrypted.cpp
   test_index_ref_state.cpp)
 target_link_libraries(ovt_tests_index_builder PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 target_include_directories(ovt_tests_index_builder PRIVATE "${PROJECT_SOURCE_DIR}/core/src"

@@ -104,6 +104,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::vector<std::vector<std::uint8_t>> tracks;           // TrackInfo per track; empty = an elementary stream
   std::vector<ovt::app::DiagnosticEntry> container_diags;  // what the container tree reports (WI-1.453b)
   ovt_status stream_open_status = OVT_OK;
+  QString stream_open_error = QStringLiteral("CNT-0003: no unit map");  // the core's last error when it fails
   bool analysis_available = true;
   ovt_status analysis_open_failure = OVT_E_UNSUPPORTED;  // what analysis_open returns when unavailable
   std::atomic<ovt_status> analysis_failure{OVT_OK};      // what every frame analysis returns (#1876)
@@ -170,9 +171,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   void stream_close(ovt_Stream* /*stream*/) override { closed_one("close stream"); }
   void container_close(ovt_Container* /*container*/) override { closed_one("close container"); }
   void file_close(ovt_File* /*file*/) override { closed_one("close file"); }
-  QString last_error() override {
-    return stream_open_status != OVT_OK ? QStringLiteral("CNT-0003: no unit map") : QString();
-  }
+  QString last_error() override { return stream_open_status != OVT_OK ? stream_open_error : QString(); }
 
  private:
   class Analyzer final : public ovt::app::FrameAnalyzer {
@@ -472,6 +471,18 @@ TEST_CASE("StreamSession: an index failure puts the file in the GUI-PROJ-0003 er
   CHECK(fx.core->live() == 0);         // nothing stays open for a failed file
   CHECK(fx.sessions->activeIndex() == nullptr);
   CHECK(fx.host.store() == nullptr);
+}
+
+TEST_CASE("StreamSession: WI-1.224f AT3 an encrypted track's refusal is shown as the CNT-0040 notice",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.core->stream_open_status = OVT_E_UNSUPPORTED;
+  fx.core->stream_open_error = QStringLiteral("CNT-0040: track 1 is encrypted; the stream is not decodable");
+  CHECK(fx.open_ready(fx.file("enc.mp4")) == nullptr);
+  const ovt::app::ProjectFile& file = fx.project.files().constFirst();
+  CHECK(file.error_code == QStringLiteral("GUI-PROJ-0003"));
+  CHECK(file.error_message.contains(QStringLiteral("CNT-0040")));
+  CHECK(fx.core->live() == 0);  // no crash, no hang, nothing left open
 }
 
 // #1771: a file that can give no picture (its session failed, it is missing, it is raw YUV) left the Picture panel
