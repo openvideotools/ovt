@@ -67,6 +67,24 @@ ToolBar {
     position: ToolBar.Footer
 
     RowLayout {
+        id: row
+
+        // The width of the row's other visible items at their shortest, with the spacing: a StatusLabel shortens to
+        // 48 dp (or its whole text), and every other item is counted whole.
+        function shortestWidthBesides(item) {
+            let total = 0
+            let count = 0
+            for (let i = 0; i < children.length; ++i) {
+                const child = children[i]
+                if (!child.visible)
+                    continue
+                ++count
+                if (child !== item)
+                    total += child.shortens === true ? Math.min(child.implicitWidth, 48) : child.implicitWidth
+            }
+            return total + Math.max(0, count - 1) * spacing
+        }
+
         anchors.fill: parent
         anchors.leftMargin: OvtStyle.spacing
         anchors.rightMargin: OvtStyle.spacing
@@ -177,12 +195,16 @@ ToolBar {
             text: statusBar.frameSummary
             color: OvtStyle.text
         }
+        // #2008: the read-out is what a probe is for, and its tooltip needs a hover a touch screen lacks, so it keeps
+        // its whole text (the nit tail too) as long as the rest of the bar still fits at its shortest; the other
+        // labels shorten first.
         StatusLabel {
             objectName: "statusCursor"
             visible: text !== ""
             text: statusBar.cursorText
             color: OvtStyle.textMuted
             font.family: "monospace"
+            Layout.minimumWidth: Math.min(Math.ceil(implicitWidth), Math.max(48, row.width - row.shortestWidthBesides(this)))
         }
         StatusLabel {
             objectName: "statusSelection"
@@ -273,6 +295,8 @@ ToolBar {
     // #1865: an informational label of the bar. On a window too narrow for every item it shortens (down to 48 dp, or
     // its whole text if that is shorter) with an ellipsis; a shortened label shows its whole text as a tooltip.
     component StatusLabel: Label {
+        readonly property bool shortens: true  // for row.shortestWidthBesides()
+
         elide: Text.ElideRight
         // fillWidth, or a RowLayout keeps the item at its preferred width; the maximum stops it growing past its text.
         Layout.fillWidth: true

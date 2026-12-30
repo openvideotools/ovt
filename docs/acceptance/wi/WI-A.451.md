@@ -178,3 +178,31 @@ overlay and popups, the pixel-to-dp conversion and the child-window fit) and
 `tst_breakpoints.qml::test_verticalBackToTwoKeepsThePicture` (#1365). The Android-only parts, the re-registered QtView
 natives and their Qt 6.8.x pin (`app/src/platform/qt_android_pin.h`), compiled in the Mac Mini's `assembleFossDebug` of
 the four Fold patches on 2026-12-23.
+
+## WI-A.451b: the vertical layout fits the window (#1251)
+
+Automated (acceptance test 1, merged in PR #1984): `tst_breakpoints.qml::test_verticalFitsTheWindow` (AndroidShell, panel
+layout, indexed `h264.mp4`, 701×841 dp: Picture, Timeline strip, tabbed area, toolbar and status bar inside the window,
+Picture topmost). It also passes on the QML of feb2cb4, so it guards the fit and does not prove a fix: #1251 is not
+reproducible in an offscreen Qt 6.4 test.
+
+Device record (acceptance test 2): Pixel Fold, Android 17, PR #1984 head 4682b18 (foss debug arm64), 2026-12-30, panel
+layout through the debug extra `LAYOUT_FOR_TEST=panels`, syn_h265_gop60_1080p.mp4, run by the Mac Mini session. The Fold
+had no display-size override; the 701 dp state was made with `adb shell wm size 1840x2208` (Karl's OK) and put back with
+`wm size reset` (afterwards Physical 2208x1840, no override). Sources: `wi-A.451b-fold-result.md` and
+`wi-A.451b-fold-result-20261230T180612-40c1.md` in the project files.
+
+| State | Log | Result |
+|---|---|---|
+| Unfolded, landscape, 841 dp | `OVT: layout two widthDp=841 frame=0` | two columns; toolbar and status bar inside the screen |
+| Folded, outer screen, 411 dp | `OVT: layout single widthDp=411 frame=0` | all panes inside the screen vertically; menu bar and toolbar cut off at the right edge (#1987, not this WI) |
+| `wm size 1840x2208` (701 dp), app opened | `configuration screenWidthDp=701`, `OVT: layout vertical widthDp=701 frame=0` | **PASS:** toolbar, Picture, Timeline strip, Selection Info area and status bar all on screen (`wi-A.451b-fold-portrait-701dp.png`) |
+| `wm size reset` (landscape), then `wm size 1840x2208` again | `layout vertical widthDp=841` → `layout two widthDp=841`; `layout two widthDp=701` → `layout vertical widthDp=701` | **PASS:** the same five parts on screen after the round trip (`wi-A.451b-fold-rotated-701dp.png`) |
+
+Observation: on each size change the previous layout name is logged once more with the new width (`vertical 841`, `two 701`)
+before the right one. A transient: the next line is the right class, and the screens show the right layout.
+
+Conclusion: on the Fold at 701 dp the vertical layout fits the window on current main's QML, as the QML test also
+finds, so no layout fix was needed and PR #1984 delivered the regression test only. WI-A.451b's **Produces** line in
+chapter 11 (a "layout fix in `app/qml/dock/CompactLayout.qml`") therefore needs a spec amendment to say test and record
+only (§16.2.8: a separate spec pass).

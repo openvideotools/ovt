@@ -776,8 +776,8 @@
 **FR-AND-002** (Phase 0) — Video and overlays MUST be rendered to a `SurfaceView` whose buffers are tagged with `ANativeWindow_setBuffersDataSpace` (`ADATASPACE_BT2020_PQ` or `ADATASPACE_BT2020_HLG` for HDR content, `ADATASPACE_BT709` otherwise), MUST NOT use `TextureView`, and the Qt Quick UI MUST be hosted in a `QtQuickView` sibling layered above the `SurfaceView` with a transparent background.
 - Acceptance: Given the phase-0 APK on the `android-hdr` device (chapter 14 §14.9.2; `chromebook-hdr` may stand in — D12: the Pixel Tablet is SDR and shows the documented fallback), when the PQ test pattern (`corpus/syn_h265_main10_pq_hdr`) is shown, then `adb shell dumpsys SurfaceFlinger` lists the app layer with dataspace `BT2020_PQ` and `grep -r TextureView android/` returns no match.
 
-**FR-AND-003** (Phase 0) — The app MUST query `Display.getMode().getSupportedHdrTypes()` and `Display.getHdrSdrRatio()` (API ≥ 34) and on API ≥ 35 MUST call `SurfaceView.setDesiredHdrHeadroom()` with `min(content_peak / 203, max supported)` while HDR content is shown, and MUST request `COLOR_MODE_HDR` on the window.
-- Acceptance: Given `corpus/syn_h265_main10_pq_hdr` on the `android-hdr` acceptance device of chapter 14 §14.9.2 (the Pixel Tablet is SDR-only, D12), when displayed, then `adb logcat -s OVT` shows `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=4.93` and the 1000-nit patch is visibly brighter than UI white (`hw-test:AndroidPqHeadroom`, photographed).
+**FR-AND-003** (Phase 0) — The app MUST query `Display.getMode().getSupportedHdrTypes()` and `Display.getHdrSdrRatio()` (API ≥ 34) and on API ≥ 35 MUST call `SurfaceView.setDesiredHdrHeadroom()` with `min(content_peak / 203, cap)` while HDR content is shown, where the cap is the layout ceiling of chapter 10 §10.4.3 (8.0 in the player layout, 2.0 in the panel layout) and the cap itself is requested when the content's peak is unknown or no HDR content is shown (the compositor limits the request to what the display supports; #2000), and MUST request `COLOR_MODE_HDR` on the window.
+- Acceptance: Given `corpus/syn_h265_main10_pq_hdr` on the `android-hdr` acceptance device of chapter 14 §14.9.2 (the Pixel Tablet is SDR-only, D12), when displayed in the player layout (chapter 11 §11.5.8; the panel layout caps the value at 2.0), then `adb logcat -s OVT` shows `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=4.93` and the 1000-nit patch is visibly brighter than UI white (`hw-test:AndroidPqHeadroom`, photographed).
 
 **FR-AND-004** (Phase 0) — The ChromeOS HDR spike MUST be executed in week one of phase 0 on an HDR-capable Chromebook (or Chromebook + HDR monitor): render the PQ pattern via the `SurfaceView` path and record whether Exo passes it through as HDR; the result MUST be recorded in `docs/adr/ADR-014-chromeos-result.md` and, if negative, the Chromebook build MUST use the tone-mapped SDR path with the FR-HDR-007 badge.
 - Acceptance: Given the spike, when `docs/adr/ADR-014-chromeos-result.md` exists, then it contains the device model, ChromeOS version, measured or photographed luminance of the 203- and 1000-nit patches and a `verdict: passthrough|tonemapped` line.
@@ -1309,7 +1309,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b, WI-A.464 |
-| AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
+| AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404, WI-A.404b |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
 | AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
 | AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
