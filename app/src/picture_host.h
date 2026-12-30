@@ -317,10 +317,11 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
-  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that picture
-  // is the one right before this one in the current order (`displayOrder`: display index − 1; else decode index − 1);
-  // [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is unpinned,
-  // the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there is none.
+  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that
+  // picture is the one right before this one in the current order (`displayOrder`: display index − 1, else decode
+  // index − 1); [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is
+  // unpinned, the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there
+  // is none.
   Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y, bool displayOrder) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
