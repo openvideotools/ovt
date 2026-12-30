@@ -428,7 +428,8 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ovt-studio-screenshots
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
@@ -491,6 +492,17 @@ if(Python3_Interpreter_FOUND)
       endif()
     endforeach()
     unset(_ovt_script)
+    # The Syntax panel on a unit past frame 10 000 (WI-1.457c): its own entry with its own time limit. It needs the `ovt`
+    # CLI and syn_h264_lazy_10100 (made with ffmpeg and x264 when it is not in the corpus cache), so where either is
+    # missing it skips and CTest reports the entry as skipped (-rs names why); the gui job of ci.yml sets
+    # OVT_REQUIRE_GENERATED_CORPORA, which turns that skip into a failure.
+    add_test(
+      NAME gui_syntax_lazy_units_pytest
+      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_syntax_lazy_units_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 180 SKIP_REGULAR_EXPRESSION
+                                                                 "[1-9][0-9]* skipped")
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
