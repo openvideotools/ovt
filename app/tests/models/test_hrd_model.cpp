@@ -458,7 +458,7 @@ TEST_CASE("HrdModel: Copy as JSON is the HrdTrace with only the point under the 
   f.selection.selectFrame(7, -1, QStringLiteral("timeline"));
   REQUIRE(f.model.cursorPoint() == 7);
   const auto back = ovt::app::testing::parse_back<ovt::fb::HrdTrace>(f.model.recordJson(), ovt::model::SchemaId::Model,
-                                                                    "ovt.fb.HrdTrace");
+                                                                     "ovt.fb.HrdTrace");
   CHECK(back->cpb_size_bits == kCpbSize);
   REQUIRE(back->frame.size() == 1);
   CHECK(back->frame[0]->decode_index == 7);
