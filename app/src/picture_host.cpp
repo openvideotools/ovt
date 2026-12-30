@@ -1320,7 +1320,7 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
     epoch_reason_ = 0;
   }
   awaiting_source_picture_ = false;  // a picture of the current source, or none
-  // WI-1.475: keep the picture that goes off screen while a probe is pinned. The same display index again (a
+  // SPEC-ASSUMPTION(#1947): WI-1.475 keeps the picture that goes off screen while a probe is pinned. The same display index again (a
   // re-decode of the frame shown) keeps the previous picture it already had.
   const bool same_frame = incoming_display_ >= 0 && incoming_display_ == shown_display_;
   if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr) {

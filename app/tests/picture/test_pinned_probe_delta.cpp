@@ -10,7 +10,7 @@
 // The frames are built in memory (what the decode feed delivers); the AT1 equality with `ovt dump --pixel` on
 // syn_h264_gop60_1080p is the decode-feed run recorded in docs/acceptance/wi/WI-1.475.md.
 //
-// SPEC-ASSUMPTION(#1369): "the previous frame in the current order" is the picture with display index − 1; stepping
+// SPEC-ASSUMPTION(#1947): "the previous frame in the current order" is the picture with display index − 1; stepping
 // backwards, or seeking, shows no previous values (the previous picture is only the one that was on screen).
 
 #include <catch2/catch_test_macros.hpp>
