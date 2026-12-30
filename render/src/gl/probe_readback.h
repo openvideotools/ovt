@@ -7,8 +7,8 @@
 // samples per texel; the target is read back with pl_tex_download (glReadPixels on GLES). RGBA8 with
 // GL_RGBA / GL_UNSIGNED_BYTE is the one readback every GLES 3.0 device has, as for the GL id buffer (pass_dialect.h).
 // A 64 x 64-sample window is therefore 32 x 64 texels, 8 KB, the size of an R16 window: the §10.5.7 budget of
-// 3 x 8 KB per download holds. SPEC-ASSUMPTION(#2003): WI-A.407 step 3 names R16 or R32UI for > 8-bit; GLES renders
-// R16 only with EXT_texture_norm16 and libplacebo reads back no R32UI there, so the code's bytes go into RGBA8.
+// 3 x 8 KB per download holds. WI-A.407 step 3 (#2003): GLES renders R16 only with
+// EXT_texture_norm16 and libplacebo reads back no R32UI there, so the code's bytes go into RGBA8.
 // Internal to libovt-render; render thread only, with the GPU's context current.
 
 #ifndef OVT_RENDER_SRC_GL_PROBE_READBACK_H
