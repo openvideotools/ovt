@@ -266,7 +266,12 @@ class PictureHost : public QQuickRhiItem {
   void set_dither(bool on) { set_view(dither_, on); }
 
   [[nodiscard]] QPoint probe() const noexcept { return probe_; }
-  void set_probe(QPoint p) { set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1)); }
+  void set_probe(QPoint p) {
+    set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1));
+    if (probe_.x() < 0) {
+      previous_.reset();  // WI-1.475: the previous picture is kept only while a probe is pinned
+    }
+  }
   [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
   void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
 
@@ -312,6 +317,12 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // WI-1.475 (FR-PLN-004): the same for the frame shown just before this one, while a probe is pinned and that frame is
+  // the one right before this one in display order (display index − 1); [] otherwise. The previous picture is kept
+  // only while the probe is pinned (it is released when the probe is unpinned or the picture is cleared).
+  Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y) const;
+  // The display index of the picture the next set_picture() shows (the decode feed calls it just before); -1 = unknown.
+  void note_picture_display_index(int display_index) noexcept { incoming_display_ = display_index; }
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
@@ -468,6 +479,11 @@ class PictureHost : public QQuickRhiItem {
   bool gamut_clip_overlay_ = false;
   bool dither_ = true;
   QPoint probe_{-1, -1};
+  // WI-1.475: the picture shown before source_ (while a probe is pinned) and the display indices of both.
+  std::shared_ptr<const PictureFrame> previous_;
+  int previous_display_ = -1;
+  int shown_display_ = -1;
+  int incoming_display_ = -1;
   QRect selection_rect_;
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()

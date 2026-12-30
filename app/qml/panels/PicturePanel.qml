@@ -35,6 +35,9 @@ Rectangle {
     readonly property alias controller: controller
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
+    // The pinned probe's previous-frame values and the signed difference to them (FR-PLN-004; "" when none).
+    readonly property string probePrevious: controller.probePrevious
+    readonly property string probeDelta: controller.probeDelta
     readonly property alias compare: compare
     readonly property alias dual: dual
     readonly property alias contextMenu: contextMenu
@@ -58,6 +61,8 @@ Rectangle {
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
+        // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
+        previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y) : [] }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).

@@ -212,7 +212,7 @@ class PictureDecodeFeed : public QObject {
   void start(int display_index);
   void on_job_finished(quint64 job_id, int status);
   void update_source();
-  void deliver(std::shared_ptr<const PictureFrame> frame);
+  void deliver(std::shared_ptr<const PictureFrame> frame, int display_index = -1);
   void set_error(const QString& error);
 
   QPointer<QObject> controller_;

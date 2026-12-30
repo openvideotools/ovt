@@ -1296,6 +1296,8 @@ void PictureHost::set_overlay_source(QObject* source) {
 void PictureHost::beginPictureSource() {
   ++picture_epoch_;
   epoch_reason_ = 0;
+  previous_.reset();  // WI-1.475: the picture before the next one must be of the same file
+  shown_display_ = -1;
   if (!awaiting_source_picture_) {
     awaiting_source_picture_ = true;
     Q_EMIT pictureChanged();  // exportBlocker
@@ -1318,6 +1320,19 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
     epoch_reason_ = 0;
   }
   awaiting_source_picture_ = false;  // a picture of the current source, or none
+  // WI-1.475: keep the picture that goes off screen while a probe is pinned. The same display index again (a
+  // re-decode of the frame shown) keeps the previous picture it already had.
+  const bool same_frame = incoming_display_ >= 0 && incoming_display_ == shown_display_;
+  if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr) {
+    if (!same_frame) {
+      previous_ = source_;
+      previous_display_ = shown_display_;
+    }
+  } else {
+    previous_.reset();
+  }
+  shown_display_ = frame != nullptr ? incoming_display_ : -1;
+  incoming_display_ = -1;
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
@@ -1506,12 +1521,15 @@ QRect PictureHost::crop() const {
   return {c.x(), c.y(), c.w(), c.h()};  // ovt.fb.Rect fields are int
 }
 
-QVariantList PictureHost::codeValues(int x, int y) const {
+namespace {
+
+// The [Y, U, V] code values of `frame` at luma sample (x, y); empty outside the picture.
+QVariantList code_values_of(const PictureFrame* frame, int x, int y) {
   QVariantList codes;
-  if (frame_ == nullptr || x < 0 || y < 0) {
+  if (frame == nullptr || x < 0 || y < 0) {
     return codes;
   }
-  const ovt::render::Picture& pic = frame_->picture;
+  const ovt::render::Picture& pic = frame->picture;
   if (static_cast<std::uint32_t>(x) >= pic.coded_width || static_cast<std::uint32_t>(y) >= pic.coded_height) {
     return codes;
   }
@@ -1536,6 +1554,19 @@ QVariantList PictureHost::codeValues(int x, int y) const {
     codes.append(static_cast<int>(v));
   }
   return codes;
+}
+
+}  // namespace
+
+QVariantList PictureHost::codeValues(int x, int y) const {
+  return code_values_of(frame_.get(), x, y);
+}
+
+QVariantList PictureHost::previousCodeValues(int x, int y) const {
+  if (previous_ == nullptr || shown_display_ < 0 || previous_display_ < 0 || previous_display_ != shown_display_ - 1) {
+    return {};
+  }
+  return code_values_of(previous_.get(), x, y);
 }
 
 void PictureHost::set_zoom(double zoom) {

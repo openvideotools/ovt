@@ -16,6 +16,9 @@ Item {
     property string panelId: "selection_info"
     // The Picture panel's read-out of the probed sample, when a picture host exists.
     property string sampleText: ""
+    // The pinned probe's values at the previous frame and the signed differences (WI-1.475, FR-PLN-004), "" when none.
+    property string previousText: ""
+    property string deltaText: ""
     property alias model: info
 
     objectName: "selectionInfoPanel"
@@ -279,6 +282,23 @@ Item {
                     Layout.fillWidth: true
                     visible: info.probeText.length > 0
                     text: qsTr("Pixel probe (pinned) · %1").arg(info.probeText)
+                    color: OvtStyle.text
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    objectName: "probePreviousLabel"
+                    Layout.fillWidth: true
+                    visible: info.probeText.length > 0 && panel.previousText.length > 0
+                    text: qsTr("Previous frame · %1").arg(panel.previousText)
+                    color: OvtStyle.text
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    objectName: "probeDeltaLabel"
+                    Layout.fillWidth: true
+                    visible: info.probeText.length > 0 && panel.deltaText.length > 0
+                    // Δ = current − previous, per component.
+                    text: qsTr("Δ · %1").arg(panel.deltaText)
                     color: OvtStyle.text
                     wrapMode: Text.Wrap
                 }

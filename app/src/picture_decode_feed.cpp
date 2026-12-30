@@ -435,7 +435,7 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
     set_error(QString());
     shown_display_ = result->display_index;
-    deliver(result->frame);
+    deliver(result->frame, result->display_index);
     Q_EMIT shown(result->display_index);
   } else if (status != OVT_E_CANCELLED) {
     // §11.3.2 error state: the last decoded picture stays, the message says why. Before this file's first picture
@@ -474,13 +474,14 @@ void PictureDecodeFeed::report_flow() {
   flow_wait_ns_ = flow_job_ns_ = flow_max_job_ns_ = 0;
 }
 
-void PictureDecodeFeed::deliver(std::shared_ptr<const PictureFrame> frame) {
+void PictureDecodeFeed::deliver(std::shared_ptr<const PictureFrame> frame, int display_index) {
   if (sink_) {
     sink_(std::move(frame));
     return;
   }
 #ifdef OVT_HAVE_PICTURE_HOST
   if (auto* host = qobject_cast<PictureHost*>(host_); host != nullptr) {
+    host->note_picture_display_index(display_index);  // WI-1.475: the previous-frame probe needs the order
     host->set_picture(std::move(frame));
   }
 #endif

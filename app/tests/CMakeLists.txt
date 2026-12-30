@@ -384,6 +384,7 @@ if(OVT_STUDIO_PICTURE_HOST)
   add_executable(
     ovt_tests_app_picture
     picture/test_picture_host.cpp
+    picture/test_pinned_probe_delta.cpp
     "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
     ../src/picture_host.cpp
     ../src/picture_host.h
