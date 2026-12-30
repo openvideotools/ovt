@@ -30,14 +30,14 @@ SSIM (grey, 7×7) ≥ 0.995 **and** no 8×8 tile with mean |Δ| above 12/255.
 into its config directory) and a short script of test-IPC requests (chapter 14 §14.10.3: `open`, `click`,
 `select-syntax-node`, `wait-idle`, ...), run in-process through the same dispatch the test IPC uses. The phase-1 scenes
 are `syntax_tree_hex_selected`, `timeline_1000_frames` (fixture made by
-`app/tests/data/screenshots/make_screenshot_fixtures.sh`) and
-`hdr_metadata_panel`; `container_tree_selected` follows with WI-1.576 part d. `planes_y_u_v` (part e) is a *picture
-scene*: it shows a decoded picture (`core/tests/data/hdr/sdr_bars.265`), so it needs the renderer, refuses
-`OVT_RENDER_STUB=1` and turns dithering off (`HdrView.dither`, §14.10.2). The window shows the Y plane; the harness then
-presses `3` and `4` and puts the picture area of the U and V planes side by side in a strip under the window image, so
-one reference per theme holds all three planes (the image is wider and taller than 1600×1000 for that reason,
-#1973). Before the grabs the harness moves the pointer to the centre of the picture, so the status bar shows a fixed
-sample rather than wherever the display server left its pointer.
+`app/tests/data/screenshots/make_screenshot_fixtures.sh`) and `hdr_metadata_panel`; `container_tree_selected` follows
+with WI-1.576 part d. `planes_y_u_v` (part e) is a *picture scene*: it shows a decoded picture
+(`core/tests/data/hdr/sdr_bars.265`), so it needs the renderer, refuses `OVT_RENDER_STUB=1` and turns dithering off
+(`HdrView.dither`, §14.10.2). The window shows the Y plane; the harness then presses `3` and `4` and puts the picture
+area of the U and V planes side by side in a strip under the window image, so one reference per theme holds all three
+planes (the image is wider and taller than 1600×1000 for that reason, see #1973). Before the grabs the harness moves the
+pointer to the centre of the picture, so the status bar shows a fixed sample rather than wherever the display server
+left its pointer.
 
 **The CI comparison:** `gui_screenshot_<scene>_<theme>` (labels `gui;screenshot`, not `fast`) runs
 `compare_scene.py`: it renders the scene and compares it with `linux/<scene>_<theme>.png`. It renders through Qt
