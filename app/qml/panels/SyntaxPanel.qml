@@ -398,4 +398,10 @@ Item {
         enabled: panel.activeFocus || tree.activeFocus || filterField.activeFocus
         onActivated: filterField.forceActiveFocus()
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the subtree of the active row, else of the root (the whole unit).
+    function copyJson() {
+        const row = tree.activeRow >= 0 && tree.activeRow < tree.rows ? tree.activeRow : 0
+        return CopyAsJson.copyRecord(panelId, syntaxTree.subtreeJson(sourceAt(row)))
+    }
 }

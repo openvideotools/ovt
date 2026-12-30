@@ -644,4 +644,10 @@ Item {
             color: control.enabled ? OvtStyle.text : OvtStyle.textDisabled
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the active box (the first box when none was clicked), as "Copy JSON".
+    function copyJson() {
+        const row = boxTree.activeRow >= 0 && boxTree.activeRow < boxTree.rows ? boxTree.activeRow : 0
+        return CopyAsJson.copyRecord(panelId, boxes.boxJson(boxTree.modelIndex(Qt.point(0, row))))
+    }
 }

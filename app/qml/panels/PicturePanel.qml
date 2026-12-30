@@ -821,4 +821,15 @@ Rectangle {
             font.family: "monospace"
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the shown frame's `FrameInfo` plus the view (zoom, readout under the
+    // cursor, the selection).
+    function copyJson() {
+        const index = StreamSessions.activeIndex
+        if (!showsPicture || !index || index.frameCount <= 0)
+            return false
+        return CopyAsJson.copyRecord(panelId, index.frameJson(Selection.frameDecodeIndex),
+                                     {"zoom": zoomText, "readout": readout, "cursor": cursorText,
+                                      "selection": Selection.asMap()})
+    }
 }

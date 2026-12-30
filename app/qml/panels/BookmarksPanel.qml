@@ -118,7 +118,10 @@ Item {
                 width: bookmarkList.width
                 height: 28
                 objectName: "bookmarkRow"
-                onClicked: Bookmarks.goToBookmark(id)
+                onClicked: {
+                    bookmarkList.currentIndex = index
+                    Bookmarks.goToBookmark(id)
+                }
                 onDoubleClicked: nameEdit.visible = true
                 ContextMenuArea {
                     onRequested: (x, y) => menu.popup()
@@ -313,5 +316,13 @@ Item {
                 }
             }
         }
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the focused bookmark (the one last clicked, else the first), else the
+    // first comment.
+    function copyJson() {
+        if (bookmarkList.count > 0)
+            return CopyAsJson.copyRow(panelId, Bookmarks.bookmarks, Math.max(0, bookmarkList.currentIndex))
+        return CopyAsJson.copyRow(panelId, Bookmarks.comments, 0)
     }
 }

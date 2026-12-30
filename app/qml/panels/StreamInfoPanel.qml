@@ -132,4 +132,9 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the summary the Copy as JSON button copies.
+    function copyJson() {
+        return CopyAsJson.copyRecord(panelId, summary.json())
+    }
 }

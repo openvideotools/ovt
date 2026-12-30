@@ -370,4 +370,37 @@ void SelectionModel::clearSelection(const QString& origin) {
   clear(origin);
 }
 
+QVariantMap SelectionModel::asMap() const {
+  QVariantMap m;
+  if (!s_.file_id.isEmpty()) {
+    m.insert(QStringLiteral("file"), s_.file_id);
+  }
+  m.insert(QStringLiteral("track"), s_.track_index);
+  if (s_.frame.decode_index >= 0) {
+    m.insert(QStringLiteral("frame_decode_index"), s_.frame.decode_index);
+    m.insert(QStringLiteral("frame_display_index"), s_.frame.display_index);
+  }
+  if (s_.unit_index >= 0) {
+    m.insert(QStringLiteral("unit_index"), s_.unit_index);
+  }
+  if (s_.sample_index >= 0) {
+    m.insert(QStringLiteral("sample_index"), s_.sample_index);
+  }
+  if (s_.block_id != kNoBlock) {
+    m.insert(QStringLiteral("block_id"), static_cast<qulonglong>(s_.block_id));
+    m.insert(QStringLiteral("level"), s_.level);
+  }
+  if (s_.mv_index >= 0) {
+    m.insert(QStringLiteral("mv_index"), s_.mv_index);
+  }
+  if (s_.byte_range.length > 0) {
+    m.insert(QStringLiteral("byte_offset"), static_cast<qlonglong>(s_.byte_range.offset));
+    m.insert(QStringLiteral("byte_length"), static_cast<qlonglong>(s_.byte_range.length));
+  }
+  if (!s_.field_path.isEmpty()) {
+    m.insert(QStringLiteral("field_path"), s_.field_path);
+  }
+  return m;
+}
+
 }  // namespace ovt::app

@@ -28,7 +28,8 @@ QtObject {
     // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
     // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
     // FrameNavigator and enabled while the active file has frames, see isEnabled(); Play/Pause (WI-1.470) is carried
-    // out by Playback and enabled under the same condition.
+    // out by Playback and enabled under the same condition. Edit ▸ Copy as JSON (Ctrl+Shift+C, WI-2.488c) is handled by
+    // DockWorkspace: the focused panel's copyJson().
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -41,7 +42,7 @@ QtObject {
         "view.hdrOutput", "help.about",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
         "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
-        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
+        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find", "edit.copyJson",
         "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
         "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
         "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",

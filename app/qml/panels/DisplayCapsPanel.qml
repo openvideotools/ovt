@@ -112,4 +112,13 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the display capability report as fields.
+    function copyJson() {
+        return CopyAsJson.copyProjection(panelId, {
+            "screen": DisplayCaps.screenName, "hdr_capable": DisplayCaps.hdrCapable, "hdr_active": DisplayCaps.hdrActive,
+            "headroom": DisplayCaps.headroom, "reason": DisplayCaps.reason, "status": DisplayCaps.statusText,
+            "output_encoding": DisplayCaps.outputEncoding, "renderer": DisplayCaps.rendererInfo,
+            "test_pattern": DisplayCaps.testPattern})
+    }
 }

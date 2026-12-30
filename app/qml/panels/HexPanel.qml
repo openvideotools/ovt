@@ -434,4 +434,17 @@ FocusScope {
             fieldName: hex.ribbonField
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the unit that holds the selection, plus the selected byte range with its
+    // bytes as hex.
+    function copyJson() {
+        if (!hex.hasSource)
+            return false
+        const projection = {"selection": Selection.asMap(), "file_size": hex.fileSize}
+        if (Selection.byteLength > 0) {
+            projection.range = {"offset": Selection.byteOffset, "length": Selection.byteLength,
+                                "hex": hex.copyHex(Selection.byteOffset, Selection.byteLength)}
+        }
+        return CopyAsJson.copyRecord(panelId, streamIndex ? streamIndex.unitJson(Selection.unitIndex) : "", projection)
+    }
 }

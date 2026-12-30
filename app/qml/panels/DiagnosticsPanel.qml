@@ -130,6 +130,7 @@ Item {
                         height: 24
                         text: [["Info", "Warning", "Error", "Fatal"][severity], code, message, location]
                                   .filter(s => s.length > 0).join(" · ")
+                        onClicked: errors.currentIndex = index
                         onDoubleClicked: panel.diagnostics.activate(index)
                         contentItem: RowLayout {
                             spacing: OvtStyle.spacing
@@ -296,5 +297,13 @@ Item {
                 }
             }
         }
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the focused row of the list (the one last clicked, else the first) of
+    // the tab that shows; the Log tab copies the log row's own fields.
+    function copyJson() {
+        if (tabs.currentIndex === 0)
+            return CopyAsJson.copyRow(panelId, diagnostics, Math.max(0, errors.currentIndex))
+        return CopyAsJson.copyRow(panelId, log, 0)
     }
 }

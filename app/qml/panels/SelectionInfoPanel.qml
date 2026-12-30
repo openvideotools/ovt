@@ -310,4 +310,9 @@ Item {
         visible: info.state === "none"
         text: textFor("selection_info")
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the block, its extension table and its vectors, beside the selection.
+    function copyJson() {
+        return CopyAsJson.copyRecord(panelId, info.blockJson(), {"selection": Selection.asMap()})
+    }
 }

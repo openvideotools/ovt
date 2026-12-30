@@ -73,6 +73,10 @@ class StreamIndexModel : public QObject {
   // The status bar's frame summary (§11.2.4): "#1203 disp / #1198 dec · B · 48,211 B · QP 27 · T2 · POC 2396"; a frame
   // that no display position shows (display index -1) reads "hidden / #1198 dec". Empty for an index out of range.
   Q_INVOKABLE [[nodiscard]] QString frameSummary(int decode_index) const;
+  // The StreamIndex `FrameInfo` record of a frame as JSON ("Copy as JSON", WI-2.488c); empty for an index out of range.
+  Q_INVOKABLE [[nodiscard]] QString frameJson(int decode_index) const;
+  // The `Unit` record of a unit as JSON, likewise.
+  Q_INVOKABLE [[nodiscard]] QString unitJson(int unit_index) const;
 
   Q_INVOKABLE void setRange(int first, int last);
   Q_INVOKABLE void clearRange();

@@ -59,6 +59,8 @@ add_executable(
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
+  models/test_copy_as_json.cpp
+  ../src/copy_as_json.cpp
   models/test_export_actions.cpp
   ../src/export_actions.cpp
   ../src/fb_reflection.cpp
