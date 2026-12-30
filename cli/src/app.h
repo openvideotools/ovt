@@ -32,6 +32,7 @@
 #include "cmd/info.h"
 #include "cmd/plugins.h"
 #include "cmd/probe.h"
+#include "cmd/stats.h"
 #include "cmd/syntax.h"
 #include "exit_codes.h"
 
@@ -139,6 +140,7 @@ class Cli {
   [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
   [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
   [[nodiscard]] const cmd::HdrArgs& hdr() const noexcept { return hdr_; }
+  [[nodiscard]] const cmd::StatsArgs& stats() const noexcept { return stats_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
@@ -160,6 +162,7 @@ class Cli {
   cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
   cmd::HdrArgs hdr_;
+  cmd::StatsArgs stats_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;

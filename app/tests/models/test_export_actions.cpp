@@ -705,7 +705,7 @@ TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's ow
   CHECK(message.isEmpty());
   const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
   CHECK(menu == read_file(panel));
-  // SPEC-ASSUMPTION(#1288): the panel writes the §12.2.20 statistics CSV now (WI-2.524a); the YUView bytes check
+  // The panel writes the §12.2.20 statistics CSV now (WI-2.524a); the YUView bytes check
   // moved to test_stats_aggregator.cpp, against the core writer.
   CHECK(menu.startsWith("histogram,bin,count,area_pct\n"));
 

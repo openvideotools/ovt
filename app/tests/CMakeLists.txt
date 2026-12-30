@@ -146,6 +146,14 @@ set_source_files_properties("${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md" PRO
 qt_add_resources(ovt_tests_app_models glossary PREFIX /qt/qml/OvtStudio FILES
                  "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
 target_include_directories(ovt_tests_app_models PRIVATE ../src ../src/platform models . ../../core/src)
+# WI-2.524b acceptance test 1 runs this build's ovt binary over the mock analysis plugin, when both are built.
+if(TARGET ovt_cli AND TARGET ovt_plugin_mock)
+  add_dependencies(ovt_tests_app_models ovt_cli ovt_plugin_mock)
+  target_compile_definitions(
+    ovt_tests_app_models
+    PRIVATE "OVT_TEST_OVT_EXE=\"$<TARGET_FILE:ovt_cli>\"" "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+endif()
 target_link_libraries(
   ovt_tests_app_models
   PRIVATE Qt6::Core

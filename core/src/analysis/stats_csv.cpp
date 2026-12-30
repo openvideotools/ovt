@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -351,6 +353,12 @@ std::pair<std::int64_t, std::int64_t> csv_order(StatsChart chart, std::int32_t k
 
 }  // namespace
 
+std::vector<StatsRow> ordered_rows(const StatsTable& table) {
+  std::vector<StatsRow> rows = table.rows;
+  std::ranges::stable_sort(rows, {}, [&table](const StatsRow& row) { return csv_order(table.chart, row.key); });
+  return rows;
+}
+
 void write_stats_csv(std::ostream& out, const StatsAggregator& stats) {
   out << "histogram,bin,count,area_pct\n";
   for (int c = 0; c < kStatsChartCount; ++c) {
@@ -359,9 +367,7 @@ void write_stats_csv(std::ostream& out, const StatsAggregator& stats) {
     if (!table.available) {
       continue;
     }
-    std::vector<StatsRow> rows = table.rows;
-    std::ranges::stable_sort(rows, {}, [chart](const StatsRow& row) { return csv_order(chart, row.key); });
-    for (const StatsRow& row : rows) {
+    for (const StatsRow& row : ordered_rows(table)) {
       // std::to_string, not operator<<: the stream's locale must not group or localise the count (#1288 point 3).
       out << histogram_name(chart) << ',' << bin_text(chart, row.key) << ',' << std::to_string(row.count) << ',';
       if (table.total_area_cells != 0) {
@@ -369,6 +375,214 @@ void write_stats_csv(std::ostream& out, const StatsAggregator& stats) {
       }
       out << '\n';
     }
+  }
+}
+
+namespace {
+
+bool has_tool(fb::Codec codec, Tool tool) {
+  switch (tool) {
+    case Tool::IntraBC:
+    case Tool::Palette:
+      return codec == fb::Codec::H265 || codec == fb::Codec::AV1;
+    case Tool::Pcm:
+      return codec == fb::Codec::H264 || codec == fb::Codec::H265;
+    case Tool::TransformSkip:
+    case Tool::Sao:
+      return codec == fb::Codec::H265;
+    case Tool::WarpedMotion:
+    case Tool::Obmc:
+    case Tool::Cdef:
+    case Tool::LoopRestoration:
+    case Tool::Superres:
+      return codec == fb::Codec::AV1;
+  }
+  return false;
+}
+
+template <typename T>
+const T* nested(const flatbuffers::Vector<std::uint8_t>* bytes) {
+  if (bytes == nullptr || bytes->empty()) {
+    return nullptr;
+  }
+  flatbuffers::Verifier v(bytes->data(), bytes->size());
+  return v.VerifyBuffer<T>(nullptr) ? flatbuffers::GetRoot<T>(bytes->data()) : nullptr;
+}
+
+std::uint64_t rect_cells(const fb::Rect* r) {
+  if (r == nullptr || r->w() <= 0 || r->h() <= 0) {
+    return 0;
+  }
+  return static_cast<std::uint64_t>(r->w()) * static_cast<std::uint64_t>(r->h()) /
+         (static_cast<std::uint64_t>(kCell) * kCell);
+}
+
+bool any_set(const flatbuffers::Vector<std::uint8_t>* flags) {
+  return flags != nullptr && std::ranges::any_of(*flags, [](std::uint8_t f) { return f == 1; });
+}
+
+// What one frame does with each tool, before it is added to the totals.
+struct FrameTools {
+  std::array<bool, kToolCount> reported{};
+  std::array<std::uint64_t, kToolCount> blocks{};
+  std::array<std::uint64_t, kToolCount> area{};
+};
+
+// Frame-level switches (#1288 point 7): every leaf block and cell of an enabling frame. nullopt when the frame
+// carries no filter table for the tool.
+std::array<std::optional<bool>, kToolCount> frame_switches(const fb::FrameAnalysis& frame) {
+  std::array<std::optional<bool>, kToolCount> on{};
+  const std::string_view type = frame.filter_params_type() != nullptr ? frame.filter_params_type()->string_view() : "";
+  if (type == "HevcFilterParams") {
+    if (const auto* p = nested<fb::HevcFilterParams>(frame.filter_params())) {
+      on[static_cast<std::size_t>(Tool::Sao)] =
+          p->sample_adaptive_offset_enabled_flag() == 1 &&
+          (any_set(p->slice_sao_luma_flag()) || any_set(p->slice_sao_chroma_flag()));
+    }
+  } else if (type == "Av1FilterParams") {
+    if (const auto* p = nested<fb::Av1FilterParams>(frame.filter_params())) {
+      on[static_cast<std::size_t>(Tool::Cdef)] = p->enable_cdef() == 1;
+      on[static_cast<std::size_t>(Tool::LoopRestoration)] = p->enable_restoration() == 1;
+      on[static_cast<std::size_t>(Tool::Superres)] = p->use_superres() == 1;
+    }
+  }
+  return on;
+}
+
+}  // namespace
+
+std::string_view tool_name(Tool tool) {
+  constexpr std::array<std::string_view, kToolCount> kNames{"intrabc",          "pcm",     "palette", "transform_skip",
+                                                            "warped_motion",    "obmc",    "sao",     "cdef",
+                                                            "loop_restoration", "superres"};  // Tool order
+  return kNames.at(static_cast<std::size_t>(tool));
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass per source, each short
+void ToolsetAggregator::add(const fb::FrameAnalysis& frame) {
+  FrameTools ft;
+  auto at = [](Tool t) { return static_cast<std::size_t>(t); };
+
+  // The frame's leaf blocks (distinct block ids of the grid) and area, for the frame-level tools.
+  std::uint64_t frame_cells = 0;
+  std::uint64_t frame_blocks = 0;
+  const fb::CellGrid* grid = frame.grid();
+  if (grid != nullptr) {
+    const std::uint64_t cells = static_cast<std::uint64_t>(grid->cells_w()) * grid->cells_h();
+    frame_cells = cells;
+    const auto* block_id = usable(grid->block_id(), cells);
+    const auto* pred = usable(grid->pred(), cells);
+    std::set<std::uint32_t> leaves;
+    std::array<std::set<std::uint32_t>, 3> by_pred;  // IntraBC, PCM, Palette
+    constexpr std::array<std::pair<fb::PredKind, Tool>, 3> kPredTools{{{fb::PredKind::IntraBC, Tool::IntraBC},
+                                                                       {fb::PredKind::PCM, Tool::Pcm},
+                                                                       {fb::PredKind::Palette, Tool::Palette}}};
+    for (std::uint64_t i = 0; i < cells; ++i) {
+      const auto c = static_cast<flatbuffers::uoffset_t>(i);
+      if (block_id != nullptr) {
+        leaves.insert(block_id->Get(c));
+      }
+      if (pred == nullptr) {
+        continue;
+      }
+      for (std::size_t k = 0; k < kPredTools.size(); ++k) {
+        if (pred->Get(c) == static_cast<std::uint8_t>(kPredTools[k].first)) {
+          ft.area[at(kPredTools[k].second)] += 1;
+          // Without block ids every cell stands for a block of its own.
+          by_pred[k].insert(block_id != nullptr ? block_id->Get(c) : static_cast<std::uint32_t>(i));
+        }
+      }
+    }
+    // Without block ids every cell stands for a block, as for the pred tools (Block holds the whole tree, not leaves).
+    frame_blocks = block_id != nullptr ? leaves.size() : cells;
+    for (std::size_t k = 0; k < kPredTools.size(); ++k) {
+      ft.reported[at(kPredTools[k].second)] = pred != nullptr;
+      ft.blocks[at(kPredTools[k].second)] = by_pred[k].size();
+    }
+  }
+
+  // transform_skip: the TUs with a transform_skip_flag of 1 in any component.
+  if (const auto* blocks = frame.blocks()) {
+    for (const fb::Block* b : *blocks) {
+      if (b->ext_type() == nullptr || b->ext_type()->string_view() != "HevcTu") {
+        continue;
+      }
+      const auto* tu = nested<fb::HevcTu>(b->ext());
+      if (tu == nullptr || tu->transform_skip_flag() == nullptr || tu->transform_skip_flag()->empty()) {
+        continue;
+      }
+      ft.reported[at(Tool::TransformSkip)] = true;
+      if (any_set(tu->transform_skip_flag())) {
+        ft.blocks[at(Tool::TransformSkip)] += 1;
+        ft.area[at(Tool::TransformSkip)] += rect_cells(b->rect());
+      }
+    }
+  }
+
+  // warped_motion (flags bit2, global or warped) and obmc (bit3): distinct blocks, each block's area once.
+  if (const auto* mvs = frame.mvs(); mvs != nullptr && !mvs->empty()) {
+    for (const auto& [tool, bit] : {std::pair{Tool::WarpedMotion, 1U << 2U}, std::pair{Tool::Obmc, 1U << 3U}}) {
+      ft.reported[at(tool)] = true;
+      std::set<std::uint32_t> seen;
+      for (const fb::MotionVector* mv : *mvs) {
+        if ((mv->flags() & bit) != 0 && seen.insert(mv->block_id()).second) {
+          ft.blocks[at(tool)] += 1;
+          ft.area[at(tool)] += rect_cells(mv->rect());
+        }
+      }
+    }
+  }
+
+  const auto switches = frame_switches(frame);
+  for (std::size_t t = 0; t < kToolCount; ++t) {
+    if (const std::optional<bool>& on = switches.at(t); on.has_value()) {
+      ft.reported.at(t) = true;
+      ft.blocks.at(t) = on.value() ? frame_blocks : 0;
+      ft.area.at(t) = on.value() ? frame_cells : 0;
+    }
+  }
+
+  total_area_ += frame_cells;
+  for (std::size_t t = 0; t < kToolCount; ++t) {
+    if (!ft.reported[t] || !has_tool(codec_, static_cast<Tool>(t))) {
+      continue;
+    }
+    ToolUsage& u = usage_.at(t);
+    u.reported = true;
+    u.blocks += ft.blocks[t];
+    u.area_cells += ft.area[t];
+    // A frame counts when it uses the tool in some block: a frame-level tool on a frame without a grid adds nothing.
+    u.frames += ft.blocks[t] != 0 ? 1U : 0U;
+  }
+}
+
+void ToolsetAggregator::merge(const ToolsetAggregator& other) {
+  total_area_ += other.total_area_;
+  for (std::size_t t = 0; t < kToolCount; ++t) {
+    usage_.at(t).reported = usage_.at(t).reported || other.usage_.at(t).reported;
+    usage_.at(t).blocks += other.usage_.at(t).blocks;
+    usage_.at(t).frames += other.usage_.at(t).frames;
+    usage_.at(t).area_cells += other.usage_.at(t).area_cells;
+  }
+}
+
+double ToolsetAggregator::area_pct(Tool tool) const {
+  return total_area_ == 0 ? 0.0
+                          : 100.0 * static_cast<double>(usage(tool).area_cells) / static_cast<double>(total_area_);
+}
+
+void write_toolset_csv(std::ostream& out, const ToolsetAggregator& tools) {
+  for (int t = 0; t < kToolCount; ++t) {
+    const auto tool = static_cast<Tool>(t);
+    const ToolUsage& u = tools.usage(tool);
+    if (!u.reported) {
+      continue;
+    }
+    out << "toolset," << tool_name(tool) << ',' << std::to_string(u.blocks) << ',';
+    if (tools.total_area_cells() != 0) {
+      out << percent_text(tools.area_pct(tool));
+    }
+    out << '\n';
   }
 }
 
