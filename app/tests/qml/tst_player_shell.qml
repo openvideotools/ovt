@@ -222,6 +222,11 @@ TestCase {
     function test_panelsButton() {
         const shell = createShell()
         const button = findChild(shell.playerItem, "playerPanelLayout")
+        // The shell registers the More sheet (WI-A.463), which carries Panel layout, so the button gives way to More.
+        tryVerify(function () { return shown(findChild(shell.playerItem, "playerMore")) })
+        verify(!shown(button))
+        // The button is for a player without that sheet.
+        shell.playerItem.sheetComponents = {}
         tryVerify(function () { return shown(button) })
         mouseClick(button)
         tryVerify(function () { return !shell.playerActive })
@@ -252,6 +257,7 @@ TestCase {
         player.sheetComponents = {"info": testSheet}
         const info = findChild(player, "playerInfo")
         tryVerify(function () { return shown(info) })
+        waitForRendering(player)  // the bar lays out again now that the More sheet is gone from it
         mouseClick(info)
         compare(player.openSheet, "info")
         verify(player.sheetItem !== null)

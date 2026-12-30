@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc149 — 2026-12-30
+
+PATCH-level: spec-amendment pass 110 folds the accepted spec-question answers #1998 (the Android headroom's "full-screen picture mode" is the player layout; the call is made on SDR displays too) and #2000 (the layout headroom values are ceilings, min(content_peak / 203, cap); new work item WI-A.404b carries the content-derived half) and #2003 (WI-A.407's GLES probe copies the code's bytes into an RGBA8 target and its emulator check is an instrumented test) and #1940 (the four nal-list goldens of encrypted tracks are dropped, owner-approved, and tested as CNT-0040 refusals) into the specification.
+
+- `10-rendering-and-hdr.md` §10.4.3 and WI-A.404 Steps 3, acceptance test 1 and Notes (Reviewer C ruling on `spec-question` #1998): `setDesiredHdrHeadroom(8.0f)` applies in the player layout (§11.5.8), controls shown or hidden, `2.0f` in the panel layout; the call is made on every API ≥ 35 display, SDR ones included, without an `hdr_capable` guard; acceptance test 1 reads "When the picture enters the player layout".
+- `10-rendering-and-hdr.md` §10.4.3 and new WI-A.404b, `04-requirements.md` FR-AND-003 text, acceptance line and claim row, `16-roadmap-and-work-items.md` row, MA.1 list and counts (coordinator acceptance of Reviewer C's proposal on `spec-question` #2000): the layout values are ceilings; while HDR content is shown the app requests `min(content_peak / 203, cap)`, the cap itself when the peak is unknown or no HDR content is shown; WI-A.404b (S, MA.1, depends on WI-A.404 and WI-A.454) delivers the content-derived half; FR-AND-003's acceptance names the player layout.
+- `10-rendering-and-hdr.md` WI-A.407 Produces and Step 3 (Reviewer C ruling on `spec-question` #2003): the emulator half of the test is the instrumented `ProbeCodesTest.kt` through a debug-only JNI hook (the render Catch2 tests are not built for Android); the desktop half is `test_pick_gles.cpp` on Mesa GLES 3.0/3.2 and lavapipe; the copy target holds the code's bytes in `RGBA8` (two bytes per sample, two samples per texel), or `R16`/`R32UI` where renderable and readable; on the R16F fallback of #1736 only planes up to 11 bits exist, so the copy reads those codes exactly.
+- `14-testing.md` §14.4.0 `nal-list` and WI-1.571b acceptance test 2, `08-container.md` WI-1.224f Notes (Fable ruling on `spec-question` #1940, owner's approval of the golden removal): goldens exist for tracks whose clear sample entry carries an `avcC`/`hvcC`; an encrypted `encv`/`resv` entry has none because `ovt index` refuses the track (FR-CNT-008, `CNT-0040`), so `tools/goldens/gen_isobmff.py` skips those entries and the four CENC files (`gpac_dolby_vision_cenc`, `gpac_enc_cenc`, `mpegff_video_cenc_128iv`, `mpegff_video_cenc_roll_frag1s`) are tested as exit 4 with `CNT-0040` in `cli/tests/test_index.cpp`; WI-1.224f Notes record the lost MP4Box `-dnal` cross-check on encrypted tracks.
+
+
 ## 1.0.0-rc148 — 2026-12-30
 
 PATCH-level: spec-amendment pass 109 folds the accepted spec-question answer #1981 (player-layout long-press on a block opens the Info sheet's Block tab) and #1992 (the Layers sheet's "Off" chip is F11 Plain picture) into the specification.
