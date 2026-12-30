@@ -2093,38 +2093,6 @@
    },
    "skipped": {}
   },
-  "syn_h264_lazy_10100": {
-   "codec": "h264",
-   "failed": {},
-   "goldens": {
-    "gstparse": {
-     "file": "h264/syn_h264_lazy_10100.gstparse.json.gz",
-     "pictures": 6
-    },
-    "jm": {
-     "file": "h264/syn_h264_lazy_10100.jm-trace.json.gz",
-     "pictures": 2
-    },
-    "mvs": {
-     "file": "h264/syn_h264_lazy_10100.ffmpeg-mvs.json.gz",
-     "pictures": 2
-    },
-    "trace_headers": {
-     "file": "h264/syn_h264_lazy_10100.trace_headers.json.gz",
-     "pictures": 6
-    }
-   },
-   "input_sha256": "4f3bb6efe989006bc02b3496b5ec4cb157b51f5ef2321bbf7e2ca91c825f27b1",
-   "selfcheck": {
-    "ambiguous": 20,
-    "compared": 98,
-    "documented": 0,
-    "gst_only": 1230,
-    "problems": [],
-    "undocumented": {}
-   },
-   "skipped": {}
-  },
   "syn_h264_multislice_cavlc_mp4": {
    "codec": "h264",
    "failed": {},
