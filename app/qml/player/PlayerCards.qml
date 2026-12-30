@@ -125,6 +125,7 @@ Item {
                 color: "#aab2bf"
                 font.pixelSize: OvtStyle.fontSize - 2
             }
+            // The chart's `hovered` signal is not connected: the Timeline panel's hover ToolTip (a popup) is not carried over.
             TimelineChart {
                 objectName: "playerCardBitrate"
                 Layout.fillWidth: true

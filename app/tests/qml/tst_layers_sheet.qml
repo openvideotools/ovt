@@ -132,10 +132,13 @@ TestCase {
         verify(player.cards.isPinned("frame"))
         compare(findChild(sheet, "layersPin_frame").text, "Pinned")
         player.closeSheet()
+        player.cards.setPinned("bitrate", true)  // the card that reuses the Timeline chart
         player.hideControls()
         verify(!player.controlsVisible)
         tryVerify(function () { return shown(frame) })
         tryVerify(function () { return !shown(issues) })
+        // Controls hidden, a card pinned: nothing is a child of Overlay.overlay (no tooltip from the bitrate chart).
+        compare(overlayChildrenShown(shell), 0)
         // Unpinning hides it with the controls.
         player.cards.setPinned("frame", false)
         tryVerify(function () { return !shown(frame) })
@@ -143,6 +146,8 @@ TestCase {
         player.cards.setOn("bitrate", false)
         player.cards.setPinned("bitrate", true)
         verify(player.cards.isOn("bitrate"))
+        tryVerify(function () { return shown(findChild(player, "playerCard_bitrate")) })
+        compare(overlayChildrenShown(shell), 0)
         // Turning a card off unpins it.
         player.cards.setOn("bitrate", false)
         verify(!player.cards.isPinned("bitrate"))
