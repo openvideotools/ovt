@@ -132,6 +132,9 @@ class GeneratedByteSource final : public ovt::app::ByteSource {
 class Setup : public QObject {
   Q_OBJECT
 
+ public:
+  ~Setup() override { job_stop_->store(true); }
+
  public Q_SLOTS:
   void qmlEngineAvailable(QQmlEngine* engine) {
     using namespace ovt::app;
@@ -256,6 +259,24 @@ class Setup : public QObject {
       jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
   }
+
+  // Called by tst_more_sheet.qml (WI-A.463): a job that runs until it is cancelled or stopJobWaiting() is called, so
+  // the Jobs rows show a running job with a Cancel button. QML has no way to enqueue a job of its own.
+  void startWaitingJob(const QString& name) {
+    auto* jobs = jobsModel();
+    if (jobs == nullptr) {
+      return;
+    }
+    job_stop_->store(false);
+    jobs->enqueue(name, [stop = job_stop_](ovt::app::JobContext& ctx) {
+      while (!ctx.cancelled() && !stop->load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      return OVT_E_CANCELLED;
+    });
+  }
+  // Ends every waiting job at once, cancelled or not; a test that fails halfway calls it from cleanup().
+  void stopJobWaiting() { job_stop_->store(true); }
 
   // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
   // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
@@ -591,6 +612,13 @@ class Setup : public QObject {
     return {span.begin(), span.end()};
   }
 
+  ovt::app::JobsModel* jobsModel() {
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    return engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+  }
+
+  // The stop flag of the waiting jobs; shared with their bodies, which can outlive this object at shutdown.
+  std::shared_ptr<std::atomic<bool>> job_stop_ = std::make_shared<std::atomic<bool>>(false);
   FakeAnalyzer analyzer_;
   FakeAnalyzer b_analyzer_;
   std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;
