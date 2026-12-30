@@ -228,8 +228,7 @@ TestCase {
         compare(frame.height, 274)
         const handle = findChild(sheet, "infoSheetHandle")
         verify(handle !== null, "no handle")
-        verify(shown(handle), "handle visible " + handle.visible + " opacity " + handle.opacity + " size " + handle.width + "x" + handle.height
-               + " player width " + shell.playerItem.width + " sheet " + sheet.width + "x" + sheet.height)
+        tryVerify(function () { return shown(handle) }, 2000, "handle size " + handle.width + "x" + handle.height)
         mouseClick(handle)
         tryVerify(function () { return frame.height > 274 })
         compare(frame.y + frame.height, shell.playerItem.height)

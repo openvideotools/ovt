@@ -24,6 +24,7 @@ Item {
     property int decodeIndex: Selection.frameDecodeIndex
     // The bottom sheet peeks at 274 dp and drags to the full height.
     property bool expanded: false
+    readonly property bool bottomSheet: player !== null && player.width < 600
     readonly property real sheetWidth: 312
     readonly property real sheetHeight: expanded ? 100000 : 274
     readonly property var frame: streamIndex !== null && streamIndex !== undefined && decodeIndex >= 0
@@ -86,8 +87,8 @@ Item {
         Item {
             objectName: "infoSheetHandle"
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
-            visible: sheet.player !== null && sheet.player.width < 600
+            Layout.preferredHeight: sheet.bottomSheet ? 48 : 0
+            visible: sheet.bottomSheet
             Accessible.role: Accessible.Button
             Accessible.name: sheet.expanded ? qsTr("Shrink the sheet") : qsTr("Expand the sheet")
 
