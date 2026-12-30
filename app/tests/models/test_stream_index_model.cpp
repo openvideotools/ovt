@@ -277,3 +277,45 @@ TEST_CASE("declared references and the display index come from the index", "[fas
   CHECK(table.display_index_of(1) == 3);
   CHECK(table.display_index_of(9) == -1);
 }
+
+// WI-1.474: the status bar's frame summary, "#<display> disp / #<decode> dec · <type> · <bytes> B · QP · T · POC".
+TEST_CASE("StreamIndexModel: frameSummary reads display and decode index, type, size, QP, tid and POC",
+          "[fast][gui][timeline][model]") {
+  ovt::app::testing::qt_app();
+  const std::vector<SyntheticFrame> frames{
+      {0, 48211, 27, true, 2}, {3, 80, 26, false, 0}, {1, 30, 30, false, 1}, {2, 31, 30, false, 1}};
+  StreamIndexModel model;
+  CHECK(model.frameSummary(0).isEmpty());  // no index
+  model.setIndex(StreamIndexHandle::adopt(build_index(frames, 1, 30)));
+  CHECK(model.frameSummary(0) ==
+        QStringLiteral("#0 disp / #0 dec · I · 48,211 B · QP 27 · T2 · POC %1").arg(model.frames().poc(0)));
+  // Decode order 1 has the last pts: it shows fourth.
+  CHECK(model.frameSummary(1) ==
+        QStringLiteral("#3 disp / #1 dec · P · 80 B · QP 26 · T0 · POC %1").arg(model.frames().poc(1)));
+  CHECK(model.frameSummary(-1).isEmpty());
+  CHECK(model.frameSummary(4).isEmpty());
+}
+
+// WI-A.461: the Android player's Info sheet reads one frame's row through frameDetails().
+TEST_CASE("frameDetails gives one frame's row for the Info sheet", "[fast][gui][timeline]") {
+  ovt::app::testing::qt_app();
+  const std::vector<SyntheticFrame> frames{{0, 5000, 20, true, 0}, {1, 800, 26, false, 1}};
+  StreamIndexModel model;
+  CHECK(model.frameDetails(0).isEmpty());  // no index yet
+  model.setIndex(StreamIndexHandle::adopt(build_index(frames, 1, 30)));
+  const QVariantMap first = model.frameDetails(0);
+  CHECK(first.value(QStringLiteral("type")).toString() == QStringLiteral("I"));
+  CHECK(first.value(QStringLiteral("sizeBytes")).toULongLong() == 5000);
+  CHECK(first.value(QStringLiteral("qp")).toInt() == 20);
+  CHECK(first.value(QStringLiteral("key")).toBool());
+  const QVariantMap second = model.frameDetails(1);
+  CHECK(second.value(QStringLiteral("type")).toString() == QStringLiteral("P"));
+  CHECK(second.value(QStringLiteral("decode")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("display")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("qp")).toInt() == 26);
+  CHECK(second.value(QStringLiteral("temporalId")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("pts")).toLongLong() == 1);
+  CHECK_FALSE(second.value(QStringLiteral("key")).toBool());
+  CHECK(model.frameDetails(2).isEmpty());
+  CHECK(model.frameDetails(-1).isEmpty());
+}

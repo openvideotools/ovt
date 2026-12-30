@@ -206,7 +206,8 @@ class QtViewWindowRaceTest {
 
     private fun startCleared() =
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
 

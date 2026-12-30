@@ -33,6 +33,21 @@ ROW_RE = re.compile(
     r"^\|\s*`?((?:h264|h265)\.[A-Za-z0-9_.*?\[\]]+)`?\s*\|\s*([^|]+?)\s*\|(?:\s*`?([^|`]*?)`?\s*\|)?\s*$"
 )
 SUBSCRIPT_RE = re.compile(r"\[\d+\]")
+# GStreamer keeps some CBS names that cbs_name_map.json's ``rename`` maps to spec names in trace_headers (#1943:
+# matrix_coefficients); a gstparse leaf whose base name is a ``rename`` key is matched under the spec name too.
+NAME_MAP = Path(__file__).resolve().parents[2] / "tests" / "oracles" / "normalize" / "cbs_name_map.json"
+
+
+def load_rename(codec: str, path: Path = NAME_MAP) -> dict[str, str]:
+    names = json.loads(path.read_text(encoding="utf-8"))
+    return dict(names["rename"].get(codec, {}))
+
+
+def spec_name(name: str, rename: dict[str, str]) -> str:
+    """``name`` with its base name (up to the first subscript or member) renamed as trace_headers.py does."""
+    cut = min((i for i in (name.find("["), name.find(".")) if i >= 0), default=len(name))
+    base = name[:cut]
+    return rename.get(base, base) + name[cut:]
 
 
 def load_known(path: Path | None) -> list[tuple[str, str]]:
@@ -95,8 +110,11 @@ def check(
     gst: dict[str, Any],
     corpus_id: str,
     known: list[tuple[str, str]],
+    rename: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     cbs = cbs_units(trace)
+    if rename is None:
+        rename = load_rename(codec)
     report: dict[str, Any] = {
         "compared": 0,
         "documented": 0,
@@ -129,8 +147,9 @@ def check(
         for structure, body in unit.items():
             if structure == "unit":
                 continue
-            leaves: list[tuple[str, Any]] = []
-            flatten(body, structure, leaves)
+            raw: list[tuple[str, Any]] = []
+            flatten(body, structure, raw)
+            leaves = [(spec_name(name, rename), value) for name, value in raw]
             counts = Counter(name for name, _ in leaves)
             for name, value in leaves:
                 if counts[name] > 1 or len(elements.get(name, [])) > 1:

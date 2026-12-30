@@ -18,9 +18,14 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -34,10 +39,12 @@
 
 #include <array>
 #include <cstdio>
+#include <string>
 #include <string_view>
 
 #include "platform/platform.h"
 #include "settings.h"
+#include "testipc/command_dispatch.h"
 
 namespace {
 
@@ -49,23 +56,73 @@ constexpr int kExitUsage = 2;
 constexpr int kWindowWidth = 1600;
 constexpr int kWindowHeight = 1000;
 constexpr int kRenderTimeoutMs = 20000;
+constexpr int kKickIntervalMs = 50;
 constexpr int kSettleFrames = 3;  // frames to wait for after the scene is shown, so animations and layouts settle
 
 // The bundled UI font. System fonts are never used in tests, so a missing file is reported on stderr.
 constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.ttf";
 
-// A scene is a QML component of the OvtStudio module (qrc URL) shown in a window of the fixed size. Scenes that need
-// fixture files or scripted state grow here, with the work items that own them (WI-1.576 lists the phase-1 scenes of
-// §14.10.2: container_tree_selected, syntax_tree_hex_selected, timeline_1000_frames, ...).
+// A scene is the main window (qrc URL) shown at the fixed size, optionally with a panel layout (a layouts.json of
+// chapter 11 §11.2.2 in the harness's config directory, so the panels exist from the start) and a script: test-IPC
+// requests of chapter 14 §14.10.3 run in-process through the same CommandDispatch the test IPC uses, so a scene is
+// set up exactly as an interaction script would set it up. `%SRC%` in a request stands for the source directory.
+// WI-1.576 lists the phase-1 scenes of §14.10.2; container_tree_selected arrives with its part d.
 struct Scene {
   std::string_view name;
   const char* url;
+  const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
+  std::array<const char*, 6> script{};  // JSON requests, run in order; nullptr ends the list
 };
+
+constexpr const char* kMain = "qrc:/qt/qml/OvtStudio/Main.qml";
+
+// The panel groups each analysis scene docks (chapter 11 §11.2.2). A layout needs a centre group.
+constexpr const char* kSyntaxHexLayout =
+    R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+    R"("leftVisible":true,"rightVisible":true,"bottomVisible":false,)"
+    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
+    R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
+    R"({"area":"left","panelIds":["syntax"],"currentIndex":0,"sizeFraction":1},)"
+    R"({"area":"right","panelIds":["hex"],"currentIndex":0,"sizeFraction":1}]}})";
+constexpr const char* kTimelineLayout =
+    R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+    R"("leftVisible":false,"rightVisible":false,"bottomVisible":true,)"
+    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.35,"groups":[)"
+    R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
+    R"({"area":"bottom","panelIds":["timeline"],"currentIndex":0,"sizeFraction":1}]}})";
+constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+                                   R"("leftVisible":false,"rightVisible":true,"bottomVisible":false,)"
+                                   R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
+                                   R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
+                                   R"({"area":"right","panelIds":["hdr"],"currentIndex":0,"sizeFraction":1}]}})";
+
 // `welcome` (WI-1.464): a fresh profile (the harness uses an empty config directory), so the window shows the Welcome
 // page and the privacy banner.
-constexpr std::array<Scene, 2> kScenes{{
-    {"main_window", "qrc:/qt/qml/OvtStudio/Main.qml"},
-    {"welcome", "qrc:/qt/qml/OvtStudio/Main.qml"},
+constexpr std::array<Scene, 5> kScenes{{
+    {"main_window", kMain, nullptr, {}},
+    {"welcome", kMain, nullptr, {}},
+    // The SPS field of script 1 (§14.10.3) selected: its row in the Syntax tree and its bits in the Hex view.
+    {"syntax_tree_hex_selected",
+     kMain,
+     kSyntaxHexLayout,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/hevc.265"]})",
+      R"({"cmd":"wait-idle","args":[10000]})",
+      R"({"cmd":"select-syntax-node","args":["units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples"]})",
+      R"({"cmd":"click","args":["syntaxExpandToLevel"]})",
+      R"({"cmd":"select-syntax-node","args":["units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples"]})"}},
+    // 1000 frames of a GOP of 50 with B-frames, the whole stream in view
+    // (app/tests/data/screenshots/make_screenshot_fixtures.sh).
+    {"timeline_1000_frames",
+     kMain,
+     kTimelineLayout,
+     {R"({"cmd":"open","args":["%SRC%/app/tests/data/screenshots/timeline_1000_64x48.264"]})",
+      R"({"cmd":"wait-idle","args":[20000]})"}},
+    // HDR10 with mdcv/clli boxes and the same SEI (script 5's in-tree file): the Metadata tab side by side.
+    {"hdr_metadata_panel",
+     kMain,
+     kHdrLayout,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/hdr/hdr10_boxes.mp4"]})",
+      R"({"cmd":"wait-idle","args":[10000]})"}},
 }};
 
 const Scene* find_scene(const QString& name) {
@@ -88,11 +145,92 @@ void load_bundled_font() {
   if (path.isEmpty()) {
     path = QDir(QStringLiteral(OVT_SOURCE_DIR)).filePath(QString::fromUtf8(kBundledFont.data(), kBundledFont.size()));
   }
-  if (!QFile::exists(path) || QFontDatabase::addApplicationFont(path) < 0) {
+  const int id = QFile::exists(path) ? QFontDatabase::addApplicationFont(path) : -1;
+  const QStringList families = id < 0 ? QStringList() : QFontDatabase::applicationFontFamilies(id);
+  if (families.isEmpty()) {
     report(QStringLiteral("warning: bundled font %1 not available; screenshots use the Qt default font and are not "
-                          "comparable across machines (SPEC-ASSUMPTION(#353): the font file is added by WI-1.576)")
+                          "comparable with the references")
                .arg(path));
+    return;
   }
+  // The application font, as main.cpp sets it (Platform::applyAppFont), in the bundled family.
+  QFont font = QGuiApplication::font();
+  font.setFamilies({families.constFirst()});
+  QGuiApplication::setFont(font);
+}
+
+// Writes the scene's layouts.json into the config directory before the window loads it.
+bool write_layout(const QString& config_dir, const char* layout) {
+  QFile file(QDir(config_dir).filePath(QStringLiteral("layouts.json")));
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    return false;
+  }
+  return file.write(layout) == static_cast<qint64>(std::char_traits<char>::length(layout));
+}
+
+// Runs until `count` more frames are swapped, bounded by kRenderTimeoutMs. Returns false on a timeout or an error.
+bool wait_frames(QQuickWindow* window, int count) {
+  int frames = 0;
+  QEventLoop loop;
+  const QMetaObject::Connection swapped = QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
+    if (++frames >= count) {
+      loop.quit();
+    }
+  });
+  const QMetaObject::Connection failed = QObject::connect(
+      window, &QQuickWindow::sceneGraphError, &loop, [&](QQuickWindow::SceneGraphError, const QString& message) {
+        report(QStringLiteral("scene graph error: %1").arg(message));
+        loop.exit(kExitFailure);
+      });
+  QTimer::singleShot(kRenderTimeoutMs, &loop, [&] {
+    report(QStringLiteral("no frame rendered within %1 ms").arg(kRenderTimeoutMs));
+    loop.exit(kExitFailure);
+  });
+  // A frame is rendered only when something changed: ask for one until enough frames have been swapped.
+  QTimer kick;
+  QObject::connect(&kick, &QTimer::timeout, window, [window] { window->update(); });
+  kick.start(kKickIntervalMs);
+  window->update();
+  const int result = loop.exec();
+  QObject::disconnect(swapped);
+  QObject::disconnect(failed);
+  return result == kExitOk;
+}
+
+// Runs the scene's script through the test IPC's dispatch, in order; any request that fails stops the scene.
+bool run_script(QQmlApplicationEngine* engine, QQuickWindow* window, const Scene& scene) {
+  ovt::app::testipc::CommandDispatch dispatch(engine, window);
+  const QString source_dir = QStringLiteral(OVT_SOURCE_DIR);
+  int id = 0;
+  for (const char* line : scene.script) {
+    if (line == nullptr) {
+      break;
+    }
+    QJsonParseError error{};
+    const QString text = QString::fromUtf8(line).replace(QStringLiteral("%SRC%"), source_dir);
+    QJsonObject request = QJsonDocument::fromJson(text.toUtf8(), &error).object();
+    if (error.error != QJsonParseError::NoError) {
+      report(QStringLiteral("bad script line %1: %2").arg(text, error.errorString()));
+      return false;
+    }
+    request.insert(QStringLiteral("id"), ++id);
+    bool answered = false;
+    QJsonObject response;
+    QEventLoop loop;
+    dispatch.execute(request, [&](const QJsonObject& reply) {
+      response = reply;
+      answered = true;
+      loop.quit();
+    });
+    if (!answered) {
+      static_cast<void>(loop.exec());
+    }
+    if (!response.value(QStringLiteral("ok")).toBool()) {
+      report(QStringLiteral("%1 failed: %2").arg(text, response.value(QStringLiteral("error")).toString()));
+      return false;
+    }
+  }
+  return true;
 }
 
 }  // namespace
@@ -105,11 +243,16 @@ int main(int argc, char* argv[]) {
   if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
   }
-  // The scene must not read or write the user's settings.json.
+  // The scene reads and writes only the harness's own configuration folder, never the user's settings.json or
+  // layouts.json, whatever OVT_CONFIG_DIR the caller has set: write_layout() would otherwise overwrite theirs.
   const QTemporaryDir config_dir;
-  if (config_dir.isValid() && !qEnvironmentVariableIsSet("OVT_CONFIG_DIR")) {
-    qputenv("OVT_CONFIG_DIR", config_dir.path().toLocal8Bit());
+  if (!config_dir.isValid()) {
+    report(QStringLiteral("cannot create a temporary configuration folder: %1").arg(config_dir.errorString()));
+    return kExitFailure;
   }
+  qputenv("OVT_CONFIG_DIR", config_dir.path().toLocal8Bit());
+  // The status bar's RSS (WI-1.474) differs from run to run: a fixed value keeps the shots byte-identical (§0.7.5).
+  ovt::app::Platform::setResidentBytesOverride(1288490189);
   QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
   const QGuiApplication app(argc, argv);
 
@@ -148,8 +291,14 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
 
+  if (scene->layout != nullptr && !write_layout(config_dir.path(), scene->layout)) {
+    report(QStringLiteral("cannot write layouts.json into %1").arg(config_dir.path()));
+    return kExitFailure;
+  }
+
   ovt::app::Platform::selectGraphicsApi();
   QQuickStyle::setStyle(QStringLiteral("Fusion"));
+  ovt::app::Platform::applyAppFont();
   load_bundled_font();
 
   QQmlApplicationEngine engine;
@@ -171,25 +320,10 @@ int main(int argc, char* argv[]) {
   window->setMinimumSize({0, 0});
   window->resize(kWindowWidth, kWindowHeight);
 
-  // Wait for a few swapped frames (the scene graph is then up to date), bounded by a timeout.
-  int frames = 0;
-  QEventLoop loop;
-  QObject::connect(window, &QQuickWindow::frameSwapped, &loop, [&] {
-    if (++frames >= kSettleFrames) {
-      loop.quit();
-    }
-  });
-  QObject::connect(window, &QQuickWindow::sceneGraphError, &loop,
-                   [&](QQuickWindow::SceneGraphError, const QString& message) {
-                     report(QStringLiteral("scene graph error: %1").arg(message));
-                     loop.exit(kExitFailure);
-                   });
-  QTimer::singleShot(kRenderTimeoutMs, &loop, [&] {
-    report(QStringLiteral("no frame rendered within %1 ms").arg(kRenderTimeoutMs));
-    loop.exit(kExitFailure);
-  });
+  // Wait for a few swapped frames (the scene graph is then up to date), run the script, and wait again.
   window->show();
-  if (loop.exec() != kExitOk) {
+  if (!wait_frames(window, kSettleFrames) || !run_script(&engine, window, *scene) ||
+      !wait_frames(window, kSettleFrames)) {
     return kExitFailure;
   }
 

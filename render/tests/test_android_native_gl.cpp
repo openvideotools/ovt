@@ -508,8 +508,9 @@ TEST_CASE("render_android_native_gl: an SDR display gets an 8-bit SRGB surface w
 }
 
 // The Mini's emulator run 2 (12-27): the device records read b1's "NATIVE GL: GL_VERSION …, r16 yes|no" line in
-// logcat, but libovt-render's own lines go to stderr, which an Android app never shows. The line now also goes through
-// the EglBackend log (logcat tag OVT), on the HDR start and on the SRGB fallback after a refused dataspace alike.
+// logcat, but libovt-render's own lines went to stderr (now the host logger, WI-1.400b), neither of which is logcat.
+// The line now also goes through the EglBackend log (logcat tag OVT), on the HDR start and on the SRGB fallback after a
+// refused dataspace alike.
 TEST_CASE("render_android_native_gl: the NATIVE GL line reaches the platform log, also after an SRGB fallback",
           "[fast][render][gles]") {
   for (const int rc : {0, -22}) {

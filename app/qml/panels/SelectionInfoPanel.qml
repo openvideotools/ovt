@@ -16,7 +16,12 @@ Item {
     property string panelId: "selection_info"
     // The Picture panel's read-out of the probed sample, when a picture host exists.
     property string sampleText: ""
+    // The pinned probe's values at the previous frame and the signed differences (WI-1.475, FR-PLN-004), "" when none.
+    property string previousText: ""
+    property string deltaText: ""
     property alias model: info
+    // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip, no value menu, nothing in Overlay.overlay.
+    property bool popups: true
 
     objectName: "selectionInfoPanel"
     implicitWidth: 520
@@ -75,7 +80,7 @@ Item {
                     font.family: "monospace"
                     Layout.preferredWidth: 190
                     elide: Text.ElideRight
-                    ToolTip.visible: nameHover.hovered && rowItem.modelData.doc.length > 0
+                    ToolTip.visible: panel.popups && nameHover.hovered && rowItem.modelData.doc.length > 0
                     ToolTip.text: rowItem.modelData.doc
                     HoverHandler {
                         id: nameHover
@@ -88,6 +93,7 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
                     ContextMenuArea {
+                        enabled: panel.popups
                         onRequested: (x, y) => {
                             valueMenu.value = rowItem.modelData.value
                             valueMenu.specRef = section.explain ? rowItem.modelData.specRef : ""
@@ -279,6 +285,32 @@ Item {
                     Layout.fillWidth: true
                     visible: info.probeText.length > 0
                     text: qsTr("Pixel probe (pinned) · %1").arg(info.probeText)
+                    color: OvtStyle.text
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    objectName: "probePreviousLabel"
+                    Layout.fillWidth: true
+                    visible: info.probeText.length > 0 && panel.previousText.length > 0
+                    text: qsTr("Previous frame · %1").arg(panel.previousText)
+                    color: OvtStyle.text
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    objectName: "probeHintLabel"
+                    Layout.fillWidth: true
+                    // No previous picture is kept (just pinned, a back-step or a seek): say how to get one.
+                    visible: info.probeText.length > 0 && panel.previousText.length === 0
+                    text: qsTr("Previous frame: step forward (→) to compare")
+                    color: OvtStyle.textMuted
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    objectName: "probeDeltaLabel"
+                    Layout.fillWidth: true
+                    visible: info.probeText.length > 0 && panel.deltaText.length > 0
+                    // Δ = current − previous, per component.
+                    text: qsTr("Δ · %1").arg(panel.deltaText)
                     color: OvtStyle.text
                     wrapMode: Text.Wrap
                 }

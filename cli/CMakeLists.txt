@@ -57,6 +57,7 @@ add_library(
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
   src/output/framemd5.cpp
+  src/output/planes_dir.cpp
   src/output/png_writer.cpp
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
@@ -251,11 +252,37 @@ if(OVT_BUILD_TESTS)
     target_compile_definitions(
       ovt_tests_cli_analyze_aom
       PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
+              "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
               "OVT_AV1_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/av1\""
               "OVT_AOM_INSPECT_NAMES=\"${PROJECT_SOURCE_DIR}/tests/oracles/normalize/aom_inspect_names.json\"")
     add_dependencies(ovt_tests_cli_analyze_aom ovt_plugin_aom)
     ovt_set_license(ovt_tests_cli_analyze_aom "GPL-3.0-or-later")
     ovt_catch_discover_tests(ovt_tests_cli_analyze_aom)
+
+    # WI-2.159b acceptance tests 1 and 2: `dump --order decode` of every decode index (oracle: libaom itself, so the
+    # test links libaom.a and the plugin tests' oracle) and, against the plugin built without patch 0003's
+    # hidden-frame branch, the §12.2.6 stop. One executable per plugin directory: the plugin host is a process
+    # singleton.
+    foreach(_variant IN ITEMS "" "_no0003")
+      if(NOT TARGET ovt_plugin_aom${_variant})
+        continue()
+      endif()
+      set(_t ovt_tests_cli_dump_aom_hidden${_variant})
+      add_executable(${_t} tests/test_dump_aom_hidden.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+      target_link_libraries(${_t} PRIVATE ovt_cli_lib ovt::flags ${Catch2_TARGET} ${nlohmann_json_TARGET})
+      target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/core/tests")
+      target_compile_definitions(${_t} PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom${_variant}>\""
+                                               "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+      if(_variant STREQUAL "")
+        target_link_libraries(${_t} PRIVATE tp::aom_inspection)
+        target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-aom/tests")
+      else()
+        target_compile_definitions(${_t} PRIVATE OVT_AOM_PLUGIN_NO0003=1)
+      endif()
+      add_dependencies(${_t} ovt_plugin_aom${_variant})
+      ovt_set_license(${_t} "GPL-3.0-or-later")
+      ovt_catch_discover_tests(${_t})
+    endforeach()
   endif()
 
   # WI-2.521d: `ovt analyze --verify-with` over the two plane-emitting mocks (own executable, same reason).
@@ -270,6 +297,19 @@ if(OVT_BUILD_TESTS)
                    ovt_plugin_mock_hevc_planes)
   ovt_set_license(ovt_tests_cli_analyze_verify "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_analyze_verify)
+
+  # WI-2.521c: `ovt analyze --planes` and `ovt dump --stage` / `--order decode` over the plane-emitting mock plugin
+  # (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_dump_stages tests/test_dump_stages.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_dump_stages PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                          ${nlohmann_json_TARGET})
+  target_compile_definitions(
+    ovt_tests_cli_dump_stages
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_dump_stages ovt_plugin_mock_planes)
+  ovt_set_license(ovt_tests_cli_dump_stages "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_dump_stages)
 
   # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)

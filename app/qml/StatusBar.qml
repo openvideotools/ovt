@@ -14,6 +14,53 @@ ToolBar {
 
     // The shell's Actions (its statusNote); null in a bar without them.
     property var actions: null
+    // The Picture panel's cursor read-out ("x 1024 y 512 · Y 723 U 512 V 512", hex while H is on; FR-PLN-002) and zoom
+    // ("400 %"), which the shell hands over (AppShell.pictureCursor / pictureZoom); empty without a picture.
+    property string cursorText: ""
+    property string zoomText: ""
+
+    // The active file's index and the selected frame (decode index), for the frame summary (§11.2.4).
+    readonly property var streamIndex: StreamSessions.activeIndex
+    readonly property string frameSummary: {
+        const index = statusBar.streamIndex
+        return index !== null && index.frameCount > 0 ? index.frameSummary(Selection.frameDecodeIndex) : ""
+    }
+
+    // The tone-map function the renderer applies and the display peak (FR-HDR-004), as the ToneMapBadge names them
+    // (ToneMap::Auto is Spline, §10.3.4): the peak is the HDR panel's override, the clip threshold for Clip, the
+    // display's headroom over the 203 nit reference white on an HDR output, else the SDR peak of 100 nit.
+    readonly property string toneMapName: ["Spline", "BT.2390", "BT.2446a", "Spline", "Clip", "None"][HdrView.toneMap]
+                                          ?? "Spline"
+    readonly property real displayPeak: {
+        if (HdrView.targetPeakOverride > 0)
+            return HdrView.targetPeakOverride
+        if (HdrView.toneMap === 4)
+            return HdrView.clipNits
+        const hdrOutput = DisplayCaps.outputEncoding !== "" && DisplayCaps.outputEncoding !== "Srgb8"
+        return hdrOutput ? DisplayCaps.headroom * 203 : 100
+    }
+    readonly property string toneMapText: HdrMetadataModel.statusLabel === "" ? ""
+        : qsTr("Tone map %1 · peak %2 nit").arg(toneMapName).arg(Math.round(displayPeak))
+
+    // The process's resident memory, polled while the bar shows (§11.2.4 "RSS 1.2 GB").
+    property string rssText: Platform.rssText(Platform.residentBytes())
+
+    Timer {
+        interval: 2000
+        running: statusBar.visible
+        repeat: true
+        onTriggered: statusBar.rssText = Platform.rssText(Platform.residentBytes())
+    }
+
+    // The selected block as one line ("CU 14 32×32 @ (992,480) · Inter · bits 2,913"), from the same model as the
+    // Selection Info panel.
+    SelectionInfoModel {
+        id: selectionInfo
+
+        objectName: "statusSelectionInfo"
+        store: AnalysisHost.store
+        selection: Selection
+    }
 
     objectName: "statusBar"
     Accessible.name: "Status bar"
@@ -122,6 +169,27 @@ ToolBar {
             text: statusBar.actions?.statusNote ?? ""
             color: OvtStyle.text
         }
+        // The selected frame (§11.2.4 frame summary) and the sample under the cursor (FR-PLN-002), then the selected
+        // block.
+        StatusLabel {
+            objectName: "statusFrame"
+            visible: text !== ""
+            text: statusBar.frameSummary
+            color: OvtStyle.text
+        }
+        StatusLabel {
+            objectName: "statusCursor"
+            visible: text !== ""
+            text: statusBar.cursorText
+            color: OvtStyle.textMuted
+            font.family: "monospace"
+        }
+        StatusLabel {
+            objectName: "statusSelection"
+            visible: text !== ""
+            text: selectionInfo.summary
+            color: OvtStyle.textMuted
+        }
         Item { Layout.fillWidth: true }
         // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing; "25.0 fps (assumed)" for a stream
         // without timing, with SYN-GEN-0104's text as the tooltip (#1539).
@@ -134,9 +202,30 @@ ToolBar {
             ToolTip.text: Playback.rateAssumed ? Playback.rateAssumedReason : text
             HoverHandler { id: playbackHover }
         }
+        // The HDR/DV label of the open stream ("PQ BT.2020 · MaxCLL 1000", the Dolby label) and the tone map (FR-HDR-004).
+        StatusLabel {
+            objectName: "statusHdr"
+            visible: text !== ""
+            text: HdrMetadataModel.statusLabel
+            color: OvtStyle.textMuted
+        }
+        StatusLabel {
+            objectName: "statusToneMap"
+            visible: text !== ""
+            text: statusBar.toneMapText
+            color: OvtStyle.textMuted
+        }
         Label {
             objectName: "statusZoom"
-            text: "100 %"
+            visible: text !== ""
+            text: statusBar.zoomText
+            color: OvtStyle.textMuted
+            Layout.minimumWidth: implicitWidth
+        }
+        Label {
+            objectName: "statusRss"
+            visible: text !== ""
+            text: statusBar.rssText
             color: OvtStyle.textMuted
             Layout.minimumWidth: implicitWidth
         }

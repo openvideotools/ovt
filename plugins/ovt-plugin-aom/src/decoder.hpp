@@ -44,7 +44,9 @@ struct Frame {
   uint8_t chroma_format = 1;  // 0 = 4:0:0, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4
   uint8_t bit_depth = 8;
   bool apply_grain = false;  // film grain is signalled for this frame; Reconstruction is before grain synthesis
-  Picture recon;             // Reconstruction of a shown frame, in place in libaom's frame buffer; empty for hidden
+  // Reconstruction: of a shown frame, in place in libaom's frame buffer; of a hidden frame, a copy of patch 0003's
+  // snapshot after the last in-loop filter (WI-2.159b), empty without that patch.
+  Picture recon;
   // Copies of the frame before deblocking, CDEF and loop restoration (PreDeblock, PreSaoOrCdef,
   // PreLoopRestoration), shown and hidden frames alike; empty without extension patch 0002 (WI-2.159).
   std::array<Picture, 3> snapshots;
@@ -83,6 +85,9 @@ class Decoder {
   static bool has_mi_extension();
   /// True when the linked libaom carries extension patch 0002 (frame snapshots before each in-loop filter).
   static bool has_snapshots();
+  /// True when the linked libaom carries extension patch 0003 and the plugin serves hidden frames' Reconstruction
+  /// from it (WI-2.159b); false in the OVT_AOM_NO_HIDDEN_RECON test build.
+  static bool has_hidden_recon();
 
   /// The message of the last OVT_E_PLUGIN, for logs and tests.
   [[nodiscard]] const std::string& last_error() const { return last_error_; }

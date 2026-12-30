@@ -20,6 +20,10 @@
 // and --md5 are optional and nothing is written to disk); --png/--png16 render one PNG per frame through libovt-render
 // (output/png_writer.h) into the `-o` pattern with {display_index},
 // --md5 then hashes the PNG bytes written; --range overrides the signalled video range for the PNG render only.
+// WI-2.521c (§12.2.6, #1189, #1199, #1289): a --stage other than `recon`, or `--order decode` with an explicit
+// --plugin, is served by the analysis path instead of the playback decoder: each selected frame is analysed through
+// ovt_analysis_frame() with the stage's plane mask and its planes (the coded size, cropped like `recon` unless
+// --no-crop) are written per stage, the way `ovt analyze --planes` writes its raw files. See run_dump_stages().
 
 #include "cmd/dump.h"
 
@@ -27,12 +31,14 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <span>
@@ -43,14 +49,17 @@
 #include <vector>
 
 #include "app.h"
-#include "cmd/probe.h"  // the §12.1.5 selector
+#include "cmd/analyze.h"  // open_primary
+#include "cmd/probe.h"    // the §12.1.5 selector
 #include "input_open.h"
 #include "io/y4m_header.h"  // the core Y4M builder ovt_picture_export_plane() shares (WI-2.488b)
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
 #include "output/framemd5.h"
 #include "output/json_writer.h"
+#include "output/planes_dir.h"
 #include "output/png_writer.h"
+#include "ovt/analysis.h"
 #include "ovt/container.h"
 #include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/decode.h"
@@ -58,6 +67,7 @@
 #include "ovt/io.h"
 #include "ovt/jobs.h"
 #include "ovt/log.h"
+#include "ovt/plugins.h"
 #include "ovt/status.h"
 #include "ovt/version.h"
 #include "ovt_container_generated.h"
@@ -130,6 +140,11 @@ struct Pixel {
 
 constexpr std::string_view kDisplayIndex = "{display_index}";
 
+struct StageRequest {
+  std::uint8_t value = 0;  // ovt.fb.PlaneStage
+  std::string name;        // as the user spelled it (presao and precdef are one stage)
+};
+
 struct Plan {
   PlaneSelection sel;
   Container container = Container::Y4m;
@@ -140,7 +155,11 @@ struct Plan {
   std::vector<SelectorPart> parts;
   std::uint64_t start = 0;  // first display index to decode
   bool timed = false;       // --time or --seek
-  std::string unsupported;  // a CLI-0012 message: exit 4 before anything is opened
+  // WI-2.521c: the stages to dump (default recon), and whether the analysis path serves them.
+  std::vector<StageRequest> stages;
+  bool decode_order = false;
+  bool analysis = false;
+  std::string md5_pattern;  // --md5-file or "<output>.md5" with the {stage} still in it (analysis path)
   // WI-1.507c views (#1223)
   bool info = false;
   std::vector<Pixel> pixels;
@@ -217,7 +236,7 @@ std::optional<UsageIssue> plan_selection(const DumpArgs& a, Plan& p) {
 std::optional<UsageIssue> plan_output(const DumpArgs& a, const Globals& g, const DumpStreams& io, Plan& p) {
   if (io.output_given) {
     p.path = g.output;
-    if (const std::size_t at = p.path.find("{stage}"); at != std::string::npos) {
+    if (const std::size_t at = p.path.find("{stage}"); at != std::string::npos && !p.analysis) {
       p.path.replace(at, 7, "recon");
     }
   }
@@ -242,6 +261,7 @@ std::optional<UsageIssue> plan_output(const DumpArgs& a, const Globals& g, const
   if (a.md5) {
     const bool file_output = !p.path.empty() && p.path != "-";
     p.md5_path = !a.md5_file.empty() ? a.md5_file : (file_output ? p.path + ".md5" : "");
+    p.md5_pattern = p.md5_path;
   }
   return std::nullopt;
 }
@@ -314,6 +334,67 @@ std::optional<UsageIssue> plan_views(const DumpArgs& a, Plan& p) {
   return std::nullopt;
 }
 
+// --stage (repeatable) and --order (WI-2.521c, §12.2.6, #1199): the analysis path serves every stage but `recon`, and
+// `--order decode` with an explicit --plugin; `--order decode` on the playback path is CLI-0006. The analysis path
+// writes yuv or y4m only (the signed stages residual and coeffs are not video: yuv), takes no views and no playback
+// switches, and needs `{stage}` in -o when it writes more than one stage.
+std::optional<UsageIssue> plan_stages(const DumpArgs& a, Plan& p) {
+  p.decode_order = a.order == "decode" || a.decode_order;
+  for (const std::string& s : a.stages) {
+    const std::optional<std::uint8_t> v = plane_stage_value(s);
+    if (v && std::ranges::none_of(p.stages, [&](const StageRequest& r) { return r.value == *v; })) {
+      p.stages.push_back({*v, s});
+    }
+  }
+  if (p.stages.empty()) {
+    p.stages.push_back({0, "recon"});
+  }
+  const bool non_recon = std::ranges::any_of(p.stages, [](const StageRequest& r) { return r.value != 0; });
+  p.analysis = non_recon || (p.decode_order && !a.plugin.empty());
+  if (p.decode_order && !p.analysis) {
+    return usage("CLI-0006", "options --order decode and --sw/--hw playback are mutually exclusive");
+  }
+  if (!p.analysis) {
+    return std::nullopt;
+  }
+  const std::string stage = fmt::format("--stage {}", p.stages.front().name);
+  const std::array<std::pair<bool, std::string_view>, 6> clashes = {{{p.png(), "--container png"},
+                                                                     {a.info, "--info"},
+                                                                     {!a.pixels.empty(), "--pixel"},
+                                                                     {!a.histogram.empty(), "--histogram"},
+                                                                     {a.hw, "--hw"},
+                                                                     {a.no_film_grain, "--no-film-grain"}}};
+  for (const auto& [on, flag] : clashes) {
+    if (on) {
+      return exclusive(stage, flag);
+    }
+  }
+  return std::nullopt;
+}
+
+// The signed stages (residual, coeffs) are not video: Y4M has no way to carry them (a hash-only run writes nothing).
+std::optional<UsageIssue> check_stage_outputs(const DumpArgs& a, Plan& p) {
+  if (!p.analysis) {
+    return std::nullopt;
+  }
+  for (const StageRequest& r : p.stages) {
+    if (p.y4m() && !p.path.empty() && (r.value == 2 || r.value == 6)) {
+      return exclusive(fmt::format("--stage {}", r.name), "--container y4m");
+    }
+  }
+  if (p.stages.size() > 1) {
+    if (p.path == "-") {
+      return exclusive("-o -", "more than one --stage");
+    }
+    for (const std::string* pattern : std::array<const std::string*, 2>{&p.path, &a.md5_file}) {
+      if (!pattern->empty() && pattern->find("{stage}") == std::string::npos) {
+        return usage("CLI-0001", fmt::format("'{}': dumping more than one stage needs {{stage}}", *pattern));
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<UsageIssue> make_plan(const DumpArgs& a, const Globals& g, const DumpStreams& io, Plan& p) {
   if (a.hw && a.sw) {
     return exclusive("--hw", "--sw");
@@ -323,18 +404,19 @@ std::optional<UsageIssue> make_plan(const DumpArgs& a, const Globals& g, const D
       return bad;
     }
   }
+  if (auto bad = plan_stages(a, p)) {
+    return bad;
+  }
   if (auto bad = plan_selection(a, p)) {
     return bad;
   }
   if (auto bad = plan_output(a, g, io, p)) {
     return bad;
   }
-  p.timed = g.time || a.seek >= 0;
-  for (const std::string& s : a.stages) {
-    if (s != "recon") {
-      p.unsupported = fmt::format("stage {} is not available: non-recon stages arrive with WI-2.521", s);
-    }
+  if (auto bad = check_stage_outputs(a, p)) {
+    return bad;
   }
+  p.timed = g.time || a.seek >= 0;
   return std::nullopt;
 }
 
@@ -508,6 +590,7 @@ struct Run {
   std::string failed_path;           // a PNG the renderer could not write (CLI-0004)
   std::optional<UsageIssue> usage;   // a --pixel usage error found at the first picture
   std::string unsupported;           // a --histogram CLI-0012 message found at the first picture
+  std::vector<std::unique_ptr<fb::DumpOutputT>> more_outputs;  // the analysis path's stages after the first
 };
 
 // ---- the WI-1.507c views (#1223) --------------------------------------------------------------------------------
@@ -843,7 +926,7 @@ std::string views_text(const fb::DumpManifestT& m) {
   return s;
 }
 
-bool emit(std::FILE* out, Format format, bool pretty, const Envelope& env, const fb::DumpManifestT& m, const Run& r) {
+bool emit(std::FILE* out, Format format, bool pretty, const Envelope& env, const fb::DumpManifestT& m) {
   const flatbuffers::DetachedBuffer rec = manifest_record(m);
   const std::span<const std::uint8_t> bytes(rec.data(), rec.size());
   switch (format) {
@@ -859,22 +942,25 @@ bool emit(std::FILE* out, Format format, bool pretty, const Envelope& env, const
       return w.finish() && ok;
     }
     default: {
-      const fb::DumpOutputT& o = *m.outputs.front();
-      if (!r.md5_text.empty() || !o.sequence_md5.empty()) {
-        return put(out, r.md5_text) && put(out, md5_sequence_line(o.sequence_md5)) && put(out, views_text(m));
+      std::string text;
+      for (const auto& o : m.outputs) {
+        if (!o->md5.empty() || !o->sequence_md5.empty()) {
+          for (const auto& h : o->md5) {
+            text += md5_line(h->frame->display_index(), h->frame->decode_index(), h->md5);
+          }
+          text += md5_sequence_line(o->sequence_md5);
+        } else if (!o->path.empty()) {
+          text += fmt::format("wrote {} frames to {}\n", o->frames_written, o->path == "-" ? "stdout" : o->path);
+        }
       }
-      if (!o.path.empty()) {
-        return put(out, fmt::format("wrote {} frames to {}\n", o.frames_written, o.path == "-" ? "stdout" : o.path)) &&
-               put(out, views_text(m));
-      }
-      return put(out, views_text(m));
+      return put(out, text) && put(out, views_text(m));
     }
   }
 }
 
-bool write_md5_file(const std::string& path, const Run& r, const std::string& sequence) {
+bool write_md5_file(const std::string& path, const std::string& lines, const std::string& sequence) {
   const std::unique_ptr<std::FILE, StdioClose> f(std::fopen(path.c_str(), "wb"));
-  return f && put(f.get(), r.md5_text) && put(f.get(), md5_sequence_line(sequence)) && std::fflush(f.get()) == 0;
+  return f && put(f.get(), lines) && put(f.get(), md5_sequence_line(sequence)) && std::fflush(f.get()) == 0;
 }
 
 // #1189: Error severity, the unavailable view is the whole result.
@@ -910,7 +996,8 @@ void finish_files(const Plan& plan, const Globals& g, std::unique_ptr<std::FILE,
       static_cast<void>(std::remove(png.c_str()));
     }
   }
-  if (!plan.md5_path.empty() && o.code == ExitCode::Ok && !write_md5_file(plan.md5_path, r, r.output.sequence_md5)) {
+  if (!plan.md5_path.empty() && o.code == ExitCode::Ok &&
+      !write_md5_file(plan.md5_path, r.md5_text, r.output.sequence_md5)) {
     fail_write(o, plan.md5_path);
   }
 }
@@ -926,9 +1013,10 @@ void report(const DumpArgs& args, const Plan& plan, const Globals& g, const Dump
             DumpOutcome& o) {
   fb::DumpManifestT m;
   m.outputs.push_back(std::make_unique<fb::DumpOutputT>(std::move(r.output)));
+  std::ranges::move(r.more_outputs, std::back_inserter(m.outputs));
   m.decoder_id = rep.decoder_id;
   m.decoder_version = ovt_version_string();
-  m.order = "display";
+  m.order = plan.decode_order ? "decode" : "display";
   m.crop = plan.sel.crop;
   m.info = std::move(r.info);
   m.pixels = std::move(r.pixels);
@@ -953,7 +1041,7 @@ void report(const DumpArgs& args, const Plan& plan, const Globals& g, const Dump
   }
   const bool to_err = plan.manifest_to_err;
   const Format format = to_err ? Format::Json : g.format;
-  const bool written = emit(to_err ? io.err : io.out, format, !to_err && g.pretty, env, m, r);
+  const bool written = emit(to_err ? io.err : io.out, format, !to_err && g.pretty, env, m);
   if (!written) {
     fail_write(o, to_err ? "stderr" : "stdout");
   }
@@ -977,7 +1065,7 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   a.add_option("-t,--track", args.track, "Track index as listed by `ovt info` (default: first video track)");
   const std::vector<std::string> stages = {"recon",  "pred",    "residual", "predeblock",
                                            "presao", "precdef", "prelr",    "coeffs"};
-  a.add_option("--stage", args.stages, "Plane stage to dump (only recon until WI-2.521), repeatable")
+  a.add_option("--stage", args.stages, "Plane stage to dump (recon; the others need an analysis plugin), repeatable")
       ->check(CLI::IsMember(stages))
       ->allow_extra_args(false);
   a.add_option("--plugin", args.plugin, "Analysis plugin id for non-recon stages");
@@ -994,7 +1082,8 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   cli.add_choice(a, "--histogram", args.histogram, "Add a 2^bit_depth-bin histogram of one plane to the manifest",
                  {"y", "u", "v"});
   a.add_option("--bitdepth", args.bitdepth, "Output sample depth: 8..16 or native (rounding right shift, left shift)");
-  cli.add_choice(a, "--order", args.order, "Output order (decode arrives with WI-2.521)", {"display"});
+  cli.add_choice(a, "--order", args.order, "Output order (decode needs an analysis plugin: --stage or --plugin)",
+                 {"display", "decode"});
   a.add_flag("--crop,!--no-crop", args.crop, "Apply the conformance window / render size (default)");
   a.add_flag("!--coded-size", args.crop, "Dump and hash the coded (uncropped) planes; equals --no-crop");
   a.add_flag("--md5", args.md5, "Per-frame MD5 over the written planes (ffmpeg framemd5 layout) and the sequence MD5");
@@ -1012,6 +1101,7 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   a.add_option("--seek", args.seek, "Shorthand for --frames n-n plus --time; with --frames, the start of the range");
   a.add_flag("!--nocrop", args.crop, "Alias of --no-crop")->group("Aliases");
   a.add_flag("--display-order", args.display_order, "Alias of --order display")->group("Aliases");
+  a.add_flag("--decode-order", args.decode_order, "Alias of --order decode")->group("Aliases");
   a.add_option("--plane-stage", args.stages, "Alias of --stage")
       ->check(CLI::IsMember(stages))
       ->group("Aliases")
@@ -1087,6 +1177,379 @@ bool open_outputs(const Plan& plan, PngWriter& png, std::unique_ptr<std::FILE, S
   return true;
 }
 
+// ---- the analysis path (WI-2.521c, #1189, #1199, #1289) -----------------------------------------------------------
+
+// One requested stage's output: its file, hashes and DumpOutput.
+struct StageOut {
+  StageRequest req;
+  std::string path;  // this stage's file ("" none, "-" stdout)
+  std::unique_ptr<std::FILE, StdioClose> file;
+  FrameMd5 md5;
+  std::unique_ptr<fb::DumpOutputT> output = std::make_unique<fb::DumpOutputT>();
+  std::string md5_text;
+  PictureFormat format;
+};
+
+// One selected frame's bytes per stage, held until every frame before it in the output order is written.
+struct StageFrame {
+  std::int32_t decode = 0;
+  std::int32_t display = -1;
+  std::vector<Bytes> bytes;  // per stage
+  std::vector<PictureFormat> format;
+};
+
+std::string stage_path(std::string pattern, std::string_view stage) {
+  if (const std::size_t at = pattern.find("{stage}"); at != std::string::npos) {
+    pattern.replace(at, 7, stage);
+  }
+  return pattern;
+}
+
+// The message of the thread's last library error (ovt_last_error(), §12.3.3), "" when there is none.
+std::string last_error_text() {
+  const ovt_Buffer last = ovt_last_error();
+  flatbuffers::Verifier v(last.data, last.size);
+  if (last.data == nullptr || last.size == 0 || !v.VerifyBuffer<fb::Diagnostic>(nullptr)) {
+    return {};
+  }
+  const auto* d = flatbuffers::GetRoot<fb::Diagnostic>(last.data);
+  return d->message() != nullptr ? d->message()->str() : std::string();
+}
+
+// The decode indices to write, in output order, and each decode index's display index (-1 for a hidden frame): the
+// display order holds the shown frames only, `--order decode` every frame (selectors then count decode indices).
+struct StageSelection {
+  std::vector<std::int32_t> emit;
+  std::vector<std::int32_t> display_of;
+};
+
+std::optional<UsageIssue> select_stage_frames(const fb::StreamIndex& idx, const DumpArgs& args, const Plan& p,
+                                              StageSelection& sel) {
+  const std::size_t n = idx.frames() == nullptr ? 0 : idx.frames()->size();
+  sel.display_of.assign(n, -1);
+  std::vector<std::int32_t> order;
+  if (idx.display_order() != nullptr) {
+    for (const std::int32_t d : *idx.display_order()) {
+      if (d >= 0 && static_cast<std::size_t>(d) < n) {
+        sel.display_of[static_cast<std::size_t>(d)] = static_cast<std::int32_t>(order.size());
+        order.push_back(d);
+      }
+    }
+  }
+  if (p.decode_order) {
+    order.resize(n);
+    std::iota(order.begin(), order.end(), 0);
+  }
+  if (auto bad = check_range(p, order.size())) {
+    return bad;
+  }
+  const std::uint64_t first = args.seek >= 0 && !args.frames.empty() ? static_cast<std::uint64_t>(args.seek) : 0;
+  for (std::size_t i = first; i < order.size(); ++i) {
+    const bool rap = idx.frames()->Get(static_cast<flatbuffers::uoffset_t>(order[i]))->is_rap();
+    if (selected(p.parts, i, rap)) {
+      sel.emit.push_back(order[i]);
+    }
+  }
+  return std::nullopt;
+}
+
+// The bytes of stage `req` of one analysed frame: the planes `ovt_analysis_plane` serves, in plane order. The
+// unsigned stages go through the playback path's writer (crop, --bitdepth, --plane); the signed ones (residual,
+// coeffs) are written as they are, tightly packed at the coded size.
+bool stage_bytes(ovt_Analysis* an, const fb::FrameAnalysis& fa, const StageRequest& req, const Plan& p, Bytes& out,
+                 PictureFormat& format, std::string& why) {
+  ovt_Picture pic{};
+  pic.struct_size = sizeof(pic);
+  const fb::FrameInfo* info = fa.frame();
+  pic.chroma_format = info != nullptr ? info->chroma_format() : 1;
+  if (info != nullptr && info->crop() != nullptr) {
+    pic.crop_x = info->crop()->x();
+    pic.crop_y = info->crop()->y();
+    pic.crop_w = info->crop()->w();
+    pic.crop_h = info->crop()->h();
+  }
+  bool is_signed = false;
+  if (fa.planes() != nullptr) {
+    for (const fb::PlaneRef* ref : *fa.planes()) {
+      if (static_cast<std::uint8_t>(ref->stage()) != req.value || ref->plane() > 2 || ref->blob_id() == nullptr) {
+        continue;
+      }
+      ovt_PlaneView view{};
+      if (const ovt_status st = ovt_analysis_plane(an, ref->blob_id()->c_str(), &view); st != OVT_OK) {
+        why = fmt::format("plane '{}' cannot be read: {}", ref->blob_id()->c_str(), ovt_status_string(st));
+        return false;
+      }
+      pic.planes[ref->plane()] = view;
+      is_signed = is_signed || view.is_signed != 0;
+    }
+  }
+  if (pic.planes[0].data == nullptr) {
+    // SPEC-ASSUMPTION(#1946): a frame without planes for the stage (an AV1 hidden frame on the stock aom plugin, whose
+    // Reconstruction planes cover shown frames only) stops the dump here; WI-2.159b (libaom snapshot patch) lifts it.
+    why =
+        fmt::format("stage {} is not available for decode index {}: plugin {} delivered no luma plane for it", req.name,
+                    fa.frame() != nullptr && fa.frame()->id() != nullptr ? fa.frame()->id()->decode_index() : -1,
+                    ovt_analysis_plugin_id(an));
+    return false;
+  }
+  if (!is_signed) {
+    format = append_planes(pic, p.sel, out);
+    return true;
+  }
+  format = PictureFormat{pic.planes[0].width, pic.planes[0].height, pic.chroma_format, pic.planes[0].bit_depth};
+  for (std::size_t plane = 0; plane < 3; ++plane) {
+    const ovt_PlaneView& v = pic.planes[plane];
+    if (v.data == nullptr || !p.sel.planes.at(plane)) {
+      continue;
+    }
+    const std::size_t row = static_cast<std::size_t>(v.width) * v.sample_bytes;
+    for (std::uint32_t y = 0; y < v.height; ++y) {
+      const std::uint8_t* at =
+          std::next(v.data, static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * v.stride_bytes));
+      out.insert(out.end(), at, std::next(at, static_cast<std::ptrdiff_t>(row)));
+    }
+  }
+  return true;
+}
+
+// Writes one held frame to every stage's file and hashes it; false on a write error (`why` empty) or a Y4M format
+// change (`why` says which).
+bool write_stage_frame(const Plan& p, const Shown& shown, std::FILE* to_stdout, std::vector<StageOut>& outs,
+                       const StageFrame& f, std::string& why) {
+  for (std::size_t i = 0; i < outs.size(); ++i) {
+    StageOut& so = outs[i];
+    std::FILE* stream = so.file ? so.file.get() : (so.path == "-" ? to_stdout : nullptr);
+    const PictureFormat& format = f.format[i];
+    const Bytes& bytes = f.bytes[i];
+    if (so.output->frames_written == 0) {
+      so.format = format;
+      so.output->width = format.width;
+      so.output->height = format.height;
+      so.output->chroma_format = format.chroma_format;
+      so.output->bit_depth = format.bit_depth;
+      if (stream != nullptr && p.y4m() && !put(stream, y4m_header({format, shown.fps_num, shown.fps_den, false, 0}))) {
+        return false;
+      }
+    } else if (stream != nullptr && p.y4m() && !(format == so.format)) {
+      why = fmt::format("picture format changes at display index {}", f.display);
+      return false;
+    }
+    if (stream != nullptr && ((p.y4m() && !put(stream, kY4mFrame)) || !put(stream, bytes))) {
+      return false;
+    }
+    if (p.md5) {
+      const std::string digest = so.md5.frame(bytes);
+      so.md5_text += md5_line(f.display, f.decode, digest);
+      auto h = std::make_unique<fb::FrameHashT>();
+      h->frame = std::make_unique<fb::FrameId>(f.decode, f.display);
+      h->md5 = digest;
+      so.output->md5.push_back(std::move(h));
+    }
+    ++so.output->frames_written;
+  }
+  return true;
+}
+
+struct AnalysisBuffer {
+  ovt_Buffer b{nullptr, 0};
+  AnalysisBuffer() = default;
+  AnalysisBuffer(const AnalysisBuffer&) = delete;
+  AnalysisBuffer& operator=(const AnalysisBuffer&) = delete;
+  AnalysisBuffer(AnalysisBuffer&&) = delete;
+  AnalysisBuffer& operator=(AnalysisBuffer&&) = delete;
+  ~AnalysisBuffer() { ovt_buffer_free(&b); }
+};
+
+// Opens the analysis handle on --plugin (or the codec's default) and checks that it exports every requested stage;
+// null with `o` filled otherwise. `mask` is the PlaneStage bit mask of the stages.
+std::unique_ptr<ovt_Analysis, AnalysisDeleter> open_stage_plugin(const DumpArgs& args, const Globals& g,
+                                                                 const Plan& plan, ovt_Stream* stream,
+                                                                 std::uint32_t& mask, DumpOutcome& o) {
+  apply_plugin_search_path(g);
+  static_cast<void>(ovt_plugins_scan());
+  AnalyzeOutcome opened;
+  std::unique_ptr<ovt_Analysis, AnalysisDeleter> an = open_primary(args.plugin, stream, opened);
+  if (an == nullptr) {
+    if (opened.code == ExitCode::Unsupported && !opened.diagnostics.empty()) {
+      // No analysis plugin for the codec: the stage is a missing view (§12.2.6 `--stage`, CLI-0012 at Error, exit 4).
+      o = not_available(
+          fmt::format("stage {} is not available: {}", plan.stages.front().name, opened.diagnostics.front().message));
+    } else {
+      o.code = opened.code;
+      o.diagnostics = std::move(opened.diagnostics);
+    }
+    return nullptr;
+  }
+  const ovt_AnalysisCaps* caps = ovt_analysis_caps(an.get());
+  mask = 0;
+  for (const StageRequest& r : plan.stages) {
+    if (caps == nullptr || ((caps->plane_stages >> r.value) & 1U) == 0) {
+      o = not_available(fmt::format("stage {} is not available: plugin {} does not export it", r.name,
+                                    ovt_analysis_plugin_id(an.get())));
+      return nullptr;
+    }
+    mask |= 1U << r.value;
+  }
+  return an;
+}
+
+// One StageOut per requested stage, its file created (not for a hash-only run or stdout).
+bool open_stage_files(const Plan& plan, std::vector<StageOut>& outs, DumpOutcome& o) {
+  for (std::size_t i = 0; i < outs.size(); ++i) {
+    StageOut& so = outs[i];
+    so.req = plan.stages[i];
+    so.path = stage_path(plan.path, so.req.name);
+    so.output->stage = static_cast<fb::PlaneStage>(so.req.value);
+    so.output->path = so.path;
+    so.output->container = so.path.empty() ? "" : container_name(plan.container);
+    if (!so.path.empty() && so.path != "-") {
+      so.file.reset(std::fopen(so.path.c_str(), "wb"));
+      if (!so.file) {
+        fail_write(o, so.path);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Writes the frames of `held` that are next in the output order; false with `o` filled on a failed write.
+bool flush_stage_frames(const Plan& plan, const Shown& shown, std::FILE* to_stdout, const std::string& file,
+                        const StageSelection& sel, std::vector<StageOut>& outs,
+                        std::map<std::int32_t, StageFrame>& held, std::size_t& next, DumpOutcome& o) {
+  std::string why;
+  while (next < sel.emit.size() && held.contains(sel.emit[next])) {
+    const auto it = held.find(sel.emit[next]);
+    if (!write_stage_frame(plan, shown, to_stdout, outs, it->second, why)) {
+      if (why.empty()) {
+        o.code = ExitCode::Io;
+      } else {
+        o.diagnostics.push_back(make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", file, why)));
+        o.code = ExitCode::Unsupported;
+      }
+      return false;
+    }
+    held.erase(it);
+    ++next;
+  }
+  return true;
+}
+
+// Analyses decode index `d` and cuts every stage's bytes out of its planes; false with `o` filled on failure.
+bool analyse_stage_frame(ovt_Analysis* an, std::uint32_t mask, std::int32_t d, std::int32_t display,
+                         const std::vector<StageOut>& outs, const Plan& plan, StageFrame& f, DumpOutcome& o) {
+  AnalysisBuffer record;
+  if (const ovt_status st = ovt_analysis_frame(an, d, mask, nullptr, &record.b); st != OVT_OK) {
+    const std::string text = last_error_text();
+    o.diagnostics.push_back(
+        make_diag("Error", "CLI-0009",
+                  fmt::format("analysis of decode index {}: {}", d, text.empty() ? ovt_status_string(st) : text)));
+    o.code = from_status(st);
+    return false;
+  }
+  f.decode = d;
+  f.display = display;
+  f.bytes.resize(outs.size());
+  f.format.resize(outs.size());
+  const auto* fa = flatbuffers::GetRoot<fb::FrameAnalysis>(record.b.data);
+  std::string why;
+  for (std::size_t i = 0; i < outs.size() && why.empty(); ++i) {
+    static_cast<void>(stage_bytes(an, *fa, outs[i].req, plan, f.bytes[i], f.format[i], why));
+  }
+  if (!why.empty()) {
+    o.diagnostics.push_back(make_diag("Error", "CLI-0012", why));
+    o.code = ExitCode::Unsupported;
+    return false;
+  }
+  return true;
+}
+
+// Closes the stage files (removed on failure unless --partial-ok, §12.1.2), finishes the hashes and writes the
+// --md5 files.
+void close_stage_files(const Plan& plan, const Globals& g, std::vector<StageOut>& outs, DumpOutcome& o) {
+  for (StageOut& so : outs) {
+    so.output->sequence_md5 = plan.md5 ? so.md5.sequence() : "";
+    if (so.file) {
+      const bool flushed = std::fflush(so.file.get()) == 0;
+      so.file.reset();
+      if (o.code != ExitCode::Ok && !g.partial_ok) {
+        static_cast<void>(std::remove(so.path.c_str()));
+      } else if (!flushed) {
+        fail_write(o, so.path);
+      }
+    }
+    if (!plan.md5_pattern.empty() && o.code == ExitCode::Ok &&
+        !write_md5_file(stage_path(plan.md5_pattern, so.req.name), so.md5_text, so.output->sequence_md5)) {
+      fail_write(o, stage_path(plan.md5_pattern, so.req.name));
+    }
+  }
+}
+
+// The analysis path of `ovt dump`: ovt_analysis_frame() for each selected frame in ascending decode order (the warm
+// decoder of §7.5.3), the frames held until their --order position, every requested stage written to its own file.
+DumpOutcome run_dump_stages(const DumpArgs& args, const Globals& g, const DumpStreams& io, Plan& plan,
+                            Clock::time_point t0) {
+  DumpOutcome o;
+  Opened in;
+  if (const ovt_status st = open_input(args, in); st != OVT_OK) {
+    o.code = st == OVT_E_CANCELLED ? ExitCode::Cancelled : from_status(st);
+    o.diagnostics.push_back(input_failure(args.file, st));
+    return o;
+  }
+  StageSelection sel;
+  if (auto bad = select_stage_frames(*flatbuffers::GetRoot<fb::StreamIndex>(in.index.data()), args, plan, sel)) {
+    o.usage = std::move(bad);
+    return o;
+  }
+  std::uint32_t mask = 0;
+  const std::unique_ptr<ovt_Analysis, AnalysisDeleter> an = open_stage_plugin(args, g, plan, in.stream.get(), mask, o);
+  std::vector<StageOut> outs(plan.stages.size());
+  if (an == nullptr || !open_stage_files(plan, outs, o)) {
+    return o;
+  }
+
+  const Shown shown = shown_frames(in.index);
+  Run r;
+  std::vector<std::int32_t> ascending = sel.emit;
+  std::ranges::sort(ascending);
+  std::map<std::int32_t, StageFrame> held;
+  std::size_t next = 0;
+  const Clock::time_point t_decode = Clock::now();
+  for (const std::int32_t d : ascending) {
+    if (cancel_requested()) {
+      o.code = ExitCode::Cancelled;
+      break;
+    }
+    StageFrame f;
+    if (!analyse_stage_frame(an.get(), mask, d, sel.display_of[static_cast<std::size_t>(d)], outs, plan, f, o)) {
+      break;
+    }
+    if (r.first_frame_ms < 0) {
+      r.first_frame_ms = ms_since(t_decode);
+    }
+    held.emplace(d, std::move(f));
+    if (!flush_stage_frames(plan, shown, io.out, args.file, sel, outs, held, next, o)) {
+      break;
+    }
+  }
+  r.decode_ms = ms_since(t_decode);
+  if (o.code == ExitCode::Ok && next == 0) {
+    o.diagnostics.push_back(
+        make_diag("Error", "CLI-0009", fmt::format("input '{}': no selected picture was decoded", args.file)));
+    o.code = ExitCode::Corrupt;
+  }
+  if (o.code == ExitCode::Io && o.diagnostics.empty()) {
+    fail_write(o, plan.path == "-" ? "stdout" : plan.path);
+  }
+  close_stage_files(plan, g, outs, o);
+  r.output = std::move(*outs.front().output);
+  for (std::size_t i = 1; i < outs.size(); ++i) {
+    r.more_outputs.push_back(std::move(outs[i].output));
+  }
+  report(args, plan, g, io, Report{&in, ovt_analysis_plugin_id(an.get()), t0}, r, o);
+  return o;
+}
+
 }  // namespace
 
 DumpOutcome run_dump(const DumpArgs& args, const Globals& g, const DumpStreams& io) {
@@ -1101,8 +1564,8 @@ DumpOutcome run_dump(const DumpArgs& args, const Globals& g, const DumpStreams& 
     o.usage = std::move(bad);
     return o;
   }
-  if (!plan.unsupported.empty()) {
-    return not_available(plan.unsupported);
+  if (plan.analysis) {
+    return run_dump_stages(args, g, io, plan, t0);
   }
   Opened in;
   Shown shown;

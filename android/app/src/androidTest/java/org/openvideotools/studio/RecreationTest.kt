@@ -63,7 +63,8 @@ class RecreationTest {
     @Test
     fun everyRecreationReachesAReadyQmlRoot() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         waitForReady("the first MainActivity") { true }
@@ -78,7 +79,8 @@ class RecreationTest {
     @Test
     fun aFinishBeforeTheFirstSurfaceDoesNotBlockTheNext() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra(QtSurfaceSwitches.EXTRA_DROP_FIRST_SURFACE, true)
                 .putExtra(QtSurfaceSwitches.EXTRA_NO_SURFACE_RECOVERY, true),
@@ -95,7 +97,8 @@ class RecreationTest {
         val firstId = System.identityHashCode(first)
         // #614: a new MainActivity in the same process, with no switches, must still reach a ready, drawn root.
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         waitForReady("the MainActivity after one closed before its first surface") {
@@ -117,7 +120,8 @@ class RecreationTest {
     @Test
     fun aRecreationRightAfterADroppedSurfaceDoesNotWedgeQt() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         waitForReady("the first MainActivity") { true }
@@ -163,7 +167,8 @@ class RecreationTest {
     @Test
     fun aDroppedStandInSurfaceIsHandedOverAgain() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra(QtSurfaceSwitches.EXTRA_DROP_FIRST_SURFACE, true)
                 .putExtra(QtSurfaceSwitches.EXTRA_NO_SURFACE_RECOVERY, true),
@@ -183,7 +188,8 @@ class RecreationTest {
             }
         val firstId = System.identityHashCode(first)
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         waitForReady("the MainActivity after one whose stand-in surface Qt dropped") {
@@ -220,6 +226,7 @@ class RecreationTest {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW)
                     .setClass(context, MainActivity::class.java)
+                    .also { TestLaunch.pin(it) }
                     .setDataAndType(Uri.fromFile(file), "application/octet-stream")
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
@@ -254,7 +261,7 @@ class RecreationTest {
                 ShellBridgeNative.HELD_EXPOSE_AFTER_STOP,
                 ShellBridgeNative.heldExposeOutcomeForTest(),
             )
-            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(TestLaunch.mainActivity(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitForReady("the MainActivity rebuilt after Home during its launch") {
                 System.identityHashCode(it) != firstId
             }
@@ -293,7 +300,8 @@ class RecreationTest {
         try {
             onMain { OvtSession.close() }
             context.startActivity(
-                Intent(context, MainActivity::class.java)
+                TestLaunch
+                    .mainActivity(context)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             )
             waitForReady("the first MainActivity") { true }
@@ -308,6 +316,7 @@ class RecreationTest {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW)
                     .setClass(context, MainActivity::class.java)
+                    .also { TestLaunch.pin(it) }
                     .setDataAndType(Uri.fromFile(file), "application/octet-stream")
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
@@ -365,7 +374,7 @@ class RecreationTest {
         val rebuildsBefore = MainActivity.sceneGraphRebuilds
         val unstoppedBefore = MainActivity.unstoppedSceneGraphRebuilds
         onMain { MainActivity.holdNextQtExposesForTest = true } // this launch's Qt view only, not its rebuild
-        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(TestLaunch.mainActivity(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
         while (!onMain { resumedActivity()?.let { it.qtStarted && it.isShellReady } ?: false } ||
             !ShellBridgeNative.heldWindowReadyForTest()

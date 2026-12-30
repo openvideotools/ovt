@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import stat
@@ -284,6 +285,44 @@ def test_selfcheck_known_rows_document_a_disagreement(tmp_path: Path) -> None:
     trace = cbs([("nal_unit_type", 7), ("level_idc", 31)])
     assert sc.check("h264", trace, GST, "jvt_A", sc.load_known(known))["problems"] == []
     assert sc.check("h264", trace, GST, "jctvc_B", sc.load_known(known))["problems"]
+
+
+def test_selfcheck_matches_a_gst_name_that_trace_headers_renames() -> None:
+    # #1943: trace_headers says matrix_coeffs (cbs_name_map.json rename), GStreamer still matrix_coefficients
+    gst = {
+        "000000": {
+            "unit": {"index": 0, "offset": 4, "type": 33},
+            "sps": {"vui": {"matrix_coefficients": 9}, "scaling_list_delta_coeff": [3, 4]},
+        }
+    }
+    trace = cbs([("nal_unit_type", 33), ("matrix_coeffs", 9), ("scaling_list_delta_coef[0]", 3)])
+    report = sc.check("h265", trace, gst, "x", [])
+    assert report["problems"] == [] and report["compared"] == 2 and report["gst_only"] == 1
+    wrong = cbs([("nal_unit_type", 33), ("matrix_coeffs", 1)])
+    assert "h265.sps.matrix_coeffs" in sc.check("h265", wrong, gst, "x", [])["undocumented"]
+    assert sc.check("h265", trace, gst, "x", [], rename={})["compared"] == 0
+
+
+def test_spec_name_renames_the_base_name_only() -> None:
+    rename = {"chroma_offset_l0": "delta_chroma_offset_l0"}
+    assert sc.spec_name("chroma_offset_l0[1][0]", rename) == "delta_chroma_offset_l0[1][0]"
+    assert sc.spec_name("chroma_offset_l0", rename) == "delta_chroma_offset_l0"
+    assert sc.spec_name("x.chroma_offset_l0", rename) == "x.chroma_offset_l0"
+    assert sc.spec_name("level_idc", rename) == "level_idc"
+
+
+def test_the_committed_selfcheck_rows_are_what_the_selfcheck_computes() -> None:
+    golden = Path(__file__).resolve().parents[2] / "tests" / "golden"
+    known = sc.load_known(golden / "KNOWN_DIFFS.md")
+    rows = json.loads((golden / "h26x-index.json").read_text(encoding="utf-8"))["entries"]
+    for cid, row in rows.items():
+        files = row.get("goldens", {})
+        if not row.get("selfcheck") or "trace_headers" not in files or "gstparse" not in files:
+            continue
+        trace = json.loads(gzip.decompress((golden / files["trace_headers"]["file"]).read_bytes()))
+        gst = json.loads(gzip.decompress((golden / files["gstparse"]["file"]).read_bytes()))
+        report = sc.check(row["codec"], trace, gst, cid, known)
+        assert {k: report[k] for k in row["selfcheck"]} == row["selfcheck"], cid
 
 
 def test_selfcheck_skips_units_cbs_does_not_trace() -> None:

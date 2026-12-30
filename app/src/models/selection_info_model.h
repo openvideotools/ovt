@@ -49,6 +49,9 @@ class SelectionInfoModel : public QObject {
   Q_PROPERTY(QVariantList extRows READ extRows NOTIFY contentChanged)
   Q_PROPERTY(QVariantList mvRows READ mvRows NOTIFY contentChanged)
   Q_PROPERTY(QString probeText READ probeText NOTIFY contentChanged)
+  // The shown block as the status bar's selection summary (§11.2.4): "CU 14 32×32 @ (992,480) · Inter · bits 2,913";
+  // empty without a selected block.
+  Q_PROPERTY(QString summary READ summary NOTIFY contentChanged)
   Q_PROPERTY(QString sampleText READ sampleText WRITE setSampleText NOTIFY contentChanged)
   Q_PROPERTY(bool hex READ hex WRITE setHex NOTIFY contentChanged)
 
@@ -78,6 +81,7 @@ class SelectionInfoModel : public QObject {
   [[nodiscard]] QVariantList extRows() const { return ext_rows_; }
   [[nodiscard]] QVariantList mvRows() const { return mv_rows_; }
   [[nodiscard]] QString probeText() const { return probe_text_; }
+  [[nodiscard]] QString summary() const { return summary_; }
   [[nodiscard]] QString sampleText() const { return sample_text_; }
   void setSampleText(const QString& text);
   [[nodiscard]] bool hex() const { return hex_; }
@@ -93,6 +97,9 @@ class SelectionInfoModel : public QObject {
   Q_INVOKABLE bool followMv(int mv_index);
   // The block at the current level as JSON (Copy JSON): block fields, the extension table and the vectors.
   Q_INVOKABLE [[nodiscard]] QString blockJson() const;
+  // Selects the smallest block of the selected frame that contains the luma sample (x, y), at the deepest level of its
+  // chain (WI-A.461: the player's long-press on a block); false, and nothing changes, when no block contains it.
+  Q_INVOKABLE bool selectBlockAt(int x, int y);
   // Asks the store to analyse the selected frame (the "Analyse" button of the pending state).
   Q_INVOKABLE void analyse();
   Q_INVOKABLE void refresh();
@@ -130,6 +137,7 @@ class SelectionInfoModel : public QObject {
   QVariantList ext_rows_;
   QVariantList mv_rows_;
   QString probe_text_;
+  QString summary_;
   QString sample_text_;
   bool hex_ = false;
 };

@@ -70,6 +70,12 @@ class StreamIndexModel : public QObject {
   Q_INVOKABLE [[nodiscard]] int decodeIndexAt(int position) const;
   Q_INVOKABLE [[nodiscard]] int displayIndexOf(int decode_index) const;
   Q_INVOKABLE [[nodiscard]] int positionOf(int decode_index) const;
+  // The status bar's frame summary (§11.2.4): "#1203 disp / #1198 dec · B · 48,211 B · QP 27 · T2 · POC 2396"; a frame
+  // that no display position shows (display index -1) reads "hidden / #1198 dec". Empty for an index out of range.
+  Q_INVOKABLE [[nodiscard]] QString frameSummary(int decode_index) const;
+  // One frame's row for the Android player's Info sheet (§11.5.8 item 4, WI-A.461): decode, display, type ("I", "P",
+  // "B", "Key", ...), sizeBytes, qp, temporalId, poc, pts and key; an empty map for an index that is not a frame.
+  Q_INVOKABLE [[nodiscard]] QVariantMap frameDetails(int decode_index) const;
 
   Q_INVOKABLE void setRange(int first, int last);
   Q_INVOKABLE void clearRange();

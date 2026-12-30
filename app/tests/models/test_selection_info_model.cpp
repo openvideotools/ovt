@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QLocale>
 #include <QObject>
 #include <QTemporaryDir>
 #include <QVariantMap>
@@ -203,7 +204,18 @@ TEST_CASE("SelectionInfo: a selected CU lists every HevcCu schema field with nam
         QStringLiteral("0 (PART_2Nx2N)"));
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("27"));
+  // The status bar's one-line summary (WI-1.474): kind, id, size, origin, prediction and bits, always decimal.
+  REQUIRE(cu->rect() != nullptr);
+  const QString summary_prefix = QStringLiteral("CU 1 %1×%2 @ (%3,%4) · %5 · bits ")
+                                     .arg(cu->rect()->w())
+                                     .arg(cu->rect()->h())
+                                     .arg(cu->rect()->x())
+                                     .arg(cu->rect()->y())
+                                     .arg(QString::fromUtf8(ovt::fb::EnumNamePredKind(cu->pred())));
+  CHECK(f.model.summary() ==
+        summary_prefix + QLocale(QLocale::English).toString(static_cast<qulonglong>(cu->bits_x8() / 8U)));
   f.model.setHex(true);
+  CHECK(f.model.summary().startsWith(summary_prefix));
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("0x1B"));
 }
@@ -234,6 +246,20 @@ TEST_CASE("SelectionInfo: clicking one point cycles CTU, CU, PU, TU and wraps", 
     f.model.cycle(1);
     CHECK(f.selection.level() == 0);
   }
+}
+
+// WI-A.461: the player's long-press selects the smallest block under the finger, at the last level of its chain.
+TEST_CASE("SelectionInfo: selectBlockAt picks the smallest block containing the sample", "[fast][gui][selection]") {
+  Fixture f(split_tu_frame());
+  CHECK_FALSE(f.model.selectBlockAt(10, 10));  // outside every block
+  CHECK(f.selection.block_id() == SelectionModel::kNoBlock);
+  CHECK(f.model.selectBlockAt(1060, 490));  // the left TU half
+  CHECK(f.selection.block_id() == 4U);
+  CHECK(f.model.levelName() == QStringLiteral("TU"));
+  CHECK(f.model.selectBlockAt(1080, 490));  // the right half
+  CHECK(f.selection.block_id() == 5U);
+  CHECK(f.model.selectBlockAt(1030, 450));  // inside the CTU only
+  CHECK(f.selection.block_id() == 0U);
 }
 
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {
