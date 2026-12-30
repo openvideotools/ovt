@@ -90,7 +90,10 @@ TestCase {
         compare(c.hover, Qt.point(33, 24))
         compare(panel.host.luminanceAt(33, 24), -1)
         verify(cursor.text.indexOf(" nit") < 0, cursor.text)
-        verify(/^x 33 y 24 · Y \d+ U \d+ V \d+$/.test(cursor.text), cursor.text)
+        const codes = panel.host.codeValues(33, 24)
+        verify(/^x 33 y 24 · Y \d+ U \d+ V \d+$/.test(cursor.text),
+               cursor.text + " (codeValues " + JSON.stringify(codes) + ", Array.isArray " + Array.isArray(codes)
+               + ", length " + codes.length + ")")
         p = c.devicePoint(32.5, 24.5)
         c.hoverAt(p.x, p.y)
         compare(c.hover, Qt.point(32, 24))

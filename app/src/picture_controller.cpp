@@ -547,7 +547,9 @@ QString PictureController::sample_codes(QPoint at) {
     return codes;
   }
   const QJSValue values = sample_reader_.call(QJSValueList{at.x(), at.y()});
-  const int n = values.isArray() ? values.property(QStringLiteral("length")).toInt() : 0;
+  // Any array-like with a length, not only an Array: a list a Q_INVOKABLE returns can reach JavaScript as a sequence
+  // wrapper.
+  const int n = values.isObject() ? values.property(QStringLiteral("length")).toInt() : 0;
   static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
   for (int i = 0; i < std::min(n, 3); ++i) {
     const QJSValue c = values.property(static_cast<quint32>(i));
