@@ -36,7 +36,9 @@ Item {
     Accessible.name: qsTr("Info")
 
     // A block chosen anywhere (a tap on the picture or a row of another panel) shows in the Block tab.
-    property real lastBlock: Selection.blockId
+    // Read once; a binding would already hold the new block when the handler below runs.
+    property real lastBlock: -1
+    Component.onCompleted: lastBlock = Selection.blockId
     Connections {
         target: Selection
         function onChanged(mask) {
