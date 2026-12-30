@@ -78,7 +78,7 @@ class CopyAsJson : public QObject {
   // Copies only a projection.
   Q_INVOKABLE bool copyProjection(const QString& panel, const QVariantMap& projection);
   // The text of the row, for QML that wants to wrap it itself.
-  [[nodiscard]] Q_INVOKABLE QString rowJson(QObject* model, int row) const;
+  [[nodiscard]] Q_INVOKABLE static QString rowJson(QObject* model, int row);
 
   [[nodiscard]] QString last_json() const { return last_json_; }
   [[nodiscard]] QString last_panel() const { return last_panel_; }

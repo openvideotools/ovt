@@ -116,7 +116,7 @@ bool CopyAsJson::copyProjection(const QString& panel, const QVariantMap& project
   return publish(panel, wrap_record(panel, {}, projection));
 }
 
-QString CopyAsJson::rowJson(QObject* model, int row) const {
+QString CopyAsJson::rowJson(QObject* model, int row) {
   return row_json(qobject_cast<const QAbstractItemModel*>(model), row);
 }
 

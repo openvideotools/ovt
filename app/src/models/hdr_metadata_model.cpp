@@ -153,7 +153,6 @@ bool HdrMetadataModel::setHdrMetadata(const QByteArray& flatbuffer) {
     return false;
   }
   const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(data);
-  const QByteArray kept = flatbuffer;
   HdrInput in;
   in.kind = static_cast<int>(root->kind());
   if (const auto* color = root->color()) {
@@ -187,7 +186,7 @@ bool HdrMetadataModel::setHdrMetadata(const QByteArray& flatbuffer) {
     }
   }
   setInput(std::move(in));
-  hdr_bytes_ = kept;
+  hdr_bytes_ = flatbuffer;
   return true;
 }
 
