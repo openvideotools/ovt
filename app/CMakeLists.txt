@@ -102,6 +102,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/MainToolBar.qml"
       "${app_dir}/qml/StatusBar.qml"
       "${app_dir}/qml/AndroidShell.qml"
+      "${app_dir}/qml/player/InfoSheet.qml"
       "${app_dir}/qml/player/PlayerShell.qml"
       "${app_dir}/qml/player/PlayerTopBar.qml"
       "${app_dir}/qml/Actions.qml"

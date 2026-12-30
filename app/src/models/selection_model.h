@@ -30,6 +30,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace ovt::app {
 
@@ -146,7 +148,10 @@ class SelectionModel : public QObject {
 
   // The StreamIndex lookups of the open stream (nullptr = none open; derivations then only store what they are given).
   void setIndex(std::shared_ptr<const SelectionIndex> index);
-  void setChainLength(ChainLength chain_length);
+  // The chain length of a block, given by the Selection Info model(s) that exist. Each owner has one entry, so that a
+  // second model (the player's Info sheet, WI-A.461, next to the Selection Info panel's) neither replaces the first nor,
+  // when it goes, takes the first one's away; an empty function removes the owner's entry. The newest entry answers.
+  void setChainLength(ChainLength chain_length, const void* owner = nullptr);
 
   // ---- API of §11.4.1 -------------------------------------------------------------------------------------------
   // Sets the file and track (A side) and clears the rest of the selection.
@@ -268,7 +273,7 @@ class SelectionModel : public QObject {
   State s_;
   bool lock_pixel_ = false;
   std::shared_ptr<const SelectionIndex> index_;
-  ChainLength chain_length_;
+  std::vector<std::pair<const void*, ChainLength>> chain_lengths_;
 };
 
 }  // namespace ovt::app
