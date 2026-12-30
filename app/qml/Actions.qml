@@ -161,10 +161,14 @@ QtObject {
             // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
             // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
             return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+        if (id === "view.playerLayout")
+            return playerLayoutAvailable
         return enabledIds.indexOf(id) >= 0
     }
 
     function isChecked(id) {
+        if (id === "view.playerLayout")
+            return Settings.revision >= 0 && Settings.value("android", "layout", "player") !== "panels"
         if (id === "view.order")
             return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
@@ -192,6 +196,9 @@ QtObject {
     // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
     // AndroidShell.recentDocuments instead (WI-A.453c). (#1273) The tests set it.
     property bool desktopRecents: !Platform.isAndroid
+    // The Android shell's player layout (§11.5.8, WI-A.460): View ▸ Player layout, below 1200 dp only. The desktop
+    // never shows the entry.
+    property bool playerLayoutAvailable: false
 
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
@@ -274,6 +281,8 @@ QtObject {
             JobsModel.cancelAll()
         else if (id.indexOf("view.theme.") === 0)
             Settings.theme = id.substring("view.theme.".length)
+        else if (id === "view.playerLayout")
+            Settings.setValue("android", "layout", isChecked(id) ? "panels" : "player")
         else if (presetIds[id] !== undefined)
             DockModel.applyPreset(presetIds[id])
         else if (id === "view.resetLayout")
@@ -358,6 +367,7 @@ QtObject {
             item("view.resetLayout", "Reset Layout"),
             {"text": "Panels", "items": panelItems()},
             item("view.pictureOnly", "Picture only", true),
+            ...(playerLayoutAvailable ? [item("view.playerLayout", "Player layout", true)] : []),
             item("view.dualView", "Dual view", true),
             {"text": "Arrangement", "items": [
                 item("view.arrangement.horizontal", "Horizontal", true),

@@ -48,6 +48,10 @@ Rectangle {
     // A short window (AppShell.shortWindow, a phone in landscape, #1616): the header never takes a second row; the
     // compare controls scroll sideways beside the planes instead, so the frame keeps its height.
     property bool compactHeader: false
+    // The Android player layout (§11.5.8, WI-A.460): the panel fills the window with no header and no status strip;
+    // the player's own controls carry what they showed. The Welcome page keeps clear of the player's top bar.
+    property bool bare: false
+    property real welcomeTopMargin: 0
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
@@ -171,6 +175,7 @@ Rectangle {
 
     WelcomePage {
         anchors.fill: parent
+        anchors.topMargin: panel.welcomeTopMargin
         visible: !panel.showsPicture && !panel.monitor
         actions: panel.shellActions
     }
@@ -189,7 +194,7 @@ Rectangle {
 
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
-        visible: panel.showsPicture
+        visible: panel.showsPicture && !panel.bare
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
@@ -353,7 +358,7 @@ Rectangle {
         objectName: "dualHeader"
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: visible ? OvtStyle.minHitTarget + 4 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         SyncLockRow {
@@ -807,7 +812,7 @@ Rectangle {
         objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: visible ? dualLabel.implicitHeight + 6 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.

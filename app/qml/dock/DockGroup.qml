@@ -39,7 +39,11 @@ Rectangle {
     border.color: OvtStyle.border
 
     function place() {
+        currentItem = null
         for (let i = 0; i < panelIds.length; ++i) {
+            // The Android player layout holds this panel (DockWorkspace.reservedPanel, WI-A.460): leave it where it is.
+            if (panelIds[i] === workspace.reservedPanel)
+                continue
             const item = workspace.panelItem(panelIds[i])
             item.parent = content
             item.anchors.fill = content
@@ -47,8 +51,6 @@ Rectangle {
             if (i === currentIndex)
                 currentItem = item
         }
-        if (currentIndex < 0 || currentIndex >= panelIds.length)
-            currentItem = null
     }
 
     onPanelIdsChanged: place()
