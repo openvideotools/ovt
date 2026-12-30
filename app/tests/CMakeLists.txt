@@ -437,6 +437,17 @@ add_subdirectory(screenshots)
 # ---- Interaction-script lane (chapter 14 §14.10.3): app/tests/scripts/test_*.py via pytest --------------------
 # The IPC client fixtures and the harness tests live here (WI-0.568); WI-1.576 adds the required scripts.
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+# Fail, don't vanish (as #1875): on a Linux CI runner the screenshot tests of WI-1.576 must register; if xvfb-run or
+# the Python test modules are missing there, a failing entry names the cause instead of the tests silently dropping out.
+# Locally they stay optional. GitHub Actions sets CI=true.
+function(_ovt_screenshots_missing reason)
+  if(DEFINED ENV{CI} AND NOT APPLE AND NOT ANDROID)
+    message(WARNING "screenshot tests (WI-1.576): ${reason} on a CI runner")
+    add_test(NAME "gui_screenshot:not_registered" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("gui_screenshot:not_registered" PROPERTIES LABELS "gui;screenshot")
+  endif()
+endfunction()
+
 if(Python3_Interpreter_FOUND)
   execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pytest, numpy, skimage" RESULT_VARIABLE _ovt_no_gui_py
                   OUTPUT_QUIET ERROR_QUIET)
@@ -549,10 +560,15 @@ if(Python3_Interpreter_FOUND)
       endforeach()
       unset(_ovt_scene)
       unset(_ovt_theme)
+    else()
+      _ovt_screenshots_missing("xvfb-run not found")
     endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
+    _ovt_screenshots_missing("pytest, numpy or scikit-image not found")
   endif()
   unset(_ovt_no_gui_py)
+else()
+  _ovt_screenshots_missing("no Python 3 interpreter")
 endif()
