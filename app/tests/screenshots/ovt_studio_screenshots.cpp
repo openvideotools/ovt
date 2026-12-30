@@ -359,7 +359,7 @@ bool prepare_picture_scene(QQmlApplicationEngine* engine, const QString& name) {
     report(QStringLiteral("scene %1 shows a decoded picture: run it without OVT_RENDER_STUB=1").arg(name));
     return false;
   }
-  QObject* hdr_view = engine->singletonInstance<QObject*>(qmlTypeId("OvtStudio", 1, 0, "HdrView"));
+  auto* hdr_view = engine->singletonInstance<QObject*>(qmlTypeId("OvtStudio", 1, 0, "HdrView"));
   if (hdr_view == nullptr || !hdr_view->setProperty("dither", false)) {
     report(QStringLiteral("cannot turn dithering off (HdrView.dither)"));
     return false;
