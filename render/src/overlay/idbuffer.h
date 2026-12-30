@@ -10,12 +10,14 @@
 #define OVT_RENDER_SRC_OVERLAY_IDBUFFER_H
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include <libplacebo/gpu.h>
 
+#include "gl/probe_readback.h"
 #include "ovt/render/render_api.h"
 #include "pipeline/frame_upload.h"
 
@@ -90,14 +92,30 @@ class IdBuffer {
 
 // The 64 x 64-sample windows of a picture slot's planes around the probe position (§10.5.7). A window is downloaded
 // again when the slot's picture changes or the cursor moves more than 32 samples from the window centre; Picture
-// memory is not kept by the surface, so the textures are the source of truth.
+// memory is not kept by the surface, so the textures are the source of truth. A plane texture that cannot be
+// downloaded as it is (GLES, or the R16F fallback) is read through CodeCopy (WI-A.407, gl/probe_readback.h).
 class OVT_RENDER_API SampleWindows {
  public:
   // The code values of `slot` at luma sample (ix, iy): Y, U, V (chroma: the sample covering (ix, iy) at the slot's
   // subsampling); -1 for a plane the slot does not have. False when nothing can be read.
   bool read(pl_gpu gpu, const FrameSlot& slot, int ix, int iy, std::array<int32_t, 3>& code);
-  void reset() { planes_ = {}; }
+  // Forgets the windows (CPU only); release() also destroys the copy pass, before `gpu` goes or changes.
+  void reset() {
+    planes_ = {};
+    have_ = false;
+  }
+  void release(pl_gpu gpu) {
+    reset();
+    copy_.destroy(gpu);
+  }
   [[nodiscard]] uint64_t downloads() const { return downloads_; }  // tests: windows downloaded so far
+  // Tests: every plane goes through the renderable copy, as on a GLES device whose r8/r16 cannot be read back.
+  void force_copy(bool force) {
+    force_copy_ = force;
+    reset();
+  }
+  // Tests (WI-A.407 AT2): the largest single plane download of the last fetch, in bytes.
+  [[nodiscard]] std::size_t last_plane_bytes() const { return last_plane_bytes_; }
 
   static constexpr int kSize = 64;
 
@@ -118,6 +136,9 @@ class OVT_RENDER_API SampleWindows {
   int centre_y_ = 0;
   bool have_ = false;
   uint64_t downloads_ = 0;
+  CodeCopy copy_;
+  bool force_copy_ = false;
+  std::size_t last_plane_bytes_ = 0;
 };
 
 }  // namespace ovt::render::detail

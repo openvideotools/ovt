@@ -30,7 +30,7 @@ CTest with the Qt Quick tests; new Qt Quick files cover what only shows through 
 | | `visibleRange` with 100 000 frames stays O(visible) | **new** `test_aFittedViewShowsEveryFrame`, `test_zoomedAtTheEndOnlyVisibleFramesGetItems` (GOP labels = RAPs in view, not the 1 667 of the stream) |
 | `tst_HdrMetadataModel` | box-level vs SEI-level values side by side, mismatch flag | "HDR metadata rows carry value, provenance and the core's CNT-5001"; `tst_HdrMetadataModel.qml` `test_mismatchShowsWarningRow` |
 | `tst_Shortcuts` | every documented shortcut triggers its action exactly once | `tst_Shortcuts.qml` `test_everyRowFiresOnce`; the table itself: `test_keymap.cpp` "Keymap: the defaults are the §11.4.3 table and do not conflict" |
-| `tst_ContainerTreeModel` | rows, roles, lazy expansion, selected span | part d |
+| `tst_ContainerTreeModel` | rows, roles, lazy expansion, selected span | `test_container_tree_model.cpp` "Container tree: the top-level boxes with offset, size and the FR-GUI-015 columns" (row counts, `PathRole`, `OffsetRole`), "a header-only moof expands lazily in a job and inserts its children" (`rowsInserted`, no reset), "bytes selected elsewhere mark the containing box; a click selects the box" (`currentOffset`/`currentSize` after `selectByPath`); **new** "rows per level tile their parent; select() sets the current span" (`SizeRole` at every level down to `stbl`, children tile the parent's payload, `select(index)` moves `currentOffset`/`currentSize`/`currentPath` with one `currentChanged`) |
 | `tst_FrameAnalysisModel`, `tst_MetricsModel` | — | phase 2 / 3 (WI-2.584, WI-3.594) |
 
 Bugs the new Hex test found:
@@ -168,7 +168,7 @@ skipped.
 Scenes of §14.10.2 in this part, each in the light and the dark theme: `syntax_tree_hex_selected` (`hevc.265`, the
 `pic_width_in_luma_samples` field of script 1 selected, Syntax tree expanded to level 2, its bits in the Hex view),
 `timeline_1000_frames` (`app/tests/data/screenshots/timeline_1000_64x48.264`, 1000 frames, GOP 50 with B-frames) and
-`hdr_metadata_panel` (`hdr10_boxes.mp4`, the Metadata tab). `container_tree_selected` is part d's.
+`hdr_metadata_panel` (`hdr10_boxes.mp4`, the Metadata tab). `container_tree_selected` is part d's (below).
 
 Automated: `gui_screenshot_<scene>_<theme>` in the `gui` job (labels `gui;screenshot`), which renders with
 `ovt_studio_screenshots` on OpenGL (Mesa llvmpipe; #1959) under xvfb and compares with `app/tests/screenshots/linux/<scene>_<theme>.png`
@@ -178,3 +178,37 @@ through `imgdiff.py --mode ui`. A missing reference fails. The references are th
 Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): all six scenes render, every scene
 matches a second render of itself under `imgdiff --mode ui` (exit 0), and a missing reference fails with the render
 path named. The six local renders total 1.4 MB.
+
+## Part e: the fifth scene, `planes_y_u_v` (AT2)
+
+`planes_y_u_v` in the light and the dark theme: `core/tests/data/hdr/sdr_bars.265` (8-bit SDR colour bars), rendered by
+libplacebo on OpenGL (Mesa llvmpipe, #1959) with dithering off, as §14.10.2 requires for the picture area. The window
+shows the Y plane (key `2`); the strip under it holds the picture area after `3` (U) and `4` (V). The harness fails if
+the picture is not decoded, if `OVT_RENDER_STUB=1` is set, or if a key does not change the plane. The pointer is moved
+to the centre of the picture first, so the status bar shows a fixed sample (x 32, y 23). The reference is a composite
+larger than the 1600×1000 grab of §14.10.2 (accepted `spec-question` #1973). Automated:
+`gui_screenshot_planes_y_u_v_<theme>`, registered only in builds with the renderer (`OVT_BUILD_RENDER`).
+
+Local check (cloud container, Qt 6.8.3, libplacebo 7.349.0, Mesa llvmpipe under xvfb, 2026-12-30): both themes render
+(1828×1569, about 190 KB each), each matches a second render of itself under `imgdiff --mode ui`, and with
+`OVT_RENDER_STUB=1` the scene fails with that reason.
+
+## Part d: `tst_ContainerTreeModel` (AT1) and the sixth scene, `container_tree_selected` (AT2)
+
+The `tst_ContainerTreeModel` row of §14.12 (#1535 G4) is met by the Catch2 cases in
+`app/tests/models/test_container_tree_model.cpp` listed in the table above; part d adds the one that checks `SizeRole`
+at every level and `select(index)`. Automated: `ovt_tests_app_models` (label `fast`).
+
+`container_tree_selected` in the light and the dark theme: `core/tests/data/container_stream/h264.mp4` in the Container
+panel (Boxes tab, beside the Picture panel; the Hex view is left out so the references stay under 2 MB), `moov` opened
+with → and `mvhd` selected, its fields in the Field table. Automated: `gui_screenshot_container_tree_selected_<theme>`.
+
+Part d also fixes the pointer for every scene (reviewer ask on #1972): the chrome scenes park it on the empty right end
+of the menu bar, so their status bar no longer shows the x/y read-out of wherever xvfb left the pointer. The references
+of `syntax_tree_hex_selected`, `timeline_1000_frames` and `hdr_metadata_panel` are made again for that, from the same CI
+run as the new scene's.
+
+Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): the new Catch2 case passes (80
+assertions); every scene renders, and two runs of each differ by at most 3/255 on a few anti-aliased pixels, which
+`imgdiff --mode ui` passes. With the old references, only the status-bar x/y read-out of `timeline_1000_frames` and
+`hdr_metadata_panel` differs.

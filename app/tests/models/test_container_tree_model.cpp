@@ -309,6 +309,64 @@ TEST_CASE("Container tree: bytes selected elsewhere mark the containing box; a c
   REQUIRE(static_cast<std::uint64_t>(selection.byte_length()) == 92U);
 }
 
+// §14.12 tst_ContainerTreeModel (WI-1.576 part d, #1535 G4): every level's rows tile their parent's payload, the
+// size role closes the file, and select() moves currentOffset/currentSize to the row's span.
+TEST_CASE("Container tree: rows per level tile their parent; select() sets the current span",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const fx::Mp4 mp4 = fx::make_mp4();
+  const OpenFile f(mp4.bytes);
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  const auto offset = [&](const QModelIndex& i) { return model.data(i, ContainerTreeModel::OffsetRole).toULongLong(); };
+  const auto size = [&](const QModelIndex& i) { return model.data(i, ContainerTreeModel::SizeRole).toULongLong(); };
+
+  // Top level: ftyp (24 bytes), mdat, moov, back to back to the end of the file.
+  REQUIRE(model.rowCount() == 3);
+  REQUIRE(size(model.index(0, 0)) == 24U);
+  qulonglong end = 0;
+  for (int row = 0; row < model.rowCount(); ++row) {
+    const QModelIndex box = model.index(row, 0);
+    CHECK(offset(box) == end);
+    end = offset(box) + size(box);
+  }
+  REQUIRE(end == mp4.bytes.size());
+
+  // Each container on the path to stbl: its children start after its 8-byte header, follow one another, and end
+  // with it.
+  const std::array<QString, 5> path{QStringLiteral("moov"), QStringLiteral("moov/trak"),
+                                    QStringLiteral("moov/trak/mdia"), QStringLiteral("moov/trak/mdia/minf"),
+                                    QStringLiteral("moov/trak/mdia/minf/stbl")};
+  for (const QString& p : path) {
+    INFO(p.toStdString());
+    const QModelIndex parent = model.indexOfPath(p);
+    REQUIRE(parent.isValid());
+    REQUIRE(model.rowCount(parent) > 0);
+    qulonglong next = offset(parent) + 8U;
+    for (int row = 0; row < model.rowCount(parent); ++row) {
+      const QModelIndex child = model.index(row, 0, parent);
+      CHECK(model.parent(child) == parent);
+      CHECK(model.data(child, ContainerTreeModel::PathRole).toString().startsWith(p + QLatin1Char('/')));
+      CHECK(offset(child) == next);
+      next = offset(child) + size(child);
+    }
+    CHECK(next == offset(parent) + size(parent));
+  }
+
+  // select() on an index (the view's click) makes that row current: its span, its path, one notification.
+  const QModelIndex stsz = model.indexOfPath(QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
+  REQUIRE(stsz.isValid());
+  const QSignalSpy current(&model, &ContainerTreeModel::currentChanged);
+  model.select(stsz);
+  REQUIRE(current.count() == 1);
+  CHECK(model.current_path() == QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
+  CHECK(model.current_offset() == offset(stsz));
+  CHECK(model.current_size() == size(stsz));
+  CHECK(model.property("currentOffset").toULongLong() == offset(stsz));
+  CHECK(model.property("currentSize").toULongLong() == size(stsz));
+}
+
 TEST_CASE("Container tree: elementary streams, expand failures and closing", "[fast][gui][container]") {
   testing::qt_app();
   ContainerTreeModel model;

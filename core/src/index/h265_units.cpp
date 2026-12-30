@@ -294,6 +294,21 @@ class H265Dispatch final : public CodecDispatch {
         core.frames[static_cast<size_t>(d)].shown = false;
       }
     }
+    // RefPicList0/1 of the first slice segment, kept for FrameInfo.ref_state (HevcRps, §7.5 A6; #1599). An entry
+    // is long-term when the RPS took its picture from a long-term entry (RefPicSetLtCurr).
+    for (size_t x = 0; x < step.ref_pic_list.size(); ++x) {
+      const std::vector<int32_t>& list = step.ref_pic_list[x];
+      f.ref_lists[x] = ArenaRange{static_cast<uint32_t>(core.refs.slots.size()), static_cast<uint32_t>(list.size())};
+      for (size_t i = 0; i < list.size(); ++i) {
+        const int32_t poc_i = step.ref_pic_list_poc[x][i];
+        const bool long_term = std::ranges::any_of(step.sets.lt_curr, [&](const h265::RefPicSets::Entry& e) {
+          return e.poc == poc_i && e.decode_index == list[i];
+        });
+        core.refs.slots.push_back(RefSlotRec{list[i], poc_i, fb::PictureStructure::Frame, long_term});
+      }
+    }
+    f.num_pic_total_curr = static_cast<uint8_t>(std::min<size_t>(
+        255, step.sets.st_curr_before.size() + step.sets.st_curr_after.size() + step.sets.lt_curr.size()));
     h265::FrameRefs refs = h265::frame_refs(step, f.decode_index);
     f.declared_refs = core.refs.add(refs.declared_refs);
     f.dpb_after = core.refs.add(refs.dpb_after);

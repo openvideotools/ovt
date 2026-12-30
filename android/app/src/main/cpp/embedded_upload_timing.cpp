@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// See embedded_upload_timing.h. Moved here from hdr_surface.cpp in WI-A.454 part b2, which keeps no output code.
+// See embedded_upload_timing.h. Moved here from hdr_surface.cpp in WI-A.454 part b2, which keeps no output code; the
+// WI-A.407 probe check shares its embedded context.
 
 #include "embedded_upload_timing.h"
 
@@ -23,6 +24,7 @@
 #include "ovt/render/picture.h"
 #include "ovt/render/video_surface.h"
 #include "pipeline/plane_format_hooks.h"
+#include "surface/output_download.h"
 #endif
 
 namespace ovt::android_shell {
@@ -173,8 +175,130 @@ std::string gl_line() {
          (words.empty() ? std::string("caps n/a") : words);
 }
 
+// WI-A.407's ramps: distinct codes everywhere (every luma code 0..1023 over 256 x 128), as in
+// render/tests/test_pick_gles.cpp.
+std::uint16_t luma_code(std::uint32_t x, std::uint32_t y) {
+  return static_cast<std::uint16_t>(((x * 7U) + (y * 131U)) % 1024U);
+}
+std::uint16_t cb_code(std::uint32_t x, std::uint32_t y) {
+  return static_cast<std::uint16_t>(((x * 13U) + (y * 5U) + 3U) % 1024U);
+}
+std::uint16_t cr_code(std::uint32_t x, std::uint32_t y) {
+  return static_cast<std::uint16_t>(1023U - (((x * 3U) + (y * 29U)) % 1024U));
+}
+
 }  // namespace
 #endif
+
+std::string probe_codes_for_test(bool force_half) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  EmbeddedContext embedded;  // destroyed last, as in hdr_time_upload_for_test
+  try {
+    std::string why;
+    if (!embedded.create(why)) {
+      return "error=embedded context: " + why;
+    }
+    const ScopedCurrent current(embedded.display, embedded.surface, embedded.context);
+    if (!current.ok()) {
+      return "error=cannot make the embedded context current";
+    }
+    const std::string gl = gl_line();
+    constexpr std::uint32_t kW = 256;
+    constexpr std::uint32_t kH = 128;
+    const std::unique_ptr<ovt::render::VideoSurface> video = ovt::render::VideoSurface::create("probe_codes");
+    if (video == nullptr) {
+      return "error=VideoSurface::create failed";
+    }
+    ovt::render::DisplayTarget offscreen;
+    offscreen.width = static_cast<int>(kW);  // zoom 1 on a surface of the picture's size: device pixel = sample
+    offscreen.height = static_cast<int>(kH);
+    offscreen.interop = ovt::render::DisplayTarget::Interop::GlTexture;
+    if (!video->init(offscreen)) {
+      return std::string("error=init: ") + video->last_error();
+    }
+    std::array<std::vector<std::uint16_t>, 3> planes;
+    planes[0].resize(static_cast<std::size_t>(kW) * kH);
+    planes[1].resize(static_cast<std::size_t>(kW / 2) * (kH / 2));
+    planes[2].resize(planes[1].size());
+    for (std::uint32_t y = 0; y < kH; ++y) {
+      for (std::uint32_t x = 0; x < kW; ++x) {
+        planes[0][(static_cast<std::size_t>(y) * kW) + x] = luma_code(x, y);
+      }
+    }
+    for (std::uint32_t y = 0; y < kH / 2; ++y) {
+      for (std::uint32_t x = 0; x < kW / 2; ++x) {
+        planes[1][(static_cast<std::size_t>(y) * (kW / 2)) + x] = cb_code(x, y);
+        planes[2][(static_cast<std::size_t>(y) * (kW / 2)) + x] = cr_code(x, y);
+      }
+    }
+    ovt::render::Picture pic;
+    pic.coded_width = kW;
+    pic.coded_height = kH;
+    pic.crop = ovt::fb::Rect(0, 0, static_cast<std::int32_t>(kW), static_cast<std::int32_t>(kH));
+    pic.num_planes = 3;
+    pic.color.struct_size = sizeof(ovt_ColorDescription);
+    pic.color.primaries = kH273PrimariesBt2020;
+    pic.color.transfer = kH273TransferPq;
+    pic.color.matrix = 9;  // BT.2020 NCL
+    pic.color.full_range = 0;
+    pic.color.chroma_siting = 1;
+    pic.color.chroma_format = 1;
+    pic.color.bit_depth = 10;
+    pic.generation = 1;
+    for (std::size_t p = 0; p < 3; ++p) {
+      ovt::render::PlaneData& plane = pic.planes[p];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+      plane.width = p == 0 ? kW : kW / 2;
+      plane.height = p == 0 ? kH : kH / 2;
+      plane.sample_bytes = 2;
+      plane.stride_bytes = plane.width * 2U;
+      plane.data = planes.at(p).data();
+    }
+    const ovt::render::detail::ScopedHalfPlanesForTest forced(force_half);  // reset on every way out
+    video->set_frame(pic);
+    ovt::render::ViewState view;
+    view.zoom = 1.0;
+    view.pan_x = kW / 2.0;
+    view.pan_y = kH / 2.0;
+    view.dither = false;
+    if (std::string(video->last_error()).empty()) {
+      video->render(view);
+    }
+    const std::string error = video->last_error();
+    if (!error.empty()) {
+      return "error=" + error;
+    }
+    int wrong = 0;
+    std::string first_wrong;
+    for (std::uint32_t y = 0; y < kH; ++y) {
+      for (std::uint32_t x = 0; x < kW; ++x) {
+        const ovt::render::Pick p = video->pick(static_cast<int>(x), static_cast<int>(y));
+        const std::array<std::int32_t, 3> want = {luma_code(x, y), cb_code(x / 2, y / 2), cr_code(x / 2, y / 2)};
+        const bool ok = p.hit && p.code[0] == want[0] && p.code[1] == want[1] && p.code[2] == want[2];
+        if (!ok && first_wrong.empty()) {
+          first_wrong = std::to_string(x) + "," + std::to_string(y) + " got " + std::to_string(p.code[0]) + " " +
+                        std::to_string(p.code[1]) + " " + std::to_string(p.code[2]) + " want " +
+                        std::to_string(want[0]) + " " + std::to_string(want[1]) + " " + std::to_string(want[2]);
+        }
+        wrong += ok ? 0 : 1;
+      }
+    }
+    const ovt::render::Pick centre = video->pick(static_cast<int>(kW / 2), static_cast<int>(kH / 2));
+    std::array<char, 200> numbers{};
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    std::snprintf(numbers.data(), numbers.size(),
+                  "samples=%u wrong=%d force_half=%d window_bytes=%zu downloads=%llu centre_nits=%.2f", kW * kH, wrong,
+                  force_half ? 1 : 0, ovt::render::detail::probe_window_plane_bytes(*video),
+                  static_cast<unsigned long long>(ovt::render::detail::probe_window_downloads(*video)),
+                  static_cast<double>(centre.nits_luminance));
+    return std::string(numbers.data()) + " gl='" + gl + "' first_wrong='" + first_wrong + "' error=";
+  } catch (const std::exception& e) {
+    return std::string("error=") + e.what();
+  }
+#else
+  static_cast<void>(force_half);
+  return "error=built without libovt-render";
+#endif
+}
 
 std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept {
 #if OVT_HDR_SURFACE_NATIVE
