@@ -58,6 +58,7 @@ TestCase {
 
     function cleanup() {
         Project.closeAll()
+        Selection.lockPixelSelection = false
         Selection.clearSelection("test")
         bar.cursorText = ""
     }
@@ -150,6 +151,7 @@ TestCase {
         verify(FrameNavigator.goToPosition(1))
         tryVerify(function () { return panel.host.hasPicture && panel.controller.hasPicture }, 20000)
         const c = panel.controller
+        Selection.lockPixelSelection = true  // §11.4.1: otherwise the frame change drops the probe
         const p = c.devicePoint(32.5, 24.5)
         c.toggleProbe(p.x, p.y)
         compare(c.probe, Qt.point(32, 24))
@@ -157,6 +159,7 @@ TestCase {
         compare(before.length, 3)
         verify(FrameNavigator.goToPosition(2))
         compare(Selection.frameDecodeIndex, 2)
+        compare(c.probe, Qt.point(32, 24))
         tryVerify(function () { return panel.host.previousCodeValues(32, 24, Selection.displayOrder).length === 3 }, 20000)
         const prev = panel.host.previousCodeValues(32, 24, Selection.displayOrder)
         const cur = panel.host.codeValues(32, 24)
