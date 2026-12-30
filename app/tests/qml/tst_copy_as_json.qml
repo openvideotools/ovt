@@ -156,8 +156,8 @@ TestCase {
     }
 
     // Panel-level checks on a file that has data for the panel: the HDR stream feeds the HDR panel (its static
-    // metadata): the copy parses. The Statistics (needs an analysis session), Buffer (an HRD trace), Histogram (a decoded
-    // picture) and Selection Info (an analysed block) panels have no CI fixture in a window test: their records are checked per model in
+    // metadata): the copy parses. The Statistics (needs an analysis session; its loop below parses the copy if a build has data), Buffer (an HRD trace), Histogram (a decoded
+    // picture) and Selection Info (an analysed block; the window-test fake analyzer delivers a cell grid, no Block) have no CI fixture in a window test: their records are checked per model in
     // app/tests/models/test_copy_as_json.cpp, test_hrd_model.cpp and test_selection_info_model.cpp.
     function test_panels_with_data_copy_parsing_json() {
         const window = createTemporaryObject(mainComponent, null)
@@ -180,7 +180,7 @@ TestCase {
         verify(copyFrom(window, "units").length > 0)
         const kept = clipboardText()
         const lastPanel = CopyAsJson.lastPanel
-        for (const id of ["buffer", "histogram", "selection_info"]) {
+        for (const id of ["buffer", "histogram", "statistics", "selection_info"]) {
             const workspace = find(window.contentItem, "dockWorkspace")
             DockModel.openPanel(id)
             workspace.focusPanel(id)
