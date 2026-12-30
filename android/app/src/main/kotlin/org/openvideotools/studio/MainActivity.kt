@@ -657,9 +657,11 @@ class MainActivity : AppCompatActivity() {
                 bindUiState()
                 bindFiles()
                 pushNightMode(resources.configuration)
+                // The test layout first: the reads below then start after its write on the Qt thread (round 7 of
+                // WI-A.460 on the emulator).
+                applyLayoutForTest()
                 followShellTheme()
                 followDebugHandleLift()
-                applyLayoutForTest()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -796,25 +798,56 @@ class MainActivity : AppCompatActivity() {
      * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
      * and followed through `darkThemeReported`.
      */
-    private fun followShellTheme() {
-        qtView.connectSignalListener(
-            SHELL_DARK_THEME_SIGNAL,
-            Boolean::class.javaObjectType,
-            QtSignalListener<Boolean> { _, dark -> runOnUiThread { onShellTheme(dark) } },
-        )
-        shell.read(SHELL_DARK_THEME_PROPERTY) { value -> runOnUiThread { onShellTheme(value as? Boolean) } }
-    }
+    private fun followShellTheme() =
+        followShellValue(SHELL_DARK_THEME_PROPERTY, SHELL_DARK_THEME_SIGNAL, Boolean::class.javaObjectType, { it as? Boolean }) {
+            onShellTheme(it)
+        }
 
     private fun followDebugHandleLift() {
         if (overlay == null) return // a release build has no debug overlay
-        qtView.connectSignalListener(
+        followShellValue(
+            SHELL_DEBUG_HANDLE_LIFT_PROPERTY,
             SHELL_DEBUG_HANDLE_LIFT_SIGNAL,
             Double::class.javaObjectType,
-            QtSignalListener<Double> { _, lift -> runOnUiThread { onDebugHandleLift(lift) } },
-        )
-        shell.read(SHELL_DEBUG_HANDLE_LIFT_PROPERTY) { value ->
-            runOnUiThread { onDebugHandleLift((value as? Number)?.toDouble()) }
+            { (it as? Number)?.toDouble() },
+        ) { onDebugHandleLift(it) }
+    }
+
+    /** UI thread: the generation of the newest read that [followShellValue] started, per property. */
+    private val shellFollowGenerations = HashMap<String, Int>()
+
+    /**
+     * Follows `root.<property>` through its change [signal] and hands each value to [apply] on the UI thread, the
+     * last state winning. A read and a signal come back on different paths, so they can arrive out of order: on the
+     * emulator the READY read of the bar mode, started before the test layout's write, answered "player" after the
+     * switch to panels had been signalled, so the window kept the player's bars and light icons over the panel layout
+     * (round 7 of WI-A.460). Now every signal starts a fresh read, and only the newest read's answer is applied.
+     */
+    private fun <T : Any> followShellValue(
+        property: String,
+        signal: String,
+        type: Class<T>,
+        convert: (Any?) -> T?,
+        apply: (T?) -> Unit,
+    ) {
+        fun readNow() {
+            val generation = (shellFollowGenerations[property] ?: 0) + 1
+            shellFollowGenerations[property] = generation
+            shell.read(property) { value ->
+                runOnUiThread { if (shellFollowGenerations[property] == generation) apply(convert(value)) }
+            }
         }
+        qtView.connectSignalListener(
+            signal,
+            type,
+            QtSignalListener<T> { _, value ->
+                runOnUiThread {
+                    apply(value)
+                    readNow()
+                }
+            },
+        )
+        readNow()
     }
 
     private fun onDebugHandleLift(lift: Double?) {
