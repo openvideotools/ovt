@@ -23,6 +23,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,6 +105,7 @@ class SiblingSurfaceTest {
                 return
             } catch (fault: EmulatorGlFault) {
                 if (attempt == 2) throw AssertionError("the emulator's GL fault (#1989) twice in one AT1", fault)
+                ++emulatorGlFaults
                 Log.w(
                     TAG,
                     "OVT: SiblingSurfaceTest AT1 emulator GL fault (#1989), fresh start 1 of 1: ${fault.message}",
@@ -165,7 +168,7 @@ class SiblingSurfaceTest {
             main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
         }
         requirePqPatches(main, "closed", "NATIVE after the popup", closedFrom)
-        Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
+        Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS emulator GL faults (#1989) $emulatorGlFaults ${state(main)}")
 
         keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
         waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
@@ -341,6 +344,24 @@ class SiblingSurfaceTest {
             current != null && current != "0" && current == drawn
         }
         return generations
+    }
+
+    /** Reviewer D: #1989's signature check, without the app: a matching line, too few right patches, a real device. */
+    @Test
+    fun emulatorGlFaultSignatureIsNarrow() {
+        val row = READBACK_REFERENCE_LUMA.getValue("emulator/Srgb8/Spline")
+        val inputs = "in{src=6/12 cll=0 fall=0 mdl=0..0 tgt=3/2 peak=203 min=0 tm=spline cr=0 pd=0 enc=Srgb8}"
+
+        fun line(luma: List<Int>) =
+            "frame=1 picture=1 size=320x180 $inputs " +
+                luma.mapIndexed { i, l -> "${10 + 50 * i},90=$l,$l,$l" }.joinToString(" ")
+        val fault = line(listOf(19, 128, 155, 0, 238, 255)) // patch 3 black, the others right
+        val twoRight = line(listOf(19, 0, 0, 0, 238, 90)) // only 2 patches right
+        assertTrue(emulatorGlFaultIn(fault, row, emulator = true))
+        assertFalse(emulatorGlFaultIn(twoRight, row, emulator = true))
+        assertFalse(emulatorGlFaultIn(fault, row, emulator = false)) // a real device: never retried
+        assertFalse(emulatorGlFaultIn(line(row.luma), row, emulator = true)) // a right frame is no fault
+        assertFalse(emulatorGlFaultIn(fault.replace(" peak=203 ", " peak=500 "), row, emulator = true)) // other inputs
     }
 
     // AT2: in NATIVE HDR mode a rotation keeps Selection.frame and the zoom, and the sibling re-attaches: PictureHost
@@ -993,9 +1014,12 @@ class SiblingSurfaceTest {
             if (!same || SystemClock.uptimeMillis() > deadline) break
             SystemClock.sleep(FIRST_FRAME_POLL_MS)
         }
-        requireFirstFrameDrawn(main, what)
+        val emulatorFault = requireFirstFrameDrawn(main, what)
         requireSiblingShownFirst(main, what, since)
-        if (shown) return
+        if (shown) {
+            if (emulatorFault != null) throw EmulatorGlFault("$emulatorFault ${state(main)}")
+            return
+        }
         val drawn = readbackPatches(firstReadback)
         val drawnVerdict =
             when {
@@ -1031,7 +1055,7 @@ class SiblingSurfaceTest {
     private fun requireFirstFrameDrawn(
         main: MainActivity,
         what: String,
-    ) {
+    ): String? {
         val firstLine = OvtNativeTest.nativeFirstReadbackForTest().orEmpty()
         val lastLine = OvtNativeTest.nativeReadbackForTest().orEmpty()
         Log.i(TAG, "OVT: SiblingSurfaceTest $what readback first {$firstLine} last {$lastLine}")
@@ -1044,19 +1068,27 @@ class SiblingSurfaceTest {
                 )
             }
         }
-        requireSameInputs(main, what, firstLine, lastLine)
-        if (!drawnRight(firstLine, what)) {
-            if (isEmulatorGlFault(firstLine)) {
-                throw EmulatorGlFault(
-                    "$what: frame 1 has the emulator's known GL fault (#1989) {$firstLine}; last frame {$lastLine} " +
-                        state(main),
+        if (!drawnRight(firstLine, what) && isEmulatorGlFault(firstLine)) {
+            // #1989 (Reviewer D): retried only when the rest of this start passes. Here: the inputs (without the
+            // same-inputs readback match, which frame 1's fault breaks) and the last frame drawn right. The caller
+            // raises EmulatorGlFault only after the screencap checks passed too; a picture that stays wrong fails.
+            requireSameInputs(main, what, firstLine, lastLine, compareReadbacks = false)
+            if (!drawnRight(lastLine, "$what, last frame")) {
+                throw AssertionError(
+                    "$what: first NATIVE frame wrong (#1989's signature) and the last frame too: {$firstLine}; " +
+                        "last frame {$lastLine} ${state(main)}",
                 )
             }
+            return "$what: frame 1 has the emulator's known GL fault (#1989) {$firstLine}; last frame {$lastLine}"
+        }
+        requireSameInputs(main, what, firstLine, lastLine)
+        if (!drawnRight(firstLine, what)) {
             throw AssertionError(
                 "$what: first NATIVE frame wrong: drawn wrong on frame 1 {$firstLine}; last frame {$lastLine} " +
                     state(main),
             )
         }
+        return null
     }
 
     /**
@@ -1270,15 +1302,7 @@ class SiblingSurfaceTest {
      * #1989's signature, on an emulator only: with a recorded row for the line's inputs, one or more patches black
      * while at least three of the others match the row. Any other wrong readback is a plain failure.
      */
-    private fun isEmulatorGlFault(line: String): Boolean {
-        if (!isEmulator()) return false
-        val inputs = inputsOf(line) ?: return false
-        val row = readbackReference?.takeIf { r -> r.inputs.all { inputs.contains(it) } } ?: return false
-        val luma = readbackPatches(line)?.map { (r, g, b) -> (r + g + b) / 3 } ?: return false
-        val black = luma.indices.filter { luma[it] < BLACK_LUMA && row.luma[it] >= BLACK_LUMA }
-        val right = luma.indices.count { it !in black && abs(luma[it] - row.luma[it]) <= REFERENCE_TOLERANCE }
-        return black.isNotEmpty() && right >= 3
-    }
+    private fun isEmulatorGlFault(line: String): Boolean = emulatorGlFaultIn(line, readbackReference, isEmulator())
 
     private fun isEmulator(): Boolean = Build.FINGERPRINT.contains("generic") || Build.HARDWARE == "ranchu"
 
@@ -1323,6 +1347,7 @@ class SiblingSurfaceTest {
         what: String,
         firstLine: String,
         lastLine: String,
+        compareReadbacks: Boolean = true,
     ) {
         val first = inputsOf(firstLine)
         val last = inputsOf(lastLine)
@@ -1335,7 +1360,7 @@ class SiblingSurfaceTest {
         // Reviewer D: frames drawn with the same inputs read back the same (±SAME_INPUTS_TOLERANCE). Inputs may move
         // only by the display's headroom (the Fold's peak= and min= ramp after a start); anything else is a bug in how
         // the parameters settle.
-        if (first == last) {
+        if (first == last && compareReadbacks) {
             val a = readbackPatches(firstLine)?.map { (r, g, b) -> (r + g + b) / 3 }
             val b = readbackPatches(lastLine)?.map { (r, g, b) -> (r + g + b) / 3 }
             if (a == null || b == null || a.zip(b).any { (x, y) -> abs(x - y) > SAME_INPUTS_TOLERANCE }) {
@@ -1344,7 +1369,7 @@ class SiblingSurfaceTest {
                         "(±$SAME_INPUTS_TOLERANCE) ${state(main)}",
                 )
             }
-        } else if (withoutHeadroom(first) != withoutHeadroom(last)) {
+        } else if (first != last && withoutHeadroom(first) != withoutHeadroom(last)) {
             throw AssertionError(
                 "$what: the renderer's inputs differ between frame 1 {$firstLine} and the last frame {$lastLine} by " +
                     "more than the headroom ${state(main)}",
@@ -1590,6 +1615,35 @@ class SiblingSurfaceTest {
 
         /** How often the first NATIVE frame was gone before the first screenshot, over this process (#1968). */
         var missedFirstFrames = 0
+        var emulatorGlFaults = 0 // #1989: fresh starts after the emulator's known GL fault, in this process
+
+        fun readbackLuma(line: String): List<Int>? {
+            val values =
+                Regex("""\d+,\d+=(\d+),(\d+),(\d+)""")
+                    .findAll(line)
+                    .map { m -> (m.groupValues[1].toInt() + m.groupValues[2].toInt() + m.groupValues[3].toInt()) / 3 }
+                    .toList()
+            return values.takeIf { it.size == 6 }
+        }
+
+        /**
+         * #1989's signature: on an [emulator], with [row] recorded for the line's inputs, one or more patches black
+         * while at least three of the others match the row (±REFERENCE_TOLERANCE). Any other wrong line is not it.
+         */
+        fun emulatorGlFaultIn(
+            line: String,
+            row: ReadbackRow?,
+            emulator: Boolean,
+        ): Boolean {
+            if (!emulator || row == null) return false
+            val inputs = Regex("""in\{[^}]*\}""").find(line)?.value ?: return false
+            if (!row.inputs.all { inputs.contains(it) }) return false
+            val luma = readbackLuma(line) ?: return false
+            val black = luma.indices.filter { luma[it] < BLACK_LUMA && row.luma[it] >= BLACK_LUMA }
+            val right = luma.indices.count { it !in black && abs(luma[it] - row.luma[it]) <= REFERENCE_TOLERANCE }
+            return black.isNotEmpty() && right >= 3
+        }
+
         var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
