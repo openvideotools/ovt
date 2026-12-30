@@ -232,6 +232,9 @@ TestCase {
         tryVerify(function () { return player.hasFile })
         player.showControls()
         tryVerify(function () { return player.controlsVisible })
+        // The top bar fades in over 150 ms and counts as visible only once its opacity is above 0 (macOS CI found
+        // nothing to scan when it looked straight away).
+        tryCompare(findChild(player, "playerTopBar"), "opacity", 1)
         waitForRendering(shell)
         const found = scanItems([player], "player controls at 900 dp")
         verify(found.some(function (c) { return c.objectName === "playerOpen" }), "no Open button in the scan")
