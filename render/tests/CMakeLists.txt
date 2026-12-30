@@ -191,6 +191,8 @@ target_sources(ovt_tests_render PRIVATE test_overlay_8k_budget.cpp)
 target_sources(ovt_tests_render PRIVATE test_overlay_cache.cpp)
 # WI-2.435: id buffer, readback and pick() (§10.5.7), probe colour math (§10.6.3).
 target_sources(ovt_tests_render PRIVATE test_pick.cpp)
+# WI-A.407: Pick.code[] through the probe's renderable copy (§10.5.7, #1089; also in gles/).
+target_sources(ovt_tests_render PRIVATE test_pick_gles.cpp)
 # WI-2.436: deblocking edges, reference-index fill and selection / probe / rectangle passes (§10.5.6 passes 3, 7, 10, 12),
 # goldens tests/golden/render/{deblock_edges,refidx_fill,selection}.png; fixture in fixtures/make_misc.cpp.
 target_sources(ovt_tests_render PRIVATE test_overlay_misc.cpp fixtures/make_misc.cpp)
