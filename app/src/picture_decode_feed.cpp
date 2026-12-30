@@ -240,6 +240,14 @@ void PictureDecodeFeed::set_controller(QObject* controller) {
   controller_ = controller;
   if (auto* picture = qobject_cast<PictureController*>(controller); picture != nullptr) {
     connect(picture, &PictureController::frameWanted, this, &PictureDecodeFeed::request);
+    // WI-1.475b: a pin or unpin and a change of order decide whether frame n−1 is wanted.
+    if (picture->selection() != nullptr) {
+      connect(picture->selection(), &SelectionModel::changed, this, [this](int mask) {
+        if ((static_cast<unsigned>(mask) & (SelectionModel::ChangeProbe | SelectionModel::ChangeOrder)) != 0U) {
+          update_previous();
+        }
+      });
+    }
   }
   Q_EMIT bindingChanged();
 }
@@ -344,9 +352,17 @@ void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
   // decoder (an ovt_Decoder is used by one thread at a time), not per feed.
   running_ = 0;
   result_.reset();
+  if (previous_result_ != nullptr) {
+    previous_result_->outdated.store(true, std::memory_order_release);
+  }
+  previous_running_ = 0;
+  previous_result_.reset();
+  previous_failed_ = -1;
+  report_previous_pending(false);
   pending_ = -1;
   wanted_ = -1;
   shown_display_ = -1;
+  shown_decode_ = -1;
   set_error(QString());
   if (decoder_ == nullptr) {
     deliver(nullptr);  // the file closed: the panel goes back to its empty state
@@ -377,6 +393,9 @@ void PictureDecodeFeed::request(int decode_index, int display_index) {
     return;  // a frame that is never shown, or no stream to decode
   }
   wanted_ = display_index;
+  if (previous_result_ != nullptr) {
+    previous_result_->outdated.store(true, std::memory_order_release);  // the shown picture goes first
+  }
   ++flow_requests_;
   const bool was_loading = loading();
   if (running_ != 0) {
@@ -424,6 +443,18 @@ void PictureDecodeFeed::start(int display_index) {
 }
 
 void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
+  if (job_id == previous_running_ && previous_running_ != 0) {
+    const std::shared_ptr<Result> result = std::move(previous_result_);
+    previous_running_ = 0;
+    report_previous_pending(false);
+    if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
+      deliver_previous(result->frame);
+    } else if (status != OVT_E_CANCELLED && result != nullptr) {
+      previous_failed_ = result->display_index;  // the rows stay at their muted line; no retry loop
+    }
+    update_previous();
+    return;
+  }
   if (job_id != running_ || running_ == 0) {
     return;
   }
@@ -435,6 +466,8 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
     set_error(QString());
     shown_display_ = result->display_index;
+    shown_decode_ = result->frame->picture.id.decode_index();
+    previous_failed_ = -1;
     deliver(result->frame);
     Q_EMIT shown(result->display_index);
   } else if (status != OVT_E_CANCELLED) {
@@ -454,7 +487,120 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
     start(next);
   }
   report_flow();
+  update_previous();
   Q_EMIT loadingChanged();
+}
+
+// ---- Frame n−1 for the pinned probe (WI-1.475b, FR-PLN-004, #1947)
+// ---------------------------------------------------
+
+// The display index of the frame before the shown one in the current order, or -1 (the first frame, a frame that is
+// never shown, or decode order without an index).
+int PictureDecodeFeed::previous_target(bool display_order) const {
+  if (display_order) {
+    return shown_display_ > 0 ? shown_display_ - 1 : -1;
+  }
+  if (index_ == nullptr || shown_decode_ < 1) {
+    return -1;
+  }
+  const auto* frames = index_->index().frames();
+  if (frames == nullptr || std::cmp_greater_equal(shown_decode_ - 1, frames->size())) {
+    return -1;
+  }
+  const auto* id = frames->Get(static_cast<flatbuffers::uoffset_t>(shown_decode_ - 1))->id();
+  return id != nullptr ? id->display_index() : -1;
+}
+
+bool PictureDecodeFeed::previous_present(bool display_order) const {
+  if (previous_hooks_.present) {
+    return previous_hooks_.present(display_order);
+  }
+#ifdef OVT_HAVE_PICTURE_HOST
+  if (const auto* host = qobject_cast<const PictureHost*>(host_.data()); host != nullptr) {
+    return host->has_previous_for(display_order);
+  }
+#endif
+  return false;
+}
+
+void PictureDecodeFeed::deliver_previous(std::shared_ptr<const PictureFrame> frame) {
+  if (previous_hooks_.deliver) {
+    previous_hooks_.deliver(std::move(frame));
+    return;
+  }
+#ifdef OVT_HAVE_PICTURE_HOST
+  if (auto* host = qobject_cast<PictureHost*>(host_); host != nullptr) {
+    host->set_previous_picture(std::move(frame));
+  }
+#endif
+}
+
+void PictureDecodeFeed::report_previous_pending(bool pending) {
+  if (pending == previous_pending_reported_) {
+    return;
+  }
+  previous_pending_reported_ = pending;
+  if (previous_hooks_.pending) {
+    previous_hooks_.pending(pending);
+    return;
+  }
+#ifdef OVT_HAVE_PICTURE_HOST
+  if (auto* host = qobject_cast<PictureHost*>(host_); host != nullptr) {
+    host->set_previous_pending(pending);
+  }
+#endif
+}
+
+void PictureDecodeFeed::update_previous() {
+  const auto* picture = qobject_cast<PictureController*>(controller_);
+  const bool pinned = picture != nullptr && picture->probe().x() >= 0;
+  const bool display_order =
+      picture == nullptr || picture->selection() == nullptr || picture->selection()->display_order();
+  const int target =
+      pinned && decoder_ != nullptr && jobs_ != nullptr && shown_display_ >= 0 ? previous_target(display_order) : -1;
+  if (target < 0 || previous_present(display_order)) {
+    if (previous_result_ != nullptr) {
+      previous_result_->outdated.store(true, std::memory_order_release);  // unpinned, or no longer wanted
+    }
+    if (previous_running_ == 0) {
+      report_previous_pending(false);
+    }
+    return;
+  }
+  if (previous_running_ != 0) {
+    if (previous_result_ != nullptr && previous_result_->display_index != target) {
+      previous_result_->outdated.store(true, std::memory_order_release);  // restarted when it returns
+    }
+    return;
+  }
+  // The shown picture's request goes first: while one runs or waits, its end calls this again.
+  if (running_ != 0 || pending_ >= 0 || wanted_ != shown_display_ || target == previous_failed_) {
+    return;
+  }
+  start_previous(target);
+}
+
+void PictureDecodeFeed::start_previous(int display_index) {
+  auto result = std::make_shared<Result>();
+  result->display_index = display_index;
+  FrameDecoder* decoder = decoder_;
+  previous_running_ = jobs_->enqueue(
+      tr("Decoding previous frame %1").arg(display_index),
+      [decoder, result, stats = previous_stats_](JobContext& ctx) {
+        stats->in_flight.fetch_add(1);
+        ovt_status status = OVT_E_CANCELLED;
+        if (!ctx.cancelled()) {
+          status = decoder->decode_wanted(result->display_index, result->frame, result->error, [&ctx, &result] {
+            return ctx.cancelled() || result->outdated.load(std::memory_order_acquire);
+          });
+        }
+        stats->in_flight.fetch_sub(1);
+        return status;
+      },
+      owner_);
+  previous_result_ = std::move(result);
+  ++previous_jobs_started_;
+  report_previous_pending(true);
 }
 
 // One line per 50 jobs: how many requests were replaced while waiting, how long the rest waited for the job in flight

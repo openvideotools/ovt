@@ -66,6 +66,7 @@ add_executable(
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   picture/test_picture_decode_feed.cpp
+  picture/test_pinned_probe_prev_decode.cpp
   ../src/picture_decode_feed.cpp
   models/test_compare_feed_b.cpp
   ../src/compare_feed_b.cpp

@@ -270,6 +270,7 @@ class PictureHost : public QQuickRhiItem {
     set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1));
     if (probe_.x() < 0) {
       previous_.reset();  // WI-1.475: the previous picture is kept only while a probe is pinned
+      previous_pending_ = false;
     }
   }
   [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
@@ -317,12 +318,22 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
-  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that
-  // picture is the one right before this one in the current order (`displayOrder`: display index − 1, else decode
-  // index − 1); [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is
-  // unpinned, the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there
-  // is none.
+  // WI-1.475 (FR-PLN-004): the same for the frame before this one in the current order (`displayOrder`: display
+  // index − 1, else decode index − 1), while a probe is pinned; [] when that frame is not kept. The host keeps the
+  // picture that went off screen when it is that frame (a forward single step), and the decode feed hands over frame
+  // n−1 after a back-step, a seek or a pin (WI-1.475b, #1947, set_previous_picture()). Released when the probe is
+  // unpinned, the picture is cleared or a new file begins.
   Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y, bool displayOrder) const;
+  // WI-1.475b: whether previousCodeValues() has a frame to read in `displayOrder`.
+  [[nodiscard]] bool has_previous_for(bool display_order) const;
+  // WI-1.475b: the frame n−1 the decode feed decoded on demand. Ignored (false) unless a probe is pinned and the frame
+  // is the one before the shown picture in display or decode order, so a late picture of an earlier request is
+  // dropped.
+  bool set_previous_picture(std::shared_ptr<const PictureFrame> frame);
+  // WI-1.475b: the decode of frame n−1 is running (the Selection Info rows show their muted "decoding" line).
+  Q_PROPERTY(bool previousPending READ previous_pending NOTIFY previousChanged)
+  [[nodiscard]] bool previous_pending() const noexcept { return previous_pending_; }
+  void set_previous_pending(bool pending);
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
@@ -419,6 +430,8 @@ class PictureHost : public QQuickRhiItem {
   void colorOverrideChanged();
   void compareChanged();
   void pictureChanged();
+  // WI-1.475b: the frame before the shown one arrived, or its decode started or stopped.
+  void previousChanged();
   void statsChanged();
   void nativeHostChanged();
   void overlaySourceChanged();
@@ -481,6 +494,7 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   // WI-1.475: the picture shown before source_ (while a probe is pinned).
   std::shared_ptr<const PictureFrame> previous_;
+  bool previous_pending_ = false;  // WI-1.475b
   QRect selection_rect_;
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()

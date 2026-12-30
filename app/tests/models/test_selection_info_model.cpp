@@ -303,6 +303,19 @@ TEST_CASE("SelectionInfo: the probe row carries the Picture read-out text for th
   CHECK(f.model.probeText() == QStringLiteral("x 1060 y 484 · ") + readout);
 }
 
+TEST_CASE("SelectionInfo: the probe text shows without a selected block and without analysis (#1956)",
+          "[fast][gui][selection]") {
+  Fixture f(hevc_frame());
+  CHECK_FALSE(f.model.probePinned());
+  f.model.setSampleText(QStringLiteral("Y 1 U 2 V 3"));
+  f.selection.setProbe(QPoint(5, 6), QStringLiteral("test"));
+  CHECK(f.model.state() == QStringLiteral("none"));  // no block selected
+  CHECK(f.model.probePinned());
+  CHECK(f.model.probeText() == QStringLiteral("x 5 y 6 · Y 1 U 2 V 3"));
+  f.selection.setProbe(QPoint(-1, -1), QStringLiteral("test"));
+  CHECK_FALSE(f.model.probePinned());
+}
+
 TEST_CASE("SelectionInfo: a TU inside a TU descends to the deepest TU at the position", "[fast][gui][selection]") {
   Fixture f(split_tu_frame());
   const auto tu_id = [&](int level) {

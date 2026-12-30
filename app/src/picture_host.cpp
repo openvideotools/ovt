@@ -1297,6 +1297,7 @@ void PictureHost::beginPictureSource() {
   ++picture_epoch_;
   epoch_reason_ = 0;
   previous_.reset();  // WI-1.475: the picture before the next one must be of the same file
+  previous_pending_ = false;
   if (!awaiting_source_picture_) {
     awaiting_source_picture_ = true;
     Q_EMIT pictureChanged();  // exportBlocker
@@ -1561,15 +1562,43 @@ QVariantList PictureHost::codeValues(int x, int y) const {
   return code_values_of(frame_.get(), x, y);
 }
 
+namespace {
+
+// Whether `prev` is the frame right before `cur` in display order (`display_order`) or decode order.
+bool is_before(const ovt::fb::FrameId& prev, const ovt::fb::FrameId& cur, bool display_order) {
+  return display_order ? prev.display_index() >= 0 && prev.display_index() == cur.display_index() - 1
+                       : prev.decode_index() >= 0 && prev.decode_index() == cur.decode_index() - 1;
+}
+
+}  // namespace
+
 QVariantList PictureHost::previousCodeValues(int x, int y, bool displayOrder) const {
-  if (previous_ == nullptr || source_ == nullptr) {
-    return {};
+  return has_previous_for(displayOrder) ? code_values_of(previous_.get(), x, y) : QVariantList{};
+}
+
+bool PictureHost::has_previous_for(bool display_order) const {
+  return previous_ != nullptr && source_ != nullptr &&
+         is_before(previous_->picture.id, source_->picture.id, display_order);
+}
+
+bool PictureHost::set_previous_picture(std::shared_ptr<const PictureFrame> frame) {
+  if (frame == nullptr || probe_.x() < 0 || source_ == nullptr) {
+    return false;
   }
-  const ovt::fb::FrameId& prev = previous_->picture.id;
   const ovt::fb::FrameId& cur = source_->picture.id;
-  const bool adjacent = displayOrder ? prev.display_index() >= 0 && prev.display_index() == cur.display_index() - 1
-                                     : prev.decode_index() >= 0 && prev.decode_index() == cur.decode_index() - 1;
-  return adjacent ? code_values_of(previous_.get(), x, y) : QVariantList{};
+  if (!is_before(frame->picture.id, cur, true) && !is_before(frame->picture.id, cur, false)) {
+    return false;
+  }
+  previous_ = std::move(frame);
+  Q_EMIT previousChanged();
+  return true;
+}
+
+void PictureHost::set_previous_pending(bool pending) {
+  if (previous_pending_ != pending) {
+    previous_pending_ = pending;
+    Q_EMIT previousChanged();
+  }
 }
 
 void PictureHost::set_zoom(double zoom) {

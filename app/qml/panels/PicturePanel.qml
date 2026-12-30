@@ -38,6 +38,8 @@ Rectangle {
     // The pinned probe's previous-frame values and the signed difference to them (FR-PLN-004; "" when none).
     readonly property string probePrevious: controller.probePrevious
     readonly property string probeDelta: controller.probeDelta
+    // The decode of frame n−1 for the pinned probe is running (WI-1.475b): Selection Info shows "decoding".
+    readonly property bool probePreviousPending: host ? host.previousPending : false
     // The cursor read-out and the zoom for the status bar (§11.2.4, WI-1.474; the strip that showed them is gone).
     readonly property string cursorText: controller.cursorText
     readonly property string zoomText: panel.showsPicture ? controller.zoomText : ""
@@ -68,6 +70,13 @@ Rectangle {
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
         // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
         previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
+    }
+
+    // Frame n−1 decoded on demand reached the host (WI-1.475b): read the previous-frame rows again.
+    Connections {
+        target: panel.host
+
+        function onPreviousChanged() { controller.refreshProbeDelta() }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).

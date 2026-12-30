@@ -49,6 +49,8 @@ class SelectionInfoModel : public QObject {
   Q_PROPERTY(QVariantList extRows READ extRows NOTIFY contentChanged)
   Q_PROPERTY(QVariantList mvRows READ mvRows NOTIFY contentChanged)
   Q_PROPERTY(QString probeText READ probeText NOTIFY contentChanged)
+  // WI-1.475b (#1956): a probe is pinned; its block shows in every state, with or without analysis or a block.
+  Q_PROPERTY(bool probePinned READ probePinned NOTIFY contentChanged)
   // The shown block as the status bar's selection summary (§11.2.4): "CU 14 32×32 @ (992,480) · Inter · bits 2,913";
   // empty without a selected block.
   Q_PROPERTY(QString summary READ summary NOTIFY contentChanged)
@@ -81,6 +83,7 @@ class SelectionInfoModel : public QObject {
   [[nodiscard]] QVariantList extRows() const { return ext_rows_; }
   [[nodiscard]] QVariantList mvRows() const { return mv_rows_; }
   [[nodiscard]] QString probeText() const { return probe_text_; }
+  [[nodiscard]] bool probePinned() const { return !probe_text_.isEmpty(); }
   [[nodiscard]] QString summary() const { return summary_; }
   [[nodiscard]] QString sampleText() const { return sample_text_; }
   void setSampleText(const QString& text);

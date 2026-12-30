@@ -87,6 +87,8 @@ class PictureController : public QObject {
   Q_PROPERTY(bool hexValues READ hex_values WRITE set_hex_values NOTIFY readoutChanged)
 
  public:
+  // WI-1.475b: the host got frame n−1 (decoded on demand): the two rows are read again.
+  Q_INVOKABLE void refreshProbeDelta() { update_probe_delta(); }
   static constexpr double kMinZoom = 1.0 / 32.0;  // §11.3.2: powers of two 1/32 … 64
   static constexpr double kMaxZoom = 64.0;
   static constexpr double kNotch = 120.0;      // QWheelEvent::angleDelta() of one wheel notch (§11.4.4)

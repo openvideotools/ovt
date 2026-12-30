@@ -335,6 +335,13 @@ void SelectionInfoModel::refresh() {
       build(*a);
     }
   }
+  // #1956: the pinned probe's text does not depend on the state (FR-PLN-004 needs neither analysis nor a block).
+  if (selection_ != nullptr && selection_->probe().x() >= 0 && selection_->probe().y() >= 0) {
+    probe_text_ = QStringLiteral("x %1 y %2").arg(selection_->probe().x()).arg(selection_->probe().y());
+    if (!sample_text_.isEmpty()) {
+      probe_text_ += QStringLiteral(" · ") + sample_text_;
+    }
+  }
   Q_EMIT contentChanged();
 }
 
@@ -421,13 +428,6 @@ void SelectionInfoModel::build(const fb::FrameAnalysis& a) {
   build_cells(sh);
   build_ext(sh);
   build_mvs(sh);
-  const QPoint probe = selection_->probe();
-  if (probe.x() >= 0 && probe.y() >= 0) {
-    probe_text_ = QStringLiteral("x %1 y %2").arg(probe.x()).arg(probe.y());
-    if (!sample_text_.isEmpty()) {
-      probe_text_ += QStringLiteral(" · ") + sample_text_;
-    }
-  }
 }
 
 QString SelectionInfoModel::num(std::int64_t v) const {
