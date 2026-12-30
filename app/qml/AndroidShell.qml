@@ -154,12 +154,30 @@ Page {
         if (ExportActions.pictureHost !== null && zoomRequestForTest.indexOf(":") > 0)
             ExportActions.pictureHost.zoom = parseFloat(zoomRequestForTest.split(":")[0])
     }
+    // #1986 (SiblingSurfaceTest): "<open|close>:<sequence>" opens or closes a small popup in the top-left corner, for
+    // the way-back check on a screen where the Keyboard map covers the whole picture. Debuggable builds write it.
+    property string testPopupForTest: ""
+    onTestPopupForTestChanged: testPopupForTest.startsWith("open:") ? testPopup.open() : testPopup.close()
+    readonly property bool testPopupOpenForTest: testPopup.opened
+    Popup {
+        id: testPopup
+        x: 0
+        y: 0
+        width: 8
+        height: 8
+        padding: 0
+        modal: false
+        dim: false
+        closePolicy: Popup.NoAutoClose
+    }
     property int redrawForTest: 0
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
           + " first=" + ExportActions.pictureHost.nativeFirstFrame + " leaves=" + ExportActions.pictureHost.nativeLeaves
           + " hole_off_while_native=" + ExportActions.pictureHost.holeOffWhileNative
+          + " picture=" + ExportActions.pictureHost.pictureGenerationForTest
+          + " nativePicture=" + ExportActions.pictureHost.nativePictureGenerationForTest
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
           + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError

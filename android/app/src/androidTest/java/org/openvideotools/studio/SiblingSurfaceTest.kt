@@ -167,16 +167,14 @@ class SiblingSurfaceTest {
             }
             // The sibling's rect while NATIVE: a withdrawn sibling is GONE, its own size no longer to be trusted.
             val area = siblingArea(main)
-            val popupRow = rowClearOf(keyboardMapRows, area)
+            val popup = popupFor(main, rowClearOf(keyboardMapRows, area))
             for (start in 1..POPUP_STARTS) {
-                requireNoBlackLeave(main, "popup opens $start", popupRow, area) {
-                    keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
-                }
-                waitUntil("the Keyboard map is open ($start)") { main.shellValueNow("dialogOpen") == true }
-                SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the dialog
-                requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
+                requireNoBlackLeave(main, "${popup.name} opens $start", popup.row, area) { popup.open() }
+                waitUntil("the ${popup.name} is open ($start)") { popup.isOpen() }
+                SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the popup
+                requireNoBlackStart(main, "${popup.name} closed $start") { popup.close() }
             }
-            requireCleanQuickPopup(main)
+            requireCleanQuickPopup(main, popup, area)
             // The way back with no dialog over the picture: HDR output off (the middle row, as the starts).
             requireNoBlackLeave(main, "Ctrl+H off", MIDDLE_ROW, area) {
                 keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
@@ -222,12 +220,34 @@ class SiblingSurfaceTest {
             }
             onMain { main.showTestPictureForTest(10, NEW_CODE) } // the seek, while frame 1 is on its way
             awaitNative(main, "(after the picture change)")
-            SystemClock.sleep(SETTLE_MS)
-            val luma = centreLuma(main)
-            Log.i(TAG, "OVT: SiblingSurfaceTest picture change: old $oldLuma new $newLuma NATIVE shows $luma")
-            if (abs(luma - newLuma) > LEVEL_TOLERANCE || abs(luma - newLuma) >= abs(luma - oldLuma)) {
+            // The Mini's 0008 run, 1 of 5: the hole showed the old level 500 ms after nativeActive. Told apart here:
+            // the renderer must present the new picture (a stale NATIVE frame otherwise), then the display must show
+            // it within PICTURE_SHOWN_MS of that, sampled with no redraws (an early sample otherwise, timed).
+            var generations = ""
+            waitUntil("the renderer presents the new picture NATIVE", detail = { "$generations ${state(main)}" }) {
+                val picture = main.shellValueNow("pictureStateForTest").toString()
+                val current = Regex(" picture=(\\d+)").find(picture)?.groupValues?.get(1)
+                val drawn = Regex("nativePicture=(\\d+)").find(picture)?.groupValues?.get(1)
+                generations = "picture=$current nativePicture=$drawn"
+                current != null && current == drawn
+            }
+            val presentedAt = SystemClock.uptimeMillis()
+            var luma = centreLuma(main)
+            var captures = 1
+            while (!showsNew(luma, newLuma, oldLuma) && SystemClock.uptimeMillis() < presentedAt + PICTURE_SHOWN_MS) {
+                luma = centreLuma(main)
+                ++captures
+            }
+            val after = SystemClock.uptimeMillis() - presentedAt
+            Log.i(
+                TAG,
+                "OVT: SiblingSurfaceTest picture change: old $oldLuma new $newLuma NATIVE shows $luma " +
+                    "($captures capture(s), ${after}ms after the renderer presented it; $generations)",
+            )
+            if (!showsNew(luma, newLuma, oldLuma)) {
                 throw AssertionError(
-                    "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma) ${state(main)}",
+                    "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma), " +
+                        "${after}ms after the renderer presented it ($generations) ${state(main)}",
                 )
             }
             requireFirstFrameKnown(main, "picture change")
@@ -550,16 +570,22 @@ class SiblingSurfaceTest {
      * gate: no black capture, and frame 1 known as shown, never the old buffer taken as current. On a fast device the
      * two keys may land after the hide went out; the log says which (cancelled hides before and after).
      */
-    private fun requireCleanQuickPopup(main: MainActivity) {
+    private fun requireCleanQuickPopup(
+        main: MainActivity,
+        popup: PopupDriver,
+        area: IntArray,
+    ) {
         val cancelled = main.shellValueNow("cancelledHidesForTest")
         val leavesBefore = leaves(main).second
         val startAt = SystemClock.uptimeMillis()
-        watchForBlack(main, "popup opened and closed at once", "NATIVE again", start = {
-            keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
-            keys.type(KeyEvent.KEYCODE_ESCAPE)
-        }) {
+        val start = {
+            popup.open()
+            SystemClock.sleep(QUICK_POPUP_GAP_MS) // long enough to withdraw NATIVE, short of the hide delay
+            popup.close()
+        }
+        watchForBlack(main, "${popup.name} opened and closed at once", "NATIVE again", start, popup.row, area) {
             val picture = main.shellValueNow("pictureStateForTest").toString()
-            main.shellValueNow("dialogOpen") == false &&
+            !popup.isOpen() &&
                 picture.contains("nativeActive=true") &&
                 (leaves(main).second > leavesBefore || SystemClock.uptimeMillis() > startAt + QUICK_POPUP_LEAVE_MS)
         }
@@ -601,7 +627,7 @@ class SiblingSurfaceTest {
     private fun rowClearOf(
         rows: String,
         area: IntArray,
-    ): Double {
+    ): Double? {
         val (top, bottom) = if (rows.contains(",")) rows.split(",").map { it.toDouble() } else listOf(2.0, -1.0)
         val row =
             listOf(EDGE_ROW, 1 - EDGE_ROW)
@@ -612,9 +638,48 @@ class SiblingSurfaceTest {
                     val at = areaFraction(area, row)
                     minOf(kotlin.math.abs(at - top), kotlin.math.abs(at - bottom))
                 }
-                ?: throw AssertionError("the Keyboard map (rows $rows of the Picture area) leaves no picture row clear")
-        Log.i(TAG, "OVT: SiblingSurfaceTest Keyboard map over Picture area rows $rows: popup leaves sample row $row")
+        Log.i(TAG, "OVT: SiblingSurfaceTest Keyboard map over Picture area rows $rows: clear row ${row ?: "none"}")
         return row
+    }
+
+    /** What the way-back loop opens and closes, and the picture row its captures sample. */
+    private class PopupDriver(
+        val name: String,
+        val row: Double,
+        val open: () -> Unit,
+        val close: () -> Unit,
+        val isOpen: () -> Boolean,
+    )
+
+    /**
+     * The Keyboard map, sampled on [clearRow], where one is clear of it. On a screen where it covers the whole picture
+     * (CI's 320x640 emulator), AndroidShell's 8x8 test popup in the window's corner instead: any popup withdraws
+     * NATIVE on Android (§11.5.5 item 3), and the middle row stays in view. Logged either way, never skipped.
+     */
+    private fun popupFor(
+        main: MainActivity,
+        clearRow: Double?,
+    ): PopupDriver {
+        val driver =
+            if (clearRow != null) {
+                PopupDriver(
+                    "Keyboard map",
+                    clearRow,
+                    open = { keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT) },
+                    close = { keys.type(KeyEvent.KEYCODE_ESCAPE) },
+                    isOpen = { main.shellValueNow("dialogOpen") == true },
+                )
+            } else {
+                PopupDriver(
+                    "test popup",
+                    MIDDLE_ROW,
+                    open = { onMain { main.testPopupForTest(true) } },
+                    close = { onMain { main.testPopupForTest(false) } },
+                    isOpen = { main.shellValueNow("testPopupOpenForTest") == true },
+                )
+            }
+        Log.i(TAG, "OVT: SiblingSurfaceTest way-back popup: ${driver.name}, sampled on picture row ${driver.row}")
+        return driver
     }
 
     /** The sibling's on-screen rect, "left, top, width, height" in pixels. */
@@ -721,6 +786,12 @@ class SiblingSurfaceTest {
     }
 
     /** The luma at the centre of the sibling's on-screen rectangle, through `screencap`. */
+    private fun showsNew(
+        luma: Int,
+        newLuma: Int,
+        oldLuma: Int,
+    ) = abs(luma - newLuma) <= LEVEL_TOLERANCE && abs(luma - newLuma) < abs(luma - oldLuma)
+
     private fun centreLuma(main: MainActivity): Int {
         val shot = screencap() ?: throw AssertionError("screencap gave no picture")
         val (x, y) =
@@ -860,6 +931,7 @@ class SiblingSurfaceTest {
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
+        const val QUICK_POPUP_GAP_MS = 150L
         const val QUICK_POPUP_LEAVE_MS = 2_000L // a quick popup that never withdrew NATIVE: settled without a leave
         const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
         const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
@@ -867,6 +939,7 @@ class SiblingSurfaceTest {
         const val OLD_CODE = 400 // 10-bit limited PQ levels, far apart on every tone mapping
         const val NEW_CODE = 640
         const val LEVEL_GAP = 40
+        const val PICTURE_SHOWN_MS = 1_000L // from the renderer's present of the new picture to the display (#1986)
         const val LEVEL_TOLERANCE = 16 // EMBEDDED and NATIVE draw the same level within this (#1968's rows: ±1)
         const val BLACK_LUMA = 8 // the six patches' darkest is 1 cd/m², well above it on every tone mapping
     }

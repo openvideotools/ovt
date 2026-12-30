@@ -85,6 +85,8 @@ struct PictureHostStats {
   // #1986 (Reviewer D): frames rendered while the host's target was no longer NATIVE (so QML had the hole off) but the
   // surface still presented NATIVE after apply_target(): the item would draw nothing there. Must stay 0.
   int hole_off_while_native = 0;
+  // #1986: the picture generation the last NATIVE present drew (0: none since the surface was created).
+  std::uint64_t native_picture = 0;
   int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
   int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
   int frames_rendered = 0;             // render() calls that drew the surface's texture
@@ -241,6 +243,10 @@ class PictureHost : public QQuickRhiItem {
   // #1986: frames with the hole off while the surface still presented NATIVE (pictureStateForTest's
   // hole_off_while_native=; must stay 0).
   Q_PROPERTY(int holeOffWhileNative READ hole_off_while_native NOTIFY statsChanged)
+  // #1986 (SiblingSurfaceTest): the generation of the picture shown (0 = none) and of the one the last NATIVE present
+  // drew, so that a test can tell a stale NATIVE frame (the renderer drew an old picture) from an early sample.
+  Q_PROPERTY(QString pictureGenerationForTest READ picture_generation_for_test NOTIFY pictureChanged)
+  Q_PROPERTY(QString nativePictureGenerationForTest READ native_picture_generation_for_test NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -434,6 +440,11 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] QString native_first_frame() const { return stats_.native_first; }
   [[nodiscard]] int hole_off_while_native() const noexcept { return stats_.hole_off_while_native; }
+  // As strings: QML numbers are doubles, and the generations are 64-bit.
+  [[nodiscard]] QString picture_generation_for_test() const {
+    return QString::number(frame_ != nullptr ? frame_->picture.generation : 0);
+  }
+  [[nodiscard]] QString native_picture_generation_for_test() const { return QString::number(stats_.native_picture); }
   [[nodiscard]] QString native_leaves() const {
     return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
   }

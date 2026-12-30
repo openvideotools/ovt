@@ -700,6 +700,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     surface_->render(view_for(state_, native_size_.width(), native_size_.height()));
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+    if (err.empty()) {
+      stats_.native_picture = uploaded_generation_;  // #1986: what this present drew
+    }
     read_caps();
     stats_.encoding = encoding_name(surface_->active_encoding());
     ++stats_.native_frames;
@@ -1940,8 +1943,8 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
       stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
       stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
       stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
-      stats.hole_off_while_native != stats_.hole_off_while_native || stats.encoding != stats_.encoding ||
-      stats.unavailable_passes != stats_.unavailable_passes ||
+      stats.hole_off_while_native != stats_.hole_off_while_native || stats.native_picture != stats_.native_picture ||
+      stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
       stats.measurements_available != stats_.measurements_available ||
       stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
