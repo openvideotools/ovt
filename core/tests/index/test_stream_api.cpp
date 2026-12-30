@@ -305,13 +305,28 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(ovt_stream_display_to_decode(o.stream, 0) == -1);
   CHECK(ovt_stream_decode_to_display(o.stream, 0) == -1);
 
-  // A format without a unit map yet.
-  const std::string_view y4m = "YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420\nFRAME\n\x10\x10\x10\x10\x80\x80";
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): text as bytes
-  Opened other({reinterpret_cast<const uint8_t*>(y4m.data()), y4m.size()}, "clip.y4m");
+  // A track without a unit map: VP9 in IVF has no unit parser.
+  const Bytes vp9{'D', 'K', 'I', 'F', 0, 0, 32, 0, 'V', 'P', '9', '0', 16, 0, 16, 0, 25, 0, 0, 0, 1, 0,   0,
+                  0,   1,   0,   0,   0, 0, 0,  0, 0,   1,   0,   0,   0,  0, 0,  0, 0,  0, 0, 0, 0, 0x82};
+  Opened other(vp9, "clip.ivf");
   REQUIRE(other.container_status == OVT_OK);
   CHECK(other.stream_status == OVT_E_UNSUPPORTED);
   CHECK(other.stream == nullptr);
+
+  // SPEC-ASSUMPTION(#1930): a Y4M stream opens for the decoder's raw path (chapter 07 §7.6.3 step 0, WI-1.132), with
+  // codec Unknown and no unit map, so the index and its getters stay unavailable (was OVT_E_UNSUPPORTED at open).
+  const std::string_view y4m = "YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420\nFRAME\n\x10\x10\x10\x10\x80\x80";
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): text as bytes
+  Opened raw({reinterpret_cast<const uint8_t*>(y4m.data()), y4m.size()}, "clip.y4m");
+  REQUIRE(raw.container_status == OVT_OK);
+  REQUIRE(raw.stream_status == OVT_OK);
+  CHECK(ovt_stream_codec(raw.stream) == 0);
+  CHECK(ovt_stream_build_index(raw.stream, nullptr, &buf) == OVT_E_UNSUPPORTED);
+  CHECK(buf.data == nullptr);
+  CHECK(ovt_stream_index(raw.stream).data == nullptr);
+  CHECK(ovt_stream_frame_count(raw.stream) == -1);
+  CHECK(ovt_stream_rap_before(raw.stream, 0) == -1);
+  CHECK(ovt_stream_open(raw.container, 1, &stream) == OVT_E_INVALID_ARG);
 }
 
 TEST_CASE("stream C API: Annex B and OBU streams are indexed with their codec, hash and RAP map",

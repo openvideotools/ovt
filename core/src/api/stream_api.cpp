@@ -111,6 +111,16 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       stream.codec = fb::Codec::AV1;
       return OVT_OK;
     }
+    case ovt::container::Format::Y4m:
+    case ovt::container::Format::Raw:
+      // SPEC-ASSUMPTION(#1930): §7.6.3 step 0 (WI-1.132) opens the decoder's raw path on a stream of a y4m or raw
+      // container, so the stream opens (one track, codec Unknown, no unit map); the index stays OVT_E_UNSUPPORTED.
+      if (track_index > 0) {
+        return OVT_E_INVALID_ARG;
+      }
+      stream.framing = Framing::Raw;
+      stream.codec = fb::Codec::Unknown;
+      return OVT_OK;
     default: {
       // Spec (#953): only these container-backed streams report CNT-0001; the elementary ones above keep
       // their StreamIndex bytes.
@@ -277,6 +287,8 @@ flatbuffers::DetachedBuffer build(ovt_Stream& stream, ovt::jobs::Cancel& cancel,
       case Framing::Ivf:
         feed_ivf(file, driver);
         break;
+      case Framing::Raw:  // not reached: ovt_stream_build_index() refuses the stream first
+        break;
       case Framing::Container:
         stream.source->run([&driver](const syn::ScannedUnit& u, const idx::SampleTiming* t) { driver.on_unit(u, t); },
                            [&driver](const idx::SourceDiagnostic& d) { driver.on_source_diag(d); });
@@ -375,6 +387,9 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   }
   if (stream == nullptr || out_index == nullptr) {
     return OVT_E_INVALID_ARG;
+  }
+  if (stream->framing == Framing::Raw) {
+    return OVT_E_UNSUPPORTED;  // §7.6.3 step 0: Codec::Unknown has no StreamIndex; the SampleTable is the index
   }
   // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED, std::bad_alloc to OVT_E_NOMEM and anything else to
   // OVT_E_INTERNAL; the stream's own errors keep their codes.

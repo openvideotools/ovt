@@ -727,6 +727,7 @@ class RawReader final : public Reader {
   [[nodiscard]] int track_count() const noexcept override { return 1; }
   [[nodiscard]] std::vector<uint8_t> tree() const override { return build_tree(); }
   [[nodiscard]] std::vector<uint8_t> raw_format() const override { return build_raw_format(); }
+  [[nodiscard]] const RawFormat& format() const noexcept { return f_; }
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
     if (track_index != 0) {
       return {};
@@ -889,6 +890,11 @@ std::unique_ptr<Reader> make_reader(const io::RandomAccessFile& file, const RawF
     finalize(f);
   }
   return std::make_unique<RawReader>(file.size(), std::move(f));
+}
+
+const RawFormat* format_of(const Reader& reader) noexcept {
+  const auto* raw = dynamic_cast<const RawReader*>(&reader);
+  return raw != nullptr ? &raw->format() : nullptr;
 }
 
 }  // namespace ovt::container::raw

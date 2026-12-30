@@ -300,6 +300,12 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_dump_md5_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_vs_ffmpeg.sh"
                                                $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_dump_md5_vs_ffmpeg PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.132 acceptance test 1 (CLI half): `ovt dump --md5` of a synthetic Y4M through the decoder's raw path equals
+  # `ffmpeg -f md5` and `-f framemd5`. Skips (77) without an ffmpeg executable; test_dump.cpp checks the same hashes
+  # in process against the generating bytes.
+  add_test(NAME cli_dump_md5_y4m_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_y4m_vs_ffmpeg.sh"
+                                                   $<TARGET_FILE:ovt_cli>)
+  set_tests_properties(cli_dump_md5_y4m_vs_ffmpeg PROPERTIES LABELS "fast;cli" SKIP_RETURN_CODE 77)
   # WI-1.574b: `ovt dump --md5` (text and json) equals the WI-1.574 reference run `ovt_decode_md5_run --list` for every
   # fast `md5` corpus entry, plus the --bitdepth 16 and --no-film-grain cases. Entries not in the cache are skipped.
   find_package(Python3 3.11 COMPONENTS Interpreter QUIET)

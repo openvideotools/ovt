@@ -5,7 +5,8 @@
 // playback decoder of ovt/decode.h (software unless --hw: ADR-009 determinism), seeks to the first selected display
 // index and writes every selected picture, in display order, as Y4M or headerless planar YUV. --md5 hashes the bytes
 // written for each picture (ffmpeg framemd5 layout with the default --crop and native depth) and the whole sequence.
-// The result is a DumpManifest.
+// The result is a DumpManifest. A y4m or raw YUV input (WI-1.132) skips the index: the library's raw path decodes it
+// and its container track gives the frame count and rate (chapter 07 §7.6.3 step 0).
 //
 // Spec rules of #1189 (rc104): (1) part a of a split: a stage other than `recon` exits 4 with one CLI-0012 (Error).
 // (2) Without -o only --md5 has something to write (stdout), else CLI-0006. An explicit `-o -` writes the pictures to
@@ -59,6 +60,7 @@
 #include "ovt/log.h"
 #include "ovt/status.h"
 #include "ovt/version.h"
+#include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
@@ -370,6 +372,12 @@ Diagnostic input_failure(const std::string& path, ovt_status st) {
   return make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", path, reason));
 }
 
+// A y4m or raw YUV stream: codec Unknown, decoded by the library's raw path without an index (chapter 07 §7.6.3
+// step 0, WI-1.132). Every other stream that opens has a codec.
+bool raw_stream(const Opened& in) {
+  return in.stream != nullptr && ovt_stream_codec(in.stream.get()) == static_cast<std::uint8_t>(fb::Codec::Unknown);
+}
+
 ovt_status open_input(const DumpArgs& a, Opened& in) {
   ovt_File* f = nullptr;
   ovt_status st = ovt_file_open(a.file.c_str(), &f);
@@ -386,6 +394,9 @@ ovt_status open_input(const DumpArgs& a, Opened& in) {
   }
   if (st != OVT_OK) {
     return st;
+  }
+  if (raw_stream(in)) {
+    return OVT_OK;  // §7.6.3 step 0 (WI-1.132): y4m / raw YUV has no StreamIndex, the SampleTable is the index
   }
   ovt_Job* j = nullptr;
   if (const ovt_status jst = ovt_job_create(&j); jst != OVT_OK) {
@@ -438,6 +449,33 @@ Shown shown_frames(const Bytes& index) {
       }
     }
   }
+  return s;
+}
+
+// The same view of a y4m / raw YUV stream, from its container track (§8.6.5, §8.6.6): every frame is a random access
+// point, the timescale is the rate's numerator and one frame lasts its denominator.
+Shown shown_raw_frames(ovt_Container* container) {
+  Shown s;
+  ovt_Buffer b{nullptr, 0};
+  if (ovt_container_track_info(container, 0, &b) == OVT_OK && b.data != nullptr) {
+    flatbuffers::Verifier v(b.data, b.size);
+    if (v.VerifyBuffer<fb::TrackInfo>(nullptr)) {
+      const auto* t = flatbuffers::GetRoot<fb::TrackInfo>(b.data);
+      s.rap.assign(static_cast<std::size_t>(t->sample_count()), true);
+      s.fps_num = t->timescale() != 0 ? t->timescale() : s.fps_num;
+    }
+  }
+  ovt_buffer_free(&b);
+  if (ovt_container_sample_table(container, 0, 0, 1, &b) == OVT_OK && b.data != nullptr) {
+    flatbuffers::Verifier v(b.data, b.size);
+    if (v.VerifyBuffer<fb::SampleTable>(nullptr)) {
+      const auto* t = flatbuffers::GetRoot<fb::SampleTable>(b.data);
+      if (t->duration() != nullptr && !t->duration()->empty() && t->duration()->Get(0) != 0) {
+        s.fps_den = t->duration()->Get(0);
+      }
+    }
+  }
+  ovt_buffer_free(&b);
   return s;
 }
 
@@ -898,8 +936,10 @@ void report(const DumpArgs& args, const Plan& plan, const Globals& g, const Dump
   Envelope env;
   env.command = "dump";
   env.input = EnvelopeInput{args.file, ovt_container_size(rep.in->container.get()), {}};
-  if (const auto* idx = flatbuffers::GetRoot<fb::StreamIndex>(rep.in->index.data()); idx->source_hash() != nullptr) {
-    env.input->source_hash.assign(idx->source_hash()->begin(), idx->source_hash()->end());
+  if (!rep.in->index.empty()) {  // a y4m / raw YUV input has no index, hence no source hash (WI-1.132)
+    if (const auto* idx = flatbuffers::GetRoot<fb::StreamIndex>(rep.in->index.data()); idx->source_hash() != nullptr) {
+      env.input->source_hash.assign(idx->source_hash()->begin(), idx->source_hash()->end());
+    }
   }
   env.diagnostics = o.diagnostics;
   env.status = o.code;
@@ -989,7 +1029,7 @@ bool open_decoder(const DumpArgs& args, const Plan& plan, Opened& in, Shown& sho
     o.diagnostics.push_back(input_failure(args.file, st));
     return false;
   }
-  shown = shown_frames(in.index);
+  shown = raw_stream(in) ? shown_raw_frames(in.container.get()) : shown_frames(in.index);
   if (auto bad = check_range(plan, shown.rap.size())) {
     o.usage = std::move(bad);
     return false;

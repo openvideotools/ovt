@@ -448,3 +448,49 @@ TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump][fast]") {
   CHECK(code_of({"--md5", "--plane-stage", "residual"}, "CLI-0012") == 4);
   CHECK(!fs::exists(s.dir / "o.y4m"));
 }
+
+// WI-1.132 acceptance test 1, CLI half (chapter 07 §7.6.3 step 0): a Y4M input is decoded by the library's raw path
+// without an index. --md5 hashes the generating frame bytes (the sequence MD5 is `ffmpeg -f rawvideo -f md5`'s, which
+// cli_dump_md5_y4m_vs_ffmpeg checks against ffmpeg itself), -o writes them back with the input's rate, --seek works.
+TEST_CASE("ovt dump of a Y4M: the raw decoder, MD5s of the frame payloads, rate kept", "[cli][dump][raw][fast]") {
+  constexpr std::size_t kW = 64;
+  constexpr std::size_t kH = 36;
+  constexpr std::size_t kFrameBytes = ((kW * kH) + (2 * (kW / 2) * (kH / 2))) * 2;
+  constexpr std::size_t kCount = 6;
+  Scratch s(kMain10);
+  s.file = s.dir / "clip.y4m";
+  std::vector<Bytes> payloads;
+  {
+    std::ofstream f(s.file, std::ios::binary);
+    f << "YUV4MPEG2 W64 H36 F30000:1001 Ip A1:1 C420p10 XCOLORRANGE=FULL\n";
+    for (std::size_t n = 0; n < kCount; ++n) {
+      Bytes b(kFrameBytes);
+      for (std::size_t i = 0; i < b.size(); ++i) {
+        b[i] = static_cast<std::uint8_t>(((n * 37U) + (i * 11U) + ((i >> 8U) * 5U)) & (i % 2 == 1 ? 0x03U : 0xFFU));
+      }
+      f << "FRAME\n";
+      f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));  // NOLINT
+      payloads.push_back(std::move(b));
+    }
+    REQUIRE(f.good());
+  }
+  const Result r = dump(s, {"--md5", "-f", "json"});
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  const json m = json::parse(r.out).at("result");
+  CHECK(m.at("decoder_id") == "raw");
+  const json& md5 = m.at("outputs").at(0).at("md5");
+  REQUIRE(md5.size() == kCount);
+  ovt::cli::FrameMd5 hasher;
+  for (std::size_t i = 0; i < kCount; ++i) {
+    CHECK(md5.at(i).at("md5") == hasher.frame(payloads[i]));
+  }
+  CHECK(m.at("outputs").at(0).at("sequence_md5") == hasher.sequence());
+
+  REQUIRE(dump(s, {"-o", s.at("o.y4m"), "--seek", "4"}).code == 0);
+  const Y4m y = parse_y4m(read_file(s.dir / "o.y4m"), kFrameBytes);
+  CHECK(y.header.starts_with("YUV4MPEG2 W64 H36 F30000:1001 "));
+  CHECK(y.header.find(" C420p10 ") != std::string::npos);
+  REQUIRE(y.frames.size() == 1);  // --seek alone selects one frame (§12.2.6)
+  CHECK(y.frames[0] == payloads[4]);
+}

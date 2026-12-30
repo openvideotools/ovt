@@ -125,7 +125,12 @@ typedef struct ovt_Decoder ovt_Decoder;
  * software only, 1 for the platform hardware path when it opens (else the software fallback, logged), 2 for
  * hardware required. The decoder table is libovt-core's builtin copy when it supports the codec, else the one of
  * the registered `ffmpeg` plugin; OVT_E_UNSUPPORTED with DEC-PLUGIN-0001 as the last error when neither has one.
- * OVT_E_INVALID_ARG for a NULL or unindexed stream or a prefer_hw outside 0..2.
+ * A y4m or raw YUV stream (codec Unknown) needs no index and takes the host's raw path instead, decoder id "raw"
+ * (chapter 07 §7.6.3 step 0, WI-1.132): every frame is a random access point, pictures own copies of the file's
+ * planes, prefer_hw = 1 opens it and logs the fallback at level 2, prefer_hw = 2 is OVT_E_UNSUPPORTED with
+ * DEC-PLAY-0003 ("raw pictures have no hardware path"), and a pix_fmt the raw reader refuses (packed, RGB) keeps its
+ * OVT_E_UNSUPPORTED and message. OVT_E_INVALID_ARG for a NULL or unindexed stream (not a y4m / raw one) or a
+ * prefer_hw outside 0..2.
  */
 OVT_API ovt_status ovt_decoder_open(ovt_Stream* stream, int prefer_hw, ovt_Decoder** out) OVT_NOEXCEPT;
 /**
@@ -133,6 +138,8 @@ OVT_API ovt_status ovt_decoder_open(ovt_Stream* stream, int prefer_hw, ovt_Decod
  * "ffmpeg:\<codec\>_videotoolbox", "ffmpeg:\<codec\>_mediacodec", "ffmpeg:\<codec\>_vaapi" (that hardware path,
  * required) or "dav1d" (AV1 software).
  * \<codec\> is h264, hevc, av1, vp9, vvc or mpeg2 and must match the stream. OVT_E_UNSUPPORTED for any other id.
+ * "raw" for a y4m or raw YUV stream (WI-1.132): any other id there, or "raw" on a compressed stream, is
+ * OVT_E_UNSUPPORTED with DEC-PLAY-0003.
  */
 OVT_API ovt_status ovt_decoder_open_with(ovt_Stream* stream, const char* decoder_id, ovt_Decoder** out) OVT_NOEXCEPT;
 
@@ -159,7 +166,8 @@ typedef struct ovt_DecoderOptions {
  * ovt_decoder_open() / ovt_decoder_open_with() with options (WI-1.507d, #1207): ovt_decoder_open(s, hw, out) is
  * open_ex with {prefer_hw = hw, film_grain = OVT_FILM_GRAIN_APPLY, decoder_id = NULL} and ovt_decoder_open_with(s, id,
  * out) is open_ex with {decoder_id = id, film_grain = OVT_FILM_GRAIN_APPLY}; both are implemented through this
- * function. OVT_E_INVALID_ARG for a NULL @p options or @p out, an unindexed or NULL stream, a struct_size below the v1
+ * function. OVT_E_INVALID_ARG for a NULL @p options or @p out, a NULL stream, an unindexed one (not a y4m / raw stream:
+ * its SampleTable is the index, WI-1.132), a struct_size below the v1
  * size (a larger one is accepted and only the known members are read), prefer_hw or film_grain out of range, or
  * non-zero reserved bytes; otherwise the statuses of the two functions above. OVT_FILM_GRAIN_SKIP on a non-AV1 stream
  * is accepted and a no-op; on an AV1 stream the playback table must carry OVT_PLAYBACK_CAP_NO_FILM_GRAIN (chapter 07
@@ -171,13 +179,16 @@ typedef struct ovt_DecoderOptions {
 OVT_API ovt_status ovt_decoder_open_ex(ovt_Stream* stream, const ovt_DecoderOptions* options,
                                        ovt_Decoder** out) OVT_NOEXCEPT;
 /** The decoder in use, in the form ovt_decoder_open_with() takes ("ffmpeg:h264", "ffmpeg:hevc_videotoolbox",
- *  "dav1d"), for the status bar. Owned by the handle; "" for NULL. */
+ *  "dav1d"; "raw" for the host raw path of a y4m / raw stream, never hardware, WI-1.132), for the status bar. Owned by
+ *  the handle; "" for NULL. */
 OVT_API const char* ovt_decoder_id(const ovt_Decoder* decoder) OVT_NOEXCEPT;
 /**
  * Positions the decoder so that the next ovt_decoder_next() returns the picture of @p display_index: decoding restarts
  * at the random access point at or before it (§7.6.3 Seeking), the pictures before the target are dropped. A display
  * index no picture carries (H.265 pictures discarded by NoOutputOfPriorPicsFlag = 1, C.5.2.2) positions on the next
  * output picture. OVT_E_INVALID_ARG outside the stream; OVT_E_UNSUPPORTED (DEC-PLAY-0002) with no random access point.
+ * y4m / raw: every frame is a random access point, a direct lookup, outside 0 .. frame_count - 1 is OVT_E_INVALID_ARG
+ * (WI-1.132).
  */
 OVT_API ovt_status ovt_decoder_seek(ovt_Decoder* decoder, int display_index) OVT_NOEXCEPT;
 /**
