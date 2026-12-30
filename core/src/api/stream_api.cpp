@@ -126,6 +126,11 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       // their StreamIndex bytes.
       auto source = idx::open_unit_source(container, track_index);
       if (!source) {
+        // The encrypted-track refusal (WI-1.224f) carries its CNT-0040 code in the message; CLI and Studio read it
+        // back through ovt_last_error().
+        if (source.status() == OVT_E_UNSUPPORTED && source.message().starts_with("CNT-0040")) {
+          ovt::api::set_last_error("CNT-0040", source.message(), "chapter 8 §8.1.3");
+        }
         return source.status();
       }
       stream.framing = Framing::Container;

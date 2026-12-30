@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc147 (2026-12-30) |
+| **Version** | 1.0-rc148 (2026-12-30) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -201,3 +201,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc145 (2026-12-30) | Spec-amendment pass 106: Spec-question ruling #1947 (pinned probe: the Previous/Δ rows compare with frame n−1 in the current order; WI-1.475 shows them after a forward single step, new WI-1.475b decodes n−1 on demand; FR-PLN-004 lists both); #1956 (the probe block shows without analysis data or a selected block, in WI-1.475b's scope); #1959 (screenshot scenes on llvmpipe OpenGL under xvfb on the Linux PR runner); see CHANGELOG.md |
 | 1.0-rc146 (2026-12-30) | Spec-amendment pass 107: Spec-question rulings #1964 (new WI-A.452d: the other Export items through SAF on Android; WI-A.452c's FR-AND-017 claim = Container as JSON only) and #1958 (WI-A.460b acceptance test 3 checks the status and navigation bars each by type); #1965 (WI-2.159b: the `ovt_plugin_aom_no0003` test build, the snapshot served for hidden frames only, Produces); #1967 (WI-2.488c copies JSON in the 18 built panels, Metrics with WI-3.450; the round-trip defined per record kind); see CHANGELOG.md |
 | 1.0-rc147 (2026-12-30) | Spec-amendment pass 108: Spec-question ruling #1973 (§14.10.2: a multi-state screenshot scene's reference is a composite larger than the 1600×1000 window; picture scenes place the pointer at the picture's centre); #1974 (WI-1.475 and WI-1.475b acceptance test 1 probe (1260, 780)); #1965 point 4 (V-023 accepts the shown frame's blob ids on a show_existing record); see CHANGELOG.md |
+| 1.0-rc148 (2026-12-30) | Spec-amendment pass 109: Spec-question ruling #1981 (Android player layout: a long-press on a block opens the Info sheet on Block via SelectionInfoModel::selectBlockAt; elsewhere long-press pins); #1992 (the Layers sheet's Off chip is F11 Plain picture); see CHANGELOG.md |

@@ -1284,8 +1284,9 @@ bool stage_bytes(ovt_Analysis* an, const fb::FrameAnalysis& fa, const StageReque
     }
   }
   if (pic.planes[0].data == nullptr) {
-    // SPEC-ASSUMPTION(#1946): a frame without planes for the stage (an AV1 hidden frame on the stock aom plugin, whose
-    // Reconstruction planes cover shown frames only) stops the dump here; WI-2.159b (libaom snapshot patch) lifts it.
+    // §12.2.6, CLI-0012 (#1946): a frame without planes for the stage (an AV1 hidden frame on the stock aom plugin,
+    // whose Reconstruction planes cover shown frames only) stops the dump here; WI-2.159b (libaom snapshot patch) lifts
+    // it.
     why =
         fmt::format("stage {} is not available for decode index {}: plugin {} delivered no luma plane for it", req.name,
                     fa.frame() != nullptr && fa.frame()->id() != nullptr ? fa.frame()->id()->decode_index() : -1,

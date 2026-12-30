@@ -27,8 +27,8 @@
 //  - --planes <stages> (WI-2.521c, #1289): the planes of the named stages go to --planes-dir (default
 //    `<output>.planes/`) as tightly packed `{decode_index:06}_{stage}_{plane}.raw` files with a JSON sidecar, and the
 //    emitted record's planes[] blob ids become those file names. The range callback may not call back into the handle,
-//    so a run with --planes is driven frame by frame through ovt_analysis_frame, like --verify-with (SPEC-ASSUMPTION
-//    comment at analyse_framewise).
+//    so a run with --planes is driven frame by frame through ovt_analysis_frame, like --verify-with (§12.2.8, #1935;
+//    see analyse_framewise).
 // Spec rc126 (#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
 // go for yuview/aom-inspect/text and the Info lines CLI-0013/CLI-0014 (ruling 7999777031).
 
@@ -887,7 +887,7 @@ std::optional<Verdict> read_verdict(const ovt_Buffer& report) {
 // decode order (GOP-local on every handle), each verified (when `verify` is set) before its record is fetched, its
 // planes written (when `planes` is set) before the record is delivered; the §12.2.8 streaming and --order rules are
 // those of analyse().
-// SPEC-ASSUMPTION(#1935): --planes cannot ride ovt_analysis_range: its callback may not call back into the handle and
+// §12.2.8 (#1935): --planes cannot ride ovt_analysis_range: its callback may not call back into the handle and
 // the planes of only the last 4 frames of a range stay resident afterwards, so a long run would lose them. The
 // ovt_analysis_frame drive keeps the warm decoder (§7.5.3) and reads each frame's planes while they are resident.
 struct Framewise {

@@ -677,6 +677,22 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
                                                        : std::string(ovt_status_string(st));
+  // WI-1.224f: an encrypted selected track is refused by the core with CNT-0040 (exit 4, FR-CNT-008).
+  if (st == OVT_E_UNSUPPORTED) {
+    const ovt_Buffer last = ovt_last_error();
+    flatbuffers::Verifier v(last.data, last.size);
+    if (last.data != nullptr && last.size != 0 && v.VerifyBuffer<fb::Diagnostic>(nullptr)) {
+      const auto* d = flatbuffers::GetRoot<fb::Diagnostic>(last.data);
+      if (d->code() != nullptr && d->code()->str() == "CNT-0040" && d->message() != nullptr) {
+        std::string message = d->message()->str();
+        if (message.starts_with("CNT-0040: ")) {
+          message.erase(0, 10);  // the code travels in the diagnostic, not twice
+        }
+        diags.push_back(make_diag("Error", "CNT-0040", fmt::format("input '{}': {}", path, message)));
+        return from_status(st);
+      }
+    }
+  }
   diags.push_back(make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", path, reason)));
   return from_status(st);
 }
