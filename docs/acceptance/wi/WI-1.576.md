@@ -184,8 +184,10 @@ path named. The six local renders total 1.4 MB.
 `planes_y_u_v` in the light and the dark theme: `core/tests/data/hdr/sdr_bars.265` (8-bit SDR colour bars), rendered by
 libplacebo on OpenGL (Mesa llvmpipe, #1959) with dithering off, as §14.10.2 requires for the picture area. The window shows the
 Y plane (key `2`); the strip under it holds the picture area after `3` (U) and `4` (V). The harness fails if the picture
-is not decoded, if `OVT_RENDER_STUB=1` is set, or if a key does not change the plane. Automated:
+is not decoded, if `OVT_RENDER_STUB=1` is set, or if a key does not change the plane. The pointer is moved to the
+centre of the picture first, so the status bar shows a fixed sample (x 32, y 23). The reference is a composite larger
+than the 1600×1000 grab of §14.10.2 (SPEC-ASSUMPTION(#1973)). Automated:
 `gui_screenshot_planes_y_u_v_<theme>`, registered only in builds with the renderer (`OVT_BUILD_RENDER`).
 
 Local check (cloud container, Qt 6.8.3, libplacebo 7.349.0, Mesa llvmpipe under xvfb, 2026-12-30): both themes render
-(1828×1549, about 190 KB each), each matches a second render of itself under `imgdiff --mode ui`, and with `OVT_RENDER_STUB=1` the scene fails with that reason.
+(1828×1569, about 190 KB each), each matches a second render of itself under `imgdiff --mode ui`, and with `OVT_RENDER_STUB=1` the scene fails with that reason.

@@ -30,6 +30,8 @@
 #include <QList>
 #include <QObject>
 #include <QPainter>
+#include <QPoint>
+#include <QPointF>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -43,6 +45,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <QtGlobal>
+#include <QtTest/QTest>
 
 #include <algorithm>
 #include <array>
@@ -83,6 +86,8 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // without one. Its picture_keys are pressed one by one after the window is grabbed; after each, the picture area alone
 // is grabbed again and the crops go side by side in a strip under the window image (planes_y_u_v: Y in the window,
 // then U and V), so one reference per theme holds every plane. The image widens when the strip is wider.
+// SPEC-ASSUMPTION(#1973): §14.10.2 fixes the grab at 1600x1000; the window keeps that size, but a picture scene's
+// reference is the larger composite, because the plane selector shows one plane at a time.
 struct Scene {
   std::string_view name;
   const char* url;
@@ -289,6 +294,19 @@ QQuickItem* shown_picture(QQuickWindow* window) {
   return host;
 }
 
+// Moves the pointer to the centre of the shown picture, so the status bar's sample read-out (x, y and the sample
+// values) shows a fixed sample on purpose instead of wherever the display server left its pointer. The pointer then
+// stays there for the strip's grabs.
+bool hover_picture_centre(QQuickWindow* window) {
+  QQuickItem* host = shown_picture(window);
+  if (host == nullptr) {
+    return false;
+  }
+  const QPoint centre = host->mapToScene(QPointF(host->width() / 2.0, host->height() / 2.0)).toPoint();
+  QTest::mouseMove(window, centre);
+  return wait_frames(window, kSettleFrames);
+}
+
 // Presses each of the scene's picture keys and grabs the picture area after it; the crops go side by side, left to
 // right, in a strip appended under `image`. Returns a null image on failure.
 QImage append_picture_strip(ovt::app::testipc::CommandDispatch* dispatch, QQuickWindow* window, const Scene& scene,
@@ -438,7 +456,7 @@ int main(int argc, char* argv[]) {
   window->show();
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
-      !wait_frames(window, kSettleFrames) || (scene->picture && shown_picture(window) == nullptr)) {
+      !wait_frames(window, kSettleFrames) || (scene->picture && !hover_picture_centre(window))) {
     return kExitFailure;
   }
 
