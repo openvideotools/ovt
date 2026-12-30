@@ -41,6 +41,8 @@ Item {
     property string openSheet: ""
     property var sheetComponents: ({})
     readonly property Item sheetItem: sheetLoader.item
+    // The over-video cards and their switches and pins (WI-A.462); the Layers sheet edits them.
+    readonly property alias cards: playerCards
     readonly property Item openButton: topBar.openButton
 
     // The Picture panel while the player holds it.
@@ -202,6 +204,14 @@ Item {
             interval: 120
             onTriggered: if (!player.afterTouch()) player.showControls()
         }
+    }
+
+    // ---- Over-video cards (PlayerCards.qml, WI-A.462): pinned ones stay while the controls are hidden ----------------
+    PlayerCards {
+        id: playerCards
+
+        anchors.fill: parent
+        player: player
     }
 
     // ---- Top bar: file and codec, Open, Layers, Info, More (PlayerTopBar.qml, §11.5.8 item 3) ------------------------

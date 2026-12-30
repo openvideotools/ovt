@@ -512,6 +512,16 @@ Page {
         insetTop: root.insetTop
         insetRight: root.insetRight
         insetBottom: root.insetBottom
+        // The sheets of §11.5.8 item 4, by name: Layers (WI-A.462).
+        sheetComponents: ({
+            "layers": layersSheet
+        })
+    }
+
+    Component {
+        id: layersSheet
+
+        LayersSheet {}
     }
 
     footer: StatusBar {

@@ -311,6 +311,7 @@ TestCase {
         compare(chart.selectedFrame, Selection.frameDecodeIndex)
         // The overlay chip opens the Layers sheet once there is one.
         const chip = findChild(player, "playerOverlayChip")
+        player.sheetComponents = {}  // the shell registers the real Layers sheet (WI-A.462); this tests the plumbing
         verify(!chip.enabled)
         player.sheetComponents = {"layers": testSheet}
         verify(chip.enabled)

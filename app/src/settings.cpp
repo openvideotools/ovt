@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QJsonValue>
+#include <QJSValue>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringList>
@@ -282,7 +283,11 @@ QVariant Settings::value(const QString& group, const QString& key, const QVarian
   return found.isUndefined() || found.isNull() ? fallback : found.toVariant();
 }
 
-bool Settings::setValue(const QString& group, const QString& key, const QVariant& value) {
+bool Settings::setValue(const QString& group, const QString& key, const QVariant& value_in) {
+  // A JavaScript array reaches a QVariant parameter as a QVariant holding a QJSValue (WI-A.462: the player's card
+  // lists), which QJsonValue::fromVariant() turns into a string; unwrap it first.
+  const QVariant value = value_in.metaType() == QMetaType::fromType<QJSValue>() ? value_in.value<QJSValue>().toVariant()
+                                                                                 : value_in;
   const QJsonValue json = QJsonValue::fromVariant(value);
   QJsonObject candidate = document_;
   QJsonObject section = candidate.value(group).toObject();
