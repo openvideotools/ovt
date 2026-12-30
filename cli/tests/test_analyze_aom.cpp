@@ -152,7 +152,7 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
 // WI-2.521c AT1, second half: `dump --order decode` writes one picture per decode index (hidden frames included),
 // which the playback path cannot (`ovt_decoder_next()` returns shown pictures only). A stream with an alt-ref has fewer
 // shown than decoded frames. The stock aom plugin delivers Reconstruction planes for shown frames only (spec ch.07,
-// no snapshot patch), so the range stops before the first hidden frame; SPEC-ASSUMPTION(#1935) covers the rest.
+// no snapshot patch), so the range stops before the first hidden frame; SPEC-ASSUMPTION(#1946) covers the rest.
 TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
           "[cli][analyze][dump][fast][third_party]") {
   // The in-tree stream of core/tests/data/av1: 60 decoded frames, 48 shown, 12 hidden.
@@ -184,6 +184,44 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes 
   const std::size_t frame_bytes = o.at("width").get<std::size_t>() * o.at("height").get<std::size_t>() * 3 / 2 *
                                   (o.at("bit_depth").get<int>() > 8 ? 2 : 1);
   CHECK(std::filesystem::file_size(out) == frame_bytes * kFrames);
+  std::error_code ec;
+  std::filesystem::remove(out, ec);
+}
+
+// WI-2.521c AT1, hidden-frame clause (deferred to WI-2.159b, #1946): the stock aom plugin has no Reconstruction planes
+// for a hidden frame, so `--frames all` stops with exactly one CLI-0012 naming that frame's decode index (exit 4) and
+// leaves no -o file behind.
+TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom stops cleanly at the first hidden frame",
+          "[cli][analyze][dump][fast][third_party]") {
+  const std::string file =
+      (std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/av1/hidden_altref_64x48.ivf").string();
+  REQUIRE(std::filesystem::exists(file));
+  const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
+  REQUIRE(decoded.code == 0);
+  int first_hidden = -1;
+  for (const json& rec : json::parse(decoded.out).at("result")) {
+    const json& frame = rec.at("frame");
+    if (!frame.at("shown").get<bool>()) {
+      first_hidden = frame.at("id").at("decode_index").get<int>();
+      break;
+    }
+  }
+  REQUIRE(first_hidden >= 0);
+
+  const std::filesystem::path out =
+      std::filesystem::temp_directory_path() / ("ovt_aom_hidden_stop_" + std::to_string(::getpid()) + ".yuv");
+  const Result dump = run_ovt({"dump", file, "--order", "decode", "--stage", "recon", "--plugin", "aom", "--container",
+                               "yuv", "--frames", "all", "-o", out.string(), "-f", "json"});
+  INFO(dump.err << dump.out);
+  CHECK(dump.code == 4);
+  std::size_t count = 0;
+  for (std::size_t at = dump.err.find("CLI-0012"); at != std::string::npos; at = dump.err.find("CLI-0012", at + 1)) {
+    ++count;
+  }
+  CHECK(count == 1);
+  CHECK(dump.err.find("decode index " + std::to_string(first_hidden) + " ") != std::string::npos);
+  CHECK(dump.err.find("plugin aom") != std::string::npos);
+  CHECK_FALSE(std::filesystem::exists(out));
   std::error_code ec;
   std::filesystem::remove(out, ec);
 }
