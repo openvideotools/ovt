@@ -53,13 +53,17 @@ TestCase {
         }
     }
 
+    // The Android cases scan the panel layout's chrome (§11.5.2); below 1200 dp the player layout is the default
+    // (WI-A.460), and its 48 dp targets are tst_player_shell.qml's.
     function init() {
         Platform.widthDp = 900
         OvtStyle.touch = true
+        Settings.setValue("android", "layout", "panels")
     }
     function cleanup() {
         Platform.widthDp = 1280
         OvtStyle.touch = Qt.platform.os === "android"
+        Settings.setValue("android", "layout", "player")
     }
 
     // By properties, not instanceof: a style's Button is a Button_QMLTYPE that "instanceof AbstractButton" does not match
