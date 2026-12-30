@@ -5,6 +5,10 @@
 // itself as the core's logger (ovt_set_logger, exported C API); lines may arrive on any thread, are queued under a
 // mutex and moved into the model on the GUI thread in batches every kFlushMs. `filtered` is the view the tab shows
 // (level, module and text filters).
+//
+// #1938: the application's LogSink is created in main() right after the QGuiApplication, before any QML engine (and
+// before Android's QtQuickView creates its own), so lines logged before the Diagnostics panel is first built are kept.
+// Every engine's QML singleton is that one instance (create()); without it (tests) an engine gets a sink of its own.
 
 #ifndef OVT_APP_MODELS_LOG_SINK_H
 #define OVT_APP_MODELS_LOG_SINK_H
@@ -13,6 +17,8 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
+#include <QJSEngine>
+#include <QQmlEngine>
 #include <QSortFilterProxyModel>
 #include <QString>
 #include <QTimer>
@@ -83,6 +89,12 @@ class LogSink : public QAbstractListModel {
   LogSink& operator=(const LogSink&) = delete;
   LogSink(LogSink&&) = delete;
   LogSink& operator=(LogSink&&) = delete;
+
+  // The QML singleton factory: the installed application sink when one exists (C++-owned, shared by every engine),
+  // else a new installed sink owned by the engine.
+  static LogSink* create(QQmlEngine* qml, QJSEngine* js);
+  // The sink constructed with `install` true that is still alive, or nullptr.
+  [[nodiscard]] static LogSink* application();
 
   // Thread-safe; the line shows up after the next flush().
   void append(LogLine line);

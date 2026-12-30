@@ -9,7 +9,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -17,7 +16,9 @@
 #include <libplacebo/gpu.h>
 #include <libplacebo/renderer.h>
 
+#include "log/render_log.h"
 #include "measure/measure.h"
+#include "ovt/log.h"
 
 namespace ovt::render::detail {
 
@@ -33,9 +34,9 @@ bool Measurer::fail(const std::string& what) {
 }
 
 void Measurer::report(const std::string& err) {
-  if (err != error_) {  // once per distinct failure, not once per frame
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    (void)std::fprintf(stderr, "[render] %s\n", err.c_str());
+  // Once per distinct failure, not once per frame; through ovt_log_write (§10.10, WI-1.400b).
+  if (err != error_) {
+    write_line("render", err, OVT_LOG_WARN);
   }
   error_ = err;
 }

@@ -29,7 +29,6 @@ SSIM (grey, 7×7) ≥ 0.995 **and** no 8×8 tile with mean |Δ| above 12/255.
 **Adding a scene:** add a row to `kScenes` in the harness. A scene that needs a fixture file or scripted state gets
 its own code path there. Chrome scenes run with `OVT_RENDER_STUB=1`; renderer scenes use lavapipe.
 
-**Fonts:** §14.10.2 requires the bundled `app/resources/fonts/Inter-Variable.ttf` (or `OVT_TEST_FONT`). The file is
-not in the tree yet (its licence, SIL OFL 1.1, is a new licence type for `tools/license_policy.toml` and needs the
-owner's decision), so the harness warns and uses Qt's default font. References must not be committed before the font
-is bundled.
+**Fonts:** §14.10.2 requires the bundled `app/resources/fonts/Inter-Variable.ttf` (Inter 4.1, SIL OFL 1.1, see
+`third_party/VERSIONS.md`), or the file named by `OVT_TEST_FONT`. The shipped app does not load it; only the harness
+does. Without it the harness warns and uses Qt's default font, and the images are not comparable with the references.

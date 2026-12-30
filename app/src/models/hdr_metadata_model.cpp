@@ -504,6 +504,36 @@ QString HdrMetadataModel::dolby_label() const {
   return label;
 }
 
+// SPEC-ASSUMPTION(#1931) item 4: the label format.
+QString HdrMetadataModel::status_label() const {
+  if (!has_) {
+    return {};
+  }
+  QString label = dolby_label();
+  if (label.isEmpty()) {
+    // PQ and HLG are the transfer functions of HDR. The colour description names one; failing that the classification
+    // does (HDR10, HDR10+ and PQ without static metadata are PQ), so a stream whose container and bitstream disagree
+    // still gets a label. An SDR transfer has none, whatever the classification says of a Dolby-less stream.
+    const bool pq = input_.color.transfer == 16 ||
+                    (input_.color.transfer != 18 && (input_.kind == 2 || input_.kind == 3 || input_.kind == 6));
+    const bool hlg = input_.color.transfer == 18 || (input_.color.transfer != 16 && input_.kind == 4);
+    const QString transfer = pq ? QStringLiteral("PQ") : hlg ? QStringLiteral("HLG") : QString();
+    if (transfer.isEmpty()) {
+      return {};
+    }
+    const std::string_view primaries =
+        syntax::h273_colour_primaries_name(static_cast<std::uint32_t>(input_.color.primaries));
+    label = transfer;
+    if (!primaries.empty() && input_.color.primaries != 2) {
+      label += QLatin1Char(' ') + QString::fromLatin1(primaries.data(), static_cast<qsizetype>(primaries.size()));
+    }
+  }
+  if (input_.color.max_cll > 0) {
+    label += QStringLiteral(" · MaxCLL %1").arg(input_.color.max_cll);
+  }
+  return label;
+}
+
 int HdrMetadataModel::warning_count() const {
   int n = 0;
   for (const HdrRow& r : rows_) {

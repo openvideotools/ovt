@@ -49,6 +49,8 @@ class PictureController : public QObject {
   // ViewState. `zoom` is always the effective value (device pixels per luma sample), also while `fit` is true.
   Q_PROPERTY(bool fit READ fit NOTIFY viewChanged)
   Q_PROPERTY(double zoom READ zoom NOTIFY viewChanged)
+  // The zoom as the status bar shows it (§11.2.4): "400 %", one decimal below 10 %.
+  Q_PROPERTY(QString zoomText READ zoom_text NOTIFY viewChanged)
   Q_PROPERTY(double panX READ pan_x NOTIFY viewChanged)
   Q_PROPERTY(double panY READ pan_y NOTIFY viewChanged)
   Q_PROPERTY(int planeMode READ plane_mode WRITE set_plane_mode NOTIFY planeChanged)  // 0 YUV, 1 Y, 2 U, 3 V, 4 Gray
@@ -70,6 +72,11 @@ class PictureController : public QObject {
   Q_PROPERTY(QJSValue sampleReader READ sample_reader WRITE set_sample_reader NOTIFY hoverChanged)
   // The status-strip read-out (§11.3.2 Pixel probe): position, code values, zoom and plane.
   Q_PROPERTY(QString readout READ readout NOTIFY readoutChanged)
+  // The cursor read-out of the status bar (§11.2.4, FR-PLN-002): "x 1024 y 512 · Y 723 U 512 V 512", with the codes in
+  // hex ("Y 0x2D3 …") while `hexValues` is set (the H/D toggle, OverlayModes.hex); "Probe …" for the pinned probe
+  // while the pointer is off the picture; empty without either.
+  Q_PROPERTY(QString cursorText READ cursor_text NOTIFY readoutChanged)
+  Q_PROPERTY(bool hexValues READ hex_values WRITE set_hex_values NOTIFY readoutChanged)
 
  public:
   static constexpr double kMinZoom = 1.0 / 32.0;  // §11.3.2: powers of two 1/32 … 64
@@ -188,6 +195,10 @@ class PictureController : public QObject {
   [[nodiscard]] QJSValue sample_reader() const { return sample_reader_; }
   void set_sample_reader(const QJSValue& reader);
   [[nodiscard]] QString readout() const { return readout_; }
+  [[nodiscard]] QString cursor_text() const { return cursor_text_; }
+  [[nodiscard]] QString zoom_text() const;
+  [[nodiscard]] bool hex_values() const { return hex_values_; }
+  void set_hex_values(bool hex);
 
  Q_SIGNALS:
   void selectionChanged();
@@ -245,7 +256,10 @@ class PictureController : public QObject {
   bool panning_ = false;
   QPointF pan_last_;
   QJSValue sample_reader_;
+  [[nodiscard]] QString sample_codes(QPoint at);
   QString readout_;
+  QString cursor_text_;
+  bool hex_values_ = false;
   std::optional<ViewSnapshot> pending_view_;  // zoom and pan of restoreView() waiting for a picture
 };
 

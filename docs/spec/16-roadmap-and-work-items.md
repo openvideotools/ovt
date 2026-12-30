@@ -203,6 +203,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.411, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
 | **MA.2** | Android analysis performance and plugin store (track A, runs with M2.3: it needs the overlay benchmarks of WI-2.438) | weeks 5–6 | WI-2.168, WI-A.405, WI-A.406, WI-A.452c, WI-0.053, WI-A.410, WI-A.410b, WI-0.074 |
 | **MA.3** | Android metrics build and parity (track A, runs with M3.3) | weeks 5–6 | WI-3.317, WI-3.594 |
+| **MA.4** | Android player layout: video-first shell, sheets and cards (track A, after MA.1, runs with M2.3; owner decision 2026-12-30) | weeks 1–2 after MA.1 | WI-A.460, WI-A.460b, WI-A.461, WI-A.462, WI-A.463, WI-A.464 |
 
 ---
 
@@ -432,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 47, 4 → 96, A → 48 (total 539 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 47, 4 → 96, A → 54 (total 545 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -975,6 +976,12 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.455 | 11 §11.10 | State preservation and lifecycle | S | A | MA.1 | WI-A.450, WI-1.454 | FR-AND-007 |
 | WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606b, WI-0.056 | FR-AND-016, FR-AND-018 |
 | WI-A.457 | 11 §11.10 | Android instrumentation CI (emulator) and perf run (superseded by WI-1.577) | S | A | MA.1 | WI-A.452, WI-A.453, WI-A.454, WI-A.455, WI-1.577 | — |
+| WI-A.460 | 11 §11.10 | Player layout shell: full-window picture, controls toggle and auto-hide, letterbox or scrim placement, `android.layout` (part a, §16.2.6) | M | A | MA.4 | WI-A.454, WI-A.453d | FR-AND-008 |
+| WI-A.460b | 11 §11.10 | Player layout: timeline strip, transport and immersive system bars (part b of WI-A.460, §16.2.6) | M | A | MA.4 | WI-A.460 | FR-AND-007, FR-AND-008 |
+| WI-A.461 | 11 §11.10 | Player Info sheet (Frame, Block, Syntax, Stream; long-press to Block) | M | A | MA.4 | WI-A.460 | FR-AND-011 |
+| WI-A.462 | 11 §11.10 | Player Layers sheet and over-video cards with pins | M | A | MA.4 | WI-A.460 | — |
+| WI-A.463 | 11 §11.10 | Player More sheet (menu actions, Jobs, Panel layout) | S | A | MA.4 | WI-A.460 | — |
+| WI-A.464 | 11 §11.10 | NATIVE HDR under the player chrome: device test and Fold record | S | A | MA.4 | WI-A.461, WI-A.462, WI-A.463 | FR-AND-002 |
 
 ---
 
@@ -1022,7 +1029,7 @@ These WIs have acceptance tests that cannot run on hosted CI. They carry the lab
 | `m1-air-8gb` (M1 MacBook Air, self-hosted runner) | WI-0.037→WI-0.560 (runner registration), WI-0.060, WI-0.061, WI-0.063, WI-1.125 (index budget), WI-1.415, WI-2.438, WI-1.239, WI-2.171 (VideoToolbox), WI-1.406, WI-1.407, WI-3.317, WI-0.012 test 3 |
 | macOS XDR / external HDR monitor | WI-1.406, WI-1.411, WI-1.463, WI-1.462, WI-1.575 (HDR target, nightly), WI-4.455, WI-4.456, WI-4.459, §14.10.5 runs at every phase gate |
 | `pixel-tablet` (Google Pixel Tablet, SDR panel — D12: SDR acceptance only) | WI-0.051 (3 GB file), WI-0.052 (SDR fallback path), WI-0.055 (control device), WI-0.056, WI-A.401b test 2 (SDR fallback; the Dell XPS Googlebook or an SDR-only emulator may run it, #1630), WI-A.404 (SDR branch), WI-A.405, WI-2.168, WI-3.317, WI-1.577, WI-0.560 (Android runner) |
-| `android-hdr` (HDR-capable Android tablet per chapter 14 §14.9.2; the Android HDR acceptance device) | WI-0.052 (dataspace path), WI-A.400, WI-A.401b tests 1 and 3 (PQ output, fault injection; run on the `chromebook-hdr` Lenovo Googlebook 15 until an HDR tablet exists, #1630), WI-A.404 (headroom listener), WI-A.406, WI-4.458, WI-4.459, FR-AND-002/003 acceptance |
+| `android-hdr` (HDR-capable Android tablet per chapter 14 §14.9.2; the Android HDR acceptance device) | WI-0.052 (dataspace path), WI-A.400, WI-A.401b tests 1 and 3 (PQ output, fault injection; run on the `chromebook-hdr` Lenovo Googlebook 15 until an HDR tablet exists, #1630), WI-A.404 (headroom listener), WI-A.406, WI-4.458, WI-4.459, FR-AND-002/003 acceptance, WI-A.464 (player chrome over NATIVE; the Pixel Fold) |
 | `chromebook-hdr` (HDR-capable Chromebook (ARCVM) or Googlebook; the owner's Lenovo Googlebook 15, x86_64, HDR-capable, and Dell XPS Googlebook, arm64, SDR, #1625; both recorded in `docs/hardware.md`, #1630) | WI-0.054, WI-0.055, WI-A.401b tests 1 and 3 (Lenovo) and test 2 (Dell), WI-A.402→WI-0.055, WI-A.451 (free-form), WI-A.453 (mouse/keyboard), WI-4.459, §14.10.5 ChromeOS column. ChromeOS's ARCVM window manager and HDR path are not covered while the project has no Chromebook (`docs/platforms/` says so); whether a Googlebook answers WI-0.055 (b) is that WI's own spec question |
 | Linux HDR (Wayland compositor with `color-management-v1`, HDR monitor) | WI-4.450, WI-4.451, WI-4.459, WI-0.073 (Vulkan CI setup is hosted, the HDR check is not) |
 | Linux discrete GPU (overlay budgets) | WI-2.438, WI-2.584 on `linux-x64-ref` |

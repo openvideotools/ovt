@@ -118,6 +118,9 @@ class HdrMetadataModel : public QAbstractListModel {
   Q_PROPERTY(bool isSdr READ is_sdr NOTIFY metadataChanged)
   // The Display tab's Dolby label: "Dolby Vision profile 8.1, level 6"; empty without Dolby Vision.
   Q_PROPERTY(QString dolbyLabel READ dolby_label NOTIFY metadataChanged)
+  // The status bar's HDR/DV label (§11.2.4, WI-1.474): "PQ BT.2020 · MaxCLL 1000", "HLG BT.2020", or the Dolby label;
+  // empty for SDR and without a file.
+  Q_PROPERTY(QString statusLabel READ status_label NOTIFY metadataChanged)
   // Declared CTA-861.3 values for the Measurements tab (0 = not declared).
   Q_PROPERTY(int declaredMaxCll READ declared_max_cll NOTIFY metadataChanged)
   Q_PROPERTY(int declaredMaxFall READ declared_max_fall NOTIFY metadataChanged)
@@ -165,6 +168,7 @@ class HdrMetadataModel : public QAbstractListModel {
   [[nodiscard]] QString kind_text() const;
   [[nodiscard]] bool is_sdr() const noexcept { return has_ && input_.kind == 1; }
   [[nodiscard]] QString dolby_label() const;
+  [[nodiscard]] QString status_label() const;
   [[nodiscard]] int declared_max_cll() const noexcept { return input_.color.max_cll; }
   [[nodiscard]] QString mdcv_from_box() const;
   [[nodiscard]] QString mdcv_from_sei() const;
