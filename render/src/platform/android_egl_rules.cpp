@@ -385,8 +385,8 @@ void GlNativeOutput::follow_first_frame(bool have_id, std::uint64_t id) {
   if (presents_ >= kFallbackPresents) {
     first_ = assumed;
     backend_->log(EglBackend::Level::Warn, kLogTag,
-                  "NATIVE first frame assumed shown after " + std::to_string(presents_) + " presents (first=" +
-                      first_frame_name(first_) + ")");
+                  "NATIVE first frame assumed shown after " + std::to_string(presents_) +
+                      " presents (first=" + first_frame_name(first_) + ")");
   }
 }
 
