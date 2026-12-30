@@ -149,8 +149,8 @@ TestCase {
         verify(!label("statusToneMap").visible)
     }
 
-    // AT1 on the real file: core/tests/data/hdr/hdr_pq.265 (HDR10 PQ BT.2020) opened through the file-open chain, frame 3
-    // selected. The label comes from the stream's own colour description, the summary from its StreamIndex.
+    // AT1 on the real file: core/tests/data/hdr/hdr_pq.265 (HDR10 PQ BT.2020) opened through the file-open chain. The
+    // file has three frames (decode 0 to 2, 949 bytes), so the AT's "frame 3" is its last frame, #2. The label comes from the stream's own colour description, the summary from its StreamIndex.
     function test_hdrPqFileLabelAndFrameSummary() {
         HdrMetadataModel.bind(StreamSessions)
         Project.openFile(Qt.resolvedUrl("../../../core/tests/data/hdr/hdr_pq.265"))
@@ -160,10 +160,10 @@ TestCase {
         verify(label("statusHdr").visible)
         verify(label("statusHdr").text.indexOf("PQ BT.2020") === 0, label("statusHdr").text)
         verify(label("statusToneMap").visible)
-        verify(FrameNavigator.goToPosition(3))
-        compare(Selection.frameDecodeIndex, 3)
-        const summary = StreamSessions.activeIndex.frameSummary(3)
-        verify(/^#\d+ disp \/ #3 dec · \S+ · [\d,]+ B · QP -?\d+ · T\d+ · POC -?\d+$/.test(summary), summary)
+        verify(FrameNavigator.goToPosition(2))
+        compare(Selection.frameDecodeIndex, 2)
+        const summary = StreamSessions.activeIndex.frameSummary(2)
+        verify(/^#\d+ disp \/ #2 dec · \S+ · [\d,]+ B · QP -?\d+ · T\d+ · POC -?\d+$/.test(summary), summary)
         tryVerify(function () { return label("statusFrame").text === summary })
         HdrMetadataModel.bind(null)
     }
