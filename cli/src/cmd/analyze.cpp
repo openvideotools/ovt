@@ -936,8 +936,9 @@ bool deliver_framewise(Run& r, ovt_Analysis* an, const Framewise& fw, std::int32
       std::string why;
       with_files = fw.planes->export_frame(an, record, d, r.sel->display_of[static_cast<std::size_t>(d)], why);
       if (!with_files) {
-        out.code = ExitCode::Io;
-        out.diagnostics.push_back(make_diag("Error", why.starts_with("cannot write") ? "CLI-0004" : "CLI-0009", why));
+        const bool read_failed = fw.planes->read_status() != OVT_OK;
+        out.code = read_failed ? from_status(fw.planes->read_status()) : ExitCode::Io;
+        out.diagnostics.push_back(make_diag("Error", read_failed ? "CLI-0009" : "CLI-0004", why));
         return false;
       }
       record = *with_files;

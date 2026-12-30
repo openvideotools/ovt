@@ -115,6 +115,7 @@ std::optional<std::vector<std::uint8_t>> PlanesDir::export_frame(ovt_Analysis* a
       ~BufferFree() { ovt_buffer_free(&b); }
     } copy;
     if (const ovt_status st = ovt_analysis_plane_copy(an, p->blob_id.c_str(), &copy.b); st != OVT_OK) {
+      read_status_ = st;
       error = fmt::format("plane '{}' of decode index {} cannot be read: {}", p->blob_id, decode_index,
                           ovt_status_string(st));
       return std::nullopt;

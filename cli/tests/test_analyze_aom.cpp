@@ -9,6 +9,8 @@
 // corpus files come from tools/fetch_corpora.py (`fast` set); a missing one skips the stream (OVT_REQUIRE_CORPORA=1
 // fails instead).
 
+#include <unistd.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -165,10 +167,11 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes 
   const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
   REQUIRE(shown.code == 0);
   const std::size_t m = json::parse(shown.out).at("result").size();
-  REQUIRE(n >= m);
-  INFO(n << " decoded frames, " << m << " shown");
+  WARN("aom_av1_1_b8_01_size_16x16: " << n << " decoded frames, " << m << " shown");
+  REQUIRE(n > m);  // the stream must have hidden frames, or the test proves nothing
 
-  const std::filesystem::path out = std::filesystem::temp_directory_path() / "ovt_aom_decode_order.yuv";
+  const std::filesystem::path out =
+      std::filesystem::temp_directory_path() / ("ovt_aom_decode_order_" + std::to_string(::getpid()) + ".yuv");
   const Result dump = run_ovt({"dump", file, "--order", "decode", "--stage", "recon", "--plugin", "aom", "--container",
                                "yuv", "--frames", "all", "-o", out.string(), "-f", "json"});
   INFO(dump.err << dump.out);

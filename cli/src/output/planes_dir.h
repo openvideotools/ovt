@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "ovt/analysis.h"
+#include "ovt/status.h"
 
 namespace ovt::cli {
 
@@ -55,6 +56,8 @@ class PlanesDir {
   PlanesDir(std::filesystem::path dir, PlaneStages stages) : dir_(std::move(dir)), stages_(stages) {}
 
   [[nodiscard]] const PlaneStages& stages() const noexcept { return stages_; }
+  // The library status of the plane read that made export_frame() fail; OVT_OK when it failed writing a file.
+  [[nodiscard]] ovt_status read_status() const noexcept { return read_status_; }
 
   // Writes the requested stages' planes of `record` (a FrameAnalysis, not size-prefixed, from ovt_analysis_frame() on
   // `an`) and returns the record with planes[] reduced to those stages and every blob_id replaced by its raw file name.
@@ -68,6 +71,7 @@ class PlanesDir {
   std::filesystem::path dir_;
   PlaneStages stages_;
   bool created_ = false;
+  ovt_status read_status_ = OVT_OK;
 };
 
 }  // namespace ovt::cli
