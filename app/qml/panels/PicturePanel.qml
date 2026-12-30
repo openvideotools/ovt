@@ -3,7 +3,7 @@
 //
 // The Picture panel (chapter 11 §11.3.2) in EMBEDDED mode (WI-1.456): plane selector and Stage combo in the header,
 // the picture (PictureView.qml: the PictureHost item of WI-1.405, chapter 10 §10.1.2) with the panel's input over
-// it, and the status strip with the probe read-out. With no file open the panel is the Welcome page (§11.3.19).
+// it, and a status strip for Dual view's status (the probe read-out and the zoom are in the status bar, §11.2.4). With no file open the panel is the Welcome page (§11.3.19).
 //
 // PictureController owns the ViewState and turns input into ViewState and Selection changes (gesture table
 // §11.4.4); this file only routes events to it. Compare modes are CompareController's (WI-2.486); overlays (WI-2.481) come later. The
@@ -38,6 +38,9 @@ Rectangle {
     // The pinned probe's previous-frame values and the signed difference to them (FR-PLN-004; "" when none).
     readonly property string probePrevious: controller.probePrevious
     readonly property string probeDelta: controller.probeDelta
+    // The cursor read-out and the zoom for the status bar (§11.2.4, WI-1.474; the strip that showed them is gone).
+    readonly property string cursorText: controller.cursorText
+    readonly property string zoomText: panel.showsPicture ? controller.zoomText : ""
     readonly property alias compare: compare
     readonly property alias dual: dual
     readonly property alias contextMenu: contextMenu
@@ -57,6 +60,8 @@ Rectangle {
         objectName: "pictureController"
         selection: Selection
         origin: panel.panelId
+        // The H / D toggle (FR-PLN-002): code values in hex while on.
+        hexValues: OverlayModes.hex
         viewportWidth: slotA.width * canvas.dpr
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
@@ -793,33 +798,27 @@ Rectangle {
         }
     }
 
-    // ---- Status strip: probe read-out, zoom and plane (§11.3.2) ------------------------------------------------------
+    // ---- Status strip: Dual view's status only (§11.3.2) ---------------------------------------------------------------
+    // The probe read-out and the zoom moved to the status bar (WI-1.474); SPEC-ASSUMPTION(#1931) item 6: the strip stays
+    // for Dual view's status.
     Rectangle {
         id: statusStrip
 
         objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: visible ? readout.implicitHeight + 6 : 0
-        visible: panel.showsPicture
+        height: visible ? dualLabel.implicitHeight + 6 : 0
+        visible: panel.showsPicture && dual.active
         color: OvtStyle.window
 
-        Label {
-            id: readout
-
-            objectName: "pictureReadout"
-            anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
-            text: controller.readout
-            color: OvtStyle.textMuted
-            font.pixelSize: OvtStyle.fontSize - 1
-            font.family: "monospace"
-        }
         // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.
         Label {
+            id: dualLabel
+
             objectName: "dualStatus"
-            anchors { left: readout.right; leftMargin: OvtStyle.spacing * 2; right: parent.right
+            anchors { left: parent.left; leftMargin: OvtStyle.spacing; right: parent.right
                       rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
             visible: dual.active
-            horizontalAlignment: Text.AlignRight
+            horizontalAlignment: Text.AlignLeft
             text: dual.statusText
             color: OvtStyle.textMuted
             elide: Text.ElideRight

@@ -129,6 +129,8 @@ ovt_asan_canary = "LGPL-2.1-or-later"    # cmake/OvtTesting.cmake, top-level dir
 "render/luts/turbo.h" = "Apache-2.0"
 # WI-2.433: the SDF glyph atlas generated from DejaVu Sans Mono keeps the font's licence (tools/gen_sdf_atlas.py).
 "render/fonts/dejavu_sans_mono_sdf.h" = "Bitstream-Vera"
+# WI-1.576: Inter, the bundled font of the screenshot tests (chapter 14 §14.10.2), keeps its licence.
+"app/resources/fonts" = "OFL-1.1"
 "cli" = "GPL-3.0-or-later"
 "app" = "GPL-3.0-or-later"
 "android" = "GPL-3.0-or-later"

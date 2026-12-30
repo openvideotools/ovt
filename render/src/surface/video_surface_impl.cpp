@@ -18,7 +18,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -39,8 +38,10 @@
 #include "../overlay/overlay_set_impl.h"
 #include "color/cpu_convert.h"
 #include "export/png_export.h"
+#include "log/render_log.h"
 #include "measure/measure.h"
 #include "output_download.h"
+#include "ovt/log.h"
 #include "ovt/render/video_surface.h"
 #include "pipeline/compare.h"
 #include "pipeline/frame_upload.h"
@@ -67,16 +68,6 @@
 
 namespace ovt::render {
 namespace {
-
-// libplacebo's messages go to stderr with the surface's log prefix.
-// SPEC-ASSUMPTION(#209): libovt_core exports no log emit function, so RND codes reach the host through last_error()
-// and libplacebo's own messages through stderr until a C entry point exists.
-void placebo_log_cb(void* priv, enum pl_log_level level, const char* msg) {
-  const auto* prefix = static_cast<const std::string*>(priv);
-  const char* tag = level <= PL_LOG_ERR ? "error" : (level == PL_LOG_WARN ? "warn" : "info");
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-  (void)std::fprintf(stderr, "[%s] libplacebo %s: %s\n", prefix->c_str(), tag, msg);
-}
 
 enum pl_log_level placebo_log_level() {
   // §10.11 WI-1.400 notes: PL_LOG_WARN normally, PL_LOG_DEBUG behind OVT_RENDER_DEBUG=1.
@@ -151,7 +142,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
 
     struct pl_log_params log_params = {};
-    log_params.log_cb = placebo_log_cb;
+    log_params.log_cb = detail::placebo_log_cb;  // through ovt_log_write (§10.10, WI-1.400b)
     log_params.log_priv = &prefix_;
     log_params.log_level = placebo_log_level();
     log_ = pl_log_create(PL_API_VER, &log_params);
@@ -381,14 +372,10 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     std::vector<std::string> notices;
     std::string err = detail::upload_picture(gpu_, a, slot_a_, notice_log_, notices);
-    for (const std::string& line : notices) {
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), line.c_str());
-    }
+    log_lines(notices);
     if (!err.empty()) {
       error_ = std::move(err);
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), error_.c_str());
+      log_lines({error_});
       return;
     }
     error_.clear();
@@ -737,10 +724,11 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
   }
 
+  // Through ovt_log_write(level, "render", code, msg) (§10.10, WI-1.400b); a line's RND code sets its level, a line
+  // without one (the NATIVE GL line) is Info.
   void log_lines(const std::vector<std::string>& lines) const {
     for (const std::string& line : lines) {
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), line.c_str());
+      detail::write_line(prefix_, line, OVT_LOG_INFO);
     }
   }
 
@@ -1210,9 +1198,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       check_hint_ = false;
       const std::string differs = detail::hint_mismatch(hinted_, frame.color_space);
       if (!differs.empty()) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-        (void)std::fprintf(stderr, "[%s] swapchain colour space differs from the hint: %s\n", prefix_.c_str(),
-                           differs.c_str());
+        detail::write_line(prefix_, "swapchain colour space differs from the hint: " + differs, OVT_LOG_INFO);
       }
     }
     const bool host_textures = !gl_native();  // a GL NATIVE target hands the host no texture
@@ -1283,8 +1269,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     active_ = choice.encoding;
     if (choice.no_hdr_format) {
       error_ = "RND-0040 no HDR surface format; falling back to Srgb8";
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), error_.c_str());
+      log_lines({error_});
     }
     detail::set_surface_format_filter(surf_, choice.pairs);
     native_->configure(active_, target_.width, target_.height);
@@ -1579,7 +1564,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     // r16: 10- to 16-bit planes upload only where libplacebo offers a sampleable R16 (GLES 3.0: EXT_texture_norm16).
     const std::string line = "NATIVE GL: GL_VERSION " + version + ", " + detail::gl_caps_words(gl_->gpu);
     log_lines({line});
-    gl_out_->log_info(line);  // stderr is not in logcat: the device records read this line there
+    gl_out_->log_info(line);  // the host logger is not logcat: the device records read this line there
   }
 #endif
 
@@ -1603,8 +1588,7 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   bool fail(const std::string& stage, const std::string& reason) {
     error_ = "RND-0002 renderer init failed: " + stage + ": " + reason;  // §10.10
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), error_.c_str());
+    log_lines({error_});
     return false;
   }
 
