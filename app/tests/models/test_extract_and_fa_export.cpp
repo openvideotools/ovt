@@ -98,7 +98,7 @@ struct Clip {
   }
 
   // `ovt extract <clip> <args> -o <name>`: the file it wrote.
-  QByteArray cli(const QStringList& args, const QString& name) const {
+  [[nodiscard]] QByteArray cli(const QStringList& args, const QString& name) const {
 #if !defined(OVT_TEST_CLI_EXE)
     (void)args;
     (void)name;
@@ -125,18 +125,20 @@ struct Clip {
 TEST_CASE("WI-2.492: the §12.1.5 selector grammar", "[fast][gui][extract]") {
   using ovt::app::parse_selector;
   using ovt::app::selector_matches;
-  const auto parts = parse_selector("2,5-7,10-/4,every:3");
-  REQUIRE(parts.has_value());
-  CHECK(selector_matches(*parts, 2, false));
-  CHECK(selector_matches(*parts, 6, false));
-  CHECK_FALSE(selector_matches(*parts, 4, false));
-  CHECK(selector_matches(*parts, 14, false));  // 10-/4: 10, 14, 18
-  CHECK(selector_matches(*parts, 9, false));   // every:3
-  CHECK_FALSE(selector_matches(*parts, 11, false));
-  const auto rap = parse_selector("rap");
-  REQUIRE(rap.has_value());
-  CHECK(selector_matches(*rap, 3, true));
-  CHECK_FALSE(selector_matches(*rap, 3, false));
+  const auto parsed = parse_selector("2,5-7,10-/4,every:3");
+  REQUIRE(parsed.has_value());
+  const std::vector<ovt::app::SelectorPart> parts = parsed.value_or(std::vector<ovt::app::SelectorPart>{});
+  CHECK(selector_matches(parts, 2, false));
+  CHECK(selector_matches(parts, 6, false));
+  CHECK_FALSE(selector_matches(parts, 4, false));
+  CHECK(selector_matches(parts, 14, false));  // 10-/4: 10, 14, 18
+  CHECK(selector_matches(parts, 9, false));   // every:3
+  CHECK_FALSE(selector_matches(parts, 11, false));
+  const auto rap_parsed = parse_selector("rap");
+  REQUIRE(rap_parsed.has_value());
+  const std::vector<ovt::app::SelectorPart> rap = rap_parsed.value_or(std::vector<ovt::app::SelectorPart>{});
+  CHECK(selector_matches(rap, 3, true));
+  CHECK_FALSE(selector_matches(rap, 3, false));
   CHECK(parse_selector("all").has_value());
   CHECK_FALSE(parse_selector("7-3").has_value());
   CHECK_FALSE(parse_selector("every:0").has_value());

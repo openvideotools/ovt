@@ -266,6 +266,68 @@ QString framing_extension(std::uint8_t codec, const QString& to) {
   return static_cast<fb::Codec>(codec) == fb::Codec::H265 ? QStringLiteral("h265") : QStringLiteral("h264");
 }
 
+namespace {
+
+// The framing check of plan_extract: "" when `plan.to` suits the codec.
+QString framing_error(const fb::StreamIndex& index, const std::string& to) {
+  const bool h26x = index.codec() == fb::Codec::H264 || index.codec() == fb::Codec::H265;
+  if (to == "annexb" && !h26x) {
+    return QObject::tr("Annex B framing applies to H.264 and H.265 streams (use OBU or IVF).");
+  }
+  if (to != "annexb" && (h26x || (to != "obu" && to != "ivf"))) {
+    return QObject::tr("OBU and IVF framing apply to AV1 streams (use Annex B).");
+  }
+  return {};
+}
+
+// The selector of a Units or Frames plan: parsed into `plan.parts` and range-checked; "" when valid.
+QString selector_error(const fb::StreamIndex& index, ExtractBy by, const QString& selector, ExtractPlan& plan) {
+  const QString what = by == ExtractBy::Units ? QObject::tr("unit") : QObject::tr("frame");
+  const auto parts = parse_selector(selector.trimmed().toStdString());
+  if (selector.trimmed().isEmpty() || !parts) {
+    return QObject::tr("bad selector '%1': not a %2 selector").arg(selector, what);
+  }
+  plan.parts = *parts;
+  const auto size_of = [](const auto* v) { return v == nullptr ? std::uint64_t{0} : std::uint64_t{v->size()}; };
+  const std::uint64_t count = by == ExtractBy::Units ? size_of(index.units()) : size_of(index.display_order());
+  return range_error(plan.parts, count, what);
+}
+
+// The units of every frame the plan's selector picks, into `pick` (Frames and Raps plans).
+ovt_status pick_frames(StreamCoreApi& api, ovt_Stream* stream, const fb::StreamIndex& index, const ExtractPlan& plan,
+                       std::vector<char>& pick, QString& error) {
+  const auto* frames = index.frames();
+  const auto* order = index.display_order();
+  const std::uint32_t shown = order == nullptr ? 0 : order->size();
+  std::set<std::uint32_t> sei;
+  if (!plan.with_sei && index.sei() != nullptr) {
+    for (const fb::Unit* u : *index.sei()) {
+      sei.insert(u->index());
+    }
+  }
+  for (std::uint32_t d = 0; d < shown; ++d) {
+    const std::int32_t t = order->Get(d);
+    if (t < 0 || frames == nullptr || static_cast<std::uint32_t>(t) >= frames->size()) {
+      continue;
+    }
+    const fb::FrameInfo& frame = *frames->Get(static_cast<std::uint32_t>(t));
+    if (!selector_matches(plan.parts, d, frame.is_rap())) {
+      continue;
+    }
+    if (!plan.min_cvs) {
+      pick_own_units(plan, index, frame, sei, pick);
+      continue;
+    }
+    if (const ovt_status st = pick_min_cvs(api, stream, index, plan, t, pick); st != OVT_OK) {
+      error = QObject::tr("min-CVS of frame %1: %2").arg(t).arg(QString::fromUtf8(ovt_status_string(st)));
+      return st;
+    }
+  }
+  return OVT_OK;
+}
+
+}  // namespace
+
 QString plan_extract(const fb::StreamIndex& index, ExtractBy by, const QString& selector, bool min_cvs, bool with_sei,
                      int temporal_id, const QString& to, ExtractPlan& plan) {
   const auto codec = static_cast<std::uint8_t>(index.codec());
@@ -277,33 +339,17 @@ QString plan_extract(const fb::StreamIndex& index, ExtractBy by, const QString& 
   plan.temporal_id = temporal_id;
   plan.min_cvs = by == ExtractBy::Raps ? false : min_cvs;
   plan.with_sei = by == ExtractBy::Raps ? true : with_sei;
-  const bool h26x = index.codec() == fb::Codec::H264 || index.codec() == fb::Codec::H265;
   plan.to = to.isEmpty() ? default_framing(codec) : to.toStdString();
-  if (plan.to == "annexb" && !h26x) {
-    return QObject::tr("Annex B framing applies to H.264 and H.265 streams (use OBU or IVF).");
-  }
-  if (plan.to != "annexb" && (h26x || (plan.to != "obu" && plan.to != "ivf"))) {
-    return QObject::tr("OBU and IVF framing apply to AV1 streams (use Annex B).");
+  if (const QString bad = framing_error(index, plan.to); !bad.isEmpty()) {
+    return bad;
   }
   if (temporal_id < -1) {
     return QObject::tr("The temporal id must be 0 or more.");
   }
   if (by == ExtractBy::Units || by == ExtractBy::Frames) {
-    const auto parts = parse_selector(selector.trimmed().toStdString());
-    if (selector.trimmed().isEmpty() || !parts) {
-      return QObject::tr("bad selector '%1': not a %2 selector")
-          .arg(selector, by == ExtractBy::Units ? QObject::tr("unit") : QObject::tr("frame"));
-    }
-    plan.parts = *parts;
-    const std::uint64_t count = by == ExtractBy::Units
-                                    ? (index.units() == nullptr ? 0 : index.units()->size())
-                                    : (index.display_order() == nullptr ? 0 : index.display_order()->size());
-    if (const QString bad =
-            range_error(plan.parts, count, by == ExtractBy::Units ? QObject::tr("unit") : QObject::tr("frame"));
-        !bad.isEmpty()) {
-      return bad;
-    }
-  } else if (by == ExtractBy::Raps) {
+    return selector_error(index, by, selector, plan);
+  }
+  if (by == ExtractBy::Raps) {
     plan.parts.push_back(SelectorPart{SelectorPart::Kind::Rap, 0, UINT64_MAX, 1});
   }
   return {};
@@ -319,38 +365,10 @@ ovt_status resolve_extract_units(StreamCoreApi& api, ovt_Stream* stream, const f
     std::ranges::fill(pick, 1);
   } else if (plan.by == ExtractBy::Units) {
     for (std::uint32_t i = 0; i < n; ++i) {
-      if (selector_matches(plan.parts, i, false)) {
-        pick[i] = 1;
-      }
+      pick[i] = selector_matches(plan.parts, i, false) ? 1 : 0;
     }
-  } else {
-    const auto* frames = index.frames();
-    const auto* order = index.display_order();
-    const std::uint32_t shown = order == nullptr ? 0 : order->size();
-    std::set<std::uint32_t> sei;
-    if (!plan.with_sei && index.sei() != nullptr) {
-      for (const fb::Unit* u : *index.sei()) {
-        sei.insert(u->index());
-      }
-    }
-    for (std::uint32_t d = 0; d < shown; ++d) {
-      const std::int32_t t = order->Get(d);
-      if (t < 0 || frames == nullptr || static_cast<std::uint32_t>(t) >= frames->size()) {
-        continue;
-      }
-      const fb::FrameInfo& frame = *frames->Get(static_cast<std::uint32_t>(t));
-      if (!selector_matches(plan.parts, d, frame.is_rap())) {
-        continue;
-      }
-      if (!plan.min_cvs) {
-        pick_own_units(plan, index, frame, sei, pick);
-        continue;
-      }
-      if (const ovt_status st = pick_min_cvs(api, stream, index, plan, t, pick); st != OVT_OK) {
-        error = QObject::tr("min-CVS of frame %1: %2").arg(t).arg(QString::fromUtf8(ovt_status_string(st)));
-        return st;
-      }
-    }
+  } else if (const ovt_status st = pick_frames(api, stream, index, plan, pick, error); st != OVT_OK) {
+    return st;
   }
   for (std::uint32_t i = 0; i < n; ++i) {
     if (pick[i] != 0 && (plan.temporal_id < 0 || all->Get(i)->temporal_id() <= plan.temporal_id)) {
@@ -564,7 +582,7 @@ void ExtractActions::on_session_export(quint64 job, int /*status*/) {
     complete(p.path, tr("Cannot write %1: %2").arg(p.path, part.errorString()));
     return;
   }
-  const qint64 size = static_cast<qint64>(r.bytes.size());
+  const auto size = static_cast<qint64>(r.bytes.size());
   if (part.write(reinterpret_cast<const char*>(r.bytes.data()), size) != size ||  // NOLINT(*-reinterpret-cast)
       !part.flush()) {
     complete(p.path, tr("Cannot write %1: %2").arg(p.path, part.errorString()));
