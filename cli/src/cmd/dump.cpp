@@ -461,7 +461,7 @@ Shown shown_raw_frames(ovt_Container* container) {
     flatbuffers::Verifier v(b.data, b.size);
     if (v.VerifyBuffer<fb::TrackInfo>(nullptr)) {
       const auto* t = flatbuffers::GetRoot<fb::TrackInfo>(b.data);
-      s.rap.assign(static_cast<std::size_t>(t->sample_count()), true);
+      s.rap.assign(t->sample_count(), true);
       s.fps_num = t->timescale() != 0 ? t->timescale() : s.fps_num;
     }
   }

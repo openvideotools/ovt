@@ -42,7 +42,7 @@ typedef struct ovt_Stream ovt_Stream;
  * (WI-1.131). A track that does not exist is OVT_E_INVALID_ARG; a track without a unit map (audio, VP9) is
  * OVT_E_UNSUPPORTED. "y4m" and "raw" have the single track 0 and open with codec Unknown and no unit map, for the
  * decoder's raw path (ovt_decoder_open(), chapter 07 §7.6.3 step 0); ovt_stream_build_index() is OVT_E_UNSUPPORTED on
- * such a stream and the index getters keep their answers from before a build (SPEC-ASSUMPTION(#1930), WI-1.132).
+ * such a stream and the index getters keep their answers from before a build (#1930, WI-1.132).
  * @p container must outlive the stream.
  */
 OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) OVT_NOEXCEPT;

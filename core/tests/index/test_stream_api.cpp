@@ -313,7 +313,7 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(other.stream_status == OVT_E_UNSUPPORTED);
   CHECK(other.stream == nullptr);
 
-  // SPEC-ASSUMPTION(#1930): a Y4M stream opens for the decoder's raw path (chapter 07 §7.6.3 step 0, WI-1.132), with
+  // #1930: a Y4M stream opens for the decoder's raw path (chapter 07 §7.6.3 step 0, WI-1.132), with
   // codec Unknown and no unit map, so the index and its getters stay unavailable (was OVT_E_UNSUPPORTED at open).
   const std::string_view y4m = "YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420\nFRAME\n\x10\x10\x10\x10\x80\x80";
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): text as bytes

@@ -113,7 +113,7 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
     }
     case ovt::container::Format::Y4m:
     case ovt::container::Format::Raw:
-      // SPEC-ASSUMPTION(#1930): §7.6.3 step 0 (WI-1.132) opens the decoder's raw path on a stream of a y4m or raw
+      // §7.6.3 step 0 (WI-1.132, #1930) opens the decoder's raw path on a stream of a y4m or raw
       // container, so the stream opens (one track, codec Unknown, no unit map); the index stays OVT_E_UNSUPPORTED.
       if (track_index > 0) {
         return OVT_E_INVALID_ARG;
