@@ -165,12 +165,10 @@ class SiblingSurfaceTest {
                 keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
             }
             for (start in 1..POPUP_STARTS) {
-                keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
-                waitUntil("the Keyboard map is open ($start)") { main.shellValueNow("dialogOpen") == true }
-                waitUntil("the renderer left the window ($start)", detail = { state(main) }) {
-                    !SiblingWindow.nativeRendererHoldsWindow() &&
-                        !main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+                requireNoBlackLeave(main, "popup opens $start") {
+                    keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
                 }
+                waitUntil("the Keyboard map is open ($start)") { main.shellValueNow("dialogOpen") == true }
                 SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the dialog
                 requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
             }
@@ -484,36 +482,66 @@ class SiblingSurfaceTest {
         what: String,
         start: () -> Unit,
     ) {
+        watchForBlack(main, what, "nativeActive turned true", start) {
+            main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+        }
+        requireFirstFrameKnown(main, what)
+    }
+
+    /**
+     * #1986, the way back: [start] withdraws NATIVE (a popup opens), and until [NO_BLACK_WATCH_MS] after the renderer
+     * left the window and the hole is gone, no capture may show a black picture area. The hole must go with the
+     * request, not frames later while the sibling is already hidden. Captures under the opened dialog show the dialog.
+     */
+    private fun requireNoBlackLeave(
+        main: MainActivity,
+        what: String,
+        start: () -> Unit,
+    ) {
+        watchForBlack(main, what, "EMBEDDED again", start) {
+            !SiblingWindow.nativeRendererHoldsWindow() &&
+                !main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+        }
+    }
+
+    /**
+     * Runs [start], then captures the screen as fast as it goes until [NO_BLACK_WATCH_MS] after [settled] first held,
+     * and fails on a black picture area (all six patches darker than [BLACK_LUMA]), kept as sibling-black-<n>.png.
+     */
+    private fun watchForBlack(
+        main: MainActivity,
+        what: String,
+        settledName: String,
+        start: () -> Unit,
+        settled: () -> Boolean,
+    ) {
         start()
         val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
-        var activeAt = 0L
+        var settledAt = 0L
         var shots = 0
         var before = 0
-        while (activeAt == 0L || SystemClock.uptimeMillis() < activeAt + NO_BLACK_WATCH_MS) {
+        while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
             if (SystemClock.uptimeMillis() > timeout) {
-                throw AssertionError("timed out waiting until the hole is cut ($what) ${state(main)}")
+                throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
             }
             val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
             ++shots
-            if (activeAt == 0L) ++before
+            if (settledAt == 0L) ++before
             val luma = patchesIn(main, shot).map { (r, g, b) -> (r + g + b) / 3 }
             if (luma.max() < BLACK_LUMA) {
                 save(shot, "black-${++blackShots}")
                 throw AssertionError(
                     "$what: the picture area is black in capture $shots (screencap; " +
-                        "${if (activeAt == 0L) "before" else "after"} nativeActive turned true, #1986): luma $luma " +
+                        "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
                         state(main),
                 )
             }
-            if (activeAt == 0L && main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")) {
-                activeAt = SystemClock.uptimeMillis()
-            }
+            if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
         }
         Log.i(
             TAG,
-            "OVT: SiblingSurfaceTest $what: $shots captures (screencap), $before before nativeActive, none black",
+            "OVT: SiblingSurfaceTest $what: $shots captures (screencap), $before before $settledName, none black",
         )
-        requireFirstFrameKnown(main, what)
     }
 
     /**
