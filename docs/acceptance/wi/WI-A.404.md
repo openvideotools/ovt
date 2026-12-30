@@ -44,7 +44,9 @@ AT1 needs API 35+ and a window under 1200 dp. AT2 needs an SDR panel.
 | Pixel Fold (HDR10/HLG/HDR10+, unfolded) | Android 17 / 37 | same | 2026-12-30 | **PASS** `AT1 PASS panels=2.0 player=8.0 panels=2.0 api=37` |
 
 The window request was added after this run (at the Fold's panel-layout finding below), and AT1 now also asserts
-`window.attributes.desiredHdrHeadroom`. Its rows on the new head: owed (a short rerun).
+`window.attributes.desiredHdrHeadroom`. Rerun on 9122fba (local eb9a939 = 0001 + 0002), 2026-12-30: emulator
+`AT1 PASS panels=2.0 player=8.0 panels=2.0 window=2.0 api=36`, `AT2 PASS hdrTypes=[] hdrCapable=false`; Pixel Fold
+`AT1 PASS panels=2.0 player=8.0 panels=2.0 window=2.0 api=37`, AT2 SKIPPED (HDR panel).
 
 **Fold, by hand (pq_patches_1000.mp4, HDR10, View ▸ HDR output on, NATIVE `dataspace=BT2020_PQ`), before the window
 request:**
@@ -73,3 +75,20 @@ doesn't show.
 | Mac Mini emulator (stand-in, SDR) | Android 16 / 36 | patch of ca7ea24 | 2026-12-30 | **PASS** 3/3 `AT2 PASS hdrTypes=[] hdrCapable=false device=Google sdk_gphone64_arm64` |
 | Pixel Fold | Android 17 / 37 | same | 2026-12-30 | SKIPPED (HDR panel, types [2, 3, 4]), as expected |
 | Pixel Tablet | owed | owed | owed | **owed (no device)** |
+
+## Fold, after the window request (9122fba, pq_patches_1000.mp4 NATIVE)
+
+| Layout | Sibling `desiredHdrSdrRatio` | App window (VRI) `desiredHdrSdrRatio` | Display current / desired (dumpsys) | `Display.hdrSdrRatio` (OVT_CAPS) |
+| --- | --- | --- | --- | --- |
+| Player | 8 | 5 | 5 / 5 | 7.732 |
+| Panels | 2 | 2 | 2 / 2 | ramps 7.29 → 2.096 over about 0.4 s |
+
+The panel layout now comes down to 2. In the player layout the window's 5 is the platform's cap, not a lost call:
+AT1 asserts `window.attributes.desiredHdrHeadroom == 8.0` on the device. `ViewRootImpl.updateColorModeIfNeeded`
+lowers a requested ratio to HWUI's "automatic" one (`if (desiredRatio == 0 || desiredRatio > automaticRatio)
+desiredRatio = automaticRatio`). For `COLOR_MODE_HDR`, which renders into 8-bit buffers, that is
+`Properties::maxHdrHeadroomOn8bit` = 5 (`libs/hwui/renderthread/CanvasContext.cpp`, `libs/hwui/Properties.cpp`,
+AOSP main, read 2026-12-30). The 8 that lifts the display comes from the sibling, a separate SurfaceFlinger layer, as
+the `Display.hdrSdrRatio` of 7.73 shows. That source does not explain why the dump's display line read 5 at the same
+moment. `Display.hdrSdrRatio` is the value the renderer uses (§10.4.5).
+
