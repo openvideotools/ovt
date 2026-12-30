@@ -68,6 +68,7 @@
 #include "ovt/render/video_surface.h"
 #include "picture_frame.h"
 #include "picture_host.h"
+#include "platform/file_mode.h"
 #include "surface/output_download.h"
 
 namespace {
@@ -689,6 +690,7 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   };
   check_png(hdr, 16, {9, 16, 0, 1});
   check_png(sdr, 8, {1, 13, 0, 1});
+  CHECK(QFile::permissions(hdr) == ovt::app::new_file_permissions());  // not QTemporaryFile's 0600
 }
 
 // D1 on WI-1.454e: a Frame as PNG request that its caller gave up on, or made before another file's pictures were
