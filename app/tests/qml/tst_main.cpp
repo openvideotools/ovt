@@ -140,9 +140,6 @@ class Setup : public QObject {
     // The Timeline tests (tst_timeline.qml) need an index: 300 frames, 60 fps in a 90 kHz time base, a GOP of 60.
     index_model_.setIndex(StreamIndexHandle::adopt(build_index(gop60(300, 1500), 1, 90000)));
     engine_ = engine;
-    // The waiting jobs of startWaitingJob() end with the run, so that none keeps the process from exiting.
-    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
-            [stop = job_stop_] { stop->store(true); });
     engine->rootContext()->setContextProperty(QStringLiteral("testIndex"), &index_model_);
     // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
     syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
@@ -262,6 +259,9 @@ class Setup : public QObject {
 
   // Called by tst_more_sheet.qml (WI-A.463): a job that runs until it is cancelled or stopJobWaiting() is called, so
   // the Jobs rows show a running job with a Cancel button. QML has no way to enqueue a job of its own.
+  // The job ends at cancel(), at stopJobWaiting() (tst_more_sheet.qml's cleanup() calls it after every test function, a
+  // failed one too) or when the engine's destruction deletes the JobsModel, which cancels its jobs and waits a bounded
+  // time.
   void startWaitingJob(const QString& name) {
     auto* jobs = jobsModel();
     if (jobs == nullptr) {
