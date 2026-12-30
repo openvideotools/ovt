@@ -49,11 +49,6 @@ Page {
         const p = b.mapToItem(root, 0, 0)
         return [p.x, p.y, b.width, b.height].map(v => v.toFixed(1)).join(",")
     }
-    // §11.5.8 item 1 (WI-A.460b): MainActivity hides the system bars while the player's controls are hidden
-    // ("immersive"), shows them with the controls ("player") and in the panel layout ("panels").
-    readonly property string systemBarsMode: !playerActive ? "panels" : player.controlsVisible ? "player" : "immersive"
-    signal systemBarsModeReported(string mode)
-    onSystemBarsModeChanged: systemBarsModeReported(systemBarsMode)
     // The product name of the application, read by MainActivity through QtQuickView.getProperty() (issue #547).
     readonly property string productName: Qt.application.displayName
     // The Activity's Configuration.screenWidthDp, set by MainActivity.onConfigurationChanged through

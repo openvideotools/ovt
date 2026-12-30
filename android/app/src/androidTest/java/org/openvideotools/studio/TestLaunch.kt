@@ -21,11 +21,11 @@ internal object TestLaunch {
     const val PANELS = "panels"
     const val PLAYER = "player"
 
-    /** `TestLaunch.mainActivity(context)` in [layout]. */
+    /** `Intent(context, MainActivity::class.java)` in [layout]. */
     fun mainActivity(
         context: Context,
         layout: String = PANELS,
-    ): Intent = pin(TestLaunch.mainActivity(context), layout)
+    ): Intent = pin(Intent(context, MainActivity::class.java), layout)
 
     /** [intent] (a launcher, VIEW or SEND intent for MainActivity) in [layout]. */
     fun pin(
@@ -33,7 +33,7 @@ internal object TestLaunch {
         layout: String = PANELS,
     ): Intent = intent.putExtra(MainActivity.EXTRA_LAYOUT_FOR_TEST, layout)
 
-    /** `TestLaunch.scenario()` in [layout]. */
+    /** `ActivityScenario.launch(MainActivity::class.java)` in [layout]. */
     fun scenario(layout: String = PANELS): ActivityScenario<MainActivity> =
         ActivityScenario.launch(mainActivity(InstrumentationRegistry.getInstrumentation().targetContext, layout))
 

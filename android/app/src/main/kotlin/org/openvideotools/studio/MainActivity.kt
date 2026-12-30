@@ -26,7 +26,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
@@ -73,8 +72,6 @@ class MainActivity : AppCompatActivity() {
 
     /** dp from the bottom inset to the debug handle: the shell's `debugHandleLift` once READY (#1567). */
     private var debugHandleLiftDp = STATUS_BAR_DP.toDouble()
-    private var shellDark = false
-    private var systemBarsMode = SYSTEM_BARS_PANELS
 
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
@@ -662,7 +659,6 @@ class MainActivity : AppCompatActivity() {
                 pushNightMode(resources.configuration)
                 followShellTheme()
                 followDebugHandleLift()
-                followSystemBars()
                 applyLayoutForTest()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
@@ -829,38 +825,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun onShellTheme(dark: Boolean?) {
         if (isDestroyed || dark == null) return
-        shellDark = dark
-        setSystemBarIconsDark(!dark && systemBarsMode == SYSTEM_BARS_PANELS)
-    }
-
-    /**
-     * §11.5.8 item 1 (WI-A.460b): in the player layout the system bars hide while the player's controls do, and come
-     * back for a swipe from the edge or with the controls. The root reports "panels", "player" (controls shown) or
-     * "immersive" (`systemBarsModeReported`). The window keeps its size, so no configuration change follows; only the
-     * insets do (applyInsets). Over the player's black picture and dark scrims the icons are light in either theme.
-     */
-    private fun followSystemBars() {
-        qtView.connectSignalListener(
-            SHELL_SYSTEM_BARS_SIGNAL,
-            String::class.java,
-            QtSignalListener<String> { _, mode -> runOnUiThread { onSystemBarsMode(mode) } },
-        )
-        shell.read(SHELL_SYSTEM_BARS_PROPERTY) { value -> runOnUiThread { onSystemBarsMode(value as? String) } }
-    }
-
-    private fun onSystemBarsMode(mode: String?) {
-        if (isDestroyed || mode == null || mode == systemBarsMode) return
-        systemBarsMode = mode
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (mode == SYSTEM_BARS_IMMERSIVE) {
-                hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-        setSystemBarIconsDark(!shellDark && mode == SYSTEM_BARS_PANELS)
-        Log.i(TAG, "OVT: system bars $mode")
+        setSystemBarIconsDark(!dark)
     }
 
     /**
@@ -876,11 +841,6 @@ class MainActivity : AppCompatActivity() {
         Log.i(TAG, "OVT: layout for test $layout")
         shell.write(SHELL_LAYOUT_FOR_TEST, layout)
     }
-
-    /** Test hook (PlayerLayoutTest, WI-A.460b): whether the status and navigation bars are shown now. */
-    @VisibleForTesting
-    internal fun systemBarsVisibleForTest(): Boolean =
-        ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.systemBars()) ?: true
 
     private fun setSystemBarIconsDark(darkIcons: Boolean) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -1709,12 +1669,6 @@ class MainActivity : AppCompatActivity() {
         /** AndroidShell.qml's layout override for instrumented runs, and the launch extra that sets it (WI-A.460). */
         const val SHELL_LAYOUT_FOR_TEST = "layoutForTest"
         const val EXTRA_LAYOUT_FOR_TEST = "org.openvideotools.studio.LAYOUT_FOR_TEST"
-
-        /** AndroidShell.qml's system bar mode (§11.5.8 item 1, WI-A.460b) and its values. */
-        const val SHELL_SYSTEM_BARS_PROPERTY = "systemBarsMode"
-        const val SHELL_SYSTEM_BARS_SIGNAL = "systemBarsModeReported"
-        const val SYSTEM_BARS_PANELS = "panels"
-        const val SYSTEM_BARS_IMMERSIVE = "immersive"
         const val SHELL_THEME_FOR_TEST = "themeForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 

@@ -21,4 +21,3 @@ org.openvideotools.studio.FinishingShellStatusTest
 org.openvideotools.studio.HdrSurfaceTest
 org.openvideotools.studio.DisplayCapsProbeTest
 org.openvideotools.studio.SiblingSurfaceTest
-org.openvideotools.studio.PlayerLayoutTest
