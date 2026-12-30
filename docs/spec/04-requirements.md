@@ -353,13 +353,13 @@
 **FR-PLN-001** (Phase 1) — The picture region MUST offer plane modes `YUV` (colour-converted), `Y`, `U`, `V` and `Grey` (Y with the content transfer applied), selected by keys `1`–`4` and `5`, where `U`/`V` modes show the chroma plane upsampled to luma resolution with nearest-neighbour sampling and a neutral mid-grey mapping of the achromatic value (`128 << (bit_depth − 8)`).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr` in `ovt-studio`, when the tester presses `3`, then the frame grab's pixel at (0, 0) equals `U[0][0]` mapped to grey and the status bar reads `Plane: U` (`ui-test:PlaneModes`).
 
-**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y=<v> U=<v> V=<v>` (decimal or hex per the `H`/`D` toggle) with the 10/12-bit value, not a scaled 8-bit value.
+**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y <v> U <v> V <v>` (decimal or hex per the `H`/`D` toggle; chapter 11 §11.2.4, #1931) with the 10/12-bit value, not a scaled 8-bit value.
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr`, when the tester hovers (100, 100) and `ovt dump --frames 1 --pixel 100,100 --format json` runs, then the status bar values equal the CLI's `y`, `u`, `v` (values up to 1023).
 
 **FR-PLN-003** (Phase 1) — When zoom ≥ 24 screen pixels per luma sample, the picture region MUST draw each sample's numeric value inside its square for the current plane (luma for `YUV`/`Y`/`Grey`; chroma at chroma resolution for `U`/`V`), in dec or hex per the `H`/`D` toggle, and MUST use nearest-neighbour magnification (no interpolation) at any zoom > 1×.
 - Acceptance: Given `corpus/syn_h264_gop60_1080p` in `ovt-studio`, when the tester zooms to 32× on (8, 8), then the screenshot shows the digit string for `Y[8][8]` inside the corresponding square and no intermediate colour values exist between adjacent sample squares (`ui-test:SampleValuesAtZoom`).
 
-**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame.
+**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame (frame n−1 in the current order; WI-1.475 after a forward single step, WI-1.475b after any navigation, #1947).
 - Acceptance: Given `corpus/syn_h264_gop60_1080p`, when the tester `Ctrl+click`s at (50, 50) and steps 3 frames with `→`, then the inspector still shows position (50, 50) and `ΔY` equals `Y_t[50][50] − Y_{t−1}[50][50]` per `ovt dump --pixel`.
 
 **FR-PLN-005** (Phase 2) — The picture region MUST display any `PlaneStage` present in the current `FrameAnalysis` (`Reconstruction`, `Prediction`, `Residual`, `PreDeblock`, `PreSaoOrCdef`, `PreLoopRestoration`) with the same plane modes, where `Residual` is shown with a signed-to-unsigned offset of `1 << (bit_depth − 1)` and a user gain of 1–16×.
@@ -1180,9 +1180,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
-| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-2.435, WI-A.407 |
+| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-1.474b, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
-| PLN | FR-PLN-004 | 1 | must | WI-1.475 |
+| PLN | FR-PLN-004 | 1 | must | WI-1.475, WI-1.475b |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450, WI-1.472b |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.492b, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405, WI-A.408, WI-A.408b, WI-A.408c |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
@@ -1323,7 +1323,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577, WI-A.410, WI-A.410b |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456, WI-A.410b |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c, WI-A.452d |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |

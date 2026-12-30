@@ -53,13 +53,23 @@ TestCase {
         }
     }
 
+    // The Android cases scan the panel layout's chrome (§11.5.2), so each case starts in it; below 1200 dp the player
+    // layout is the default (WI-A.460), and test_player_controls_have_48dip_targets switches to it for its own scan.
+    // cleanup() puts back the value init() found (unset reads as the default, "player").
+    property var layoutBefore: null
+
     function init() {
         Platform.widthDp = 900
         OvtStyle.touch = true
+        layoutBefore = Settings.value("android", "layout", null)
+        Settings.setValue("android", "layout", "panels")
     }
     function cleanup() {
         Platform.widthDp = 1280
         OvtStyle.touch = Qt.platform.os === "android"
+        Settings.setValue("android", "layout", layoutBefore === null || layoutBefore === undefined ? "player"
+                                                                                                 : layoutBefore)
+        Project.closeAll()
     }
 
     // By properties, not instanceof: a style's Button is a Button_QMLTYPE that "instanceof AbstractButton" does not match
@@ -203,6 +213,32 @@ TestCase {
             if (item && item.visible && item.text !== undefined && item.text !== "")
                 verify(item.height >= 48, name + " item " + item.text + " height " + item.height)
         }
+    }
+
+    // WI-A.460 (§11.5.8, §11.6): the player layout's own controls, shown over a listed file at 900 dp, are 48 dp
+    // targets too: the top bar's buttons and, with part b, the timeline strip's transport and overlay chip.
+    function test_player_controls_have_48dip_targets() {
+        compare(OvtStyle.minHitTarget, 48)
+        Settings.setValue("android", "layout", "player")
+        Project.openFile(Qt.resolvedUrl("tst_a11y.qml"))  // any file: the Project lists it whatever its contents
+        const stage = createTemporaryObject(stageComponent, null)
+        verify(stage !== null)
+        const shell = androidShell.createObject(stage.contentItem, {width: 900, height: 700})
+        verify(shell !== null, androidShell.errorString())
+        shell.shellItem.compactEnabled = true
+        Platform.widthDp = 900
+        tryVerify(function () { return shell.playerActive })
+        const player = shell.playerItem
+        tryVerify(function () { return player.hasFile })
+        player.showControls()
+        tryVerify(function () { return player.controlsVisible })
+        // The top bar fades in over 150 ms and counts as visible only once its opacity is above 0 (macOS CI found
+        // nothing to scan when it looked straight away).
+        tryCompare(findChild(player, "playerTopBar"), "opacity", 1)
+        waitForRendering(shell)
+        const found = scanItems([player], "player controls at 900 dp")
+        verify(found.some(function (c) { return c.objectName === "playerOpen" }), "no Open button in the scan")
+        shell.destroy()
     }
 
     function test_shell_chrome_has_48dip_targets() {

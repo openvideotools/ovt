@@ -127,3 +127,17 @@ ovt_add_plugin_conformance(
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_444_restoration.bin|1|obu|av1"
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_film_grain.bin|1|obu|av1"
   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_lossless.bin|1|obu|av1")
+
+# ---- WI-2.159b: extension patch 0003 (Reconstruction of hidden frames) --------------------------------------------
+# The plugin through the registry against libaom itself (aom_recon_oracle.inc, the oracle decoder links libaom.a): a
+# hidden frame's Reconstruction equals the reference buffer it was written to, a shown frame's the output image.
+add_executable(ovt_plugin_aom_hidden_recon_tests test_aom_hidden_recon.cpp)
+target_include_directories(ovt_plugin_aom_hidden_recon_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_link_libraries(ovt_plugin_aom_hidden_recon_tests PRIVATE tp::aom_inspection ovt_core_objects ovt_schemas
+                                                                ovt_test_support ovt::flags ${Catch2_TARGET})
+target_compile_definitions(
+  ovt_plugin_aom_hidden_recon_tests PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
+                                            "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+add_dependencies(ovt_plugin_aom_hidden_recon_tests ovt_plugin_aom)
+ovt_set_license(ovt_plugin_aom_hidden_recon_tests "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_plugin_aom_hidden_recon_tests)

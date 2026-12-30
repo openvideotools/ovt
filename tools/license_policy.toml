@@ -73,6 +73,8 @@ ovt_py = "GPL-3.0-or-later"
 # aom plugin, the LGPL-3.0 de265 plugin and the LGPL-2.1/GPL-2.0 ffmpeg plugins may all link it.
 ovt_plugin_support = "BSD-2-Clause"
 ovt_plugin_aom = "BSD-2-Clause"
+# WI-2.159b AT2: the aom plugin built without patch 0003's hidden-frame branch (test builds only, never installed).
+ovt_plugin_aom_no0003 = "BSD-2-Clause"
 ovt_plugin_de265 = "LGPL-3.0-or-later"
 # Probe test of the patched libde265 build (WI-0.014); the ovt_plugin_ prefix gives it the plugin rules, which allow
 # the LGPL-3.0-or-later link.
@@ -113,7 +115,10 @@ ovt_tests_cli_plugins = "GPL-3.0-or-later"  # WI-2.520b: `ovt plugins` tests, sa
 ovt_tests_cli_doctor = "GPL-3.0-or-later"   # WI-4.544: `ovt doctor` tests, same place as ovt_tests_cli
 ovt_tests_cli_analyze = "GPL-3.0-or-later"  # WI-2.521a: `ovt analyze` tests, same place as ovt_tests_cli
 ovt_tests_cli_analyze_aom = "GPL-3.0-or-later"  # WI-2.521b AT1: `ovt analyze` with ovt-plugin-aom, same place
+ovt_tests_cli_dump_aom_hidden = "GPL-3.0-or-later"  # WI-2.159b AT1: `ovt dump --order decode`, hidden AV1 frames
+ovt_tests_cli_dump_aom_hidden_no0003 = "GPL-3.0-or-later"  # WI-2.159b AT2: the same without patch 0003, same place
 ovt_tests_cli_analyze_verify = "GPL-3.0-or-later"  # WI-2.521d: `ovt analyze --verify-with` tests, same place
+ovt_tests_cli_dump_stages = "GPL-3.0-or-later"  # WI-2.521c: `ovt analyze --planes` and `ovt dump --stage` tests, same place
 ovt_tests_cli_stats = "GPL-3.0-or-later"    # WI-2.524b: `ovt stats` tests, same place as ovt_tests_cli
 ovt_asan_canary = "LGPL-2.1-or-later"    # cmake/OvtTesting.cmake, top-level directory
 

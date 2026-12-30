@@ -79,7 +79,7 @@ class SafFlowsTest {
     @Test
     fun documentOpensShowsInRecentListAndReopens() {
         val uri = document("seekable.y4m")
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             scenario.onActivity { it.filePicker.open(uri, persist = true) }
             waitUntil("the document is open") { OvtSession.current?.displayName == "seekable.y4m" }
             scenario.onActivity { activity ->
@@ -99,7 +99,7 @@ class SafFlowsTest {
         // A new list reads the stored entries, as the next process does.
         val stored = onMain { RecentFiles(context).entries }
         assertEquals(listOf("seekable.y4m"), stored.map { it.displayName })
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             scenario.onActivity { it.filePicker.reopen(stored.first()) }
             waitUntil("the recent entry is open again") { OvtSession.current?.displayName == "seekable.y4m" }
         }
@@ -109,7 +109,7 @@ class SafFlowsTest {
     @Test
     fun recentEntryOfAGoneDocumentIsRemoved() {
         val uri = document("gone.y4m")
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             scenario.onActivity { it.filePicker.open(uri, persist = true) }
             waitUntil("the document is open") { OvtSession.current?.displayName == "gone.y4m" }
             onMain { OvtSession.close() }
@@ -125,7 +125,7 @@ class SafFlowsTest {
     @Test
     fun nonSeekableDocumentRaisesGuiAnd0001AndOpensAfterCopy() {
         val uri = document(TestDocumentsProvider.PIPE_PREFIX + "stream.y4m")
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val opensBefore = onMain { OvtSession.openCount }
             val activity = activityOf(scenario)
             onMain { activity.filePicker.open(uri, persist = true) }
@@ -255,7 +255,7 @@ class SafFlowsTest {
         val picker = ActionMonitor(Intent.ACTION_OPEN_DOCUMENT).also { instrumentation.addMonitor(it) }
         val create = ActionMonitor(Intent.ACTION_CREATE_DOCUMENT).also { instrumentation.addMonitor(it) }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            TestLaunch.scenario().use { scenario ->
                 val activity = activityOf(scenario)
                 waitUntil("the shell is ready") { activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY) != null }
                 onMain { activity.filePicker.open(uri, persist = true) }
