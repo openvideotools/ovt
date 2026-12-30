@@ -1438,14 +1438,14 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Notes / pitfalls:** one builder for both paths is the point of the item; do not re-implement the tag table in the app. AT2 is byte-identical on streams without index timing (the Annex B seeds, where `ovt dump` also writes `F25:1`); on a timed stream only the `F` tag differs (#1315). PGM covers the plane's conformance window at the plane's own depth; statuses per the §12.3.9 comment (#1315).
 
 ### WI-2.488c — Copy-as-JSON in every panel (part c of WI-2.488, §16.2.6, #1238)
-**Goal:** `Ctrl+Shift+C` in all 19 panels per the §11.3 common rule (f): JSON from `ovt_fb_to_json` of the focused record, or a `syntax_subtree_json`-style helper where the focused row is not a whole table.
+**Goal:** `Ctrl+Shift+C` in every built panel per the §11.3 common rule (f) (the 18 dock panels built before the Metrics panel; Metrics gets its `copyJson()` with WI-3.450, accepted `spec-question` #1967): JSON from `ovt_fb_to_json` of the focused record, or a `syntax_subtree_json`-style helper where the focused row is not a whole table. The focused row is the view's current row: the row last clicked or reached with the keyboard (§11.4), the first row when there is none. A panel without `copyJson()` (a placeholder) copies nothing and does not fail.
 **Depends on:** WI-2.488, WI-0.088.
 **Produces:** `app/src/copy_as_json.{h,cpp}`, the per-panel hooks, `app/tests/models/test_copy_as_json.cpp`.
 **Interface:** §11.3 common rule (f); `ovt_fb_to_json` (WI-0.088).
-**Steps:** 1. Shared helper. 2. Hook every panel's focused row. 3. Test over all panels.
-**Acceptance tests:** 1. Given a focused row in every panel, When `Ctrl+Shift+C` is pressed, Then the clipboard parses as JSON and round-trips through the record's schema.
+**Steps:** 1. Shared helper. 2. Hook every built panel's focused row (`copyJson()` per panel, dispatched by `DockWorkspace` for the focused panel). 3. Test over all built panels.
+**Acceptance tests:** 1. Given a focused row in every built panel, When `Ctrl+Shift+C` is pressed, Then the clipboard parses as JSON and round-trips through the record's schema, which means per kind of record (#1967): (a) a FlatBuffers record (Unit, FrameInfo, BoxNode, the syntax subtree, Block, Diagnostic, HdrMetadata, HrdTrace / HrdPoint for the Buffer panel) is the JSON of that table, and the test parses it back with a `flatbuffers::Parser` loaded with the schema and that root type, rebuilds the table and compares it with the original (checking that every key is a field name is not a round-trip); (b) a record whose schema is a JSON Schema (bookmarks and comments in `ovtproj.schema.json`) is the object as the project file stores it, validated against that schema; (c) a panel with no record (Legend, Display capabilities, the Diagnostics Log tab) copies the projection only, `{"panel", "projection"}`, and the test checks that it parses as JSON; the PR body lists these panels. For a projection panel the round-trip applies to `record`, not to the wrapper.
 **Size:** S.
-**Notes / pitfalls:** panels whose rows are projections (Statistics bins, timeline points) copy the nearest whole record plus the projection fields.
+**Notes / pitfalls:** panels whose rows are projections (Statistics bins, timeline points, Histogram, Ref graph, Picture, Block samples) copy `{"panel", "projection", "record"}` with the nearest whole record under `record` plus the projection fields. Done with the 18 built panels; the Metrics panel is WI-3.450's line (#1967).
 
 ### WI-2.488d — Export ▸ Frame as PNG (SDR/HDR) through the PictureHost (part d of WI-2.488, §16.2.6, PR #1248)
 **Goal:** The Frame as PNG (SDR/HDR) export item of WI-2.488: the PictureHost / render-thread path that hands the shown frame to `ovt_render_export_png` (Chapter 10 §10.8, `SdrPng8`/`HdrPng16`), enabling the item that part a lists disabled.
@@ -1524,8 +1524,8 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Depends on:** WI-3.316 (map store and C API for the GUI), WI-3.300, WI-1.455, WI-3.323.
 **Produces:** `app/src/models/metrics_model.{h,cpp}`, `app/qml/panels/MetricsPanel.qml`, `app/qml/dialogs/MetricsJobDialog.qml`, `app/tests/qml/tst_MetricsModel.qml`, `app/tests/scripts/test_metrics_job.py`.
 **Interface:** §11.3.13; `ovt_metrics_job_*` and `ovt_metrics_export_*` (chapter 9 §9.10); defaults from `NormalizationConfig` (chapter 9 §9.2.4).
-**Steps:** 1. Job dialog bound to `MetricDescriptor` list and core defaults. 2. Job wrapper with per-frame delivery. 3. Table/pooled models. 4. Comparison project (run sets, per-file progress). 5. First-mismatch action (`VQ-DIFF-0001`). 6. Export via core exporters.
-**Acceptance tests:** 1. Given the `syn_metrics_1080p_pair` fixtures, When PSNR+VMAF run, Then the table values equal `ovt metrics -r … -d … -m psnr,vmaf --format json` for every frame (exact). 2. Given a running metrics job, When it is cancelled mid-run, Then partial results stay with the badge. 3. Given factory settings, When the dialog opens, Then every normalisation control equals the core default (`scale.kernel == bicubic`, `bit_depth == promote_lower`).
+**Steps:** 1. Job dialog bound to `MetricDescriptor` list and core defaults. 2. Job wrapper with per-frame delivery. 3. Table/pooled models. 4. Comparison project (run sets, per-file progress). 5. First-mismatch action (`VQ-DIFF-0001`). 6. Export via core exporters. 7. `copyJson()` of `MetricsPanel.qml` for the §11.3 common rule (f) (the 19th panel of WI-2.488c, #1967).
+**Acceptance tests:** 1. Given the `syn_metrics_1080p_pair` fixtures, When PSNR+VMAF run, Then the table values equal `ovt metrics -r … -d … -m psnr,vmaf --format json` for every frame (exact). 2. Given a running metrics job, When it is cancelled mid-run, Then partial results stay with the badge. 3. Given factory settings, When the dialog opens, Then every normalisation control equals the core default (`scale.kernel == bicubic`, `bit_depth == promote_lower`). 4. Given a focused Metrics row, When `Ctrl+Shift+C` is pressed, Then the clipboard parses as JSON and round-trips through `ovt_metrics.fbs` (WI-2.488c acceptance test 1 rule (a), #1967).
 **Size:** L.
 **Notes / pitfalls:** no metric math, pooling or normalisation in `app/` — the GUI only drives the chapter 9 API.
 
@@ -1645,7 +1645,17 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Write descriptor over JNI. 2. Export job writes to a descriptor. 3. Mapping to the core exporter. 4. Byte-identity test.
 **Acceptance tests:** 1. Given the same file opened on Android and on the desktop, When Container as JSON… is exported on both, Then the bytes written through SAF are identical to the desktop export.
 **Size:** S.
-**Notes / pitfalls:** QML, Kotlin and app code only; the info-JSON path of WI-A.452 stays as it is. Scheduled in MA.2 (runs with M2.3) because it depends on WI-2.488 (§16.2.5 milestone-order rule).
+**Notes / pitfalls:** QML, Kotlin and app code only; the info-JSON path of WI-A.452 stays as it is. Scheduled in MA.2 (runs with M2.3) because it depends on WI-2.488 (§16.2.5 milestone-order rule). Its FR-AND-017 claim covers Container as JSON only; the other Export items are WI-A.452d and stay disabled on Android until it lands (`Actions.isEnabled`, `SPEC-ASSUMPTION(#1964)`; accepted `spec-question` #1964).
+
+### WI-A.452d — The other Export items through SAF on Android (follow-up to WI-A.452c, §16.2.6, #1964)
+**Goal:** On Android, File ▸ Export ▸ Frame as PNG, Plane as PGM/Y4M, Statistics CSV, Syntax as JSON and Selected Unit bytes (WI-2.488) write through a document picked with `ACTION_CREATE_DOCUMENT` and the write descriptor of `ContentFds.openWriteFd` (the path WI-A.452c added), as §11.5.6 and FR-AND-005 require of every file the app writes; Frame as PNG on HDR content shows the FR-AND-017 SDR tone-map note (`ExportDocument.needsSdrNotice`) and offers the 16-bit PNG / raw plane alternative. Accepted `spec-question` #1964 (reviewer D).
+**Depends on:** WI-A.452c.
+**Produces:** the per-item routing in `app/qml/Actions.qml` (the Android disabling rule and its `SPEC-ASSUMPTION(#1964)` marker removed), the descriptor-backed writers for the five items in `app/src/`, `needsSdrNotice` in `ExportDocument.kt`, cases in `SafFlowsTest.kt`.
+**Interface:** §11.5.6 flows; WI-2.488 Export items; FR-AND-017 (Frame as PNG); no public header, schema or CLI change.
+**Steps:** 1. Route each item through the picked document and the write descriptor. 2. SDR note for Frame as PNG on HDR content. 3. Enable the items on Android. 4. Byte-identity and notice tests.
+**Acceptance tests:** 1. Given the same file opened on Android and on the desktop, When each of the five Export items is written through a picked document, Then the bytes equal the desktop export of the same item. 2. Given HDR content, When Frame as PNG is chosen, Then the dialog shows the SDR note and offers the 16-bit PNG / raw plane alternative (FR-AND-017).
+**Size:** M.
+**Notes / pitfalls:** QML, Kotlin and app code only. Scheduled in MA.2 with WI-A.452c (§16.2.5 milestone-order rule).
 
 ### WI-A.453 — Touch, hover, right-click and keyboard parity
 **Goal:** §11.4.4 touch column and §11.5.3/11.5.4.
@@ -1745,7 +1755,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Produces:** `app/qml/player/PlayerTransport.qml`, `android/app/src/main/kotlin/org/openvideotools/studio/MainActivity.kt` (immersive), tests in `app/tests/qml/tst_player_shell.qml`, an instrumented check in `android/app/src/androidTest/java/org/openvideotools/studio/PlayerLayoutTest.kt`.
 **Interface:** §11.5.8 items 1 and 3; §11.3.1 Timeline chart; §11.4.3 `navigate.*` bindings; FR-AND-007, FR-AND-008.
 **Steps:** 1. Timeline strip over the Timeline chart with seek. 2. Transport row and overlay-mode chip. 3. Immersive bars tied to the controls' visibility. 4. Tests.
-**Acceptance tests:** 1. Given the controls shown, When the strip is tapped at frame 30, Then `Selection.frameDecodeIndex` is 30. 2. Given the transport, When next key frame is tapped, Then the selection moves as `navigate.nextKey` does. 3. Given the device, When the controls hide, Then `WindowInsetsCompat.isVisible(systemBars())` is false and the Activity was not recreated; When they show, Then it is true.
+**Acceptance tests:** 1. Given the controls shown, When the strip is tapped at frame 30, Then `Selection.frameDecodeIndex` is 30. 2. Given the transport, When next key frame is tapped, Then the selection moves as `navigate.nextKey` does. 3. Given the device, When the controls hide, Then `isVisible(statusBars())` and `isVisible(navigationBars())` are both false and the Activity was not recreated; When they show, Then both are true (`Type.systemBars()` includes the caption bar a full-screen window lacks, so `isVisible(systemBars())` is never true there; no test asserts that the top inset shrinks, because in immersive mode the root's insets are the display cutout's, as tall as the status bar on the AVD; accepted `spec-question` #1958).
 **Size:** M.
 **Notes / pitfalls:** the strip is the §11.3.1 chart at 36–40 dp, not a second timeline model.
 
