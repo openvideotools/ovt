@@ -353,7 +353,7 @@
 **FR-PLN-001** (Phase 1) — The picture region MUST offer plane modes `YUV` (colour-converted), `Y`, `U`, `V` and `Grey` (Y with the content transfer applied), selected by keys `1`–`4` and `5`, where `U`/`V` modes show the chroma plane upsampled to luma resolution with nearest-neighbour sampling and a neutral mid-grey mapping of the achromatic value (`128 << (bit_depth − 8)`).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr` in `ovt-studio`, when the tester presses `3`, then the frame grab's pixel at (0, 0) equals `U[0][0]` mapped to grey and the status bar reads `Plane: U` (`ui-test:PlaneModes`).
 
-**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y=<v> U=<v> V=<v>` (decimal or hex per the `H`/`D` toggle) with the 10/12-bit value, not a scaled 8-bit value.
+**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y <v> U <v> V <v>` (decimal or hex per the `H`/`D` toggle; chapter 11 §11.2.4, #1931) with the 10/12-bit value, not a scaled 8-bit value.
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr`, when the tester hovers (100, 100) and `ovt dump --frames 1 --pixel 100,100 --format json` runs, then the status bar values equal the CLI's `y`, `u`, `v` (values up to 1023).
 
 **FR-PLN-003** (Phase 1) — When zoom ≥ 24 screen pixels per luma sample, the picture region MUST draw each sample's numeric value inside its square for the current plane (luma for `YUV`/`Y`/`Grey`; chroma at chroma resolution for `U`/`V`), in dec or hex per the `H`/`D` toggle, and MUST use nearest-neighbour magnification (no interpolation) at any zoom > 1×.
@@ -1180,7 +1180,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
-| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-2.435, WI-A.407 |
+| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-1.474b, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
 | PLN | FR-PLN-004 | 1 | must | WI-1.475 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450, WI-1.472b |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.492b, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405, WI-A.408, WI-A.408b, WI-A.408c |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
