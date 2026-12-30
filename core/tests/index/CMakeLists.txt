@@ -51,8 +51,17 @@ ovt_catch_discover_tests(ovt_tests_index_h264_dpb)
 # test_unit_cursor.cpp is WI-2.171e (unit cursors over the same fixtures).
 # test_index_timing.cpp is #1539 (the §6.2.6 elementary-stream time base and the assumed rate).
 add_executable(
-  ovt_tests_index_builder test_index_builder.cpp test_index_vs_ffprobe.cpp test_stream_api.cpp test_index_lazy.cpp
-                          test_index_av1_index.cpp container_stream_test.cpp test_unit_cursor.cpp test_index_timing.cpp)
+  ovt_tests_index_builder
+  test_index_builder.cpp
+  test_index_vs_ffprobe.cpp
+  test_stream_api.cpp
+  test_index_lazy.cpp
+  test_index_av1_index.cpp
+  container_stream_test.cpp
+  test_unit_cursor.cpp
+  test_index_timing.cpp
+  test_stream_encrypted.cpp
+  test_index_ref_state.cpp)
 target_link_libraries(ovt_tests_index_builder PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 target_include_directories(ovt_tests_index_builder PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
                                                            "${PROJECT_SOURCE_DIR}/core/tests")

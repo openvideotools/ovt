@@ -248,6 +248,20 @@ TEST_CASE("SelectionInfo: clicking one point cycles CTU, CU, PU, TU and wraps", 
   }
 }
 
+// WI-A.461: the player's long-press selects the smallest block under the finger, at the last level of its chain.
+TEST_CASE("SelectionInfo: selectBlockAt picks the smallest block containing the sample", "[fast][gui][selection]") {
+  Fixture f(split_tu_frame());
+  CHECK_FALSE(f.model.selectBlockAt(10, 10));  // outside every block
+  CHECK(f.selection.block_id() == SelectionModel::kNoBlock);
+  CHECK(f.model.selectBlockAt(1060, 490));  // the left TU half
+  CHECK(f.selection.block_id() == 4U);
+  CHECK(f.model.levelName() == QStringLiteral("TU"));
+  CHECK(f.model.selectBlockAt(1080, 490));  // the right half
+  CHECK(f.selection.block_id() == 5U);
+  CHECK(f.model.selectBlockAt(1030, 450));  // inside the CTU only
+  CHECK(f.selection.block_id() == 0U);
+}
+
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {
   Fixture f(av1_frame());
   for (const char* expected : {"SB", "Block", "TXB", "SB"}) {

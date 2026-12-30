@@ -19,4 +19,11 @@ namespace ovt::android_shell {
 // "error=<why>" when nothing was timed. Call on the UI thread; it leaves no context current.
 std::string hdr_time_upload_for_test(bool force_half, int frames) noexcept;
 
+// WI-A.407 (§10.5.7, #1089): on a VideoSurface of its own, EMBEDDED on the same kind of context, shows a 256x128 10-bit
+// 4:2:0 PQ picture of distinct codes at zoom 1 (the R16F fallback forced when `force_half`), picks every sample and
+// compares Pick.code[] with the CPU copy. Returns "samples= wrong= force_half= window_bytes= downloads= centre_nits=
+// gl='EMBEDDED GL: ...' first_wrong='<x,y got Y U V want Y U V>' error=", or "error=<why>". UI thread; it leaves no
+// context current.
+std::string probe_codes_for_test(bool force_half) noexcept;
+
 }  // namespace ovt::android_shell

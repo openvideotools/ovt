@@ -52,6 +52,9 @@ Rectangle {
     // the player's own controls carry what they showed. The Welcome page keeps clear of the player's top bar.
     property bool bare: false
     property real welcomeTopMargin: 0
+    // The player's long-press on the picture (WI-A.461): called with the luma sample under the finger; true when the
+    // player took it (opened Info on a block), false to pin the probe as on the desktop. Only used while `bare`.
+    property var longPressHandler: null
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
@@ -749,7 +752,14 @@ Rectangle {
             onMultiTouchChanged: if (multiTouch) input.takeBackOneFingerPan()
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
-            onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
+            onLongPressed: function (x, y) {
+                if (panel.bare && panel.longPressHandler !== null) {
+                    const sample = controller.pick(input.toDevice(x), input.toDevice(y))
+                    if (sample.x >= 0 && panel.longPressHandler(sample.x, sample.y))
+                        return
+                }
+                controller.toggleProbe(input.toDevice(x), input.toDevice(y))
+            }
             onTwoFingerTapped: function (x, y) { panel.openContextMenu(x, y) }
         }
     }

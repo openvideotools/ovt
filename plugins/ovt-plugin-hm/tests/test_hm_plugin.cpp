@@ -1528,13 +1528,22 @@ namespace {
 
 // ---- part b: the CellGrid against hm_cu_dump --------------------------------------------------------------------
 
-// The hm-grid goldens: tests/oracles/hm_cu_dump.cpp output normalised by tests/oracles/normalize/hm_grid.py.
-constexpr std::array<std::string_view, 33> kGridGoldens = {
+// The hm-grid goldens: tests/oracles/hm_cu_dump.cpp output normalised by tests/oracles/normalize/hm_grid.py. The eleven
+// jctvc Main / Main 10 ids from AMP_A to TSKIP_A got their goldens in #1916 (#1997); the other RExt and the syn_* grid
+// goldens are not in it yet.
+constexpr std::array<std::string_view, 44> kGridGoldens = {
+    "jctvc_AMP_A_Samsung_7",
+    "jctvc_AMP_D_Hisilicon_3",
     "jctvc_CAINIT_A_SHARP_4",
     "jctvc_CONFWIN_A_Sony_1",
+    "jctvc_DBLK_A_SONY_3",
+    "jctvc_DSLICE_A_HHI_5",
+    "jctvc_ENTP_A_QUALCOMM_1",
     "jctvc_EXT_A_ericsson_4",
     "jctvc_FILLER_A_Sony_1",
     "jctvc_HRD_A_Fujitsu_3",
+    "jctvc_INITQP_B_Main10_Sony_1",
+    "jctvc_LTRPSPS_A_Qualcomm_1",
     "jctvc_MAXBINS_A_TI_5",
     "jctvc_MERGE_B_TI_3",
     "jctvc_MVCLIP_A_qualcomm_3",
@@ -1543,6 +1552,7 @@ constexpr std::array<std::string_view, 33> kGridGoldens = {
     "jctvc_NUT_A_ericsson_5",
     "jctvc_NoOutPrior_A_Qualcomm_1",
     "jctvc_OPFLAG_A_Qualcomm_1",
+    "jctvc_PICSIZE_A_Bossen_1",
     "jctvc_PMERGE_A_TI_3",
     "jctvc_POC_A_Bossen_3",
     "jctvc_PPS_A_qualcomm_7",
@@ -1555,9 +1565,12 @@ constexpr std::array<std::string_view, 33> kGridGoldens = {
     "jctvc_RPS_E_qualcomm_5",
     "jctvc_RPS_F_docomo_2",
     "jctvc_SAO_A_MediaTek_4",
+    "jctvc_SDH_A_Orange_4",
     "jctvc_SLIST_A_Sony_5",
     "jctvc_STRUCT_B_Samsung_7",
+    "jctvc_TILES_B_Cisco_1",
     "jctvc_TSCL_A_VIDYO_5",
+    "jctvc_TSKIP_A_MS_3",
     "jctvc_VPSID_A_VIDYO_2",
     "jctvc_WPP_A_ericsson_MAIN10_2",
     "jctvc_WPP_A_ericsson_MAIN_2",

@@ -471,6 +471,10 @@ static jstring ovt_jni_time_hdr_upload(JNIEnv* env, jclass /*clazz*/, jboolean f
   return env->NewStringUTF(ovt::android_shell::hdr_time_upload_for_test(force_half == JNI_TRUE, frames).c_str());
 }
 
+static jstring ovt_jni_probe_codes(JNIEnv* env, jclass /*clazz*/, jboolean force_half) noexcept {
+  return env->NewStringUTF(ovt::android_shell::probe_codes_for_test(force_half == JNI_TRUE).c_str());
+}
+
 static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jfloat hdr_sdr_ratio) noexcept {
   ovt::android_shell::hdr_set_headroom(hdr_sdr_ratio);
 #if OVT_HDR_SURFACE_NATIVE
@@ -548,13 +552,14 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 10> test_methods{{
+    const std::array<JNINativeMethod, 11> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
         {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
         {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
         {"resetHdr", "()V", reinterpret_cast<void*>(&ovt_jni_reset_hdr)},
         {"hdrSurfaceState", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_hdr_surface_state)},
         {"timeHdrUpload", "(ZI)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_time_hdr_upload)},
+        {"probeCodes", "(Z)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_probe_codes)},
         {"displayCaps", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_display_caps)},
         {"forceHalfPlanes", "(Z)V", reinterpret_cast<void*>(&ovt_jni_force_half_planes)},
         {"allowSdrNativeForTest", "(Z)V", reinterpret_cast<void*>(&ovt_jni_allow_sdr_native)},
