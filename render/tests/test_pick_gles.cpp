@@ -5,8 +5,8 @@
 // #1089). On GLES the probe reads its 64 x 64-sample windows through a renderable RGBA8 copy (render/src/gl/
 // probe_readback.cpp). These cases run in ovt_tests_render_gles on Mesa's surfaceless GLES 3.0 (planes R16F: no
 // EXT_texture_norm16), again on its GLES 3.2 lane (planes R16 UNORM, [gles_r16]), and in ovt_tests_render on lavapipe
-// with the copy forced, so the pass is proven on both libplacebo backends. The expected values are the CPU copy of
-// the frame, as in AT1.
+// with the copy forced, so the pass is proven on both libplacebo backends; 12- and 16-bit pictures where R16 exists.
+// The expected values are the CPU copy of the frame, as in AT1.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -197,4 +197,34 @@ TEST_CASE("render_test_pick_gles: 300 cursor moves keep the §10.5.7 download bu
   CHECK(wrong == 0);
   CHECK(downloads > 100);  // the walk really leaves its windows
   CHECK(downloads < 300);  // ... and really reuses them
+}
+
+TEST_CASE("render_test_pick_gles: 12- and 16-bit codes through the copy, or refused on the R16F lane",
+          "[fast][vulkan][gles][gles_r16][render][pick]") {
+  // Reviewer C: the copy keeps every bit of R16 UNORM (lavapipe with the copy forced, the GLES 3.2 lane). The GLES 3.0
+  // lane has R16F planes only, which hold 11 bits exactly, so there the picture is refused (WI-A.411 AT2).
+  constexpr uint32_t kW = 256;
+  constexpr uint32_t kH = 128;
+#if defined(OVT_RENDER_GLES_TEST)
+  const bool r16f_lane = std::getenv("OVT_REQUIRE_R16") == nullptr;  // NOLINT(concurrency-mt-unsafe): test
+#else
+  const bool r16f_lane = false;
+#endif
+  for (const uint8_t bits : {uint8_t{12}, uint8_t{16}}) {
+    INFO(static_cast<int>(bits) << "-bit");
+    const OwnedPicture pic = ramps(kW, kH, bits);
+    auto surface = surface_or_skip(static_cast<int>(kW), static_cast<int>(kH));
+    d::force_probe_code_copy(*surface, true);
+    surface->set_frame(pic.pic);
+    if (r16f_lane) {
+      CHECK(std::string(surface->last_error()) ==
+            "RND-0001 picture rejected: " + std::to_string(bits) + "-bit planes need a sampleable r16 format");
+      continue;
+    }
+    REQUIRE(std::string(surface->last_error()).empty());
+    surface->render(centred(kW, kH));
+    REQUIRE(std::string(surface->last_error()).empty());
+    check_every_sample(*surface, kW, kH, bits);
+    CHECK(d::probe_window_plane_bytes(*surface) <= kPlaneBudget);
+  }
 }
