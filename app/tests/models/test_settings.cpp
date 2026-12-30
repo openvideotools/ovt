@@ -214,3 +214,17 @@ TEST_CASE("Platform: a pushed width change switches the layout class", "[fast][g
     CHECK(changed.count() == 4);
   }
 }
+
+// WI-1.474: the status bar's "RSS 1.2 GB" memory item.
+TEST_CASE("Platform: rssText formats the resident size and residentBytes reads this process", "[fast][gui][platform]") {
+  CHECK(Platform::rssText(0).isEmpty());
+  CHECK(Platform::rssText(-1).isEmpty());
+  CHECK(Platform::rssText(512LL * 1024 * 1024) == QStringLiteral("RSS 512 MB"));
+  CHECK(Platform::rssText(1024LL * 1024 * 1024 - 1) == QStringLiteral("RSS 1024 MB"));
+  CHECK(Platform::rssText(1288490189LL) == QStringLiteral("RSS 1.2 GB"));  // 1.2 GiB
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+  const qint64 rss = Platform::residentBytes();
+  CHECK(rss > 1024 * 1024);  // a test binary with Qt loaded is well over 1 MiB
+  CHECK(rss < 64LL * 1024 * 1024 * 1024);
+#endif
+}

@@ -265,6 +265,33 @@ TEST_CASE("the read-out shows position, code values, zoom and plane", "[fast][gu
   CHECK(c.readout().contains(QStringLiteral("Fit 42 %")));
 }
 
+TEST_CASE("the cursor text of the status bar follows the H / D toggle", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.zoomTo(1.0);
+  CHECK(c.cursor_text().isEmpty());
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [723, 512, 1023] })")));
+  const QPointF at = c.devicePoint(300.5, 200.5);
+  c.hoverAt(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 1023"));
+  c.set_hex_values(true);
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 0x2D3 U 0x200 V 0x3FF"));
+  CHECK(c.readout().startsWith(QStringLiteral("x 300, y 200 · Y 0x2D3 ")));
+  c.set_hex_values(false);
+  c.leave();
+  CHECK(c.cursor_text().isEmpty());
+  c.toggleProbe(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("Probe x 300 y 200 · Y 723 U 512 V 1023"));
+  c.zoomTo(4.0);
+  CHECK(c.zoom_text() == QStringLiteral("400 %"));
+  c.zoomTo(1.0 / 32.0);
+  CHECK(c.zoom_text() == QStringLiteral("3.1 %"));
+}
+
 TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][picture]") {
   ovt::app::testing::qt_app();
   SelectionModel sel;

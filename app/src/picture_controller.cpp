@@ -527,6 +527,18 @@ void PictureController::on_selection_changed(int mask) {
   }
 }
 
+QString PictureController::zoom_text() const {
+  return percent(zoom_);
+}
+
+void PictureController::set_hex_values(bool hex) {
+  if (hex_values_ != hex) {
+    hex_values_ = hex;
+    update_readout();
+    Q_EMIT readoutChanged();
+  }
+}
+
 void PictureController::update_readout() {
   // Hover read-out; the pinned probe's when the pointer is off the picture (the full Pick is in Selection Info).
   QPoint at = hover_;
@@ -535,30 +547,34 @@ void PictureController::update_readout() {
     at = probe();
     prefix = QStringLiteral("Probe ");
   }
-  QString text;
-  if (at.x() >= 0) {
-    text = prefix + QStringLiteral("x %1, y %2").arg(at.x()).arg(at.y());
-    if (sample_reader_.isCallable()) {
-      const QJSValue codes = sample_reader_.call(QJSValueList{at.x(), at.y()});
-      const int n = codes.isArray() ? codes.property(QStringLiteral("length")).toInt() : 0;
-      static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
-      for (int i = 0; i < std::min(n, 3); ++i) {
-        const QJSValue c = codes.property(static_cast<quint32>(i));
-        if (c.isNumber() && c.toInt() >= 0) {
-          text += (i == 0 ? QStringLiteral(" · ") : QStringLiteral(" ")) +
-                  QLatin1String(kComponents.at(static_cast<std::size_t>(i))) + QLatin1Char(' ') +
-                  QString::number(c.toInt());
-        }
+  // SPEC-ASSUMPTION(#1931): no `· 1000 nit` tail (items 1, 2); each component is hex as `Y 0x2D3`.
+  QString codes;  // " · Y 44 U 128 V 200", decimal or hex
+  if (at.x() >= 0 && sample_reader_.isCallable()) {
+    const QJSValue values = sample_reader_.call(QJSValueList{at.x(), at.y()});
+    const int n = values.isArray() ? values.property(QStringLiteral("length")).toInt() : 0;
+    static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
+    for (int i = 0; i < std::min(n, 3); ++i) {
+      const QJSValue c = values.property(static_cast<quint32>(i));
+      if (c.isNumber() && c.toInt() >= 0) {
+        const QString value =
+            hex_values_ ? QStringLiteral("0x") + QString::number(c.toInt(), 16).toUpper() : QString::number(c.toInt());
+        codes += (i == 0 ? QStringLiteral(" · ") : QStringLiteral(" ")) +
+                 QLatin1String(kComponents.at(static_cast<std::size_t>(i))) + QLatin1Char(' ') + value;
       }
     }
-    text += QStringLiteral(" · ");
+  }
+  const QString cursor = at.x() >= 0 ? prefix + QStringLiteral("x %1 y %2").arg(at.x()).arg(at.y()) + codes : QString();
+  QString text;
+  if (at.x() >= 0) {
+    text = prefix + QStringLiteral("x %1, y %2").arg(at.x()).arg(at.y()) + codes + QStringLiteral(" · ");
   }
   if (has_picture()) {
     text += (fit_ ? QStringLiteral("Fit ") + percent(zoom_) : percent(zoom_)) + QStringLiteral(" · ") +
             QLatin1String(kPlaneNames.at(static_cast<std::size_t>(plane_mode_)));
   }
-  if (text != readout_) {
+  if (text != readout_ || cursor != cursor_text_) {
     readout_ = text;
+    cursor_text_ = cursor;
     Q_EMIT readoutChanged();
   }
 }

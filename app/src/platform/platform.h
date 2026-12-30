@@ -76,6 +76,12 @@ class Platform : public QObject {
   Q_INVOKABLE static void attachShell(QObject* root);
   Q_INVOKABLE static bool isGuiThread();
 
+  // The resident set size of this process in bytes, 0 where the platform gives none. The status bar polls it (§11.2.4).
+  Q_INVOKABLE static qint64 residentBytes();
+  // `bytes` as the status bar's memory item: "RSS 1.2 GB" from 1 GiB up, else "RSS 512 MB" (binary units); "" for
+  // zero or less.
+  Q_INVOKABLE static QString rssText(qint64 bytes);
+
   // Closes the topmost open Popup (a Menu, Dialog, ToolTip, ...) whose item sits in `overlay` (Overlay.overlay of the
   // shell's window) and returns true, or returns false when none is open. Android Back (§11.5.1, WI-A.453d,
   // AndroidShell.handleBack): QML cannot reach a Popup from its item in the overlay. "Topmost" is the highest z, then
