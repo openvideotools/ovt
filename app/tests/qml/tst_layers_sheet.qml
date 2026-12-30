@@ -104,6 +104,7 @@ TestCase {
         // The same state as the F-key: the chip follows a change made elsewhere.
         OverlayModes.mode = 5
         tryVerify(function () { return findChild(sheet, "layersChip_5").highlighted })
+        compare(findChild(sheet, "layersChip_11").text, "Off")
         tap(findChild(sheet, "layersChip_11"))
         compare(OverlayModes.mode, 11)
         compare(findChild(sheet, "layersModeName").text, "Nothing drawn")
