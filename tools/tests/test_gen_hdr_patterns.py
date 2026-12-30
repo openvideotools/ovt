@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -38,7 +39,25 @@ def _has_libx265() -> bool:
     return "libx265" in out.stdout
 
 
-needs_x265 = pytest.mark.skipif(not _has_libx265(), reason="ffmpeg with libx265 not available")
+# CI's build-linux-x64 sets OVT_REQUIRE_PATTERN_ENCODER=1 (it has the pinned FFmpeg 6.1 + x265): there a missing
+# libx265 or a different x265 version fails these tests instead of skipping them, so the byte-exact check of the
+# committed pattern clips cannot turn into a silent skip (#1909; the OVT_REQUIRE_CORPORA pattern).
+REQUIRE_ENCODER = os.environ.get("OVT_REQUIRE_PATTERN_ENCODER") == "1"
+
+
+def _skip_or_fail(reason: str) -> None:
+    if REQUIRE_ENCODER:
+        pytest.fail(f"OVT_REQUIRE_PATTERN_ENCODER=1 and {reason}")
+    pytest.skip(reason)
+
+
+@pytest.fixture
+def x265() -> None:
+    if not _has_libx265():
+        _skip_or_fail("ffmpeg with libx265 not available")
+
+
+needs_x265 = pytest.mark.usefixtures("x265")
 
 
 def test_pq_codes_match_the_spec() -> None:
@@ -127,5 +146,14 @@ def test_committed_files_match_generator() -> None:
         check=False,
     )
     if res.returncode == gen.EXIT_ENCODER_MISMATCH:
-        pytest.skip(f"local x265 differs from the pinned {pin['x265']}")
+        _skip_or_fail(f"local x265 differs from the pinned {pin['x265']}")
     assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_require_pattern_encoder_turns_the_skip_into_a_failure(monkeypatch: pytest.MonkeyPatch, required: bool) -> None:
+    """#1909: with OVT_REQUIRE_PATTERN_ENCODER=1 a missing or different encoder fails instead of skipping."""
+    monkeypatch.setattr(sys.modules[__name__], "REQUIRE_ENCODER", required)
+    expected = pytest.fail.Exception if required else pytest.skip.Exception
+    with pytest.raises(expected, match="x265"):
+        _skip_or_fail("local x265 differs from the pinned 3.5")

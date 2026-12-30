@@ -343,3 +343,37 @@ TEST_CASE("handover: a hold another renderer continues on the same window is no 
   CHECK(ref_count(&w) == 0);
   CHECK(ref_count(&w2) == 0);
 }
+
+TEST_CASE("handover: renderer_holds_only_published tells a withdrawn window from the one published now",
+          "[fast][threads][handover]") {
+  FakeWindow old_window{1};
+  FakeWindow new_window{2};
+  ExternalWindowHandover h(&acquire, &release);
+  CHECK(h.renderer_holds_only_published());  // nothing held
+
+  h.publish(&old_window, 64, 64);
+  static_cast<void>(h.begin_frame());
+  h.end_frame();
+  CHECK(h.renderer_holds_only_published());  // the published window
+
+  CHECK(h.withdraw());  // surfaceDestroyed with no frame in flight: the renderer still holds it
+  CHECK(h.renderer_holds());
+  CHECK_FALSE(h.renderer_holds_only_published());
+  h.publish(&new_window, 64, 64);  // the new Activity's window, before the renderer ran
+  CHECK_FALSE(h.renderer_holds_only_published());
+
+  auto f = h.begin_frame();  // takes the new window, leaves the old one at end_frame()
+  CHECK(f.window == &new_window);
+  CHECK_FALSE(h.renderer_holds_only_published());  // the old reference is not dropped yet
+  h.end_frame();
+  CHECK(ref_count(&old_window) == 0);
+  CHECK(h.renderer_holds_only_published());
+
+  CHECK(h.withdraw());
+  h.publish(&new_window, 64, 64);  // the same address again: another surface
+  CHECK_FALSE(h.renderer_holds_only_published());
+  static_cast<void>(h.begin_frame());  // leaves it
+  h.end_frame();
+  CHECK(h.renderer_holds_only_published());
+  CHECK(ref_count(&new_window) == 0);
+}

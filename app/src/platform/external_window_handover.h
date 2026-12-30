@@ -90,6 +90,9 @@ class ExternalWindowHandover {
   // Tests and diagnostics.
   [[nodiscard]] bool in_frame() const;
   [[nodiscard]] bool renderer_holds() const;  // the renderer has a window (it presents to it, or is about to leave it)
+  // The renderer holds no withdrawn window: none at all, or only the one published now, and no reference left to drop
+  // (HdrSurfaceTest C2: it let go of the destroyed Activity's window by itself).
+  [[nodiscard]] bool renderer_holds_only_published() const;
   [[nodiscard]] std::uint64_t generation() const;
 
  private:

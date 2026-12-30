@@ -136,7 +136,5 @@
       "lavfi"
     ]
   },
-  "python_modules": [
-    "numpy"
-  ]
+  "python_modules": []
 }

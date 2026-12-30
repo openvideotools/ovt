@@ -2,6 +2,31 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc141 — 2026-12-29
+
+PATCH-level: spec-amendment pass 102 folds the accepted spec-question answers #1300 (`ovt stats` output details and exit codes) and #1674 (tests never touch the user cache: the hidden `default` test preset sets `OVT_CACHE_DIR`) into the specification.
+
+- `12-cli-and-api.md` §12.2.20 (Fable ruling on `spec-question` #1300): `result` always carries the `all` aggregate and, with `--by frame|type|tid`, `groups: [{key, frames, histograms, toolset}]` shaped like the top level (frame: display or decode index, numeric key; type: `FrameType` enum order, name as string; tid: numeric), only groups with a frame; `range = {order, first, last}` (`null` when empty); `--by` other than `all` with `--format csv` or `text` is `CLI-0006` (exit 2); the toolset Sources sentence reads the frame filter params (`HevcFilterParams` SAO flags, `Av1FilterParams` `enable_cdef`/`enable_restoration`/`use_superres`), not `CellGrid.filter_idx`; a tool is reported when the codec has it and its source field is present in one analysed frame (`blocks` may be 0); two documented coarsenesses (`warped_motion` includes global motion, `obmc` counts every sub-block prediction); no plugin for the codec is exit 4 with `DEC-PLUGIN-0001`, an unknown explicit `--plugin` exit 6 as `ovt analyze`.
+- #1674 (#1555, PR #1675): the hidden `default` test preset sets `OVT_CACHE_DIR` to `${sourceDir}/build/${presetName}/ovt_test_cache`; §13.2.4 block and sentence, §14.2 sentence (tests never touch the user cache). Preset names unchanged.
+- `13-platforms-build-ci.md` §13.2.4: the `asan-env` preset line of the verbatim block gains the `LSAN_OPTIONS` suppressions entry (`${sourceDir}/tests/asan.supp`) that `CMakePresets.json` has carried since WI-1.131; mirror only, no preset change (Fable reviewer, PR #1912).
+
+
+## 1.0.0-rc140 — 2026-12-29
+
+PATCH-level: spec-amendment pass 101 folds the accepted spec-question answers #1880 (the HDR output request survives losing the display capability) and #1901 (the record §7.5.3 A5 returns for a frame the decoder does not output) into the specification.
+
+- `11-gui.md` §11.2.4 toolbar and the WI-A.454 Notes (accepted `spec-question` #1880): the request `HdrView.hdrOutput` is kept while `DisplayCaps.hdr_capable` is false; the HDR output controls then show it unchecked and disabled with the reason, and NATIVE resumes if `hdr_capable` turns true again (a desktop window moving to an HDR display; never on Android after a process-wide fallback). No code change.
+- `07-bitstream-and-decoders.md` §7.5.3 A5 and the ANA-0011 row (accepted `spec-question` #1901 with Reviewer D's wording): a frame the index marks `shown = false` that the decoder does not output returns a record that passes §6.9 V-001 to V-004 with no block data (plugin id and version, the index's FrameInfo, a grid of the coded size with empty vectors, `blocks` = the virtual root alone); A6 runs with stage mask 0, so no ANA-0001; the record is cached as an entry of no stages, so a later request for a stage decodes again; a consumer recognises it by `shown = false` with only the root block, and per-cell outputs write no rows for it.
+
+
+## 1.0.0-rc139 — 2026-12-28
+
+PATCH-level: spec-amendment pass 100 extends FR-GUI-027 to files the operating system hands the app (#1866) and gives Studio an "analysis failed" picture state with the new GUI-ANA-0001 diagnostic (#1876).
+
+- `04-requirements.md` FR-GUI-027 and its acceptance line, `11-gui.md` §11.1 mirror row (#1866, accepted by the coordinator): `ovt-studio` MUST open a file the operating system hands it at or after launch (macOS Finder "Open With", `open -a` and the dock icon deliver a `QFileOpenEvent`, FR-MAC-008; Linux file managers, FR-LNX-005); a second such file follows the second-file rule.
+- `11-gui.md` §11.3.2 States and the §11.7 GUI diagnostic table (#1876, accepted by the coordinator): a frame whose analysis job ended with a status other than `OVT_OK`, `OVT_E_CANCELLED` or `OVT_E_PLUGIN` leaves the pending state and shows the red badge "Analysis of frame N failed (CODE)" with the Details link; one Error row `GUI-ANA-0001` per failed frame in Diagnostics for the first 10 per source and status, then one summary row whose count updates in place, the Jobs popover shows the failed job, one Warn log line; `OVT_E_PLUGIN` goes to the no-analysis-plugin state with the §11.7 message and is not retried per frame.
+
+
 ## 1.0.0-rc138 — 2026-12-28
 
 PATCH-level: the analysis host places AV1 tiles over several tile groups (#1827). A frame of `OBU_FRAME_HEADER` plus several `OBU_TILE_GROUP` units (libaom's SVC and `--num-tile-groups` output, e.g. the `svc_L1T2`, `svc_L2T1`, `svc_L2T2` seeds) had every tile's `unit_index` unset after #1823, because the aom plugin writes no `TileGroup` partitions. No requirement sentence, acceptance line, public C interface or schema (.fbs) changes.

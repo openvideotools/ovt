@@ -26,6 +26,11 @@ Item {
     Accessible.name: "HDR"
 
     readonly property alias currentTab: tabs.currentIndex
+    // What the test IPC reads (§14.10.3 script 5): the declared MaxCLL and the mastering display volume as the
+    // container box and the bitstream SEI declare it (the core's summary text of each).
+    readonly property int maxCll: HdrMetadataModel.declaredMaxCll
+    readonly property string mdcvFromBox: HdrMetadataModel.mdcvFromBox
+    readonly property string mdcvFromSei: HdrMetadataModel.mdcvFromSei
     // The picture's own colour description ({primaries, transfer, matrix, fullRange}; {} without a picture): the
     // main window's PictureHost.fileColor, for the "From file (…)" entries of the colour override.
     readonly property var fileColor: ExportActions.pictureHost && ExportActions.pictureHost.fileColor
@@ -34,6 +39,8 @@ Item {
     // One field of the colour override: "From file (<the file's value>)" first, then HdrView.colorChoices(field).
     component OverrideCombo: ComboBox {
         id: combo
+
+        popup.palette: OvtStyle.popupPalette
 
         required property string field
         // The file's code of this field; undefined without a picture.
@@ -262,6 +269,7 @@ Item {
 
                     Label { text: qsTr("Tone map") }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "toneMapCombo"
                         model: ["Auto", "BT.2390", "BT.2446a", "Spline", "Clip", "None"]
@@ -286,6 +294,7 @@ Item {
 
                     Label { text: qsTr("Gamut map") }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "gamutMapCombo"
                         model: ["Perceptual", "Relative", "Saturation", "Absolute", "Desaturate", "Darken", "Clip",
@@ -395,6 +404,7 @@ Item {
                         visible: Platform.isMacOS
                     }
                     ComboBox {
+                        popup.palette: OvtStyle.popupPalette
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "macEncodingCombo"
                         visible: Platform.isMacOS

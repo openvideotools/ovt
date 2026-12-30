@@ -37,8 +37,26 @@ target_link_libraries(ovt_plugin_hm_tests PRIVATE ovt_core_objects ovt_schemas o
 get_target_property(_ovt_hm_includes tp::hm_common INTERFACE_INCLUDE_DIRECTORIES)
 target_include_directories(ovt_plugin_hm_tests SYSTEM PRIVATE ${_ovt_hm_includes})
 unset(_ovt_hm_includes)
-target_compile_definitions(ovt_plugin_hm_tests PRIVATE "OVT_HM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_hm>\""
-                                                       "OVT_HM_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h265\"")
+target_compile_definitions(
+  ovt_plugin_hm_tests
+  PRIVATE "OVT_HM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_hm>\""
+          "OVT_HM_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h265\""
+          "OVT_HM_TEST_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data/container_stream\"")
 add_dependencies(ovt_plugin_hm_tests ovt_plugin_hm)
 ovt_set_license(ovt_plugin_hm_tests "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_plugin_hm_tests)
+
+# #1847 follow-up: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real HM plugin over the same committed
+# H.265 seeds as the de265 and ffmpeg_hevc runs. It runs the chapter 06 validator on every record the plugin writes.
+# Built only with -DOVT_BUILD_PLUGIN_HM=ON (this file is not read otherwise), so it runs on the Mini, not in the PR lane.
+ovt_add_plugin_conformance(
+  hm
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  hm
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main_bframes.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_wpp_slices.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_main10_hdr10.bin|1|annexb|h265"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_h265_scaling_list_amp.bin|1|annexb|h265")

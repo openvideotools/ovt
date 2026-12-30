@@ -42,7 +42,7 @@ class BitWriter {
   BitWriter& ue(uint32_t v) {
     const uint32_t x = v + 1;
     unsigned len = 0;
-    while ((x >> (len + 1)) != 0) {
+    while (len < 31 && (x >> (len + 1)) != 0) {  // x >> 32 would be undefined (#1833 codes up to 0xFFFFFFFE)
       ++len;
     }
     return u(len, 0).u(len + 1, x);
@@ -81,8 +81,10 @@ class BitWriter {
   unsigned fill_ = 0;
 };
 
-// An SPS: profile 66 (no chroma fields) or 100 with a scaling list present, log2_max_frame_num 6, POC type 0.
-std::vector<uint8_t> sps(uint32_t id, bool frame_mbs_only, bool mbaff, bool high = false) {
+// An SPS: profile 66 (no chroma fields) or 100 with a scaling list present, log2_max_frame_num 6 (or the coded
+// log2_max_frame_num_minus4 given), POC type 0.
+std::vector<uint8_t> sps(uint32_t id, bool frame_mbs_only, bool mbaff, bool high = false,
+                         uint32_t log2_max_frame_num_minus4 = 2) {
   BitWriter w;
   w.u(8, high ? 100 : 66).u(8, 0).u(8, 30).ue(id);
   if (high) {
@@ -99,9 +101,9 @@ std::vector<uint8_t> sps(uint32_t id, bool frame_mbs_only, bool mbaff, bool high
       }
     }
   }
-  w.ue(2);                      // log2_max_frame_num_minus4: 6 bits
-  w.ue(0).ue(4);                // pic_order_cnt_type 0, log2_max_pic_order_cnt_lsb_minus4
-  w.ue(2).u(1, 0).ue(9).ue(8);  // max_num_ref_frames, gaps, width, height in map units
+  w.ue(log2_max_frame_num_minus4);  // 2: 6 bits
+  w.ue(0).ue(4);                    // pic_order_cnt_type 0, log2_max_pic_order_cnt_lsb_minus4
+  w.ue(2).u(1, 0).ue(9).ue(8);      // max_num_ref_frames, gaps, width, height in map units
   w.u(1, frame_mbs_only ? 1 : 0);
   if (!frame_mbs_only) {
     w.u(1, mbaff ? 1 : 0);
@@ -182,6 +184,26 @@ TEST_CASE("h264 picture structure: malformed units are ignored", "[fast]") {
   t.feed(pps(0, 0), 1);
   t.feed(std::vector<uint8_t>{0x41, 0x88}, 1);  // truncated slice header
   CHECK_FALSE(t.info(1).known);
+}
+
+// #1833: a coded log2_max_frame_num_minus4 above 12 rejects the SPS, also one whose + 4 wraps past 32 bits (ue() reads
+// up to 0xFFFFFFFE from a 31-zero prefix) and would leave a 0..2-bit frame_num that a check on the sum lets through.
+TEST_CASE("h264 picture structure: log2_max_frame_num_minus4 out of range rejects the SPS", "[fast]") {
+  for (const uint32_t coded : {13U, 0xFFFFFFFCU, 0xFFFFFFFDU, 0xFFFFFFFEU}) {
+    CAPTURE(coded);
+    PictureStructureTracker t;
+    t.feed(sps(0, false, true, false, coded), 0);
+    t.feed(pps(0, 0), 0);
+    t.feed(slice(0, 1, true, false, false), 0);
+    CHECK_FALSE(t.info(0).known);
+  }
+  PictureStructureTracker edge;  // 12, a 16-bit frame_num, is the largest the standard allows
+  edge.feed(sps(0, true, false, false, 12), 0);
+  edge.feed(pps(0, 0), 0);
+  BitWriter w;
+  w.ue(0).ue(0).ue(0).u(16, 1).ue(1).u(1, 0);
+  edge.feed(w.nal(0x41), 0);
+  CHECK(edge.info(0).known);
 }
 
 TEST_CASE("h264 picture structure: a field pair needs opposite parity, one frame_num and one reference status",

@@ -589,8 +589,8 @@ TEST_CASE("WI-A.454 part b1: with an external backend a NATIVE failure holds unt
   CHECK_FALSE(host.native());
   CHECK_FALSE(backend->claimed);
 
-  // SPEC-ASSUMPTION(#1844): the Picture panel's re-probe after the fallback changes the app's DisplayCaps value
-  // (on the emulator a forced HDR display reads as the real SDR one, and back). That is no new display for an
+  // §10.4.3 and the RND-0002 row (#1844): the Picture panel's re-probe after the fallback changes the app's DisplayCaps
+  // value (on the emulator a forced HDR display reads as the real SDR one, and back). That is no new display for an
   // external backend, so the failure holds: no new claim.
   host.set_hdr_capable(false);
   host.set_hdr_capable(true);

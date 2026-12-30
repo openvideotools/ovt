@@ -54,6 +54,7 @@ namespace {
 
 using namespace std::chrono_literals;
 using ovt::app::AnalysisHost;
+using ovt::app::FrameId;
 using ovt::app::JobsModel;
 using ovt::app::Project;
 using ovt::app::SelectionModel;
@@ -105,6 +106,8 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   ovt_status stream_open_status = OVT_OK;
   bool analysis_available = true;
   ovt_status analysis_open_failure = OVT_E_UNSUPPORTED;  // what analysis_open returns when unavailable
+  std::atomic<ovt_status> analysis_failure{OVT_OK};      // what every frame analysis returns (#1876)
+  ovt::app::FrameAnalyzer::Error analysis_error;         // its last error, or empty
   int frames = 120;
 
   void record(std::string event) {
@@ -180,9 +183,13 @@ class FakeCore final : public ovt::app::StreamCoreApi {
       if (core_.analysis_hold.load()) {
         return core_.hold(job, Mode::HoldUntilCancelled);
       }
+      if (const ovt_status failure = core_.analysis_failure.load(); failure != OVT_OK) {
+        return failure;
+      }
       out = frame_analysis(decode_index);
       return OVT_OK;
     }
+    Error last_error() override { return core_.analysis_error; }
 
    private:
     FakeCore& core_;
@@ -945,6 +952,30 @@ TEST_CASE("DualView: B's file becomes the active one: B has no store of its own"
   CHECK(f.fx.host.store() != nullptr);
 }
 
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed frame of slot B's file is a GUI-ANA-0001 row under B's file id,
+// and OVT_E_PLUGIN puts B's modes in the no-plugin state and drops B's store, while A keeps its analysis.
+TEST_CASE("DualView #1876: B's failures reach Diagnostics under B's id and the no-plugin state",
+          "[fast][gui][dual][open][overlay]") {
+  DualFixture f;
+  ovt::app::DiagnosticsModel diagnostics;
+  f.fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(f.dual.b_file_id() == f.y);
+  REQUIRE(f.dual.analysis_b()->store() != nullptr);
+  f.fx.core->analysis_failure = OVT_E_PLUGIN;
+  f.dual.analysis_b()->analyseFrame(0);
+  REQUIRE(spin_until([&] { return f.dual.analysis_b()->store() == nullptr; }, 5s));
+  REQUIRE(diagnostics.rowCount() == 1);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "GUI-ANA-0001");
+  CHECK_FALSE(f.fx.sessions->session(f.y)->hasAnalysis());
+  CHECK(f.dual.modes_b()->analysisUnavailableReason() == "Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK_FALSE(f.dual.modes_b()->modeAvailable(5));
+  CHECK(f.fx.host.store() != nullptr);  // A's analysis is untouched
+  CHECK(f.fx.sessions->session(f.a)->hasAnalysis());
+  REQUIRE(f.fx.project.removeFile(f.y));  // the row is in Y's "<id>/analysis" source: it leaves with Y
+  CHECK(diagnostics.rowCount() == 0);
+}
+
 // ---- Compare slot B from a second file (WI-2.486b) -----------------------------------------------------------------
 
 namespace {
@@ -1068,4 +1099,151 @@ TEST_CASE("Compare: an explicit setFileB(active) stays when another file opens; 
   f.compare.clearB();
   f.fx.project.setRole(f.y, QStringLiteral("distorted"));  // any later files change is not a file opening
   CHECK_FALSE(f.compare.has_b());
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): a failed frame analysis. One GUI-ANA-0001 Error row per frame and status,
+// none added by a retry that fails the same way; the overlays stay on (the badge replaces the band) and other frames
+// still analyse.
+TEST_CASE("StreamSession #1876: a failed frame is one GUI-ANA-0001 row, not repeated on retry",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_UNSUPPORTED;
+  fx.core->analysis_error = {"ANA-0005", "no random access point before frame 0"};
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return diagnostics.rowCount() == 1; }, 5s));
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "GUI-ANA-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis of frame 0 failed (ANA-0005)");
+  CHECK(diagnostics.errorCount() == 1);
+  // Located at its frame, so a click in the panel jumps there.
+  CHECK(diagnostics.entry(0).location.kind == ovt::app::DiagnosticLocation::Kind::FrameProbe);
+  CHECK(diagnostics.entry(0).location.decode_index == 0);
+  CHECK(diagnostics.entry(0).location.display_index == fx.sessions->activeIndex()->displayIndexOf(0));
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::NavigableRole).toBool());
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::LocationRole).toString().startsWith("frame #"));
+  CHECK(fx.host.store()->failedText() == "Analysis of frame 0 failed (ANA-0005)");
+  CHECK(modes.modeAvailable(5));  // one frame failed: the modes stay available
+
+  fx.host.analyseFrame(0);  // `A` retries and fails the same way
+  REQUIRE(spin_until([&] { return fx.host.store()->hasFailed(FrameId{0, 0}); }, 5s));
+  CHECK(fx.host.store()->jobsStarted() == 2);
+  CHECK(diagnostics.rowCount() == 1);
+
+  fx.core->analysis_failure = OVT_OK;
+  fx.host.analyseFrame(1);  // another frame still analyses
+  REQUIRE(spin_until([&] { return fx.host.store()->contains(FrameId{1, 1}); }, 5s));
+  CHECK(session->analysisUnavailable().isEmpty());
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): per file and status, the first 10 failed frames are a row each and the
+// rest one summary row whose count is updated in place.
+TEST_CASE("StreamSession #1876: past 10 failed frames one summary row counts the rest", "[fast][gui][open]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(fx.open_ready(fx.file("clip.265")) != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_UNSUPPORTED;
+  fx.core->analysis_error = {"ANA-0005", "no random access point"};
+  const auto fail = [&](int frame) {
+    fx.host.analyseFrame(frame);
+    REQUIRE(spin_until([&] { return fx.host.store()->hasFailed(FrameId{frame, frame}); }, 5s));
+  };
+  for (int frame = 0; frame < 12; ++frame) {
+    fail(frame);
+  }
+  REQUIRE(diagnostics.rowCount() == 11);
+  const auto message = [&](int row) {
+    return diagnostics.data(diagnostics.index(row, 0), ovt::app::DiagnosticsModel::MessageRole).toString();
+  };
+  QStringList messages;
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {
+    messages << message(row);
+  }
+  CHECK(messages.contains("analysis of frame 9 failed (ANA-0005)"));
+  CHECK_FALSE(messages.contains("analysis of frame 10 failed (ANA-0005)"));
+  CHECK(messages.contains("Analysis of 2 more frames failed (ANA-0005)"));
+  fail(12);
+  fail(3);  // a retry of a listed frame adds nothing
+  CHECK(diagnostics.rowCount() == 11);
+  messages.clear();
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {
+    messages << message(row);
+  }
+  CHECK(messages.contains("Analysis of 3 more frames failed (ANA-0005)"));
+  CHECK_FALSE(messages.contains("Analysis of 2 more frames failed (ANA-0005)"));
+  for (int row = 0; row < diagnostics.rowCount(); ++row) {  // the summary row has no location; frame rows have one
+    const bool summary = message(row).contains(QStringLiteral("more frames"));
+    CHECK((diagnostics.entry(row).location.kind == ovt::app::DiagnosticLocation::Kind::None) == summary);
+  }
+  fx.project.closeAll();
+}
+
+// D's S1: switching files A -> B -> A leaves one route for the host's store, under the file now active.
+TEST_CASE("StreamSession #1876: after A -> B -> A a failure is one row, under A", "[fast][gui][open]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  REQUIRE(fx.open_ready(fx.file("a.265")) != nullptr);
+  const QString a = fx.project.activeFile();
+  fx.project.openAs(fx.file("b.265"), Project::Reference);
+  const QString b = fx.project.files().at(1).id;
+  REQUIRE(spin_until([&] { return fx.sessions->session(b)->state() == StreamSession::State::Ready; }, 5s));
+  fx.project.setActiveFile(b);
+  fx.project.setActiveFile(a);
+  REQUIRE(fx.sessions->activeSession() == fx.sessions->session(a));
+  fx.core->analysis_failure = OVT_E_PLUGIN;
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return fx.host.store() == nullptr; }, 5s));
+  CHECK(diagnostics.rowCount() == 1);
+  CHECK_FALSE(fx.sessions->session(a)->hasAnalysis());
+  CHECK(fx.sessions->session(b)->hasAnalysis());  // B's analysis was not switched off
+  REQUIRE(fx.project.removeFile(b));
+  CHECK(diagnostics.rowCount() == 1);  // the row is A's: it stays when B closes
+  REQUIRE(fx.project.removeFile(a));
+  CHECK(diagnostics.rowCount() == 0);
+}
+
+// Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): OVT_E_PLUGIN turns block analysis off for the stream (the #1623 no-plugin
+// state) with "Analysis plugin failed (CODE); playback continues", and no later frame starts a job.
+TEST_CASE("StreamSession #1876: OVT_E_PLUGIN from a frame turns analysis off for the stream",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_failure = OVT_E_PLUGIN;
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  fx.host.analyseFrame(0);
+  REQUIRE(spin_until([&] { return fx.host.store() == nullptr; }, 5s));  // the store goes with the analysis
+  CHECK_FALSE(session->hasAnalysis());
+  CHECK(session->analysisUnavailable() == "GUI-ANA-0001: Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK(modes.analysisUnavailableReason() == "Analysis plugin failed (OVT_E_PLUGIN); playback continues");
+  CHECK_FALSE(modes.modeAvailable(5));
+  CHECK(modes.modeText(5).endsWith(QStringLiteral("n/a (plugin)")));
+  CHECK(modes.legendState() == "unavailable");
+  REQUIRE(diagnostics.rowCount() == 1);
+  CHECK(diagnostics.data(diagnostics.index(0, 0), ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "analysis of frame 0 failed (OVT_E_PLUGIN)");
+  fx.host.analyseFrame(1);  // nothing to analyse with any more
+  fx.selection.selectFrame(1, 1, QStringLiteral("test"));
+  CHECK(fx.host.store() == nullptr);
+  fx.project.closeAll();
 }

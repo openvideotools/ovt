@@ -207,6 +207,7 @@ Rectangle {
                 spacing: OvtStyle.spacing
 
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "compareCombo"
                     enabled: compare.enabled && compare.hasB
                     implicitHeight: OvtStyle.minHitTarget
@@ -223,7 +224,7 @@ Rectangle {
                     focusPolicy: Qt.NoFocus
                     implicitHeight: OvtStyle.minHitTarget
                     ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
+                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (the Picture menu's Set as B from memory)")
                     onClicked: compare.setAsBFromMemory()
                 }
                 Button {
@@ -249,6 +250,7 @@ Rectangle {
                     onMoved: compare.overlayAlpha = value
                 }
                 ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     objectName: "compareGain"
                     visible: compare.mode === CompareController.Difference
                     implicitHeight: OvtStyle.minHitTarget
@@ -321,6 +323,7 @@ Rectangle {
             }
 
             ComboBox {
+                popup.palette: OvtStyle.popupPalette
                 objectName: "stageCombo"
                 visible: controller.stageAvailable
                 implicitHeight: OvtStyle.minHitTarget
@@ -360,6 +363,7 @@ Rectangle {
                 model: [{side: "A", modes: OverlayModes}, {side: "B", modes: dual.modesB}]
 
                 delegate: ComboBox {
+                    popup.palette: OvtStyle.popupPalette
                     required property var modelData
 
                     objectName: "dualOverlay" + modelData.side
@@ -744,6 +748,8 @@ Rectangle {
 
     Menu {
         id: contextMenu
+
+        palette: OvtStyle.popupPalette
 
         objectName: "pictureContextMenu"
         property point pointer

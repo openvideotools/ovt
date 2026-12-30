@@ -44,6 +44,18 @@ constexpr std::string_view kLibavcodecH264Plugin = "ffmpeg";
 
 constexpr std::string_view kModule = "analysis";
 constexpr int kMaxConsecutiveCorrupt = 32;  // §7.5.3 A4, §7.5.4
+// §7.5.3 A4 and A5 (#1832): the look-ahead of A4 is at most 16 pictures past the target (the DPB size of H.264 and
+// H.265; a complementary field pair is one picture). The early queue holds at most 8 pictures and 256 MiB of records
+// and held planes on desktop (4 and 128 MiB on Android): a 4K 10-bit picture is about 12 MB of record and 25 MB per
+// plane stage. Past the entry limit the highest decode indices go, past the byte limit an entry loses its planes.
+constexpr int kMaxLookaheadPictures = 16;
+#ifdef __ANDROID__
+constexpr std::size_t kEarlyMaxEntries = 4;
+constexpr std::size_t kEarlyMaxBytes = std::size_t{128} << 20U;
+#else
+constexpr std::size_t kEarlyMaxEntries = 8;
+constexpr std::size_t kEarlyMaxBytes = std::size_t{256} << 20U;
+#endif
 constexpr uint8_t kH265Cra = 21;
 constexpr uint32_t kReconstructionBit = 1U;  // 1 << PlaneStage.Reconstruction
 constexpr uint8_t kH265RaslN = 8;
@@ -159,10 +171,60 @@ void finish_rewrite(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAna
   out.assign(bytes.begin(), bytes.end());
 }
 
+// §7.5.3 A6 and A1 (#1841): A6 fills FrameInfo.layer_id and temporal_id from the index where the plugin left 0 (no
+// plugin can know them: they come from the unit headers). A non-zero plugin value stays; when it differs from the
+// index's the record gets ANA-0015. The fill is a pure function of (record, index), so it is applied on a cache hit
+// too.
+struct LayerLabels {
+  bool fill_layer = false;
+  bool fill_temporal = false;
+  bool disagree = false;
+};
+
+LayerLabels layer_labels(const ovt::fb::FrameInfo& plugin, const ovt::fb::FrameInfo& f) {
+  LayerLabels l;
+  l.fill_layer = plugin.layer_id() == 0 && f.layer_id() != 0;
+  l.fill_temporal = plugin.temporal_id() == 0 && f.temporal_id() != 0;
+  l.disagree = (plugin.layer_id() != 0 && plugin.layer_id() != f.layer_id()) ||
+               (plugin.temporal_id() != 0 && plugin.temporal_id() != f.temporal_id());
+  return l;
+}
+
+// The record's diagnostics[] with the host's `added` after the plugin's own.
+void append_diagnostics(const ovt::fb::FrameAnalysis& fa_ref, const std::vector<HostDiagnostic>& added,
+                        FieldOverrides& root) {
+  if (added.empty()) {
+    return;
+  }
+  const auto* fa = &fa_ref;
+  root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
+    std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
+    if (fa->diagnostics() != nullptr) {
+      for (const auto* d : *fa->diagnostics()) {
+        all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
+      }
+    }
+    for (const auto& d : added) {
+      // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
+      const auto code = b.CreateString(d.code);
+      const auto text = b.CreateString(d.message);
+      all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
+    }
+    return b.CreateVector(all).o;
+  };
+}
+
 // A6: the index is authoritative for identity; other FrameInfo fields only where the plugin left them empty.
 flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameInfo& plugin,
                                           const ovt::fb::FrameInfo& f, int t) {
   FieldOverrides ov;
+  const LayerLabels labels = layer_labels(plugin, f);
+  if (labels.fill_layer) {
+    ov.scalars["layer_id"] = f.layer_id();
+  }
+  if (labels.fill_temporal) {
+    ov.scalars["temporal_id"] = f.temporal_id();
+  }
   ov.set_struct("id", ovt::fb::FrameId(t, f.id() != nullptr ? f.id()->display_index() : -1));
   ov.scalars["is_rap"] = f.is_rap() ? 1 : 0;
   if (plugin.pts() == 0) {
@@ -395,6 +457,7 @@ Session::Session(const ovt::io::RandomAccessFile& file, std::span<const uint8_t>
     }
     rap_before_[d] = last;
   }
+  frame_state_.assign(n, 0);
 }
 
 Session::~Session() {
@@ -403,18 +466,56 @@ Session::~Session() {
 
 void Session::diag(Severity severity, std::string code, std::string message) {
   ovt::log::write(severity >= Severity::Error ? ovt::log::Level::Warn : ovt::log::Level::Debug, kModule, code, message);
-  diagnostics_.push_back({severity, std::move(code), std::move(message)});
+  // #1832: what the host raises while it pushes a look-ahead frame belongs to that frame's call, not to the target's.
+  if (diag_for_ >= 0 && early_.contains(diag_for_)) {
+    return;  // a run that pushes a frame again which the queue kept: the kept entry has these already
+  }
+  auto& sink = diag_for_ >= 0 ? look_diags_[diag_for_] : diagnostics_;
+  sink.push_back({severity, std::move(code), std::move(message)});
 }
 
-void Session::destroy_decoder() noexcept {
+void Session::deliver_look_diags(int d) {
+  const auto found = look_diags_.find(d);
+  if (found == look_diags_.end()) {
+    return;
+  }
+  diagnostics_.insert(diagnostics_.end(), found->second.begin(), found->second.end());
+  look_diags_.erase(found);
+}
+
+void Session::clear_early(bool to_cache) noexcept {
+  if (to_cache && options_.cache != nullptr) {
+    // §7.5.5: a picture the queue gives up is stored as an A4 intermediate (record only, never replacing an entry), so
+    // the request for it finds an A1 hit instead of decoding the GOP again.
+    for (const auto& [idx, entry] : early_) {
+      cache_intermediate(idx, entry.pulled.fb);
+    }
+  }
+  early_.clear();
+  early_rap_ = -1;
+  early_bytes_ = 0;
+  look_diags_.clear();
+}
+
+void Session::destroy_decoder(bool keep_early) noexcept {
   if (dec_ != nullptr) {
     plugin_.api->destroy(dec_);
     dec_ = nullptr;
   }
+  if (current_rap_ >= 0) {
+    const auto first = static_cast<std::size_t>(current_rap_);
+    const auto last = std::min(frame_state_.size(), static_cast<std::size_t>(std::max(last_decoded_, -1) + 1));
+    if (first < last) {
+      std::fill(frame_state_.begin() + static_cast<std::ptrdiff_t>(first),
+                frame_state_.begin() + static_cast<std::ptrdiff_t>(last), uint8_t{0});
+    }
+  }
   last_decoded_ = -1;
   current_rap_ = -1;
   consecutive_corrupt_ = 0;
-  carry_ = Carry{};
+  if (!keep_early) {
+    clear_early(false);  // an error or the Session's end: nothing is cached from a decoder in an unknown state
+  }
 }
 
 ovt_status Session::frame(int decode_index, uint32_t plane_stage_mask, const ovt::jobs::Cancel* cancel,
@@ -505,31 +606,56 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   return OVT_OK;
 }
 
-int Session::pair_end(int t) const {
+bool Session::second_field_of_previous(int d) const {
   const auto* frames = index().frames();
-  if (index().codec() != Codec::H264 || static_cast<uint32_t>(t) + 1U >= frames->size()) {
-    return t;
+  if (index().codec() != Codec::H264 || d < 1) {
+    return false;
   }
-  const auto* first = frames->Get(static_cast<uint32_t>(t));
-  const auto* second = frames->Get(static_cast<uint32_t>(t) + 1U);
-  const auto is_field = [](ovt::fb::PictureStructure s) {
-    return s == ovt::fb::PictureStructure::TopField || s == ovt::fb::PictureStructure::BottomField;
+  const auto* first = frames->Get(static_cast<uint32_t>(d) - 1U);
+  const auto* second = frames->Get(static_cast<uint32_t>(d));
+  const auto is_field = [](ovt::fb::PictureStructure st) {
+    return st == ovt::fb::PictureStructure::TopField || st == ovt::fb::PictureStructure::BottomField;
   };
   // Both fields of a complementary pair carry the same display_index; an unpaired field has its own (§7.3.9).
-  const bool paired = is_field(first->structure()) && is_field(second->structure()) &&
-                      first->structure() != second->structure() && first->id() != nullptr && second->id() != nullptr &&
-                      first->id()->display_index() >= 0 &&
-                      first->id()->display_index() == second->id()->display_index();
-  return paired ? t + 1 : t;
+  return is_field(first->structure()) && is_field(second->structure()) && first->structure() != second->structure() &&
+         first->id() != nullptr && second->id() != nullptr && first->id()->display_index() >= 0 &&
+         first->id()->display_index() == second->id()->display_index();
+}
+
+int Session::lookahead_bound(int t, int rap) const {
+  const auto* frames = index().frames();
+  // A frame the index marks not shown never comes out, and an unpaired field is not output either (#1815): a flush
+  // at t tells so (A5), pushing more would only cost.
+  if (!frames->Get(static_cast<uint32_t>(t))->shown() || unpaired_field(t)) {
+    return t;
+  }
+  int bound = t;
+  int pictures = 0;
+  // Never into the next GOP: its frames are decoded from their own RAP (an open GOP's RASL pictures follow it).
+  for (auto d = static_cast<std::size_t>(t) + 1; d < frames->size() && rap_before_[d] == rap; ++d) {
+    if (!second_field_of_previous(static_cast<int>(d)) && ++pictures > kMaxLookaheadPictures) {
+      break;
+    }
+    bound = static_cast<int>(d);
+  }
+  return bound;
 }
 
 ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
   if (plugin_.api->flush(dec_) == OVT_OK) {
-    if (const ovt_status st = drain(t, stage_mask, result); st != OVT_OK) {
+    if (const ovt_status st = drain(t, stage_mask, result, true); st != OVT_OK) {
       return st;
     }
   }
-  destroy_decoder();  // after a flush the decoder cannot continue
+  destroy_decoder(true);  // after a flush the decoder cannot continue; the queue stays for the requests that follow
+  if (!result.have && !index().frames()->Get(static_cast<uint32_t>(t))->shown()) {
+    // §7.5.3 A5 (#1839, issue #251): a frame the index marks not output (pic_output_flag = 0, a RASL picture of a
+    // BLA or of a CRA that starts the stream, no_output_of_prior_pics_flag) is not corrupt when nothing comes out.
+    std::string message = fmt::format("frame {} is not output by the decoder; no block data", t);
+    result = not_output_record(t, message);
+    diag(Severity::Info, "ANA-0011", std::move(message));
+    return OVT_OK;
+  }
   if (!result.have) {
     // #1815: an unpaired field is not corrupt; libavcodec does not output one that no field follows.
     diag(Severity::Error, "ANA-0004",
@@ -538,6 +664,52 @@ ovt_status Session::flush_for(int t, uint32_t stage_mask, Pulled& result) {
     return OVT_E_CORRUPT;
   }
   return OVT_OK;
+}
+
+Session::Pulled Session::not_output_record(int t, const std::string& message) const {
+  // §7.5.3 A5 (#1901, spec pass 101): "the index's FrameInfo, no block data" as a record §6.9 accepts: schema
+  // version 1 and the plugin's id and version (V-001), the index's FrameInfo (V-002), a grid of the coded size with
+  // every vector empty (V-003) and the virtual root block only (V-004). No partition, plane, motion vector or reference
+  // beyond the FrameInfo. ANA-0011 is also in the record's diagnostics[], as ANA-0014 and ANA-0015 are, so a cache
+  // hit and `ovt analyze` carry it (#1904).
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  const int32_t w = f.coded_size() != nullptr ? f.coded_size()->w() : 0;
+  const int32_t h = f.coded_size() != nullptr ? f.coded_size()->h() : 0;
+  flatbuffers::FlatBufferBuilder fbb(1024);
+  const auto frame = copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(&f), {});
+  const auto plugin_id = fbb.CreateString(plugin_.caps->id);
+  const auto plugin_version = fbb.CreateString(plugin_.caps->version);
+  const auto grid = ovt::fb::CreateCellGrid(fbb, static_cast<uint32_t>(w + 3) / 4U, static_cast<uint32_t>(h + 3) / 4U);
+  ovt::fb::BlockBuilder root(fbb);
+  root.add_id(0);
+  root.add_parent(-1);
+  root.add_kind(ovt::fb::BlockKind::Other);
+  const ovt::fb::Rect rect(0, 0, w, h);
+  root.add_rect(&rect);
+  root.add_level(0);
+  root.add_partition_type(255);  // none (V-027)
+  const std::array<flatbuffers::Offset<ovt::fb::Block>, 1> roots{root.Finish()};
+  const auto blocks = fbb.CreateVector(roots.data(), roots.size());
+  const auto code = fbb.CreateString("ANA-0011");
+  const auto text = fbb.CreateString(message);
+  const std::array<flatbuffers::Offset<ovt::fb::Diagnostic>, 1> diagnostics{
+      ovt::fb::CreateDiagnostic(fbb, Severity::Info, code, text)};
+  const auto diagnostics_off = fbb.CreateVector(diagnostics.data(), diagnostics.size());
+  ovt::fb::FrameAnalysisBuilder fa(fbb);
+  fa.add_schema_version(1);
+  fa.add_plugin_id(plugin_id);
+  fa.add_plugin_version(plugin_version);
+  fa.add_frame(flatbuffers::Offset<ovt::fb::FrameInfo>(frame));
+  fa.add_grid(grid);
+  fa.add_blocks(blocks);
+  fa.add_diagnostics(diagnostics_off);
+  ovt::fb::FinishFrameAnalysisBuffer(fbb, fa.Finish());
+  Pulled out;
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  out.fb.assign(bytes.begin(), bytes.end());
+  out.have = true;
+  out.not_output = true;
+  return out;
 }
 
 bool Session::unpaired_field(int t) const {
@@ -558,12 +730,17 @@ bool Session::unpaired_field(int t) const {
   return !shares_slot(t - 1) && !shares_slot(t + 1);
 }
 
-bool Session::take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
-  // S2: a request decoded from another RAP (from_previous_rap) does not take it; nor one wanting more stages.
-  if (carry.index != t || dec_ == nullptr || current_rap_ != r || last_decoded_ != t ||
-      (carry.stage_mask & stage_mask) != stage_mask) {
+bool Session::take_early(int t, int r, uint32_t stage_mask, std::vector<uint8_t>& out, ovt_status* st) {
+  const auto found = early_.find(t);
+  // S2: a request decoded from another RAP (from_previous_rap) does not take it; nor one wanting more stages. The entry
+  // stays: the decoder run that replaces the queue stores it for the cache.
+  if (found == early_.end() || early_rap_ != r || (found->second.stage_mask & stage_mask) != stage_mask) {
     return false;
   }
+  Carry carry = std::move(found->second);
+  early_bytes_ -= std::min(early_bytes_, carry.bytes);
+  early_.erase(found);
+  deliver_look_diags(t);
   // The held planes go into the store only now, and only the requested stages (drop_unrequested_planes drops the rest).
   for (const auto& blob : carry.planes) {
     if ((stage_mask & ovt::model::stage_bit(static_cast<ovt::fb::PlaneStage>(blob->view().stage))) != 0) {
@@ -571,7 +748,7 @@ bool Session::take_carry(Carry carry, int t, int r, uint32_t stage_mask, std::ve
     }
   }
   Pulled result = std::move(carry.pulled);
-  // A6, A7 as for a decoded target; the decoder stays where A4 left it (last_decoded_ = t).
+  // A6, A7 as for a decoded target; the decoder, if any, stays where A4 left it.
   *st = post_process(t, stage_mask, result);
   if (*st == OVT_OK) {
     out = std::move(result.fb);
@@ -602,8 +779,6 @@ bool Session::refuses_tool() {
 
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
-  // #1815 (D's N1): the kept record serves only the request right after the one that kept it.
-  Carry carry = std::exchange(carry_, Carry{});
   if (refuses_tool()) {
     return OVT_E_UNSUPPORTED;
   }
@@ -626,6 +801,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
         restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
       repair_partitions(t, stage_mask, hit->stage_mask, out);
+      repair_layer_labels(t, out);
       drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
@@ -636,38 +812,59 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
     diag(Severity::Error, "ANA-0005", fmt::format("no random access point before frame {}", t));
     return OVT_E_UNSUPPORTED;
   }
-  if (ovt_status st = OVT_OK; take_carry(std::move(carry), t, r, stage_mask, out, &st)) {
+  // A3 (#1831): a picture the decoder output ahead of its request is served from the queue, whether or not a decoder is
+  // alive; else the warm decoder goes on when it has not passed t, or has pushed t and not yet got it out (a cancel
+  // in the look-ahead leaves it so).
+  if (ovt_status st = OVT_OK; take_early(t, r, stage_mask, out, &st)) {
     return st;
   }
-  // A3
-  const bool continue_ok = dec_ != nullptr && current_rap_ == r && last_decoded_ < t && last_decoded_ >= r - 1;
+  const auto slot = static_cast<std::size_t>(t);
+  const bool pending = last_decoded_ >= t && frame_state_[slot] == 1;
+  const bool continue_ok =
+      dec_ != nullptr && current_rap_ == r && last_decoded_ >= r - 1 && (last_decoded_ < t || pending);
   if (!continue_ok) {
-    destroy_decoder();
+    destroy_decoder(true);  // the queue is replaced by the new run (create_decoder)
     if (const ovt_status st = create_decoder(r, stage_mask); st != OVT_OK) {
       return st;
     }
   }
   // A4
   Pulled result;
-  const int through = pair_end(t);
-  lookahead_ = through > t ? through : -1;
-  const ovt_status decoded = decode_range(r, t, through, stage_mask, cancel, result);
-  lookahead_ = -1;
+  const std::size_t diag_mark = diagnostics_.size();
+  ovt_status decoded = decode_range(r, t, lookahead_bound(t, r), stage_mask, cancel, result);
+  if (decoded != OVT_OK && decoded != OVT_E_CANCELLED && look_failed_) {
+    // #1832: the look-ahead destroyed the decoder (a failure at a frame after t): t's result must not depend on t + k,
+    // so t is decoded again the old way, R..t without look-ahead and a flush at t. What the look-ahead kept, said or
+    // raised is discarded; the request for the frame that failed fails the same way when it is made.
+    clear_early(false);
+    diagnostics_.resize(diag_mark);
+    destroy_decoder();
+    if (const ovt_status st = create_decoder(r, stage_mask); st != OVT_OK) {
+      return st;
+    }
+    result = Pulled{};
+    decoded = decode_range(r, t, t, stage_mask, cancel, result);
+  }
   if (decoded != OVT_OK) {
     return decoded;
   }
+  deliver_look_diags(t);
   // A5
   if (!result.have) {
     if (const ovt_status st = flush_for(t, stage_mask, result); st != OVT_OK) {
       return st;
     }
   }
-  // A6, A7
-  if (const ovt_status st = post_process(t, stage_mask, result); st != OVT_OK) {
+  // A6, A7. A frame the decoder does not output has no planes: mask 0, so no ANA-0001 and a cache entry of no stages.
+  const uint32_t delivered_mask = result.not_output ? 0 : stage_mask;
+  if (const ovt_status st = post_process(t, delivered_mask, result); st != OVT_OK) {
     return st;
   }
   out = std::move(result.fb);
-  cache_store(static_cast<uint32_t>(t), out, stage_mask);
+  // Every delivery path gives the stages asked for and no others: a warm decoder's standing request (#449) may have
+  // added planes, and the record must not depend on the request before.
+  drop_unrequested_planes(stage_mask, out);
+  cache_store(static_cast<uint32_t>(t), out, delivered_mask);
   return OVT_OK;
 }
 
@@ -678,6 +875,13 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
 // of flushing at T (A5), which would end in ANA-0004 for every first field.
 ovt_status Session::decode_range(int rap, int t, int through, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                  Pulled& result) {
+  look_failed_ = false;
+  if (last_decoded_ >= t) {
+    // t was pushed by an earlier call that did not see it come out (cancelled in the look-ahead): look again first.
+    if (const ovt_status st = drain(t, stage_mask, result, true); st != OVT_OK) {
+      return st;
+    }
+  }
   for (int d = last_decoded_ + 1; d <= through; ++d) {
     if (d > t && result.have) {
       break;  // the target came out with its own field: the second field is not needed
@@ -698,15 +902,26 @@ ovt_status Session::decode_range(int rap, int t, int through, uint32_t stage_mas
       last_decoded_ = d;  // never pushed: the plugin would drop its NAL units and output nothing for it
       continue;
     }
-    if (const ovt_status st = push_frame(d); st != OVT_OK) {
-      return st;
-    }
-    if (const ovt_status st = drain(t, d >= t ? stage_mask : 0U, result); st != OVT_OK) {
+    if (const ovt_status st = push_and_drain(d, t, stage_mask, result); st != OVT_OK) {
       return st;
     }
     last_decoded_ = d;
   }
   return OVT_OK;
+}
+
+ovt_status Session::push_and_drain(int d, int t, uint32_t stage_mask, Pulled& result) {
+  diag_for_ = d > t ? d : -1;  // a look-ahead frame's host diagnostics are its own (#1832)
+  ovt_status st = push_frame(d);
+  diag_for_ = -1;  // what the drain finds in a picture it pulls belongs to the call that pulls it
+  if (st == OVT_OK) {
+    if (frame_state_[static_cast<std::size_t>(d)] == 0) {
+      frame_state_[static_cast<std::size_t>(d)] = 1;
+    }
+    st = drain(t, d >= t ? stage_mask : 0U, result, d >= t);
+  }
+  look_failed_ = st != OVT_OK && d > t;
+  return st;
 }
 
 ovt_status Session::push_frame(int d) {
@@ -752,6 +967,12 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
   dec_ = dec;
   current_rap_ = rap;
   last_decoded_ = rap - 1;
+  if (rap != early_rap_) {
+    // A run of another RAP replaces the queue (what it still held goes to the cache). A run of the same RAP pushes the
+    // same units in the same order, so what the queue holds is valid for it too (#1832).
+    clear_early(true);
+    early_rap_ = rap;
+  }
   consecutive_corrupt_ = 0;
   // §7.5.3 A3 (#449): the pull() mask is the only channel for the plane stage request, so a plugin treats it as a
   // standing request for pictures decoded afterwards. Prime it before the first push when it names a stage beyond
@@ -847,7 +1068,7 @@ ovt_status Session::push_bytes(std::span<const uint8_t> bytes, int32_t decode_in
   return st;
 }
 
-ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
+ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result, bool keep) {
   for (;;) {
     ovt_Buffer fb{nullptr, 0};
     const ovt_status st = plugin_.api->pull(dec_, stage_mask, &fb);
@@ -867,34 +1088,82 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
     }
     const auto* fa = ovt::fb::GetFrameAnalysis(fb.data);
     const int idx = fa->frame() != nullptr && fa->frame()->id() != nullptr ? fa->frame()->id()->decode_index() : -1;
-    if (idx == target) {
-      const std::span<const uint8_t> bytes(fb.data, fb.size);
-      result.fb.assign(bytes.begin(), bytes.end());
-      result.have = true;
-      // The planes are valid only until release(): copy them into the store now (§7.5.3 A4).
-      if (const ovt_status cst = copy_planes(*fa, result); cst != OVT_OK) {
-        plugin_.api->release(dec_, fb);
-        destroy_decoder();
-        return cst;
-      }
-    } else if (idx == lookahead_ && idx > target) {
-      // #1815: the second field that came out with a first-field target, kept for a request for it right after.
-      Pulled kept;
-      const std::span<const uint8_t> bytes(fb.data, fb.size);
-      kept.fb.assign(bytes.begin(), bytes.end());
-      kept.have = true;
-      std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
-      if (const ovt_status cst = copy_planes(*fa, kept, &planes); cst != OVT_OK) {
-        plugin_.api->release(dec_, fb);
-        destroy_decoder();
-        return cst;
-      }
-      carry_ = Carry{idx, stage_mask, std::move(kept), std::move(planes)};
-    } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
-      cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
+    if (const ovt_status rst = route_pulled(*fa, {fb.data, fb.size}, idx, target, stage_mask, result, keep);
+        rst != OVT_OK) {
+      plugin_.api->release(dec_, fb);
+      destroy_decoder();
+      return rst;
+    }
+    if (idx >= 0 && static_cast<std::size_t>(idx) < frame_state_.size()) {
+      frame_state_[static_cast<std::size_t>(idx)] = 2;
     }
     plugin_.api->release(dec_, fb);
   }
+}
+
+// One pulled picture: the target's record and planes, or a look-ahead / late picture that is kept (#1832) or cached.
+ovt_status Session::route_pulled(const ovt::fb::FrameAnalysis& fa, std::span<const uint8_t> bytes, int idx, int target,
+                                 uint32_t stage_mask, Pulled& result, bool keep) {
+  if (idx == target) {
+    result.fb.assign(bytes.begin(), bytes.end());
+    result.have = true;
+    // The planes are valid only until release(): copy them into the store now (§7.5.3 A4).
+    return copy_planes(fa, result);
+  }
+  if (idx >= 0 && idx < target && options_.cache != nullptr) {
+    cache_intermediate(idx, bytes);  // A4: no planes
+  }
+  // #1832: a picture that comes out after the target was pushed (a late one below it, or one above it) is kept for
+  // the request for it.
+  return keep && idx >= 0 ? keep_early(fa, bytes, idx, stage_mask) : OVT_OK;
+}
+
+ovt_status Session::keep_early(const ovt::fb::FrameAnalysis& fa, std::span<const uint8_t> bytes, int idx,
+                               uint32_t stage_mask) {
+  if (early_.contains(idx)) {
+    return OVT_OK;
+  }
+  const auto to_cache = [this](int d, std::span<const uint8_t> record) {
+    if (options_.cache != nullptr) {
+      cache_intermediate(d, record);  // the request for it then hits A1 (§7.5.5)
+    }
+  };
+  if (early_.size() >= kEarlyMaxEntries) {
+    // The highest decode indices go: the one that would be requested last.
+    const auto last = std::prev(early_.end());
+    if (idx > last->first) {
+      to_cache(idx, bytes);
+      return OVT_OK;
+    }
+    to_cache(last->first, last->second.pulled.fb);
+    early_bytes_ -= std::min(early_bytes_, last->second.bytes);
+    early_.erase(last);
+  }
+  Pulled kept;
+  kept.fb.assign(bytes.begin(), bytes.end());
+  kept.have = true;
+  std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> planes;
+  std::size_t held = bytes.size();
+  uint32_t mask = stage_mask;
+  if (fa.planes() != nullptr && !fa.planes()->empty()) {
+    // The planes are held outside the store; they count against the queue's limit before they are copied. Past it the
+    // entry keeps its record and loses its planes, so only a request for no stage is served from it.
+    std::size_t wanted = 0;
+    for (const ovt::fb::PlaneRef* p : *fa.planes()) {
+      wanted += static_cast<std::size_t>(p->stride_bytes()) * p->height();
+    }
+    if (early_bytes_ + held + wanted > kEarlyMaxBytes) {
+      mask = 0;
+    } else {
+      if (const ovt_status cst = copy_planes(fa, kept, &planes); cst != OVT_OK) {
+        return cst;
+      }
+      held += wanted;
+    }
+  }
+  early_.emplace(idx, Carry{idx, mask, held, std::move(kept), std::move(planes)});
+  early_bytes_ += held;
+  return OVT_OK;
 }
 
 ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result,
@@ -1119,7 +1388,8 @@ void Session::rewrite_planes(const ovt::fb::FrameAnalysis& fa, const std::vector
   };
 }
 
-// RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6).
+// RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6), and its
+// display_index from the index where the plugin gave the decode index alone (the hm plugin does; #1599).
 void Session::rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrides& root) const {
   if (fa.refs() == nullptr) {
     return;
@@ -1130,7 +1400,11 @@ void Session::rewrite_refs(const ovt::fb::FrameAnalysis& fa, int t, FieldOverrid
   bool changed = false;
   for (const ovt::fb::RefSlot* slot : *fa.refs()) {
     const bool unset = slot->frame() == nullptr || slot->frame()->decode_index() < 0;
-    ids.push_back(unset ? ref_slot_frame(*slot, t) : std::nullopt);
+    std::optional<ovt::fb::FrameId> id = unset ? ref_slot_frame(*slot, t) : std::nullopt;
+    if (!unset && slot->frame()->display_index() < 0) {
+      id = frame_id_of(index(), slot->frame()->decode_index());
+    }
+    ids.push_back(id);
     changed = changed || ids.back().has_value();
   }
   if (!changed) {
@@ -1302,8 +1576,8 @@ unsigned ceil_log2(uint32_t n) {
 // extension byte and obu_size when flagged, then the tile group header), parsed by the syntax library
 // (parse_obu_header, parse_tile_group_range: the syntax_av1* fuzz targets cover them). nullopt when the unit cannot be
 // read or the header is out of range. 24 bytes hold the longest header: 1 + 1 + 8 (leb128) + 1 + 2 * 12 bits.
-// SPEC-ASSUMPTION(#1827): the bytes are read here, not taken from Unit.header, because §7.4.5 keeps VCL headers for
-// the first 10 000 frames only; the §7.5.3 A6 text of rc137 (this PR) says so.
+// §7.5.3 A6 (#1827): the bytes are read here, not taken from Unit.header, because §7.4.5 keeps VCL headers for the
+// first 10 000 frames only.
 std::optional<std::pair<uint32_t, uint32_t>> tile_group_range(const ovt::io::RandomAccessFile& file,
                                                               const ovt::fb::Unit& unit, uint32_t cols, uint32_t rows) {
   std::array<uint8_t, 24> buf{};
@@ -1508,6 +1782,53 @@ void Session::rewrite_partitions(const ovt::fb::FrameAnalysis& fa, int t, FieldO
   };
 }
 
+// ANA-0015 (§7.9.5, #1841): the plugin's non-zero layer or temporal id disagrees with the index; the plugin's
+// values are kept. In the record's diagnostics (`added`) and in the Session's.
+void Session::note_layer_disagreement(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f, int t,
+                                      std::vector<HostDiagnostic>& added) {
+  const ovt::fb::FrameInfo& plugin = *fa.frame();
+  if (!layer_labels(plugin, f).disagree) {
+    return;
+  }
+  std::string message =
+      fmt::format("frame {}: plugin {} reports layer {} temporal {}, the index {}/{}; the plugin's values are kept", t,
+                  plugin_.id, plugin.layer_id(), plugin.temporal_id(), f.layer_id(), f.temporal_id());
+  added.push_back({Severity::Warning, "ANA-0015", message});
+  diag(Severity::Warning, "ANA-0015", std::move(message));
+}
+
+// A1: a record cached before the fill (or by a plugin that left the labels 0) receives the same A6 fill as a fresh
+// decode, so a hit and a decode deliver the same bytes (#1841).
+void Session::repair_layer_labels(int t, std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  if (fa->frame() == nullptr) {
+    return;
+  }
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  const LayerLabels labels = layer_labels(*fa->frame(), f);
+  const bool has_note =
+      fa->diagnostics() != nullptr &&
+      std::any_of(fa->diagnostics()->begin(), fa->diagnostics()->end(),
+                  [](const ovt::fb::Diagnostic* d) { return d->code() != nullptr && d->code()->str() == "ANA-0015"; });
+  const bool add_note = labels.disagree && !has_note;
+  if (!labels.fill_layer && !labels.fill_temporal && !add_note) {
+    return;
+  }
+  FieldOverrides root;
+  root.offsets["frame"] = [fa, &f, t](flatbuffers::FlatBufferBuilder& b) {
+    return rebuild_frame_info(b, *fa->frame(), f, t);
+  };
+  std::vector<HostDiagnostic> added;
+  if (add_note) {
+    note_layer_disagreement(*fa, f, t, added);
+  }
+  append_diagnostics(*fa, added, root);
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<uint8_t> filled;
+  finish_rewrite(fbb, *fa, root, filled);
+  fb = std::move(filled);
+}
+
 void Session::repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb) {
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   if (fa->frame() != nullptr && fa->frame()->show_existing_of() >= 0) {
@@ -1575,6 +1896,7 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
   rewrite_refs(*fa, t, root);
   std::vector<HostDiagnostic> added;  // host diagnostics appended to the record's diagnostics[] (ANA-0014, ANA-0001)
   rewrite_partitions(*fa, t, root, added);
+  note_layer_disagreement(*fa, f, t, added);
   std::vector<uint32_t> qp_hist;
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     qp_hist = qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1);
@@ -1593,23 +1915,7 @@ void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<st
                      fmt::format("stage {} not available from plugin {}", stage_name(stage), plugin_.id)});
     diagnostics_.push_back(added.back());
   }
-  if (!added.empty()) {
-    root.offsets["diagnostics"] = [fa, &added](flatbuffers::FlatBufferBuilder& b) {
-      std::vector<flatbuffers::Offset<flatbuffers::Table>> all;
-      if (fa->diagnostics() != nullptr) {
-        for (const auto* d : *fa->diagnostics()) {
-          all.emplace_back(copy_table_with(b, model_object("ovt.fb.Diagnostic"), as_table(d), {}));
-        }
-      }
-      for (const auto& d : added) {
-        // Children in field-id order (V-032): the code before the message, not in argument-evaluation order.
-        const auto code = b.CreateString(d.code);
-        const auto text = b.CreateString(d.message);
-        all.emplace_back(ovt::fb::CreateDiagnostic(b, d.severity, code, text).o);
-      }
-      return b.CreateVector(all).o;
-    };
-  }
+  append_diagnostics(*fa, added, root);
   finish_rewrite(fbb, *fa, root, fb);
 }
 

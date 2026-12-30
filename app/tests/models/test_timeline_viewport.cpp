@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "models/timeline_viewport.h"
 
 using Catch::Matchers::WithinAbs;
+using ovt::app::ColorVertex;
 using ovt::app::Rgba;
 using ovt::app::SeriesColumn;
 using ovt::app::TimelineViewport;
@@ -143,6 +145,30 @@ TEST_CASE("the mean line joins neighbouring non-gap columns", "[fast][gui][timel
   CHECK(line[0].y == 20.0F);  // mean 2 of 4
   CHECK(line[1].y == 0.0F);
   CHECK(line[3].y == 40.0F);
+}
+
+TEST_CASE("thick lines turn each segment into a quad of the given width", "[fast][gui][timeline][geometry]") {
+  const Rgba c{1, 2, 3, 4};
+  const std::vector<ColorVertex> segments{
+      {0.0F, 10.0F, 1, 2, 3, 4}, {20.0F, 10.0F, 1, 2, 3, 4}, {5.0F, 5.0F, 1, 2, 3, 4}, {5.0F, 5.0F, 1, 2, 3, 4}};
+  const auto quads = ovt::app::thick_lines(segments, 2.0F);
+  REQUIRE(quads.size() == 6);  // the zero-length second segment is dropped
+  float min_y = 1e9F;
+  float max_y = -1e9F;
+  float min_x = 1e9F;
+  float max_x = -1e9F;
+  for (const auto& v : quads) {
+    min_y = std::min(min_y, v.y);
+    max_y = std::max(max_y, v.y);
+    min_x = std::min(min_x, v.x);
+    max_x = std::max(max_x, v.x);
+    CHECK((v.r == c.r && v.g == c.g && v.b == c.b && v.a == c.a));
+  }
+  CHECK(min_y == 9.0F);  // 2 wide, centred on y = 10
+  CHECK(max_y == 11.0F);
+  CHECK(min_x == 0.0F);  // as long as the segment
+  CHECK(max_x == 20.0F);
+  CHECK(ovt::app::thick_lines({}, 2.0F).empty());
 }
 
 TEST_CASE("frame type colours follow section 11.4.5", "[fast][gui][timeline][geometry]") {
