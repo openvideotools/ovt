@@ -155,22 +155,74 @@ TestCase {
         verify(actions.statusNote.length > 0)
     }
 
-    // A panel with nothing to show copies nothing and leaves the clipboard as it was.
+    // Panel-level checks on a file that has data for the panel: the HDR stream feeds the HDR panel (its static
+    // metadata): the copy parses. The Statistics (needs an analysis session), Buffer (an HRD trace), Histogram (a decoded
+    // picture) and Selection Info (an analysed block) panels have no CI fixture in a window test: their records are checked per model in
+    // app/tests/models/test_copy_as_json.cpp, test_hrd_model.cpp and test_selection_info_model.cpp.
+    function test_panels_with_data_copy_parsing_json() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        waitForRendering(window.contentItem)
+        Project.openFile(Qt.resolvedUrl("../../../core/tests/data/hdr/hdr_pq.265"))
+        tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        tryVerify(function () { return HdrMetadataModel.hasMetadata }, 20000)
+        Selection.selectFrame(1, 1, "test")
+        const text = copyFrom(window, "hdr")
+        verify(text.length > 0, "hdr copied nothing")
+        const hdr = JSON.parse(text)
+        compare(CopyAsJson.lastPanel, "hdr")
+        verify(typeof hdr === "object" && hdr !== null)
+    }
+
+    // The panels with no data for the clip copy nothing and leave the clipboard as it was.
     function test_a_panel_with_nothing_to_show_copies_nothing() {
         const window = openedWindow()
         verify(copyFrom(window, "units").length > 0)
         const kept = clipboardText()
         const lastPanel = CopyAsJson.lastPanel
-        for (const id of ["buffer", "histogram", "statistics", "selection_info"]) {
+        for (const id of ["buffer", "histogram", "selection_info"]) {
             const workspace = find(window.contentItem, "dockWorkspace")
             DockModel.openPanel(id)
             workspace.focusPanel(id)
             const item = workspace.panelItem(id)
-            if (item.copyJson())
-                continue  // this build has something to show for the clip: nothing to test here
+            if (item.copyJson()) {
+                // This build has something to show: the copy must be JSON.
+                verify(JSON.parse(clipboardText()) !== null, id)
+                continue
+            }
             compare(clipboardText(), kept, id)
             compare(CopyAsJson.lastPanel, lastPanel, id)
         }
+    }
+
+    // A real Ctrl+Shift+C key press, through the Keymap's shortcut, copies the focused panel.
+    function test_the_key_press_copies() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        waitForRendering(window.contentItem)
+        window.requestActivate()
+        tryVerify(() => window.active)
+        Project.openFile(clip)
+        tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        const workspace = find(window.contentItem, "dockWorkspace")
+        DockModel.openPanel("units")
+        workspace.focusPanel("units")
+        workspace.panelItem("units").forceActiveFocus()
+        tryVerify(() => window.activeFocusItem === workspace.panelItem("units") || window.activeFocusItem.parent === workspace.panelItem("units")
+                  || workspace.panelItem("units").activeFocus)
+        Selection.selectUnit(1, "test")
+        CopyAsJson.clearError()
+        sink.text = ""
+        // The recovery prompt of an autosave an earlier window left is modal and takes the shortcuts: set it aside.
+        const overlay = find(window.contentItem, "appShell").Overlay.overlay
+        if (overlay.children.length > 1) {
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => overlay.children.length === 0 || !overlay.children[overlay.children.length - 1].visible)
+        }
+        workspace.panelItem("units").forceActiveFocus()
+        keyClick(Qt.Key_C, Qt.ControlModifier | Qt.ShiftModifier)
+        tryVerify(() => CopyAsJson.lastPanel === "units" && CopyAsJson.lastJson.length > 0)
+        compare(JSON.parse(clipboardText()).index, 1)
     }
 
     // The panel not built yet (Metrics) has no copyJson(): the action does nothing and does not fail.
