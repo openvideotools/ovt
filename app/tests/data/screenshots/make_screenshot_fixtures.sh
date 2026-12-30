@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
-# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Regenerates the fixture of the timeline_1000_frames screenshot scene (chapter 14 §14.10.2, WI-1.576 part c):
 # 1000 frames of 64x48 testsrc2 as an H.264 Annex B stream, a GOP of 50 with B-frames, so the Timeline shows
