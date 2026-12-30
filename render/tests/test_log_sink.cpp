@@ -151,11 +151,16 @@ TEST_CASE("render_test_log_sink: a named surface starts its lines with its log p
         "[RND-0002] render-test: renderer init failed: offscreen target: width and height must be positive");
 }
 
-TEST_CASE("render_test_log_sink: with no logger installed nothing is printed", "[fast][render]") {
+TEST_CASE("render_test_log_sink: AT2 with no logger installed nothing is printed and last_error() has RND-0002",
+          "[fast][render]") {
+  ovt_set_logger(nullptr, nullptr);  // the default, silent logger (FR-API-006; #1932)
   StderrCapture err;
   auto surface = VideoSurface::create();
   CHECK_FALSE(surface->init(zero_width_target()));
-  CHECK(err.text().empty());
+  const std::string printed = err.text();
+  CHECK(printed.empty());
+  CHECK(std::string(surface->last_error()) ==
+        "RND-0002 renderer init failed: offscreen target: width and height must be positive");
 }
 
 TEST_CASE("render_test_log_sink: libplacebo's messages arrive at their mapped level", "[fast][render]") {
