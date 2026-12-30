@@ -359,7 +359,7 @@
 **FR-PLN-003** (Phase 1) — When zoom ≥ 24 screen pixels per luma sample, the picture region MUST draw each sample's numeric value inside its square for the current plane (luma for `YUV`/`Y`/`Grey`; chroma at chroma resolution for `U`/`V`), in dec or hex per the `H`/`D` toggle, and MUST use nearest-neighbour magnification (no interpolation) at any zoom > 1×.
 - Acceptance: Given `corpus/syn_h264_gop60_1080p` in `ovt-studio`, when the tester zooms to 32× on (8, 8), then the screenshot shows the digit string for `Y[8][8]` inside the corresponding square and no intermediate colour values exist between adjacent sample squares (`ui-test:SampleValuesAtZoom`).
 
-**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame.
+**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame (frame n−1 in the current order; WI-1.475 after a forward single step, WI-1.475b after any navigation, #1947).
 - Acceptance: Given `corpus/syn_h264_gop60_1080p`, when the tester `Ctrl+click`s at (50, 50) and steps 3 frames with `→`, then the inspector still shows position (50, 50) and `ΔY` equals `Y_t[50][50] − Y_{t−1}[50][50]` per `ovt dump --pixel`.
 
 **FR-PLN-005** (Phase 2) — The picture region MUST display any `PlaneStage` present in the current `FrameAnalysis` (`Reconstruction`, `Prediction`, `Residual`, `PreDeblock`, `PreSaoOrCdef`, `PreLoopRestoration`) with the same plane modes, where `Residual` is shown with a signed-to-unsigned offset of `1 << (bit_depth − 1)` and a user gain of 1–16×.
@@ -1182,7 +1182,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
 | PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-1.474b, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
-| PLN | FR-PLN-004 | 1 | must | WI-1.475 |
+| PLN | FR-PLN-004 | 1 | must | WI-1.475, WI-1.475b |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |

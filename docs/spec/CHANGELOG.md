@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc145 — 2026-12-30
+
+PATCH-level: spec-amendment pass 106 folds the accepted spec-question answer #1947 and #1956 (pinned probe previous-frame rows and probe block without analysis; WI-1.475b) and #1959 (screenshot scenes render on llvmpipe OpenGL on the Linux PR runner) into the specification.
+
+- `11-gui.md` §11.3.2 pixel probe, WI-1.475 and new WI-1.475b, `04-requirements.md` FR-PLN-004 and its claim row, `16-roadmap-and-work-items.md` row, M1.4 list and counts (Reviewer D ruling on `spec-question` #1947): the previous frame is frame n−1 in the current order, display or decode; WI-1.475 shows the Previous/Δ rows when that frame is the picture that was on screen before the shown one (a forward single step) and one muted placeholder line otherwise (acceptance test 3 added); WI-1.475b decodes frame n−1 on demand so the rows show after any navigation and equal `ovt dump --pixel` of n and n−1; FR-PLN-004 is met for its acceptance test with WI-1.475 and in full with WI-1.475b. WI-1.475's Interface line now cites §11.3.9 (Selection Info), not §11.3.6 (Unit list).
+- `11-gui.md` §11.3.2 and WI-1.475b (coordinator ruling on `spec-question` #1956): the pinned probe's values, previous-frame values and Δ rows show in every Selection Info state, without analysis data and without a selected block (FR-PLN-004 depends on neither); in WI-1.475b's Goal, Produces, Steps and acceptance test 3, not a separate work item.
+- `14-testing.md` §14.10.2 Platforms line and WI-1.576 Notes (Reviewer D ruling on `spec-question` #1959): on the Linux PR runner the screenshot scenes render through Qt Quick on OpenGL with Mesa llvmpipe under xvfb (`QSG_RHI_BACKEND=opengl`, `LIBGL_ALWAYS_SOFTWARE=1`), not lavapipe Vulkan, whose window-surface extension the runner lacks; renderer scenes use libplacebo's OpenGL path with dithering off; llvmpipe shares lavapipe's CPU rasteriser so the determinism argument is unchanged.
+
+
 ## 1.0.0-rc144 — 2026-12-30
 
 PATCH-level: spec-amendment pass 105 folds the accepted spec-question answers #1930 (`ovt_stream_open` on a `y4m`/`raw` container), #1932 (no stderr fallback in `libovt-render`), #1931 (status bar formats; WI-1.474b) #1936 (WI-2.492 split into parts a and b; Diagnostics CSV columns) and #1935 (`ovt analyze --planes` drives `ovt_analysis_frame` frame by frame) and #1946 (`ovt dump --order decode` at a hidden AV1 frame without planes; WI-2.159b) into the specification.
