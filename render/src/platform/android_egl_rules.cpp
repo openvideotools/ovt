@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <mutex>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -457,9 +458,9 @@ void GlNativeOutput::publish_first_frame() const {
 FirstFrame native_first_frame(const void* window) {
   const std::scoped_lock lock(first_frame_mutex());
   const std::vector<PublishedFirstFrame>& v = first_frames();
-  for (auto it = v.rbegin(); it != v.rend(); ++it) {
-    if (it->key == window) {
-      return it->state;
+  for (const PublishedFirstFrame& e : std::ranges::reverse_view(v)) {  // the newest entry for a reused window
+    if (e.key == window) {
+      return e.state;
     }
   }
   return FirstFrame::None;
