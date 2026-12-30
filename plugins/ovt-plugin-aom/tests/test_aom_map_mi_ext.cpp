@@ -551,11 +551,11 @@ TEST_CASE("aom map_mi_ext AT3: pre-filter stages equal their successor where the
       const fb::FrameAnalysis& fa = *fb::GetFrameAnalysis(p.fa.data());
       const auto* fp = flatbuffers::GetRoot<fb::Av1FilterParams>(fa.filter_params()->data());
       INFO("decode index " << fa.frame()->id()->decode_index());
-      // Snapshots exist for every frame, hidden ones included; Reconstruction only for shown frames.
+      // Snapshots exist for every frame, hidden ones included; so does Reconstruction (hidden frames: patch 0003).
       REQUIRE(p.planes.contains("3/0"));
       REQUIRE(p.planes.contains("4/0"));
       REQUIRE(p.planes.contains("5/0"));
-      CHECK(p.planes.contains("0/0") == fa.frame()->shown());
+      CHECK(p.planes.contains("0/0"));
       check_stages(p, fa, *fp, t);
     }
   }

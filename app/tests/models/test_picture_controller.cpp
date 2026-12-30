@@ -381,4 +381,46 @@ TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][pictur
   CHECK(spy.at(0).at(0).toInt() == 7);
 }
 
+// WI-1.475 (FR-PLN-004): the pinned probe's previous-frame values and the signed difference.
+// Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("the pinned probe shows the previous frame's values and the signed difference", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [x % 256, 128, y % 256] })")));
+  const QSignalSpy spy(&c, &PictureController::probeDeltaChanged);
+
+  // No previous reader, or no pinned probe: nothing.
+  const QPointF at = c.devicePoint(100.5, 100.5);
+  c.toggleProbe(at.x(), at.y());
+  REQUIRE(c.probe() == QPoint(100, 100));
+  CHECK(c.probe_previous().isEmpty());
+  CHECK(c.probe_delta().isEmpty());
+
+  // The previous frame had Y 97 U 128 V 105: Δ = +3, 0, -5.
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [97, 128, 105] })")));
+  CHECK(c.probe_previous() == QStringLiteral("Y 97 U 128 V 105"));
+  CHECK(c.probe_delta() == QStringLiteral("Y +3 U 0 V -5"));
+  CHECK(spy.count() >= 1);
+
+  // A pan moves neither the pinned position nor the values (AT2).
+  c.zoomTo(4.0);
+  c.panBy(30.0, -20.0);
+  CHECK(c.probe() == QPoint(100, 100));
+  CHECK(c.probe_delta() == QStringLiteral("Y +3 U 0 V -5"));
+
+  // A previous frame that is not kept ([]) or an unpinned probe: the rows go away.
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [] })")));
+  CHECK(c.probe_previous().isEmpty());
+  CHECK(c.probe_delta().isEmpty());
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [97, 128, 105] })")));
+  CHECK_FALSE(c.probe_delta().isEmpty());
+  sel.setProbe(QPoint(-1, -1), QStringLiteral("test"));
+  CHECK(c.probe_delta().isEmpty());
+}
+
 #include "test_picture_controller.moc"

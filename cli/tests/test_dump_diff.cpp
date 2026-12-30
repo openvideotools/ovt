@@ -3,7 +3,7 @@
 //
 // WI-1.507b: `ovt dump --diff <A> <B>` (chapter 12 §12.2.6), run in-process through ovt::cli::run() on edits of the
 // §6.10 fixture core/tests/golden/tiny16_hevc.fa (grid.qp[5] = 26 and 27; the fixture itself has 32). Acceptance test
-// 1, the input forms and errors of the #1199 ruling, and the `--order decode` move to WI-2.521.
+// 1, the input forms and errors of the #1199 ruling, and the `--order decode` move to WI-2.521 (landed with part c).
 
 #include <unistd.h>
 #include <zstd.h>
@@ -247,12 +247,14 @@ TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump][fast]") {
   check({"--md5"}, 2, "file is required");
 }
 
-TEST_CASE("ovt dump: --order decode is an unknown option until WI-2.521 (#1199)", "[cli][dump][fast]") {
+TEST_CASE("ovt dump: --order decode needs an analysis plugin on the playback path (#1199, WI-2.521c)",
+          "[cli][dump][fast]") {
   const Pair p;
   for (const auto& args : {std::vector<std::string>{p.a, "--md5", "--order", "decode"},
                            std::vector<std::string>{p.a, "--md5", "--decode-order"}}) {
     const Result r = run(args);
     CHECK(r.code == 2);
-    CHECK(r.err.find("CLI-0001") != std::string::npos);
+    CHECK(r.err.find("CLI-0006") != std::string::npos);
+    CHECK(r.err.find("options --order decode and --sw/--hw playback are mutually exclusive") != std::string::npos);
   }
 }

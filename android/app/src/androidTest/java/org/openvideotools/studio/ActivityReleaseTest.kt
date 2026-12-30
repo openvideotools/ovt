@@ -101,7 +101,8 @@ class ActivityReleaseTest {
     /** Starts MainActivity in a new task (the CLEAR_TASK relaunch of #614) and waits until its QML root is ready. */
     private fun startFresh() {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         waitForReadyActivity("a started MainActivity") { true }

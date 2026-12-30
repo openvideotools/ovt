@@ -275,7 +275,12 @@ class PictureHost : public QQuickRhiItem {
   void set_dither(bool on) { set_view(dither_, on); }
 
   [[nodiscard]] QPoint probe() const noexcept { return probe_; }
-  void set_probe(QPoint p) { set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1)); }
+  void set_probe(QPoint p) {
+    set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1));
+    if (probe_.x() < 0) {
+      previous_.reset();  // WI-1.475: the previous picture is kept only while a probe is pinned
+    }
+  }
   [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
   void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
 
@@ -321,6 +326,12 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that
+  // picture is the one right before this one in the current order (`displayOrder`: display index − 1, else decode
+  // index − 1); [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is
+  // unpinned, the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there
+  // is none.
+  Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y, bool displayOrder) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
@@ -486,6 +497,8 @@ class PictureHost : public QQuickRhiItem {
   bool gamut_clip_overlay_ = false;
   bool dither_ = true;
   QPoint probe_{-1, -1};
+  // WI-1.475: the picture shown before source_ (while a probe is pinned).
+  std::shared_ptr<const PictureFrame> previous_;
   QRect selection_rect_;
   QPoint luminance_wanted_{-1, -1};  // WI-1.474b: the sample the renderer picks after each frame
   LuminancePick luminance_;          // its last pick, as synchronize() reported it

@@ -607,7 +607,7 @@ class HdrSurfaceTest {
         source: Source,
         block: (ActivityScenario<MainActivity>, MainActivity) -> Unit,
     ) {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val main = activityOf(scenario)
             waitUntil("Qt has started", SHELL_TIMEOUT_MS) { main.qtStarted }
             waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { main.isShellReady }
@@ -745,7 +745,7 @@ class HdrSurfaceTest {
     }
 
     private fun withAttachedSibling(block: (MainActivity) -> Unit) {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val activity = activityOf(scenario)
             waitForVisibleSibling(activity)
             waitUntil("the sibling is ready", detail = { "${stats()} ${HdrSurfaceState.read()}" }) { stats().ready }

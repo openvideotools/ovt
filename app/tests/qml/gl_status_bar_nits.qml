@@ -56,6 +56,12 @@ TestCase {
         OverlayModes.hex = false
     }
 
+    function cleanup() {
+        Project.closeAll()
+        Selection.clearSelection("test")
+        bar.cursorText = ""
+    }
+
     function label(name) {
         const item = findChild(bar, name)
         verify(item !== null, name)
@@ -127,5 +133,38 @@ TestCase {
         const litNits = Math.round(panel.host.luminanceAt(lit.x, lit.y))
         tryVerify(function () { return cursor.text.endsWith(" · " + litNits + " nit") }, 5000, cursor.text)
         verify(litNits >= 1, cursor.text)
+    }
+
+    // #1969 for WI-1.475: the pinned probe's previous-frame row reads PictureHost.previousCodeValues(), a QVariantList
+    // through a Q_INVOKABLE like codeValues(), on a real decoded picture: frame 1 to frame 2 of hdr_pq.265 with the
+    // probe pinned at (32, 24).
+    function test_pinnedProbePreviousFrameValuesOnARealPicture() {
+        if (!Platform.pictureHostAvailable)
+            skip("this build has no PictureHost")
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        Project.openFile(Qt.resolvedUrl("../../../core/tests/data/hdr/hdr_pq.265"))
+        tryVerify(function () { return FrameNavigator.available }, 20000)
+        StreamSessions.activeIndex.displayOrder = false
+        tryVerify(function () { return panel.host !== null })
+        verify(FrameNavigator.goToPosition(1))
+        tryVerify(function () { return panel.host.hasPicture && panel.controller.hasPicture }, 20000)
+        const c = panel.controller
+        const p = c.devicePoint(32.5, 24.5)
+        c.toggleProbe(p.x, p.y)
+        compare(c.probe, Qt.point(32, 24))
+        const before = panel.host.codeValues(32, 24)
+        compare(before.length, 3)
+        verify(FrameNavigator.goToPosition(2))
+        compare(Selection.frameDecodeIndex, 2)
+        tryVerify(function () { return panel.host.previousCodeValues(32, 24, Selection.displayOrder).length === 3 }, 20000)
+        const prev = panel.host.previousCodeValues(32, 24, Selection.displayOrder)
+        const cur = panel.host.codeValues(32, 24)
+        for (let i = 0; i < 3; ++i)
+            compare(prev[i], before[i])
+        tryCompare(c, "probePrevious", "Y " + prev[0] + " U " + prev[1] + " V " + prev[2], 5000)
+        const sign = function (d) { return (d > 0 ? "+" : "") + d }
+        compare(c.probeDelta, "Y " + sign(cur[0] - prev[0]) + " U " + sign(cur[1] - prev[1]) + " V "
+                + sign(cur[2] - prev[2]))
     }
 }
