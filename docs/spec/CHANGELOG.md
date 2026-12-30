@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc150 — 2026-12-30
+
+PATCH-level: spec-amendment pass 111 folds the accepted spec-question answer #2014 (WI-A.451b's Produces: a regression test plus the Fold record, no layout change, since #1251 was not reproducible) and #1985 (owner decision: a given HDR frame always draws the same way, so `ToneMap::Auto` never uses peak detection; contrast recovery 0.3 stays) into the specification.
+
+- `11-gui.md` WI-A.451b Goal, Produces, Steps and Notes (coordinator ruling on `spec-question` #2014, landed code of PR #1984 and record PR #2012): the deliverables are the `tst_breakpoints.qml` case `test_verticalFitsTheWindow` at 701×841 dp and the Fold record in `docs/acceptance/wi/WI-A.451.md`; step 2 (fix the column height) is struck; #1251 was not reproducible after #1692/#1948 and is closed as guarded by the test and the record.
+- `04-requirements.md` FR-HDR-003, `02-glossary.md` ToneMap, `10-rendering-and-hdr.md` FR-HDR-003 and FR-PLN-101 mirrors, §10.3.4 `Auto` row, rule R-TM-1, `cmap.metadata` and the WI-1.406 Notes (Reviewer D ruling on `spec-question` #1985, option C, after the owner's decision of 2026-12-30): `Auto` is the libplacebo spline with contrast recovery 0.3 and no peak detection; R-TM-1 turns peak detection off for every `ViewState.tone_map` in every mode (EMBEDDED, NATIVE, offscreen, export, tests), so a given frame and `ViewState` draw the same way however and whenever they are shown; `cmap.metadata` falls back to libplacebo's static inference, never peak detection.
+
+
 ## 1.0.0-rc149 — 2026-12-30
 
 PATCH-level: spec-amendment pass 110 folds the accepted spec-question answers #1998 (the Android headroom's "full-screen picture mode" is the player layout; the call is made on SDR displays too) and #2000 (the layout headroom values are ceilings, min(content_peak / 203, cap); new work item WI-A.404b carries the content-derived half) and #2003 (WI-A.407's GLES probe copies the code's bytes into an RGBA8 target and its emulator check is an instrumented test) and #1940 (the four nal-list goldens of encrypted tracks are dropped, owner-approved, and tested as CNT-0040 refusals) into the specification.
