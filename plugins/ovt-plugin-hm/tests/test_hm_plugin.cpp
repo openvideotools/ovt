@@ -523,8 +523,12 @@ bool subtree_has_cbf(const ovt::fb::FrameAnalysis& fa, const ovt::fb::Block& b) 
   if (b.children() == nullptr) {
     return false;
   }
-  return std::any_of(b.children()->begin(), b.children()->end(),
-                     [&fa](uint32_t id) { return subtree_has_cbf(fa, *fa.blocks()->Get(id)); });
+  for (const uint32_t id : *b.children()) {  // a loop, not a lambda: clang-tidy would flag the lambda's recursion
+    if (subtree_has_cbf(fa, *fa.blocks()->Get(id))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // #1609: inter CUs that keep a transform tree although every leaf has cbf 0 (a coded tree whose root is split
