@@ -166,6 +166,7 @@ Page {
     readonly property bool testPopupOpenForTest: testPopup.opened
     Popup {
         id: testPopup
+        palette: OvtStyle.popupPalette
         x: 0
         y: 0
         width: 8
