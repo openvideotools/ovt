@@ -23,7 +23,7 @@ Rectangle {
     readonly property real sheetWidth: 344
     readonly property real sheetHeight: 394
 
-    // SPEC-ASSUMPTION(#1992): "Off" is F11, Plain picture (no overlay layers), as the chip's name; the chips are Off,
+    // §11.5.8 item 4 (accepted spec-question #1992): "Off" is F11, Plain picture (no overlay layers), as the chip's name; the chips are Off,
     // then F1 to F10 and F12 by their §11.4.2 names.
     readonly property int offMode: 11
     readonly property var modes: [
