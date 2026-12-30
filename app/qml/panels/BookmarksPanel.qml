@@ -153,6 +153,8 @@ Item {
                 Menu {
                     id: menu
 
+                    palette: OvtStyle.popupPalette
+
                     MenuItem { text: qsTr("Delete"); onTriggered: Bookmarks.removeBookmark(row.id) }
                     MenuItem { text: qsTr("Move up"); enabled: row.index > 0; onTriggered: Bookmarks.moveBookmark(row.index, row.index - 1) }
                     MenuItem {
@@ -161,6 +163,7 @@ Item {
                         onTriggered: Bookmarks.moveBookmark(row.index, row.index + 1)
                     }
                     Menu {
+                        palette: OvtStyle.popupPalette
                         title: qsTr("Change colour")
                         Repeater {
                             model: panel.colors
@@ -223,6 +226,8 @@ Item {
                 Menu {
                     id: cmenu
 
+                    palette: OvtStyle.popupPalette
+
                     MenuItem { text: qsTr("Delete"); onTriggered: Bookmarks.removeComment(crow.id) }
                 }
             }
@@ -238,6 +243,8 @@ Item {
     // Export and Import ask for a path in a field, as the Diagnostics panel's Save does: no QtQuick.Dialogs needed.
     Popup {
         id: pathPopup
+
+        palette: OvtStyle.popupPalette
 
         // "json", "csv" or "import".
         property string mode: "json"

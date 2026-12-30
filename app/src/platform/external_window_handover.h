@@ -47,6 +47,7 @@ class ExternalWindowHandover {
     int width = 0;
     int height = 0;
     std::uint64_t generation = 0;  // bumped by every publish(), withdraw() and forced leave
+    std::uint64_t take = 0;        // the renderer's hold on `window`: release_renderer() names it (0: no window)
   };
 
   ExternalWindowHandover(RefFn acquire, RefFn release, std::chrono::milliseconds bound = kDefaultBound);
@@ -62,13 +63,18 @@ class ExternalWindowHandover {
   // end within the bound (the caller logs one line); true otherwise.
   bool withdraw();
 
-  // Renderer thread: the start of a frame. Marks the frame in flight.
-  [[nodiscard]] Frame begin_frame();
+  // Renderer thread: the start of a frame. Marks the frame in flight. `renderer` names the caller (PictureHost's
+  // renderer passes itself): a hold that another renderer continues on the same window gets a new take, so the one that
+  // drew there before cannot release it (Reviewer D, #1868 S1).
+  [[nodiscard]] Frame begin_frame(const void* renderer = nullptr);
   // Renderer thread: the end of the frame begun last. Releases the renderer's reference to a window it left.
   void end_frame();
   // Renderer thread, outside a frame: the renderer has left the window for a target that does not come from this
-  // handover (the host went EMBEDDED). Drops its reference; a later begin_frame() takes a new one.
-  void release_renderer();
+  // handover (the host went EMBEDDED), or the renderer itself goes (its window's Activity was destroyed while NATIVE,
+  // and no frame comes to leave the window). Drops the reference of the hold `take` (Frame::take of the renderer's
+  // last frame with a window); a later begin_frame() takes a new one. Does nothing when another hold was taken since:
+  // the handover is process-wide, so a renderer that goes late must not drop the new shell's renderer's hold.
+  void release_renderer(std::uint64_t take);
 
   // GUI thread: the host that may go NATIVE on this window. claim() returns true when `owner` holds the window (it
   // had it, or nobody did); unclaim() returns true when `owner` held it and now nobody does.
@@ -84,6 +90,9 @@ class ExternalWindowHandover {
   // Tests and diagnostics.
   [[nodiscard]] bool in_frame() const;
   [[nodiscard]] bool renderer_holds() const;  // the renderer has a window (it presents to it, or is about to leave it)
+  // The renderer holds no withdrawn window: none at all, or only the one published now, and no reference left to drop
+  // (HdrSurfaceTest C2: it let go of the destroyed Activity's window by itself).
+  [[nodiscard]] bool renderer_holds_only_published() const;
   [[nodiscard]] std::uint64_t generation() const;
 
  private:
@@ -97,7 +106,9 @@ class ExternalWindowHandover {
   void* frame_window_ = nullptr;     // the window of the frame in flight
   void* leaving_ = nullptr;          // the reference to drop at end_frame()
   bool in_frame_ = false;
-  bool withdrawn_ = false;  // a withdraw() since the renderer last took a window
+  bool withdrawn_ = false;               // a withdraw() since the renderer last took a window
+  std::uint64_t take_ = 0;               // bumped when a window is taken, or a hold continued by another renderer
+  const void* take_renderer_ = nullptr;  // the renderer of the hold `take_`
   bool presented_ = false;
   const void* owner_ = nullptr;
 };

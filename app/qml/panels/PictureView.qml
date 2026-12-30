@@ -301,6 +301,17 @@ Item {
         view.reportedRenderError = shown
         DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
+    // Android (WI-A.454 part b1): a NATIVE start that went back to EMBEDDED for a Warning (RND-0050, a refused HDR
+    // dataspace; RND-0051, no 10-bit window config) makes one Diagnostics row and no badge (§11.7, #1533). The monitor window adds nothing, as above.
+    property string reportedFallbackWarning: ""
+    function reportFallbackWarning() {
+        const code = host.nativeFallbackWarningCode
+        const id = code + ":" + host.nativeFallbackWarningId
+        if (code === "" || id === view.reportedFallbackWarning || view.monitor)
+            return
+        view.reportedFallbackWarning = id
+        DiagnosticsModel.addGui(1, code, host.nativeFallbackWarningMessage)
+    }
     // Spec rc126 (#1530): an overlay pass group or the measurements this renderer cannot run. No badge: one Warning
     // RND-0080 entry per newly unavailable group (once per surface), and the dependent modes and Legend entries read
     // "n/a (renderer)". The monitor window adds nothing, as above.
@@ -331,6 +342,15 @@ Item {
         function onStatsChanged() {
             view.reportRenderError()
             view.reportRendererCaps()
+            view.reportFallbackWarning()
+        }
+
+        // A NATIVE start went back to EMBEDDED: on Android the renderer may have turned HDR off for the process
+        // (RND-0050, §10.4.3), so View ▸ HDR output and the Display panel follow display_probe() again. Android only:
+        // no other platform's renderer changes the caps.
+        function onNativeFellBack() {
+            if (Platform.isAndroid)
+                view.displayCaps.reprobe()
         }
     }
 

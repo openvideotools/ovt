@@ -11,7 +11,7 @@ that use it come with WI-1.465 (the in-app server) and WI-1.576 (scenes and scri
 | Layer | Where | Run by |
 |---|---|---|
 | C++ model tests (Catch2) | `app/tests/models/` | `ctest -L gui` |
-| Qt Quick Test, `tst_*.qml` on the real QML module | `app/tests/qml/` (`tst_Smoke.qml` checks the runner itself) | `ovt_tests_app_qml`, `QT_QPA_PLATFORM=offscreen` |
+| Qt Quick Test, `tst_*.qml` on the real QML module | `app/tests/qml/` (`tst_Smoke.qml` checks the runner itself) | `ovt_tests_app_qml`, `QT_QPA_PLATFORM=offscreen`: one CTest entry per file, `ovt_tests_app_qml:tst_<name>` (`ctest -R ovt_tests_app_qml` runs them all; one file alone: `ovt_tests_app_qml -input app/tests/qml/tst_<name>.qml`) |
 | Screenshot harness and `imgdiff.py --mode ui` | `app/tests/screenshots/` | `gui_scripts_pytest` now, the screenshot job of WI-1.576 later |
 | Interaction scripts over the test IPC | `app/tests/scripts/test_*.py` | `gui_scripts_pytest` |
 

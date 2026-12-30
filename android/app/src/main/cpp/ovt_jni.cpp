@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "embedded_upload_timing.h"
 #include "hdr_surface.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
@@ -330,7 +331,7 @@ static jstring ovt_jni_analysis_probe(JNIEnv* env, jclass /*clazz*/, jlong sessi
 }
 
 // WI-0.052, WI-A.400 (#849): HdrSurfaceView's SurfaceHolder callbacks, OvtNative.nativeSurface* and nativeSetVisible
-// (ovt_jni_surface_attach/_resize/_detach, ovt_jni_set_visible), drawn by hdr_surface.cpp. One surface per process.
+// (ovt_jni_surface_attach/_resize/_detach, ovt_jni_set_visible), kept by hdr_surface.cpp. One surface per process.
 static jboolean ovt_jni_surface_attach(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jobject surface) noexcept {
   if (surface == nullptr) {
     return JNI_FALSE;
@@ -424,6 +425,14 @@ static void ovt_jni_fail_hdr(JNIEnv* /*env*/, jclass /*clazz*/, jint dataspace_r
 
 static void ovt_jni_force_half_planes(JNIEnv* /*env*/, jclass /*clazz*/, jboolean force) noexcept {
   ovt::android_shell::hdr_force_half_planes_for_test(force == JNI_TRUE);
+}
+
+static void ovt_jni_allow_sdr_native(JNIEnv* /*env*/, jclass /*clazz*/, jboolean allow) noexcept {
+  ovt::android_shell::hdr_allow_sdr_native_for_test(allow == JNI_TRUE);
+}
+
+static jboolean ovt_jni_sdr_native_allowed(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+  return ovt::android_shell::hdr_sdr_native_allowed_for_test() ? JNI_TRUE : JNI_FALSE;
 }
 
 static void ovt_jni_reset_hdr(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
@@ -539,7 +548,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 8> test_methods{{
+    const std::array<JNINativeMethod, 10> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
         {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
         {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
@@ -548,6 +557,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         {"timeHdrUpload", "(ZI)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_time_hdr_upload)},
         {"displayCaps", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_display_caps)},
         {"forceHalfPlanes", "(Z)V", reinterpret_cast<void*>(&ovt_jni_force_half_planes)},
+        {"allowSdrNativeForTest", "(Z)V", reinterpret_cast<void*>(&ovt_jni_allow_sdr_native)},
+        {"sdrNativeAllowedForTest", "()Z", reinterpret_cast<void*>(&ovt_jni_sdr_native_allowed)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));

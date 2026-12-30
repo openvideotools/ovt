@@ -53,6 +53,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1274,6 +1275,15 @@ TEST_CASE("WI-1.472a AT3: a matrix override renders BT.601 and the surface's pic
 
   // pick() and measure() derive from the description the surface was given: the host's picture is the overridden
   // one, so they follow the override (a surface given the file's own picture picks another colour).
+  // #1829: a pick downloads a 64x64 window of the planes once per window (SampleWindows::fetch) and converts on the
+  // CPU. Besides the first pick, each surface picks the pixel again from the same window (`again`) and once more after
+  // a pick far away forced a new download (`refetched`), so a failure says whether the download or the conversion
+  // went wrong.
+  struct Picks {
+    ovt::render::Pick first;
+    ovt::render::Pick again;
+    ovt::render::Pick refetched;
+  };
   const auto picked = [w, h](const ovt::render::Picture& pic, int x, int y) {
     auto surface = ovt::render::VideoSurface::create("pick");
     ovt::render::DisplayTarget target;
@@ -1286,17 +1296,38 @@ TEST_CASE("WI-1.472a AT3: a matrix override renders BT.601 and the surface's pic
     view.pan_x = w / 2.0;
     view.pan_y = h / 2.0;
     surface->render(view);
-    return surface->pick(x, y);
+    Picks p;
+    p.first = surface->pick(x, y);
+    p.again = surface->pick(x, y);
+    static_cast<void>(surface->pick(x >= w / 2 ? 0 : w - 1, y >= h / 2 ? 0 : h - 1));  // 32+ samples away: new window
+    p.refetched = surface->pick(x, y);
+    return p;
+  };
+  const auto describe = [](const char* name, const ovt::render::Pick& p) {
+    std::ostringstream out;
+    out << name << " (" << p.image_x << ", " << p.image_y << ") codes " << p.code[0] << "," << p.code[1] << ","
+        << p.code[2] << " rgb_linear " << p.rgb_linear[0] << "," << p.rgb_linear[1] << "," << p.rgb_linear[2];
+    return out.str();
   };
   ovt_ColorDescription analytic = frame->picture.color;
   analytic.matrix = 6;
   analytic.transfer = 13;
   analytic.primaries = 1;
-  const ovt::render::Pick from_host = picked(harness.host().picture()->picture, w / 2, h / 2);
-  const ovt::render::Pick reference = picked(with_color(*frame, analytic), w / 2, h / 2);
-  const ovt::render::Pick from_file = picked(frame->picture, w / 2, h / 2);
+  const Picks host_picks = picked(harness.host().picture()->picture, w / 2, h / 2);
+  const Picks reference_picks = picked(with_color(*frame, analytic), w / 2, h / 2);
+  const ovt::render::Pick& from_host = host_picks.first;
+  const ovt::render::Pick& reference = reference_picks.first;
+  const ovt::render::Pick from_file = picked(frame->picture, w / 2, h / 2).first;
+  INFO(describe("host", host_picks.first)
+       << "; again " << describe("host", host_picks.again) << "; refetched " << describe("host", host_picks.refetched));
+  INFO(describe("reference", reference_picks.first)
+       << "; again " << describe("reference", reference_picks.again) << "; refetched "
+       << describe("reference", reference_picks.refetched));
   REQUIRE(from_host.hit);
   for (std::size_t c = 0; c < 3; ++c) {
+    CHECK(from_host.code[c] == reference.code[c]);             // the same picture: a difference here is the download
+    CHECK(host_picks.refetched.code[c] == from_host.code[c]);  // a second download of the same window agrees
+    CHECK(reference_picks.refetched.code[c] == reference.code[c]);
     CHECK(std::abs(from_host.rgb_linear[c] - reference.rgb_linear[c]) < 1e-4F);
   }
   CHECK(std::abs(from_host.rgb_linear[0] - from_file.rgb_linear[0]) +

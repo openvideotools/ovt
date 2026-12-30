@@ -131,6 +131,8 @@ class Project : public QObject {
   // secondFileRequested (the Open-as dialog) instead. openAs applies the dialog's choice (New window is not a
   // project operation: the caller starts another process). openReference is Ctrl+Shift+O (compare slot B).
   Q_INVOKABLE void openFile(const QString& path_or_url);
+  // Whether the file (a path or a file URL) is already one of the project's files (#1866: an open request for it).
+  Q_INVOKABLE [[nodiscard]] bool isOpen(const QString& path_or_url) const;
   // Android (WI-A.452b): opens a document the Storage Access Framework handed over, by URI, under its display name.
   Q_INVOKABLE void openDocument(const QString& uri, const QString& display_name);
   Q_INVOKABLE void openReference(const QString& path_or_url);

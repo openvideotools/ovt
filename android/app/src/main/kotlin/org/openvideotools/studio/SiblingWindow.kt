@@ -6,6 +6,7 @@ package org.openvideotools.studio
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.annotation.VisibleForTesting
 
 /**
  * WI-A.454 (§11.5.5): the HDR sibling's window for PictureHost's NATIVE mode. The natives live in libovt_studio
@@ -13,7 +14,7 @@ import android.view.Surface
  * surfaceCreated; nothing here calls them before [onNativesRegistered].
  *
  * The Qt side claims the window ([setClaimed], any thread) while it wants NATIVE; [HdrSurfaceView] then takes it from
- * its WI-0.052 pattern producer and hands it over with [nativeAttach], and gives it back with [nativeDetach]
+ * its native bookkeeping (hdr_surface.cpp) and hands it over with [nativeAttach], and gives it back with [nativeDetach]
  * (surfaceDestroyed, or the claim dropped). All of that happens on the UI thread.
  */
 object SiblingWindow {
@@ -60,7 +61,7 @@ object SiblingWindow {
     fun onNativesRegistered() {
         main.post {
             nativesReady = true
-            nativeSetDisplay(displayHdr, displayEncoding)
+            pushDisplayAgain()
         }
     }
 
@@ -74,7 +75,18 @@ object SiblingWindow {
             } else {
                 ENCODING_HLG
             }
-        if (nativesReady) nativeSetDisplay(displayHdr, displayEncoding)
+        pushDisplayAgain()
+    }
+
+    // MainActivity.forceHdrDisplayForTest (debuggable builds): HDR PQ (true) or SDR (false) instead of the real
+    // display; null = the real one. Kept over every later setDisplay, a rotation's included.
+    private var forcedHdrForTest: Boolean? = null
+
+    /** Test hook, through MainActivity only (debuggable builds). UI thread. */
+    @VisibleForTesting
+    internal fun forceDisplayForTest(hdr: Boolean?) {
+        forcedHdrForTest = hdr
+        pushDisplayAgain()
     }
 
     @JvmStatic
@@ -101,9 +113,15 @@ object SiblingWindow {
     @JvmStatic
     external fun nativeRendererPresented(): Boolean
 
-    /** Sends the last display state from [setDisplay] again (a test that forced another one restores it). */
+    /** The renderer holds no withdrawn window: none, or only the one published now (HdrSurfaceTest C2). */
+    @JvmStatic
+    external fun nativeRendererHoldsOnlyPublished(): Boolean
+
+    /** Sends the last display state from [setDisplay] again, or the one a test forced. */
     fun pushDisplayAgain() {
-        if (nativesReady) nativeSetDisplay(displayHdr, displayEncoding)
+        if (!nativesReady) return
+        val forced = forcedHdrForTest
+        if (forced == null) nativeSetDisplay(displayHdr, displayEncoding) else nativeSetDisplay(forced, ENCODING_PQ)
     }
 
     @JvmStatic

@@ -768,6 +768,7 @@ the licence gate fails when this file is stale.
 | syn_h264_gop60_1080p | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h264_hrd_cbr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h264_hrd_vbr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_h264_lazy_10100 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h264_mbaff | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h264_multislice_cavlc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_h264_multislice_cavlc_mp4 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

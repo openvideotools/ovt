@@ -127,7 +127,13 @@ void NativeSurfaceHost::set_hdr_capable(bool on) {
     return;
   }
   hdr_capable_ = on;
-  failed_ = false;
+  // An external backend (Android) takes the display's state from the backend, not from this DisplayCaps value
+  // (want_native()), so a change here is no new display for it and keeps a NATIVE failure: the Picture panel's own
+  // re-probe after a fallback (PictureHost::nativeFellBack) must not make the host claim again. Only the user's
+  // HDR output toggle (set_requested) clears it there (WI-A.454 part b1; §10.4.3 and the RND-0002 row).
+  if (backend_ == nullptr || !backend_->external()) {
+    failed_ = false;
+  }
   Q_EMIT stateChanged();
   retarget();
 }

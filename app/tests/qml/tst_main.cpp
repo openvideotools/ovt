@@ -159,6 +159,17 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_android_shell.qml (#1884): a key press and release sent to `window` (a Window other than the
+  // TestCase's, where keyClick() sends). False when `window` is not a window.
+  bool keyClickIn(QObject* window, int key) {  // NOLINT(readability-convert-member-functions-to-static)
+    auto* target = qobject_cast<QWindow*>(window);
+    if (target == nullptr) {
+      return false;
+    }
+    QTest::keyClick(target, static_cast<Qt::Key>(key));
+    return true;
+  }
+
   // Called by tst_HexViewModel.qml: gives the panel's HexModel a generated file of `size` bytes (2 GiB and more).
   // A slot QML calls on the testSetup object, so it cannot be static.
   void openGeneratedHex(QObject* hex, qulonglong size) {  // NOLINT(readability-convert-member-functions-to-static)
@@ -342,6 +353,20 @@ class Setup : public QObject {
     if (QObject* actions = shellActions()) {
       QMetaObject::invokeMethod(actions, "trigger", Q_ARG(QVariant, QVariant(id)));
     }
+  }
+  // #1866: a file the operating system hands to the relaunched shell (what main.cpp's FileOpenRelay does), and whether
+  // that shell shows its "Open as" question.
+  void shellOpenFromSystem(const QString& path) const {
+    if (shell_engine_ != nullptr && !shell_engine_->rootObjects().isEmpty()) {
+      QMetaObject::invokeMethod(shell_engine_->rootObjects().constFirst(), "openFromSystem", Q_ARG(QVariant, path));
+    }
+  }
+  bool shellOpenAsVisible() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return false;
+    }
+    const auto* dialog = shell_engine_->rootObjects().constFirst()->property("openAsDialogItem").value<QObject*>();
+    return dialog != nullptr && dialog->property("visible").toBool();
   }
   // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
   int shellFileCount() const {

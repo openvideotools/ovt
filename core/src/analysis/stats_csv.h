@@ -8,7 +8,6 @@
 // the number of leaf blocks, counted once at the first cell (raster order) of each block. The Statistics panel
 // (WI-2.485) and `ovt stats` both aggregate with it and write the CSV with write_stats_csv(), so the two files are
 // byte-identical. Internal to the core sources: ovt-studio and ovt compile it in, as they do core/src/model.
-// SPEC-ASSUMPTION(#1288): histogram names, bin spelling, empty area_pct and the file shape as proposed there.
 
 #ifndef OVT_CORE_ANALYSIS_STATS_CSV_H
 #define OVT_CORE_ANALYSIS_STATS_CSV_H
@@ -84,6 +83,10 @@ struct ScatterBin {
 inline constexpr int kScatterRange = 64;
 inline constexpr int kMvMagnitudeMax = 64;  // the last MV magnitude bin holds every vector of >= 64 samples
 
+// A frame the decoder does not output (#1839, §7.5.3 A5): its placeholder record carries ANA-0011 and no block data.
+// The aggregators skip it, so it adds no frame and no area (#1915).
+[[nodiscard]] bool not_output(const fb::FrameAnalysis& frame);
+
 class StatsAggregator {
  public:
   // Adds one frame. With `region` only the cells inside it (and the vectors whose prediction block centre is inside
@@ -123,7 +126,61 @@ class StatsAggregator {
 // come by area, then width (4x4, 4x8, 8x4, 8x8, ...); `>=64` is last. `area_pct` is empty for a chart without area
 // (a QP histogram from `qp_hist` only).
 void write_stats_csv(std::ostream& out, const StatsAggregator& stats);
+// The rows of `table` in the CSV's bin order (also the order of the `ovt stats` JSON bins).
+[[nodiscard]] std::vector<StatsRow> ordered_rows(const StatsTable& table);
 [[nodiscard]] std::string stats_csv(const StatsAggregator& stats);
+
+// The coding tools of `ovt stats --toolset` (#1288 point 7), in output order.
+// §12.2.20 (#1300): which codecs have each tool, the field it is read from, and "reported" = the codec has the
+// tool and some analysed frame carries that field.
+enum class Tool : std::uint8_t {
+  IntraBC,
+  Pcm,
+  Palette,
+  TransformSkip,
+  WarpedMotion,
+  Obmc,
+  Sao,
+  Cdef,
+  LoopRestoration,
+  Superres
+};
+inline constexpr int kToolCount = 10;
+
+// `intrabc`, `pcm`, `palette`, `transform_skip`, `warped_motion`, `obmc`, `sao`, `cdef`, `loop_restoration`,
+// `superres`.
+[[nodiscard]] std::string_view tool_name(Tool tool);
+
+struct ToolUsage {
+  bool reported = false;         // the codec has the tool and a frame carried the field it is read from
+  std::uint64_t blocks = 0;      // blocks using it (every leaf block of an enabling frame for frame-level tools)
+  std::uint32_t frames = 0;      // frames with at least one such block
+  std::uint64_t area_cells = 0;  // 4x4 cells of those blocks
+};
+
+class ToolsetAggregator {
+ public:
+  explicit ToolsetAggregator(fb::Codec codec) : codec_(codec) {}
+  // Adds one frame.
+  void add(const fb::FrameAnalysis& frame);
+  // Adds everything `other` holds (same codec).
+  void merge(const ToolsetAggregator& other);
+
+  [[nodiscard]] const ToolUsage& usage(Tool tool) const { return usage_.at(static_cast<std::size_t>(tool)); }
+  // The analysed area: every cell of every frame's grid.
+  [[nodiscard]] std::uint64_t total_area_cells() const noexcept { return total_area_; }
+  // 100 * the tool's share of the analysed area; 0 when nothing was analysed.
+  [[nodiscard]] double area_pct(Tool tool) const;
+
+ private:
+  fb::Codec codec_;
+  std::array<ToolUsage, kToolCount> usage_{};
+  std::uint64_t total_area_ = 0;
+};
+
+// The `--toolset` rows of the CSV, after the histograms: `toolset,<tool>,<blocks>,<area_pct>` for every reported
+// tool in Tool order (#1288 point 7; `frames` is in JSON only). No header.
+void write_toolset_csv(std::ostream& out, const ToolsetAggregator& tools);
 
 }  // namespace ovt::analysis
 

@@ -2340,23 +2340,25 @@
      "file": "h265/syn_pat_hlg_patches.gstparse.json.gz",
      "pictures": 3
     },
+    "hm": {
+     "file": "h265/syn_pat_hlg_patches.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_pat_hlg_patches.trace_headers.json.gz",
      "pictures": 3
     }
    },
-   "input_sha256": "f5805d12ba9d7bdf8919ba557205e206bbc9d5bfd0f537cbd997657227521586",
+   "input_sha256": "fd4b89443d17f59e75f841662a52a13813d7785ec497e9b4f9693afd50114e83",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 85,
+    "compared": 86,
     "documented": 0,
-    "gst_only": 11953,
+    "gst_only": 11952,
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3727310 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_pat_p3_saturation": {
    "codec": "h265",
@@ -2366,23 +2368,25 @@
      "file": "h265/syn_pat_p3_saturation.gstparse.json.gz",
      "pictures": 3
     },
+    "hm": {
+     "file": "h265/syn_pat_p3_saturation.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_pat_p3_saturation.trace_headers.json.gz",
      "pictures": 3
     }
    },
-   "input_sha256": "880c4b78e13f444af12caff39185d8ca350be0235d74819535ba39839b5c8a30",
+   "input_sha256": "733d0f2f45de8cdd4151e556d0fd8b90dabb9fdd3dba32aea12217e3aea6ed25",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 85,
+    "compared": 86,
     "documented": 0,
-    "gst_only": 11953,
+    "gst_only": 11952,
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3723485 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_pat_pq_patches_1000": {
    "codec": "h265",
@@ -2392,23 +2396,25 @@
      "file": "h265/syn_pat_pq_patches_1000.gstparse.json.gz",
      "pictures": 3
     },
+    "hm": {
+     "file": "h265/syn_pat_pq_patches_1000.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_pat_pq_patches_1000.trace_headers.json.gz",
      "pictures": 3
     }
    },
-   "input_sha256": "87ec595a7b25b9a42da6f6412c66901a61b0a47bcd1095e01531181fc53524e5",
+   "input_sha256": "643f43daee0d52a789771a1c7c1251447c8f29411e5dbecad020ba86e0a4d6d9",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 85,
+    "compared": 86,
     "documented": 0,
-    "gst_only": 11953,
+    "gst_only": 11952,
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3711433 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_pat_sdr709_ramp": {
    "codec": "h265",
@@ -2418,23 +2424,25 @@
      "file": "h265/syn_pat_sdr709_ramp.gstparse.json.gz",
      "pictures": 3
     },
+    "hm": {
+     "file": "h265/syn_pat_sdr709_ramp.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_pat_sdr709_ramp.trace_headers.json.gz",
      "pictures": 3
     }
    },
-   "input_sha256": "8e5bff6b76d7656cc0eccc24aa0ea57b3efccc7b2b8ff400772f98074fdfde6f",
+   "input_sha256": "5097e4b82e3504aecbcd45d87f51ab748b0aed0f70a764e8708f0651c1b0dad7",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 85,
+    "compared": 86,
     "documented": 0,
-    "gst_only": 11953,
+    "gst_only": 11952,
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3752333 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "syn_pat_siting_checker": {
    "codec": "h265",
@@ -2444,23 +2452,25 @@
      "file": "h265/syn_pat_siting_checker.gstparse.json.gz",
      "pictures": 3
     },
+    "hm": {
+     "file": "h265/syn_pat_siting_checker.hm-grid.json.gz",
+     "pictures": 2
+    },
     "trace_headers": {
      "file": "h265/syn_pat_siting_checker.trace_headers.json.gz",
      "pictures": 3
     }
    },
-   "input_sha256": "888a306b6ada738a1c069bf809715f7659aa1fab79bce56cc701111c7264eb59",
+   "input_sha256": "3da1c685209c677df12c4561d8a20aceefdc4c3e848f216888471f62633e2340",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 85,
+    "compared": 86,
     "documented": 0,
-    "gst_only": 11953,
+    "gst_only": 11952,
     "problems": [],
     "undocumented": {}
    },
-   "skipped": {
-    "hm": "the golden of one picture is 3758725 bytes (limit 1000000)"
-   }
+   "skipped": {}
   },
   "ts_h264_dvb": {
    "failed": {},

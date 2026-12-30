@@ -59,6 +59,11 @@ Item {
                                             && layer.actions.disabledReason(modelData.substring("action.".length)) !== ""))
             context: Qt.WindowShortcut
             onActivated: layer.actions.trigger(modelData.substring("action.".length))
+            // #1869: a key the Shortcut did not take reaches the window as a plain key press (ovt.keys); these say why.
+            onEnabledChanged: if (Platform.isDebugBuild && modelData === "action.view.hdrOutput")
+                                  console.info("OVT: Shortcut view.hdrOutput enabled=" + enabled)
+            onActivatedAmbiguously: if (Platform.isDebugBuild)
+                                        console.info("OVT: Shortcut " + modelData + " ambiguous")
         }
     }
 }

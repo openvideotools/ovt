@@ -49,6 +49,7 @@ add_library(
   src/cmd/plugins.cpp
   src/cmd/probe.cpp
   src/cmd/record_io_c.cpp
+  src/cmd/stats.cpp
   src/cmd/syntax.cpp
   src/syntax_filter.cpp
   src/output/cell_csv.cpp
@@ -69,7 +70,9 @@ add_library(
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/key_rotation.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
-  "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp")
+  "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+  # `ovt stats` (WI-2.524b): the statistics aggregator and CSV writer the Studio Statistics panel also compiles in.
+  "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
                            PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
@@ -226,6 +229,17 @@ if(OVT_BUILD_TESTS)
   add_dependencies(ovt_tests_cli_analyze ovt_plugin_mock)
   ovt_set_license(ovt_tests_cli_analyze "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_analyze)
+  # WI-2.524b: `ovt stats` in-process over the mock plugins (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_stats tests/test_stats.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_stats PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                    ${nlohmann_json_TARGET})
+  target_include_directories(ovt_tests_cli_stats PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+  target_compile_definitions(
+    ovt_tests_cli_stats PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_stats ovt_plugin_mock ovt_plugin_mock_pred)
+  ovt_set_license(ovt_tests_cli_stats "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_stats)
 
   # WI-2.521b acceptance test 1: aom-inspect with ovt-plugin-aom on the AV1 corpus against the libaom `inspect`
   # goldens of tests/golden/av1 (own executable: the plugin host is a process singleton).

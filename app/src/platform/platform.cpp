@@ -231,6 +231,10 @@ void Platform::setWindowingMode(const QString& value) {
 
 void Platform::attachShell(QObject* root) {
   shell_bridge::attach(root);
+  // #1869: the ovt.keys lines name the root of the window a key reached; this line names the live shell's.
+  if (isDebugBuild()) {
+    qInfo("OVT: shell root %p", static_cast<const void*>(root));
+  }
 #if defined(Q_OS_ANDROID)
   if (auto* item = qobject_cast<QQuickItem*>(root)) {
     if (item->window() != nullptr) {

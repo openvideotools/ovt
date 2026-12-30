@@ -570,6 +570,44 @@ TEST_CASE("WI-A.454: an external backend is claimed while NATIVE is wanted and g
   CHECK_FALSE(backend->claimed);
 }
 
+TEST_CASE("WI-A.454 part b1: with an external backend a NATIVE failure holds until the user turns HDR output on again",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  auto owned = std::make_unique<ExternalBackend>();
+  ExternalBackend* backend = owned.get();
+  NativeSurfaceHost host(std::move(owned), nullptr);
+  host.set_item(scene.picture);
+  host.set_overlay(scene.overlay);
+  host.set_hdr_capable(true);
+  host.set_requested(true);
+  backend->window_changed(true, 500, 300);
+  REQUIRE(host.native());
+  const int claims = backend->claims;
+
+  host.reportNativeFailure(QStringLiteral("RND-0002 renderer init failed: test"));
+  CHECK_FALSE(host.native());
+  CHECK_FALSE(backend->claimed);
+
+  // §10.4.3 and the RND-0002 row (#1844): the Picture panel's re-probe after the fallback changes the app's DisplayCaps
+  // value (on the emulator a forced HDR display reads as the real SDR one, and back). That is no new display for an
+  // external backend, so the failure holds: no new claim.
+  host.set_hdr_capable(false);
+  host.set_hdr_capable(true);
+  CHECK_FALSE(host.native());
+  CHECK_FALSE(backend->claimed);
+  // Nor a window event (a resize, the surface back).
+  backend->window_changed(true, 640, 360);
+  CHECK_FALSE(host.native());
+  CHECK(backend->claims == claims);
+
+  // The user turns HDR output off and on: a new attempt.
+  host.set_requested(false);
+  host.set_requested(true);
+  CHECK(host.native());
+  CHECK(backend->claims == claims + 1);
+}
+
 TEST_CASE("WI-A.454 (§11.5.5 item 3): with an external backend any popup drops NATIVE; a tooltip only over the picture",
           "[fast][gui][native]") {
   Scene scene;

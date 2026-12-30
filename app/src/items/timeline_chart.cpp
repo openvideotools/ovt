@@ -26,7 +26,8 @@ namespace {
 
 constexpr Rgba kRangeBand{0x39, 0xCC, 0xCC, 64};  // #39CCCC 25 %
 constexpr Rgba kSelected{0xFF, 0xD7, 0x00, 255};  // hover / current: #FFD700
-constexpr Rgba kMeanColor{0xFF, 0xFF, 0xFF, 220};
+// The mean line's width in dp (item units): a 1 device-pixel GL line vanished on a 2.6x phone screen (#1873).
+constexpr float kMeanLineWidth = 1.5F;
 
 // A node with vertex-colour material that is refilled each paint.
 QSGGeometryNode* make_layer(unsigned int drawing_mode) {
@@ -135,6 +136,14 @@ void TimelineChart::set_mean_line(bool on) {
   }
 }
 
+void TimelineChart::set_mean_color(const QColor& color) {
+  if (mean_color_ != color) {
+    mean_color_ = color;
+    Q_EMIT meanColorChanged();
+    update();
+  }
+}
+
 void TimelineChart::set_ref_arrows(bool on) {
   if (ref_arrows_ != on) {
     ref_arrows_ = on;
@@ -237,7 +246,7 @@ QSGNode* TimelineChart::updatePaintNode(QSGNode* old_node, UpdatePaintNodeData* 
     root->appendChildNode(make_layer(QSGGeometry::DrawTriangles));  // Band
     root->appendChildNode(make_layer(QSGGeometry::DrawTriangles));  // Bars
     root->appendChildNode(make_layer(QSGGeometry::DrawLines));      // Hatch
-    root->appendChildNode(make_layer(QSGGeometry::DrawLines));      // Mean
+    root->appendChildNode(make_layer(QSGGeometry::DrawTriangles));  // Mean
     root->appendChildNode(make_layer(QSGGeometry::DrawLines));      // Arcs
     root->appendChildNode(make_layer(QSGGeometry::DrawTriangles));  // Ticks
     root->appendChildNode(make_layer(QSGGeometry::DrawTriangles));  // Marker
@@ -275,7 +284,9 @@ TimelineChart::LayerVertices TimelineChart::build_layers(float w, float h) {
   layers[Bars] = build_bars(columns, colors, max_value_, w, h);
   layers[Hatch] = hatch_vertices(columns, w, h);
   if (mean_line_) {
-    layers[Mean] = build_mean_line(columns, max_value_, w, h, kMeanColor);
+    const Rgba color{static_cast<std::uint8_t>(mean_color_.red()), static_cast<std::uint8_t>(mean_color_.green()),
+                     static_cast<std::uint8_t>(mean_color_.blue()), static_cast<std::uint8_t>(mean_color_.alpha())};
+    layers[Mean] = thick_lines(build_mean_line(columns, max_value_, w, h, color), kMeanLineWidth);
   }
   layers[Arcs] = arc_vertices(w, h);
   // GOP ticks at the random access points in view.

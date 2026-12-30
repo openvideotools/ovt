@@ -9,6 +9,7 @@
 pragma Singleton
 
 import QtQuick
+import QtQuick.Controls
 import OvtStudio
 
 QtObject {
@@ -18,9 +19,14 @@ QtObject {
         colorGroup: SystemPalette.Active
     }
 
-    // "system" follows the operating system: a dark window colour means a dark theme.
+    // Android's night mode, as MainActivity reports it through AndroidShell (#1872); undefined elsewhere. Qt 6.8.3 tells
+    // an embedded QtQuickView nothing about night mode, so the system palette stays light there.
+    property var systemNight: undefined
+    // "system" follows the operating system: Android's night mode where it is known, otherwise a dark window colour.
     readonly property bool dark: Settings.theme === "dark"
-                                 || (Settings.theme !== "light" && systemPalette.window.hslLightness < 0.5)
+                                 || (Settings.theme !== "light"
+                                     && (typeof systemNight === "boolean" ? systemNight
+                                                                          : systemPalette.window.hslLightness < 0.5))
 
     // Surfaces
     readonly property color window: dark ? "#1b1f27" : "#f3f4f6"
@@ -36,6 +42,39 @@ QtObject {
     readonly property color error: dark ? "#ff8a80" : "#b3261e"
     readonly property color highlight: "#1565c0"
     readonly property color highlightedText: "#ffffff"
+
+    // The palette of every Popup (Menu, ComboBox list, Dialog, ToolTip): `palette: OvtStyle.popupPalette` (#1872). A
+    // popup takes its palette from its window, not from the item it belongs to, and Qt 6.8 does not pass a later
+    // change of the window's palette on to a popup it has made. On Android the window is a plain QQuickWindow with the
+    // platform's light palette, so in the dark theme a Menu stayed white under OvtStyle's pale text; on the desktop a
+    // theme switch left the menus in the old theme. The roles are Main.qml's window palette, so the desktop looks as
+    // before, plus brightText. placeholderText is bound at completion where the palette offers it: a Control's palette
+    // has no such role on Qt 6.4, the oldest Qt the desktop tests build with. tools/tests/test_popup_palette_guard.py
+    // checks every popup.
+    readonly property Control paletteSource: Control {
+        palette {
+            window: style.window
+            windowText: style.text
+            base: style.panel
+            alternateBase: style.window
+            text: style.text
+            button: style.panel
+            buttonText: style.text
+            brightText: style.text
+            highlight: style.highlight
+            highlightedText: style.highlightedText
+            mid: style.border
+            dark: style.border
+            light: style.panel
+            toolTipBase: style.panel
+            toolTipText: style.text
+        }
+        Component.onCompleted: {
+            if ("placeholderText" in palette)
+                palette.placeholderText = Qt.binding(() => style.textMuted)
+        }
+    }
+    readonly property var popupPalette: paletteSource.palette
 
     // Metrics (dip)
     readonly property int spacing: 6

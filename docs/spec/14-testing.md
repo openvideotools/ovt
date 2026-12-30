@@ -56,6 +56,8 @@ Because §0.7.5 requires byte-identical FlatBuffers for identical input, every g
 
 ## 14.2 Test infrastructure
 
+Tests never touch the user cache: every test preset sets `OVT_CACHE_DIR` to a cache folder of its build tree (chapter 13 §13.2.4, #1674), so a run on a self-hosted runner cannot read records that an earlier run stored.
+
 ### 14.2.1 Frameworks
 
 | Language / layer | Framework | Version pin | Why |

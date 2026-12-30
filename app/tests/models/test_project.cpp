@@ -137,6 +137,25 @@ TEST_CASE("Project: AT2 a missing file opens in error state with GUI-PROJ-0003",
   CHECK(reopened.diagnosticMessage().contains(QStringLiteral("clip.mp4")));
 }
 
+// #1866: an open request for a file that is open already (a symlinked spelling, a file URL) is recognised.
+TEST_CASE("Project: isOpen recognises the same file through a symlink or a file URL", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString clip = dir.filePath(QStringLiteral("clip.mp4"));
+  touch(clip);
+  const QString link = dir.filePath(QStringLiteral("link.mp4"));
+  if (!QFile::link(clip, link)) {
+    SKIP("the volume cannot make symlinks");
+  }
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  CHECK_FALSE(project.isOpen(clip));
+  project.addFile(clip, FileRole::Single);
+  CHECK(project.isOpen(clip));
+  CHECK(project.isOpen(link));
+  CHECK(project.isOpen(QUrl::fromLocalFile(clip).toString()));
+  CHECK_FALSE(project.isOpen(dir.filePath(QStringLiteral("other.mp4"))));
+}
+
 TEST_CASE("Project: a file that fails the schema raises GUI-PROJ-0002 with the JSON pointer", "[fast][gui][project]") {
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());

@@ -334,6 +334,7 @@ void OverlayModes::bind(QObject* host, QObject* selection, QObject* sessions) {
   }
   if (sessions_ != nullptr) {
     connect(sessions_, &StreamSessions::activeChanged, this, [this] { refresh_bindings(); });
+    connect(sessions_, &StreamSessions::analysisAvailabilityChanged, this, [this] { refresh_bindings(); });
   }
   connect_store();
 }

@@ -56,9 +56,13 @@ namespace ovt::app {
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;          // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
-                            // first frame
-  QString error;            // VideoSurface::last_error() or the renderer's own reason; "" when none
+  QString interop;  // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
+                    // first frame
+  QString error;    // VideoSurface::last_error() or the renderer's own reason; "" when none
+  // Android: the Warning of a NATIVE start that went back to EMBEDDED because the window refused the HDR dataspace
+  // ("RND-0050 ...") or the GPU has no 10-bit window config ("RND-0051 ..."): one Diagnostics row, never the badge
+  // (§11.7, #1533). "" when none (WI-A.454 parts b1 and b2).
+  QString fallback_warning;
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
@@ -185,6 +189,12 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
   Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
   Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
+  // Android (WI-A.454 part b1): the Warning of a NATIVE start that went back to EMBEDDED (RND-0050, RND-0051), for one
+  // Diagnostics row; never a badge. Code and message as render_error_view() splits them; "" when none.
+  Q_PROPERTY(QString nativeFallbackWarningCode READ native_fallback_warning_code NOTIFY statsChanged)
+  Q_PROPERTY(QString nativeFallbackWarningMessage READ native_fallback_warning_message NOTIFY statsChanged)
+  // Which fallback it is (the failed host target generation), so that each one makes its row once.
+  Q_PROPERTY(QString nativeFallbackWarningId READ native_fallback_warning_id NOTIFY statsChanged)
   // Spec rc126 (#1530): what this renderer cannot draw (PictureHostStats); overlayPassMessage(bit) and
   // measurementsMessage are the RND-0080 Warning text for Diagnostics.
   Q_PROPERTY(quint32 rendererUnavailablePasses READ renderer_unavailable_passes NOTIFY statsChanged)
@@ -334,6 +344,15 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] QString render_error_message() const {
     return render_error_view(stats_.error, stats_.no_picture).message;
   }
+  [[nodiscard]] QString native_fallback_warning_code() const {
+    return render_error_view(stats_.fallback_warning, false).code;
+  }
+  [[nodiscard]] QString native_fallback_warning_id() const {
+    return stats_.fallback_warning.isEmpty() ? QString() : QString::number(stats_.native_failed);
+  }
+  [[nodiscard]] QString native_fallback_warning_message() const {
+    return render_error_view(stats_.fallback_warning, false).message;
+  }
   [[nodiscard]] int render_error_severity() const {
     return render_error_view(stats_.error, stats_.no_picture).severity;
   }
@@ -349,6 +368,10 @@ class PictureHost : public QQuickRhiItem {
   // limited range, luma `code` everywhere and neutral chroma, as if decoded, for a picture no file gives (a 12-bit one
   // on a Y4M stream, which has no playback decoder: Codec::Unknown). The next decoded picture replaces it.
   Q_INVOKABLE void showTestPictureForTest(int bitDepth, int code);
+  // Test seam (WI-A.454 part b, Reviewer D's P6): the WI-0.052 PQ (or, with `hlg`, HLG) test pattern of
+  // android/app/src/main/cpp/hdr_frame.h as a decoded picture, so that the WI-A.401b device tests run on PictureHost's
+  // one VideoSurface with a deterministic source as well as a decoded clip. Android only; elsewhere it does nothing.
+  Q_INVOKABLE void showPatternPictureForTest(bool hlg);
   [[nodiscard]] quint32 renderer_unavailable_passes() const noexcept { return stats_.unavailable_passes; }
   [[nodiscard]] bool measurements_available() const noexcept { return stats_.measurements_available; }
   [[nodiscard]] QString measurements_message() const;
@@ -390,6 +413,10 @@ class PictureHost : public QQuickRhiItem {
   void overlaySourceChanged();
   void followChanged();
   void pngExported(quint64 id, bool ok, const QString& error);
+  // A NATIVE start went back to EMBEDDED (RND-0002, a render error, or Android's §10.4.3 SDR start). The display's
+  // caps may have changed with it: on Android the renderer turns HDR off for the process (RND-0050), which
+  // display_probe() then reports, so the Picture panel re-probes DisplayCaps (WI-A.454 part b1).
+  void nativeFellBack();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;

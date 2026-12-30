@@ -77,7 +77,13 @@ void PictureStructureTracker::parse_sps(  // NOLINT(readability-function-cogniti
       }
     }
   }
-  sps.log2_max_frame_num = b.ue() + 4;
+  // #1833: range-check the coded value (0..12, §7.4.2.1.1) before the + 4; ue() reaches 0xFFFFFFFE, which the sum
+  // would wrap to a small width that passes the check below.
+  const uint32_t log2_max_frame_num_minus4 = b.ue();
+  if (log2_max_frame_num_minus4 > 12) {
+    return;
+  }
+  sps.log2_max_frame_num = log2_max_frame_num_minus4 + 4;
   const uint32_t poc_type = b.ue();
   if (poc_type == 0) {
     b.ue();  // log2_max_pic_order_cnt_lsb_minus4
@@ -98,7 +104,7 @@ void PictureStructureTracker::parse_sps(  // NOLINT(readability-function-cogniti
   if (!sps.frame_mbs_only) {
     sps.mbaff = b.u(1) != 0;
   }
-  if (b.bad() || id >= sps_.size() || sps.log2_max_frame_num > 16) {
+  if (b.bad() || id >= sps_.size()) {
     return;
   }
   sps.valid = true;

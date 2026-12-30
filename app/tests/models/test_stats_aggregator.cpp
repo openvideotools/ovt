@@ -335,7 +335,7 @@ TEST_CASE("StatisticsModel: the Frame scope follows the frame and the Selection 
 }
 
 TEST_CASE("StatisticsModel: CSV export is the core's statistics CSV writer", "[fast][gui][stats]") {
-  // SPEC-ASSUMPTION(#1288): the panel's Export CSV writes the §12.2.20 statistics CSV of its scope (WI-2.524a).
+  // The panel's Export CSV writes the §12.2.20 statistics CSV of its scope (WI-2.524a).
   ovt::app::testing::qt_app();
   JobsModel jobs(2, nullptr);
   GridAnalyzer analyzer;

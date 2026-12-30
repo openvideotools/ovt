@@ -81,11 +81,13 @@ TEST_CASE("handover: a renderer that left for EMBEDDED drops its reference and t
   FakeWindow w{7};
   ExternalWindowHandover h(&acquire, &release);
   h.publish(&w, 100, 100);
-  REQUIRE(h.begin_frame().window == &w);
-  h.release_renderer();  // inside a frame: refused
+  const auto taken = h.begin_frame();
+  REQUIRE(taken.window == &w);
+  REQUIRE(taken.take != 0);
+  h.release_renderer(taken.take);  // inside a frame: refused
   CHECK(ref_count(&w) == 1);
   h.end_frame();
-  h.release_renderer();
+  h.release_renderer(taken.take);
   CHECK(ref_count(&w) == 0);  // the window is still published, but the renderer no longer holds it
   REQUIRE(h.begin_frame().window == &w);
   CHECK(ref_count(&w) == 1);
@@ -209,7 +211,7 @@ TEST_CASE("handover: a window published again at the same address after a withdr
   CHECK(f.width == 320);
   h.end_frame();
   CHECK(ref_count(&w) == 1);
-  h.release_renderer();
+  h.release_renderer(f.take);  // the resize kept the hold of the frame that took it
   CHECK(ref_count(&w) == 0);
 }
 
@@ -240,4 +242,138 @@ TEST_CASE("handover: one owner at a time; presented only while the renderer hold
   static_cast<void>(h.begin_frame());  // leaves the window
   CHECK_FALSE(h.presented());
   h.end_frame();
+}
+
+TEST_CASE("handover: a renderer that goes late drops only its own hold, not the new shell's renderer's (#1868)",
+          "[fast][threads][handover]") {
+  FakeWindow old_window{1};
+  FakeWindow new_window{2};
+  ExternalWindowHandover h(&acquire, &release);
+
+  SECTION("destroyed while NATIVE with no frame after the withdraw: it releases its hold") {
+    h.publish(&old_window, 64, 64);
+    const auto old_frame = h.begin_frame();  // the old shell's renderer
+    h.set_presented(true);
+    h.end_frame();
+    CHECK(h.withdraw());  // surfaceDestroyed, no frame in flight
+    CHECK(h.renderer_holds());
+    h.release_renderer(old_frame.take);  // ~PictureHostRenderer
+    CHECK_FALSE(h.renderer_holds());
+    CHECK_FALSE(h.presented());
+    CHECK(ref_count(&old_window) == 0);
+  }
+
+  SECTION("the new shell's renderer took the new window first: the old one's release does nothing") {
+    h.publish(&old_window, 64, 64);
+    const auto old_frame = h.begin_frame();
+    h.end_frame();
+    CHECK(h.withdraw());
+    h.publish(&new_window, 64, 64);          // the relaunched Activity's window, with a file open
+    const auto new_frame = h.begin_frame();  // the new renderer: takes it, leaves the old one
+    REQUIRE(new_frame.window == &new_window);
+    h.set_presented(true);
+    h.end_frame();
+    CHECK(ref_count(&old_window) == 0);
+    CHECK(new_frame.take != old_frame.take);
+
+    h.release_renderer(old_frame.take);  // the old renderer is destroyed late
+    CHECK(h.renderer_holds());           // the new renderer still holds its window
+    CHECK(h.presented());
+    CHECK(ref_count(&new_window) == 1);
+
+    CHECK(h.withdraw());
+    static_cast<void>(h.begin_frame());  // the new renderer leaves it in its next frame
+    h.end_frame();
+    CHECK(ref_count(&new_window) == 0);
+  }
+  CHECK(ref_count(&old_window) == 0);
+  CHECK(ref_count(&new_window) == 0);
+}
+
+TEST_CASE("handover: a hold another renderer continues on the same window is no longer the first one's (#1868)",
+          "[fast][threads][handover]") {
+  FakeWindow w{3};
+  FakeWindow w2{4};
+  const int old_renderer = 1;
+  const int new_renderer = 2;
+  ExternalWindowHandover h(&acquire, &release);
+
+  SECTION("same window: the old renderer's late release leaves the new renderer's hold") {
+    h.publish(&w, 64, 64);
+    const auto old_frame = h.begin_frame(&old_renderer);
+    h.end_frame();
+    const auto new_frame = h.begin_frame(&new_renderer);  // the same window still published
+    REQUIRE(new_frame.window == &w);
+    CHECK(new_frame.take != old_frame.take);
+    h.end_frame();
+    h.release_renderer(old_frame.take);
+    CHECK(ref_count(&w) == 1);
+    CHECK(h.renderer_holds());
+    h.release_renderer(new_frame.take);
+    CHECK(ref_count(&w) == 0);
+  }
+
+  SECTION("the same renderer keeps its take frame after frame") {
+    h.publish(&w, 64, 64);
+    const auto first = h.begin_frame(&old_renderer);
+    h.end_frame();
+    const auto second = h.begin_frame(&old_renderer);
+    h.end_frame();
+    CHECK(first.take == second.take);
+    h.release_renderer(first.take);
+    CHECK(ref_count(&w) == 0);
+  }
+
+  SECTION("a release refused during another renderer's frame: that frame resolves the old window (T1)") {
+    h.publish(&w, 64, 64);
+    const auto old_frame = h.begin_frame(&old_renderer);
+    h.end_frame();
+    CHECK(h.withdraw());
+    h.publish(&w2, 64, 64);
+    const auto new_frame = h.begin_frame(&new_renderer);  // in flight: takes w2, leaves w
+    REQUIRE(new_frame.window == &w2);
+    h.release_renderer(old_frame.take);  // refused: a frame is in flight
+    CHECK(ref_count(&w) == 1);
+    h.end_frame();
+    CHECK(ref_count(&w) == 0);
+    CHECK(ref_count(&w2) == 1);
+    h.release_renderer(new_frame.take);
+    CHECK(ref_count(&w2) == 0);
+  }
+  CHECK(ref_count(&w) == 0);
+  CHECK(ref_count(&w2) == 0);
+}
+
+TEST_CASE("handover: renderer_holds_only_published tells a withdrawn window from the one published now",
+          "[fast][threads][handover]") {
+  FakeWindow old_window{1};
+  FakeWindow new_window{2};
+  ExternalWindowHandover h(&acquire, &release);
+  CHECK(h.renderer_holds_only_published());  // nothing held
+
+  h.publish(&old_window, 64, 64);
+  static_cast<void>(h.begin_frame());
+  h.end_frame();
+  CHECK(h.renderer_holds_only_published());  // the published window
+
+  CHECK(h.withdraw());  // surfaceDestroyed with no frame in flight: the renderer still holds it
+  CHECK(h.renderer_holds());
+  CHECK_FALSE(h.renderer_holds_only_published());
+  h.publish(&new_window, 64, 64);  // the new Activity's window, before the renderer ran
+  CHECK_FALSE(h.renderer_holds_only_published());
+
+  auto f = h.begin_frame();  // takes the new window, leaves the old one at end_frame()
+  CHECK(f.window == &new_window);
+  CHECK_FALSE(h.renderer_holds_only_published());  // the old reference is not dropped yet
+  h.end_frame();
+  CHECK(ref_count(&old_window) == 0);
+  CHECK(h.renderer_holds_only_published());
+
+  CHECK(h.withdraw());
+  h.publish(&new_window, 64, 64);  // the same address again: another surface
+  CHECK_FALSE(h.renderer_holds_only_published());
+  static_cast<void>(h.begin_frame());  // leaves it
+  h.end_frame();
+  CHECK(h.renderer_holds_only_published());
+  CHECK(ref_count(&new_window) == 0);
 }

@@ -154,6 +154,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/controls/ToneMapBadge.qml"
       "${app_dir}/qml/controls/ColorOverrideBadge.qml"
       "${app_dir}/qml/controls/SyncLockRow.qml"
+      "${app_dir}/qml/controls/TreeArrow.qml"
       "${app_dir}/qml/controls/OvtSpinBox.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
@@ -255,6 +256,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/file_open_relay.h"
+    "${app_dir}/src/file_open_relay.cpp"
     "${app_dir}/src/about_info.h"
     "${app_dir}/src/about_info.cpp"
     "${app_dir}/src/spec_ref.h"
@@ -438,6 +441,11 @@ function(ovt_studio_add_qml_module target)
       # NativeSurfaceHost's external backend: the HDR sibling's ANativeWindow (WI-A.454).
       target_sources(${target} PRIVATE "${app_dir}/src/platform/android_native_host.h"
                                        "${app_dir}/src/platform/android_native_host.cpp")
+      # PictureHost::showPatternPictureForTest (WI-A.454 part b, D's P6): the WI-0.052 pattern as a Picture. The
+      # same platform-independent sources as libovt_jni's, compiled into this target too, on purpose: both libraries
+      # build with -fvisibility=hidden (ovt::flags), so neither exports the ovt::android_shell symbols to the other.
+      target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp/hdr_pattern.cpp"
+                                       "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp/hdr_frame.cpp")
       target_compile_definitions(${target} PRIVATE OVT_ANDROID_NATIVE_HOST=1)
       target_link_libraries(${target} PRIVATE android)
     endif()

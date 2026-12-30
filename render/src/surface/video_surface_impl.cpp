@@ -1577,23 +1577,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       gl_out_->release_current();
     }
     // r16: 10- to 16-bit planes upload only where libplacebo offers a sampleable R16 (GLES 3.0: EXT_texture_norm16).
-    pl_fmt r16 = pl_find_named_fmt(gl_->gpu, "r16");
-    const bool r16_ok = r16 != nullptr && (r16->caps & PL_FMT_CAP_SAMPLEABLE) != 0;
-    // "forced": R16 exists but 2-byte planes take R16F (OVT_RENDER_FORCE_NO_R16=1 or the test hook; Reviewer D, R1).
-    const char* r16_word = "no";
-    if (r16_ok) {
-      r16_word = detail::half_planes_forced() ? "forced" : "yes";
-    }
-    // Reviewer D's condition on WI-A.411: whether R16F's subnormal codes 1-3 survive sampling on this GPU.
-    std::string subnormal_err;
-    const int subnormals = detail::half_subnormals_sampled(gl_->gpu, subnormal_err);
-    const char* subnormals_word = "n/a";
-    if (subnormals >= 0) {
-      subnormals_word = subnormals > 0 ? "yes" : "no";
-    }
-    const std::string line = "NATIVE GL: GL_VERSION " + version + ", compute " +
-                             (gl_->gpu->glsl.compute ? "yes" : "no") + ", r16 " + r16_word + ", subnormals " +
-                             subnormals_word;
+    const std::string line = "NATIVE GL: GL_VERSION " + version + ", " + detail::gl_caps_words(gl_->gpu);
     log_lines({line});
     gl_out_->log_info(line);  // stderr is not in logcat: the device records read this line there
   }

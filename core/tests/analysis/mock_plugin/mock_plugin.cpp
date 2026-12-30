@@ -25,14 +25,18 @@
 //  add
 //    order, and a Diagnostic whose BitSpan has non-zero padding bytes: a record that is valid but not in the
 //    canonical form of chapter 6 §6.9 V-032, which the Session has to deliver canonically.
+//  - OVT_MOCK_LAYERS=<layer_id>:<temporal_id> (#1841, read at every pull): the labels written into FrameInfo.
 //  - OVT_MOCK_PARTITIONS (#1823): partitions with unit_index and file_span left unset, which the host fills in A6
 //    from its index. H.264: one Slice per pushed unit whose NAL header has nal_unit_type 1, 2 or 5; H.265: one Slice
 //    per pushed base-layer VCL NAL unit; AV1: two parentless Tiles per frame, as the aom plugin writes them.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
-//    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
+//    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]". H.26x:
+//    $OVT_MOCK_REF_DECODE="<plugin id>:<d0>,<d1>,<d2>,<d3>" gives the four slots these decode indices with
+//    display_index -1 (#1599).
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +48,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +82,8 @@ struct ovt_AnalysisDecoder {
     std::vector<bool> dependent;  // OVT_MOCK_PARTITIONS, H.265: per slice unit, whether it is a dependent segment
     bool tiled = false;  // OVT_MOCK_PARTITIONS, H.265: the frame has two tiles beside its slice segments (see below)
     bool tiles_off = false;  // OVT_MOCK_PARTITIONS, H.265: the tiles' block counts disagree with the slices' (0x60)
+    uint8_t tile_cols = 2;   // OVT_MOCK_PARTITIONS, AV1: the tile grid (frame header payload byte, see mock_push)
+    uint8_t tile_rows = 1;
   };
   struct Out {
     std::unique_ptr<flatbuffers::FlatBufferBuilder> fbb;
@@ -97,10 +104,14 @@ const ovt_AnalysisCaps kCaps = {
 #else
     0U,  // plane_stages: none
 #endif
+#ifdef OVT_MOCK_PRED
+    OVT_GRID_QP | OVT_GRID_BITS_X8 | OVT_GRID_PRED,  // grid_fields
+#else
     OVT_GRID_QP | OVT_GRID_BITS_X8,  // grid_fields
-    0,                               // has_symbol_accounting
-    1,                               // bit_exact: synthetic output is deterministic
-    0,                               // supports_threads
+#endif
+    0,  // has_symbol_accounting
+    1,  // bit_exact: synthetic output is deterministic
+    0,  // supports_threads
     OVT_MOCK_ID,
     OVT_MOCK_VERSION,
     "LGPL-2.1-or-later",
@@ -169,6 +180,24 @@ ovt_status mock_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, 
     }
     dec->pending.back().unit_sizes.push_back(len);
 #ifdef OVT_MOCK_PARTITIONS
+#if OVT_MOCK_CODEC == 3
+    // Test convention (AV1): the first payload byte of the frame header (OBU_FRAME_HEADER or OBU_FRAME) gives the tile
+    // grid, columns in the high nibble and rows in the low one; 0x0? keeps the default 2x1. The host pushes OBUs with
+    // obu_has_size_field set, so the payload follows the header byte, the extension byte and the leb128 size.
+    if (len >= 2 && (((unit[0] >> 3U) & 0x0FU) == 3 || ((unit[0] >> 3U) & 0x0FU) == 6)) {
+      size_t pos = 1 + (((unit[0] & 0x04U) != 0) ? 1U : 0U);
+      if ((unit[0] & 0x02U) != 0) {
+        while (pos < len && (unit[pos] & 0x80U) != 0) {
+          ++pos;
+        }
+        ++pos;
+      }
+      if (pos < len && (unit[pos] >> 4U) != 0) {
+        dec->pending.back().tile_cols = static_cast<uint8_t>(unit[pos] >> 4U);
+        dec->pending.back().tile_rows = static_cast<uint8_t>(unit[pos] & 0x0FU);
+      }
+    }
+#endif
     if (slice_unit(unit, len)) {
       ++dec->pending.back().slices;
       // Test convention (H.265 only): a third byte 0x80 marks a dependent slice segment, the de265 plugin's
@@ -312,13 +341,44 @@ flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<ovt::fb::RefSlot>>> 
   }
 #else
   constexpr const char* kNames[] = {"L0[0]", "L0[1]", "L1[0]", "S1:L0[0]"};  // NOLINT(*-avoid-c-arrays)
+  // $OVT_MOCK_REF_DECODE="<plugin id>:<d0>,<d1>,<d2>,<d3>": the slots carry these decode indices with no display
+  // index, as a plugin that resolves its own references does (the hm plugin; #1599 test hook).
+  std::array<int32_t, 4> decode = {-1, -1, -1, -1};
+  if (const char* text = std::getenv("OVT_MOCK_REF_DECODE"); text != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    const std::string_view spec(text);
+    const std::string_view prefix(OVT_MOCK_ID ":");
+    if (spec.substr(0, prefix.size()) == prefix) {
+      std::string rest(spec.substr(prefix.size()));
+      std::replace(rest.begin(), rest.end(), ',', ' ');
+      std::istringstream in(rest);
+      for (int32_t& d : decode) {
+        in >> d;
+      }
+    }
+  }
   for (uint8_t i = 0; i < 4; ++i) {
-    refs.push_back(ovt::fb::CreateRefSlot(fbb, i, &none, fbb.CreateString(kNames[i]), false, 0, -1));
+    const ovt::fb::FrameId frame(decode[i], -1);
+    refs.push_back(ovt::fb::CreateRefSlot(fbb, i, &frame, fbb.CreateString(kNames[i]), false, 0, -1));
   }
 #endif
   return fbb.CreateVector(refs);
 }
 #endif
+
+// OVT_MOCK_LAYERS=<layer_id>:<temporal_id> (#1841, read at every pull): the labels the plugin puts in FrameInfo.
+void add_mock_layers(ovt::fb::FrameInfoBuilder& info) {
+  const char* labels = std::getenv("OVT_MOCK_LAYERS");  // NOLINT(concurrency-mt-unsafe)
+  if (labels == nullptr) {
+    return;
+  }
+  char* end = nullptr;
+  const unsigned long layer = std::strtoul(labels, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
+  if (*end == ':') {
+    info.add_layer_id(static_cast<uint8_t>(layer));
+    info.add_temporal_id(static_cast<uint8_t>(
+        std::strtoul(end + 1, nullptr, 10)));  // NOLINT(*-pro-bounds-pointer-arithmetic,google-runtime-int)
+  }
+}
 
 std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder::Frame& f,
                                                       [[maybe_unused]] uint32_t stages,
@@ -338,18 +398,32 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   bits[0] += static_cast<uint32_t>(total * 8 % cells);
 
   auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(1024);
+#ifdef OVT_MOCK_PRED
+  // OVT_MOCK_PRED (WI-2.524b): a pred grid for the `ovt stats --toolset` tests: cell i is PCM when
+  // (decode_index + i) % 5 == 0, else Intra.
+  std::vector<uint8_t> pred(cells);
+  for (std::size_t i = 0; i < cells; ++i) {
+    pred[i] = static_cast<uint8_t>((static_cast<std::size_t>(f.decode_index) + i) % 5 == 0 ? ovt::fb::PredKind::PCM
+                                                                                           : ovt::fb::PredKind::Intra);
+  }
+  const auto pred_v = fbb->CreateVector(pred);
+#endif
   const auto qp_v = fbb->CreateVector(qp);
   const auto bits_v = fbb->CreateVector(bits);
   ovt::fb::CellGridBuilder grid(*fbb);
   grid.add_cells_w(cells_w);
   grid.add_cells_h(cells_h);
   grid.add_qp(qp_v);
+#ifdef OVT_MOCK_PRED
+  grid.add_pred(pred_v);
+#endif
   grid.add_bits_x8(bits_v);
   const auto grid_off = grid.Finish();
 
   const ovt::fb::FrameId id(f.decode_index, -1);
   const ovt::fb::Rect coded(0, 0, static_cast<int32_t>(cells_w * 4), static_cast<int32_t>(cells_h * 4));
   ovt::fb::FrameInfoBuilder info(*fbb);
+  add_mock_layers(info);
   info.add_id(&id);
   info.add_pts(f.pts);
   info.add_coded_size(&coded);
@@ -419,17 +493,24 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
 #ifdef OVT_MOCK_PARTITIONS
   std::vector<flatbuffers::Offset<ovt::fb::PartitionInfo>> parts;
 #if OVT_MOCK_CODEC == 3
-  // Two tiles side by side, no TileGroup partition and no parent (aom plugin, map_mi.cpp).
-  const auto half = static_cast<int32_t>(cells_w / 2 * 4);
-  const std::array<ovt::fb::Rect, 2> tile_rects{ovt::fb::Rect(0, 0, half, coded.h()),
-                                                ovt::fb::Rect(half, 0, coded.w() - half, coded.h())};
-  for (std::size_t k = 0; k < tile_rects.size(); ++k) {
-    ovt::fb::PartitionInfoBuilder p(*fbb);
-    p.add_kind(ovt::fb::PartitionKind::Tile);
-    p.add_index(static_cast<uint16_t>(k));
-    p.add_rect(&tile_rects[k]);
-    p.add_tile_col(static_cast<uint16_t>(k));
-    parts.push_back(p.Finish());
+  // A grid of tiles (2x1 unless the frame header byte says otherwise), no TileGroup partition and no parent (aom
+  // plugin, map_mi.cpp), in tile order with tile_row / tile_col.
+  const int32_t tile_w = std::max<int32_t>(1, coded.w() / f.tile_cols);
+  const int32_t tile_h = std::max<int32_t>(1, coded.h() / f.tile_rows);
+  for (uint8_t tr = 0; tr < f.tile_rows; ++tr) {
+    for (uint8_t tc = 0; tc < f.tile_cols; ++tc) {
+      const bool last_c = tc + 1 == f.tile_cols;
+      const bool last_r = tr + 1 == f.tile_rows;
+      const ovt::fb::Rect rect(tc * tile_w, tr * tile_h, last_c ? coded.w() - tc * tile_w : tile_w,
+                               last_r ? coded.h() - tr * tile_h : tile_h);
+      ovt::fb::PartitionInfoBuilder p(*fbb);
+      p.add_kind(ovt::fb::PartitionKind::Tile);
+      p.add_index(static_cast<uint16_t>(tr * f.tile_cols + tc));
+      p.add_rect(&rect);
+      p.add_tile_row(tr);
+      p.add_tile_col(tc);
+      parts.push_back(p.Finish());
+    }
   }
 #else
   // One partition per slice unit, as the de265 plugin writes them: the independent segment is the Slice, a

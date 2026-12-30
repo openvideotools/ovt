@@ -18,7 +18,7 @@ inputs:
     default: "false"
   qt-persistent:
     description: >-
-      'true' on a self-hosted Mac test job keeps the Qt kit in a per-runner directory between jobs (tools/ci/qt_dir.sh)
+      'true' on a self-hosted Mac test job keeps the Qt kit in ~/.ovt-qt, shared by the machine's runners (tools/ci/qt_dir.sh),
       instead of the GitHub cache. Never for a release, signing or publishing job.
     default: "false"
   save-ccache:
@@ -27,6 +27,12 @@ inputs:
       differ from the preset's main build (gui, built with OVT_ENABLE_TEST_IPC=ON and a subset of targets) or that
       keeps an entry of its own (fuzz-build's fuzz-ccache): such a save took the 3-hour key first and filled the
       10 GB cache with a second copy (2026-12-28).
+    default: "true"
+  save-tp:
+    description: >-
+      'false' keeps this job from saving the third_party install prefix entry (it still restores it). For a job that
+      configures with an option the key does not hash (nightly hm-plugin: -DOVT_BUILD_PLUGIN_HM=ON; tp_key.py hashes
+      the option defaults only), whose prefix would otherwise land under the preset's key (#1896 review).
     default: "true"
   python-version:
     description: Python used by configure-time tools (needs >= 3.11).
@@ -76,6 +82,14 @@ runs:
       if: runner.environment == 'self-hosted'
       shell: bash
       run: tools/ci/disk-guard.sh
+
+    # The self-hosted Mac's TMPDIR was shared by its runners and never emptied, so test and aqt leftovers piled up
+    # (8.4 GB on 2026-12-29, #1898). RUNNER_TEMP is emptied by the runner at the start of each job. Every later step
+    # of the job sees the new TMPDIR; the script keeps the old one if RUNNER_TEMP is longer (Unix socket path limit).
+    - name: TMPDIR in the runner's temp folder (self-hosted macOS)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: tools/ci/runner-tmpdir.sh >> "$GITHUB_ENV"
 
     - name: GCC 13 packages cache (Linux)
       id: gcc13-cache
@@ -257,8 +271,11 @@ runs:
       env:
         EVENT: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SAVE_TP: ${{ inputs.save-tp }}
       run: |
-        all() { for c in vcpkg tp qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; }
+        # tp() applies the save-tp input on top of the policy below.
+        tp() { if [ "$SAVE_TP" = false ]; then echo false; else echo "$1"; fi; }
+        all() { for c in vcpkg qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; echo "tp=$(tp "$1")" >> "$GITHUB_OUTPUT"; }
         if [ "$EVENT" != pull_request ]; then all true; exit 0; fi
         if [ -z "$BASE_SHA" ] || ! git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"; then
           echo "::warning::cannot fetch the base commit; this pull request saves its caches"
@@ -269,7 +286,7 @@ runs:
         changed() { git diff --quiet "$BASE_SHA" HEAD -- "$@" && echo false || echo true; }
         {
           echo "vcpkg=$(changed vcpkg.json third_party/vcpkg-triplets third_party/vcpkg-overlays)"
-          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/ffmpeg third_party/hm third_party/libaom third_party/meson third_party/licenses third_party/patches 'plugins/*/patches/*' 'cmake/OvtThirdParty*.cmake' cmake/OvtMeson.cmake cmake/OvtLibvmafIntrospect.cmake cmake/toolchains CMakePresets.json tools/apply_patches.py tools/versions_to_cmake.py cmake/OvtOptions.cmake vcpkg.json third_party/vcpkg-overlays third_party/vcpkg-triplets tools/ci/tp_key.py)"
+          echo "tp=$(tp "$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/ffmpeg third_party/hm third_party/libaom third_party/meson third_party/licenses third_party/patches 'plugins/*/patches/*' 'cmake/OvtThirdParty*.cmake' cmake/OvtMeson.cmake cmake/OvtLibvmafIntrospect.cmake cmake/toolchains CMakePresets.json tools/apply_patches.py tools/versions_to_cmake.py cmake/OvtOptions.cmake vcpkg.json third_party/vcpkg-overlays third_party/vcpkg-triplets tools/ci/tp_key.py)")"
           echo "qt=$(changed tools/install_qt.py)"
           echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
         } | tee -a "$GITHUB_OUTPUT"
@@ -460,11 +477,13 @@ runs:
         ccache --set-config=compiler_check=content
         if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
-    # Self-hosted Mac test jobs (qt-persistent: true) keep the kit beside the runner's workspace, like the ccache and
-    # ThinLTO dirs below: the 1.5 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours
-    # (2026-12-27). The directory is named by the hash of tools/install_qt.py (Qt version, modules, aqtinstall pin);
-    # install_qt.py skips a kit whose completion marker, written last, matches. A complete kit there is always used; with
-    # no kit and under 10 GB free it falls back to ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
+    # Self-hosted Mac test jobs (qt-persistent: true) keep the kit in one folder per machine, ~/.ovt-qt, shared by its
+    # runners: the 1.45 GB qt-macOS entry was evicted from the 10 GB cache and saved again within hours (2026-12-27),
+    # and one kit is 5.6 GB on disk, so one copy per runner was too much (2026-12-28). The kit folder is named by the
+    # hash of tools/install_qt.py (Qt version, modules, aqtinstall pin). A new kit is installed into a staging folder
+    # and renamed into place after tools/install_qt.py wrote its completion marker, so no runner sees half a kit
+    # (tools/ci/qt_dir.sh). A complete kit is always used; with none and under 10 GB free the job falls back to
+    # ${RUNNER_TEMP}/Qt and the GitHub cache, as before.
     - name: Qt directory
       id: qtdir
       if: inputs.qt == 'true'
@@ -473,10 +492,16 @@ runs:
         PERSISTENT: ${{ inputs.qt-persistent == 'true' && runner.environment == 'self-hosted' && runner.os == 'macOS' }}
       run: |
         if [ "$PERSISTENT" = "true" ]; then
+          # The per-runner folder of #1793, which CI made; the shared one replaces it.
+          old="$(dirname "$RUNNER_WORKSPACE")/.ovt-qt"
+          if [ -d "$old" ] && [ ! -L "$old" ]; then
+            echo "Removing the per-runner Qt folder $old (now shared in $HOME/.ovt-qt)"
+            rm -rf "$old"
+          fi
           key=$(shasum -a 256 tools/install_qt.py | cut -d' ' -f1)
-          tools/ci/qt_dir.sh "$(dirname "$RUNNER_WORKSPACE")/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
+          tools/ci/qt_dir.sh "$HOME/.ovt-qt" "$key" 10 "${RUNNER_TEMP}/Qt" >> "$GITHUB_OUTPUT"
         else
-          { echo "dest=${RUNNER_TEMP}/Qt"; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
+          { echo "dest=${RUNNER_TEMP}/Qt"; echo "final="; echo "persistent=false"; } >> "$GITHUB_OUTPUT"
         fi
 
     - name: Qt cache
@@ -498,21 +523,41 @@ runs:
       shell: bash
       env:
         QT_DEST: ${{ steps.qtdir.outputs.dest }}
+        QT_FINAL: ${{ steps.qtdir.outputs.final }}
+        QT_PERSISTENT: ${{ steps.qtdir.outputs.persistent }}
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
         # A cancelled job signals only this shell, not its children, so run the installer in the background and
         # pass INT/TERM on: tools/install_qt.py then kills aqt and its worker pool, which would otherwise outlive the
         # job on a self-hosted runner.
-        python -I tools/install_qt.py --target desktop --dest "$QT_DEST" > "${RUNNER_TEMP}/install-qt.out" &
-        qt_pid=$!
-        trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; exit 130' INT TERM
-        rc=0
-        wait "$qt_pid" || rc=$?
-        trap - INT TERM
-        out="$(cat "${RUNNER_TEMP}/install-qt.out")"
-        printf '%s\n' "$out"
+        # The shared kit other runners build from is only checked, never installed into (review of #1835): a qmake
+        # check that times out on a loaded Mini must not start aqt in a live folder. A new kit goes to staging.
+        check=""
+        if [ "$QT_PERSISTENT" = "true" ] && [ -z "$QT_FINAL" ]; then check="--check-only"; fi
+        # A staging folder of an install that failed or was cancelled is deleted at once (5.6 GB).
+        drop_staging() { if [ -n "$QT_FINAL" ]; then rm -rf "$QT_DEST"; fi; }
+        install() {
+          # shellcheck disable=SC2086
+          python -I tools/install_qt.py --target desktop --dest "$QT_DEST" $check > "${RUNNER_TEMP}/install-qt.out" &
+          qt_pid=$!
+          trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; drop_staging; exit 130' INT TERM
+          rc=0
+          wait "$qt_pid" || rc=$?
+          trap - INT TERM
+          out="$(cat "${RUNNER_TEMP}/install-qt.out")"
+          printf '%s\n' "$out"
+        }
+        install
+        if [ "$rc" -ne 0 ] && [ -n "$check" ]; then
+          # A shared kit that fails its check must not stop this job, nor be touched: install into this job's
+          # temporary folder instead, as before #1793 (the Qt cache steps were skipped, so aqt downloads it).
+          echo "::warning::the shared Qt kit in $QT_DEST failed its check (tools/install_qt.py --check-only); left untouched, installing into ${RUNNER_TEMP}/Qt for this job"
+          QT_DEST="${RUNNER_TEMP}/Qt" QT_FINAL="" check=""
+          install
+        fi
         if [ "$rc" -ne 0 ]; then
+          drop_staging
           echo "::error::tools/install_qt.py failed (exit $rc)"
           exit "$rc"
         fi
@@ -520,6 +565,11 @@ runs:
         if [ -z "$root" ] || [ ! -d "$root" ]; then
           echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"
           exit 1
+        fi
+        if [ -n "$QT_FINAL" ]; then
+          # Installed into a staging folder: rename it into the shared place, then point QT_ROOT_DIR there.
+          final="$(tools/ci/qt_dir.sh --publish "$QT_DEST" "$QT_FINAL")"
+          root="$final/${root#"$QT_DEST"/}"
         fi
         echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
