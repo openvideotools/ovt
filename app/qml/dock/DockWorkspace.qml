@@ -128,7 +128,6 @@ Item {
 
     // Edit ▸ Copy as JSON / Ctrl+Shift+C (§11.3 rule (f), WI-2.488c): the focused panel copies its focused record as
     // JSON through its copyJson(). A panel without one (the placeholder of a panel not built yet) copies nothing.
-    // SPEC-ASSUMPTION(#1967): Metrics (not built, panelsNotBuilt) gets its copyJson() with its own work item.
     // Returns whether something reached the clipboard.
     function copyFocusedAsJson() {
         const item = focusedPanelItem()
