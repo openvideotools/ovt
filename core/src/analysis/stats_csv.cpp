@@ -64,6 +64,13 @@ const Vec* usable(const Vec* v, std::uint64_t cells) {
 
 }  // namespace
 
+bool not_output(const fb::FrameAnalysis& frame) {
+  const auto* diagnostics = frame.diagnostics();
+  return diagnostics != nullptr && std::ranges::any_of(*diagnostics, [](const fb::Diagnostic* d) {
+           return d->code() != nullptr && d->code()->string_view() == "ANA-0011";
+         });
+}
+
 CellRect cell_rect_from_samples(int x, int y, int w, int h) {
   CellRect r;
   r.x0 = std::max(x, 0) / kCell;
@@ -89,6 +96,9 @@ double StatsTable::percent(const StatsRow& row, StatsNorm norm) const {
 // One pass over the cells fills every chart; splitting it per chart would walk the grid ten times.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void StatsAggregator::add(const fb::FrameAnalysis& frame, const std::optional<CellRect>& region) {
+  if (not_output(frame)) {
+    return;
+  }
   ++frames_;
   const fb::CellGrid* grid = frame.grid();
   bool grid_qp = false;
@@ -460,6 +470,9 @@ std::string_view tool_name(Tool tool) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass per source, each short
 void ToolsetAggregator::add(const fb::FrameAnalysis& frame) {
+  if (not_output(frame)) {
+    return;
+  }
   FrameTools ft;
   auto at = [](Tool t) { return static_cast<std::size_t>(t); };
 

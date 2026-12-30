@@ -10,7 +10,7 @@
 // panel's Export CSV calls, WI-2.524a) of the same frames; the panel side runs in
 // app/tests/models/test_stats_csv_identity.cpp against this binary. Acceptance test 2: "--by type --toolset".
 //
-// SPEC-ASSUMPTION(#1300): the json shape of `range` and `groups`, csv with --by, exit 4 without a plugin and 6 for
+// §12.2.20 (#1300): the json shape of `range` and `groups`, csv with --by, exit 4 without a plugin and 6 for
 // an unknown --plugin.
 
 #include <flatbuffers/flatbuffers.h>
@@ -397,6 +397,27 @@ TEST_CASE("toolset: without block ids a frame-level tool counts every cell, not 
   add_frame(tools, a);
   CHECK(tools.usage(ovt::analysis::Tool::Sao).blocks == 16);
   CHECK(tools.usage(ovt::analysis::Tool::Sao).frames == 1);
+}
+
+TEST_CASE("stats: a frame the decoder does not output (ANA-0011) adds no frame and no area", "[cli][stats][fast]") {
+  const ovt::fb::FrameAnalysisT shown = tool_frame(ovt::fb::PredKind::PCM);
+  ovt::fb::FrameAnalysisT skipped = tool_frame(ovt::fb::PredKind::PCM);
+  auto d = std::make_unique<ovt::fb::DiagnosticT>();
+  d->code = "ANA-0011";
+  skipped.diagnostics.push_back(std::move(d));
+
+  ovt::analysis::StatsAggregator one;
+  ovt::analysis::StatsAggregator both;
+  ovt::analysis::ToolsetAggregator tools(ovt::fb::Codec::H265);
+  add_frame(one, shown);
+  add_frame(both, shown);
+  add_frame(both, skipped);
+  add_frame(tools, shown);
+  add_frame(tools, skipped);
+  CHECK(both.frames() == 1);
+  CHECK(ovt::analysis::stats_csv(both) == ovt::analysis::stats_csv(one));
+  CHECK(tools.total_area_cells() == 16);
+  CHECK(tools.usage(ovt::analysis::Tool::Pcm).frames == 1);
 }
 
 TEST_CASE("toolset: AV1 motion flags and frame-level filters", "[cli][stats][fast]") {
