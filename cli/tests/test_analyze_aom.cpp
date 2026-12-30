@@ -153,7 +153,7 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
 // WI-2.521c AT1, second half: `dump --order decode` writes one picture per decode index (hidden frames included),
 // which the playback path cannot (`ovt_decoder_next()` returns shown pictures only). A stream with an alt-ref has fewer
 // shown than decoded frames. The stock aom plugin delivers Reconstruction planes for shown frames only (spec ch.07,
-// no snapshot patch), so the range stops before the first hidden frame; SPEC-ASSUMPTION(#1946) covers the rest.
+// no snapshot patch), so the range stops before the first hidden frame; §12.2.6 and WI-2.159b (#1946) cover the rest.
 TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
           "[cli][analyze][dump][fast][third_party]") {
   // The in-tree stream of core/tests/data/av1: 60 decoded frames, 48 shown, 12 hidden.
@@ -235,4 +235,28 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom stops c
   CHECK_FALSE(std::filesystem::exists(out));
   std::error_code ec;
   std::filesystem::remove(out, ec);
+}
+
+// #1953 (reviewer C): a hidden AV1 frame's record carries shown=false and display_index=-1 (chapter 6 §6.2 FrameInfo,
+// §12.2.5). hidden_altref_64x48.ivf has 12 hidden frames among its 60 decoded ones.
+TEST_CASE(
+    "analyze --order decode --plugin aom: the 12 hidden frames of hidden_altref_64x48 have shown=false, "
+    "display_index=-1",
+    "[cli][analyze][fast][third_party]") {
+  const std::string file =
+      (std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/av1/hidden_altref_64x48.ivf").string();
+  REQUIRE(std::filesystem::exists(file));
+  const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
+  REQUIRE(decoded.code == 0);
+  const json doc = json::parse(decoded.out);  // held: a range-for over a parse() temporary would dangle
+  std::size_t hidden = 0;
+  for (const json& rec : doc.at("result")) {
+    const json& frame = rec.at("frame");
+    if (!frame.at("shown").get<bool>()) {
+      ++hidden;
+      CHECK(frame.at("id").at("display_index").get<int>() == -1);
+    }
+  }
+  CHECK(doc.at("result").size() == 60);
+  CHECK(hidden == 12);
 }
