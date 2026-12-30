@@ -83,6 +83,10 @@ object OvtNativeTest {
     @JvmStatic
     external fun nativeFirstCompositionNsForTest(): Long
 
+    /** The same frame 1's display present time (EGL, CLOCK_MONOTONIC ns), 0 until known or if unknowable (#1968). */
+    @JvmStatic
+    external fun nativeFirstPresentNsForTest(): Long
+
     /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
      * through a VideoSurface of the hook's own, EMBEDDED on a GLES context of its own (WI-A.454 part b2: the sibling

@@ -167,6 +167,11 @@ class EglBackend {
     static_cast<void>(id);
     return kTimestampInvalid;
   }
+  // #1968 (debug tests): that frame's EGL_DISPLAY_PRESENT_TIME_ANDROID, with the same answers as composition_start().
+  virtual std::int64_t display_present(std::uint64_t id) {
+    static_cast<void>(id);
+    return kTimestampInvalid;
+  }
 };
 
 // #1986: whether the compositor has shown a NATIVE window surface's first frame. The hole over the sibling may be cut
@@ -267,6 +272,7 @@ class OVT_RENDER_API GlNativeOutput {
   void teardown();
   void start_first_frame();  // a new surface: frame 1 not presented yet
   void follow_first_frame(bool have_id, std::uint64_t id);
+  void follow_first_present();
   void publish_first_frame() const;
 
   std::unique_ptr<EglBackend> backend_;
@@ -284,6 +290,7 @@ class OVT_RENDER_API GlNativeOutput {
   bool have_first_id_ = false;
   std::uint64_t first_id_ = 0;
   int presents_ = 0;
+  bool first_present_done_ = false;  // #1968: frame 1's display present time known, or not to be known
   const void* window_key_ = nullptr;
 };
 
@@ -293,6 +300,10 @@ OVT_RENDER_API FirstFrame native_first_frame(const void* window);
 // #1968 (debug tests): EGL_FIRST_COMPOSITION_START_TIME_ANDROID of the last NATIVE start's frame 1 (CLOCK_MONOTONIC
 // ns), 0 until a start's frame 1 is known as shown. Process-wide: the last start of any window.
 OVT_RENDER_API std::int64_t native_first_composition_ns_for_test();
+// #1968 (debug tests): EGL_DISPLAY_PRESENT_TIME_ANDROID of the same frame 1 (CLOCK_MONOTONIC ns), the step that
+// SurfaceFlinger's --latency "actual present" and gfxinfo's DisplayPresentTime record. It is known only a frame or so
+// after the composition, so each later present asks once more; 0 until known, also when the driver cannot tell.
+OVT_RENDER_API std::int64_t native_first_present_ns_for_test();
 
 // The GlNativeOutput of a Kind::AndroidWindow target (§10.4.3, #1630): create_android_gl_output() on its
 // ANativeWindow on Android; elsewhere the factory a GLES render test installed, else nullptr with `why`.

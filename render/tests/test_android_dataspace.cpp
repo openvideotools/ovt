@@ -73,6 +73,7 @@ struct FakeOptions {
   // composition_start() call returns the next of `composition` (the last one repeats; empty = pending).
   bool timestamps = false;
   std::vector<std::int64_t> composition;
+  std::vector<std::int64_t> present;  // #1968: display_present() answers, as `composition` (empty = invalid)
 };
 
 class FakeEgl final : public EglBackend {
@@ -108,6 +109,14 @@ class FakeEgl final : public EglBackend {
     }
     const std::size_t i = std::min(queries_++, o_.composition.size() - 1);
     return o_.composition[i];
+  }
+  std::int64_t display_present(std::uint64_t id) override {
+    r_.calls.push_back("present " + std::to_string(id));
+    if (o_.present.empty()) {
+      return kTimestampInvalid;
+    }
+    const std::size_t i = std::min(present_queries_++, o_.present.size() - 1);
+    return o_.present[i];
   }
   bool create_context(int bits, std::string& error) override {
     r_.calls.push_back("context " + std::to_string(bits));
@@ -152,6 +161,7 @@ class FakeEgl final : public EglBackend {
   int bits_ = 0;
   int swaps_ = 0;
   std::size_t queries_ = 0;
+  std::size_t present_queries_ = 0;
 };
 
 std::unique_ptr<GlNativeOutput> make_output(Record& record, FakeOptions options = {}) {
@@ -504,6 +514,7 @@ TEST_CASE("render_android_dataspace: frame 1 counts as shown once it was compose
   FakeOptions o;
   o.timestamps = true;
   o.composition = {EglBackend::kTimestampPending, EglBackend::kTimestampPending, 16'000'000};
+  o.present = {EglBackend::kTimestampPending, 24'000'000};
   auto out = make_output(r, o);
   int key = 0;
   out->set_window_key(&key);
@@ -526,9 +537,14 @@ TEST_CASE("render_android_dataspace: frame 1 counts as shown once it was compose
   CHECK(r.count_call("composition 100") == 3);  // and only frame 1's time
   CHECK(r.count_log("NATIVE first frame shown: composed after 3 present(s)") == 1);
   CHECK(d::native_first_composition_ns_for_test() == 16'000'000);  // #1968: frame 1's time for the order check
+  CHECK(d::native_first_present_ns_for_test() == 0);               // #1968: its display present comes a frame later
   REQUIRE(out->swap_buffers());
   CHECK(r.count_call("composition") == 3);  // shown stays shown, no more queries
   CHECK(out->presents() == 4);
+  CHECK(d::native_first_present_ns_for_test() == 24'000'000);
+  CHECK(r.count_log("NATIVE first frame display present: at 24000000") == 1);
+  REQUIRE(out->swap_buffers());
+  CHECK(r.count_call("present 100") == 2);  // asked until known, then no more
 
   out.reset();
   CHECK(d::native_first_frame(&key) == d::FirstFrame::None);

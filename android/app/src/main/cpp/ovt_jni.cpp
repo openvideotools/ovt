@@ -496,6 +496,14 @@ static jlong ovt_jni_native_first_composition(JNIEnv* /*env*/, jclass /*clazz*/)
 #endif
 }
 
+static jlong ovt_jni_native_first_present(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return static_cast<jlong>(ovt::render::detail::native_first_present_ns_for_test());
+#else
+  return 0;
+#endif
+}
+
 static jstring ovt_jni_native_readback(JNIEnv* env, jclass /*clazz*/) noexcept {
 #if OVT_HDR_SURFACE_NATIVE
   try {
@@ -613,7 +621,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 14> test_methods{{
+    const std::array<JNINativeMethod, 16> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
         {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
         {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
@@ -629,6 +637,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         {"nativeReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_readback)},
         {"nativeFirstReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_first_readback)},
         {"nativeFirstCompositionNsForTest", "()J", reinterpret_cast<void*>(&ovt_jni_native_first_composition)},
+        {"nativeFirstPresentNsForTest", "()J", reinterpret_cast<void*>(&ovt_jni_native_first_present)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));

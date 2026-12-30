@@ -342,14 +342,21 @@ void GlNativeOutput::teardown() {
 
 namespace {
 std::atomic<std::int64_t> g_first_composition_ns{0};
+std::atomic<std::int64_t> g_first_present_ns{0};
 }  // namespace
 
 std::int64_t native_first_composition_ns_for_test() {
   return g_first_composition_ns.load();
 }
 
+std::int64_t native_first_present_ns_for_test() {
+  return g_first_present_ns.load();
+}
+
 void GlNativeOutput::start_first_frame() {
   g_first_composition_ns.store(0);
+  g_first_present_ns.store(0);
+  first_present_done_ = false;
   first_ = FirstFrame::None;
   have_first_id_ = false;
   presents_ = 0;
@@ -498,8 +505,27 @@ bool GlNativeOutput::swap_buffers() {
   }
   ++presents_;
   follow_first_frame(have_id, id);
+  follow_first_present();
   publish_first_frame();
   return true;
+}
+
+// #1968 (debug tests): frame 1's display present time, asked on each present after frame 1 was composed until the
+// driver gives it or says it cannot (and within kFirstFramePresents), for the test's order check. Logged once.
+void GlNativeOutput::follow_first_present() {
+  if (first_present_done_ || first_ != FirstFrame::Shown) {
+    return;
+  }
+  const std::int64_t t = backend_->display_present(first_id_);
+  if (t == EglBackend::kTimestampPending && presents_ < kFirstFramePresents) {
+    return;
+  }
+  first_present_done_ = true;
+  if (t > 0) {
+    g_first_present_ns.store(t);
+  }
+  backend_->log(EglBackend::Level::Info, kLogTag,
+                "NATIVE first frame display present: " + (t > 0 ? "at " + std::to_string(t) : std::string("unknown")));
 }
 
 HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {

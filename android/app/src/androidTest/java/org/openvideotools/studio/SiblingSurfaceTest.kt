@@ -1066,12 +1066,17 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * Reviewer D (#1968), the check for a black flash on every device: by SurfaceFlinger's own timestamps, the
-     * sibling's first frame since [since] is presented no later than the app window frame that cuts the hole. That
-     * frame is the first window frame finished after PictureHost reported nativeActive (pictureStateForTest's
-     * activeAt=, the synchronize() that let QML cut it), so a window frame already being drawn then makes the check
-     * stricter, never looser. All times are CLOCK_MONOTONIC nanoseconds (System.nanoTime, `dumpsys SurfaceFlinger
-     * --latency`).
+     * Reviewer D (#1968), the check for a black flash on every device: the sibling's first frame since [since] is
+     * presented no later than the app window frame that cuts the hole. That frame is the first window frame finished
+     * after PictureHost reported nativeActive (pictureStateForTest's activeAt=, the synchronize() that let QML cut it),
+     * so a window frame already being drawn then makes the check stricter, never looser.
+     *
+     * Both sides are DISPLAY PRESENT times (the present fence), CLOCK_MONOTONIC ns like System.nanoTime. First choice
+     * for each is SurfaceFlinger's `dumpsys SurfaceFlinger --latency` ("actual present"). The Pixel Fold (API 37) gives
+     * no rows for the sibling's layer (#1986's record), and no window rows came to this test there either (v9 run), so
+     * each side falls back on its own record of the same step: the sibling's frame 1 from the renderer's
+     * EGL_DISPLAY_PRESENT_TIME_ANDROID, the window's frame from `dumpsys gfxinfo <pkg> framestats` (DisplayPresentTime,
+     * FrameCompleted as its "ready"). The log line names both sources.
      */
     private fun requireSiblingShownFirst(
         main: MainActivity,
@@ -1091,34 +1096,41 @@ class SiblingSurfaceTest {
         val pkg = context.packageName
         val deadline = SystemClock.uptimeMillis() + ORDER_WAIT_MS
         while (true) {
+            val siblingLayers = layerFrames { it.contains("SurfaceView[$pkg/") && it.contains("(BLAST)") }
+            val windowLayers = layerFrames { it.contains("$pkg/org.openvideotools.studio.MainActivity#") }
             val sibling =
-                layerFrames { it.contains("SurfaceView[$pkg/") && it.contains("(BLAST)") }
+                siblingLayers.values
+                    .flatten()
                     .filter { it.present in (since + 1) until PENDING_PRESENT }
                     .minByOrNull { it.present }
-            val window =
-                layerFrames { it.startsWith("$pkg/org.openvideotools.studio.MainActivity#") }
+            val eglPresent = OvtNativeTest.nativeFirstPresentNsForTest()
+            val siblingAt = sibling?.present ?: eglPresent.takeIf { it > since }
+            val sfWindow =
+                windowLayers.values
+                    .flatten()
                     .filter { it.ready > activeAt }
                     .sortedBy { it.ready }
+            val window = sfWindow.ifEmpty { gfxinfoFrames(pkg).filter { it.ready > activeAt }.sortedBy { it.ready } }
             val hole = window.firstOrNull()
-            // The Pixel Fold (API 37) gives only zero rows for the sibling's layer: then the sibling's frame 1 time is
-            // the renderer's own EGL_FIRST_COMPOSITION_START_TIME_ANDROID (the same clock), logged as the source.
-            val egl = OvtNativeTest.nativeFirstCompositionNsForTest()
-            val siblingAt = sibling?.present ?: egl.takeIf { it > since }
-            val source = if (sibling != null) "SurfaceFlinger" else "EGL composition start"
             val known = siblingAt != null && hole != null && hole.present != PENDING_PRESENT
             if (known || SystemClock.uptimeMillis() > deadline) {
+                val sources =
+                    "sibling from " + (if (sibling != null) "SurfaceFlinger" else "EGL display present") +
+                        ", window from " + (if (sfWindow.isNotEmpty()) "SurfaceFlinger" else "gfxinfo framestats")
                 val line =
-                    "since=$since activeAt=$activeAt sibling first=$sibling egl=$egl ($source) hole frame=$hole " +
-                        "next=${window.drop(1).take(2)}"
+                    "since=$since activeAt=$activeAt sibling first=$sibling egl present=$eglPresent " +
+                        "composition=${OvtNativeTest.nativeFirstCompositionNsForTest()} hole frame=$hole " +
+                        "next=${window.drop(1).take(2)} ($sources; layers ${rowCounts(siblingLayers + windowLayers)})"
                 Log.i(TAG, "OVT: SiblingSurfaceTest $what order $line")
                 when {
                     siblingAt == null ->
                         throw AssertionError(
-                            "$what: no sibling frame since the start, from SurfaceFlinger or EGL ($line)",
+                            "$what: no present time of the sibling's first frame, from SurfaceFlinger or EGL ($line)",
                         )
                     hole == null || hole.present == PENDING_PRESENT ->
                         throw AssertionError(
-                            "$what: SurfaceFlinger has no presented window frame after nativeActive ($line)",
+                            "$what: no presented window frame after nativeActive, from SurfaceFlinger or gfxinfo " +
+                                "($line)",
                         )
                     siblingAt > hole.present ->
                         throw AssertionError(
@@ -1129,11 +1141,13 @@ class SiblingSurfaceTest {
                 }
                 return
             }
+            // EGL knows frame 1's present only a frame or so after its composition: a still picture needs one more.
+            if (sibling == null && eglPresent == 0L) onMain { main.redrawPictureForTest() }
             SystemClock.sleep(FIRST_FRAME_POLL_MS)
         }
     }
 
-    /** One `dumpsys SurfaceFlinger --latency` line: desired present, actual present, frame ready (ns). */
+    /** One frame's times (ns): desired present, actual present, frame ready (`--latency`'s columns, or gfxinfo's). */
     private data class LayerFrame(
         val desired: Long,
         val present: Long,
@@ -1141,21 +1155,76 @@ class SiblingSurfaceTest {
     )
 
     /**
-     * The frames SurfaceFlinger keeps for every layer whose `--list` name passes [match]. Layer names hold spaces,
-     * which UiAutomation's shell splits, so the --latency calls go through a script in the external files directory.
+     * The frames SurfaceFlinger keeps for every layer whose `--list` name passes [match], by layer name (an empty list
+     * for a layer that lists none). Layer names hold spaces, which UiAutomation's shell splits, so the --latency calls
+     * go through a script in the external files directory. A line counts with three or more numbers (the first three
+     * are the columns), so that a release adding a column still reads.
      */
-    private fun layerFrames(match: (String) -> Boolean): List<LayerFrame> {
-        val names = shellOutput("dumpsys SurfaceFlinger --list").lines().map { layerName(it) }.filter(match)
-        if (names.isEmpty()) return emptyList()
-        val dir = context.getExternalFilesDir(null) ?: return emptyList()
+    private fun layerFrames(match: (String) -> Boolean): Map<String, List<LayerFrame>> {
+        val names =
+            shellOutput("dumpsys SurfaceFlinger --list")
+                .lines()
+                .map { layerName(it) }
+                .filter(match)
+                .distinct()
+        if (names.isEmpty()) return emptyMap()
+        val dir = context.getExternalFilesDir(null) ?: return emptyMap()
         val script = File(dir, "sf-latency.sh")
         script.writeText(names.joinToString("") { "echo '=== $it'; dumpsys SurfaceFlinger --latency '$it'\n" })
-        return shellOutput("sh ${script.absolutePath}")
-            .lines()
-            .mapNotNull { line ->
-                val v = line.trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
-                if (v.size == 3 && v[1] != 0L) LayerFrame(v[0], v[1], v[2]) else null
+        val frames = names.associateWith { mutableListOf<LayerFrame>() }
+        var layer: String? = null
+        for (line in shellOutput("sh ${script.absolutePath}").lines()) {
+            if (line.startsWith("=== ")) {
+                layer = line.removePrefix("=== ")
+                continue
             }
+            val words = line.trim().split(Regex("\\s+"))
+            val v = words.mapNotNull { it.toLongOrNull() }
+            if (v.size >= 3 && v.size == words.size && v[1] != 0L) frames[layer]?.add(LayerFrame(v[0], v[1], v[2]))
+        }
+        return frames
+    }
+
+    /** The number in [values] under the [columns] heading [name] (gfxinfo's CSV), null when there is none. */
+    private fun csvLong(
+        columns: List<String>,
+        values: List<String>,
+        name: String,
+    ): Long? = columns.indexOf(name).takeIf { it >= 0 }?.let { values.getOrNull(it)?.toLongOrNull() }
+
+    /** "name=rows" per layer, for the order line: which candidates there were and which listed frames. */
+    private fun rowCounts(layers: Map<String, List<LayerFrame>>): String =
+        layers.entries.joinToString(", ", "[", "]") { (name, rows) -> "$name=${rows.size}" }
+
+    /**
+     * The app window's frames from `dumpsys gfxinfo <pkg> framestats` (the frames HWUI drew, with FrameCompleted and
+     * DisplayPresentTime), only those of the MainActivity window where the dump names windows, and only valid ones
+     * (Flags 0). [LayerFrame.desired] is IntendedVsync.
+     */
+    private fun gfxinfoFrames(pkg: String): List<LayerFrame> {
+        val frames = mutableListOf<LayerFrame>()
+        var columns: List<String> = emptyList()
+        var ours = true
+        var inData = false
+        for (raw in shellOutput("dumpsys gfxinfo $pkg framestats").lines()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("Window:") -> ours = line.contains("MainActivity")
+                line == "---PROFILEDATA---" -> inData = !inData
+                inData && line.startsWith("Flags,") -> columns = line.split(',')
+                inData && ours && columns.isNotEmpty() -> {
+                    val v = line.split(',')
+
+                    fun at(name: String): Long? = csvLong(columns, v, name)
+                    val present = at("DisplayPresentTime") ?: continue
+                    val ready = at("FrameCompleted") ?: continue
+                    if (at("Flags") == 0L && present > 0) {
+                        frames.add(LayerFrame(at("IntendedVsync") ?: 0L, present, ready))
+                    }
+                }
+            }
+        }
+        return frames
     }
 
     /**
