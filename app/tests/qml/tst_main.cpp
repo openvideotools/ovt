@@ -257,6 +257,13 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_android_shell.qml (WI-A.452c): a path in the test's scratch directory, and what a file there holds.
+  QString scratchPath(const QString& name) const { return config_dir_.filePath(name); }  // NOLINT(*-static)
+  QString readTextFile(const QString& path) const {  // NOLINT(readability-convert-member-functions-to-static)
+    QFile in(path);
+    return in.open(QIODevice::ReadOnly) ? QString::fromUtf8(in.readAll()) : QString();
+  }
+
   // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
   // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
   QString writeMp4(const QString& name, bool text) {

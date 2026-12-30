@@ -483,6 +483,30 @@ TestCase {
         tryVerify(function () { return actions.statusNote.indexOf("ailed") >= 0 }, 3000, "note: " + actions.statusNote)
     }
 
+    // WI-A.452c: with a real file open, the suggested name comes from the file and the picked document gets the
+    // container tree JSON. The shell must bind ExportActions itself (Main.qml does on the desktop): unbound, there
+    // was no session, the name was "ovt_container.json" and the export left the document empty (Mini run, #1322).
+    // Here the picked document is a local file; the content:// write descriptor is the Catch2 case in
+    // test_export_actions.cpp and SafFlowsTest.
+    function test_containerJsonExportOfAnOpenFile() {
+        const shell = createShell()
+        exportSpy.target = shell
+        exportSpy.clear()
+        const clip = Qt.resolvedUrl("../../../core/tests/data/container_stream/h264.mp4").toString().replace("file://", "")
+        shell.openedDocument = JSON.stringify({"uri": clip, "name": "h264.mp4", "seq": 1})
+        tryVerify(function () { return StreamSessions.activeIndex !== null }, 10000, StreamSessions.trackText)
+        const actions = shell.shellItem.actions
+        verify(actions.isEnabled("file.export.containerJson"))
+        actions.trigger("file.export.containerJson")
+        compare(exportSpy.count, 1)
+        compare(exportSpy.signalArguments[0][0], "h264_container.json")
+        const out = testSetup.scratchPath("h264_container.json")
+        shell.exportTarget = JSON.stringify({"uri": out, "name": "h264_container.json", "seq": 2})
+        tryVerify(function () { return actions.statusNote.indexOf("Exported") >= 0 }, 10000, "note: " + actions.statusNote)
+        const text = testSetup.readTextFile(out)
+        verify(text.length > 100 && text.charAt(0) === "{", "container JSON: " + text.substring(0, 80))
+    }
+
     function test_recentListAndRequestsGoBackToKotlin() {
         const shell = createShell()
         openSpy.target = shell

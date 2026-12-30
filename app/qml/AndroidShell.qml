@@ -97,7 +97,7 @@ Page {
     Connections {
         target: ExportActions
         function onFinished(id, path, ok, message) {
-            if (id === "file.export.containerJson" && path.indexOf("content://") === 0)
+            if (id === "file.export.containerJson")
                 shell.actions.showNote(ok ? qsTr("Exported container JSON") : qsTr("Container export failed: %1").arg(message))
         }
     }
@@ -486,6 +486,7 @@ Page {
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
+        ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488), as Main.qml does (WI-A.452c)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
         shell.actions.openHandler = function () { root.openRequested() }
