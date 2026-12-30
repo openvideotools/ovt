@@ -23,8 +23,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,31 +85,34 @@ class SiblingSurfaceTest {
         documents.deleteRecursively()
     }
 
+    /**
+     * #1989: on an emulator AT1 must run in an instrumentation call of its own (its `<class>#<method>` line in
+     * tools/android/instrumented_classes.txt), so in a fresh app process before anything has rotated. The Mini's
+     * #1989 run 5 (issue-1989-result-7): after a rotation and back, the emulator (SwiftShader) drew 40 of 255 frames of
+     * one app process wrong, every one [18-19, 128, 137, 206, 221, 255], through fresh renderers and 20 cache flushes,
+     * then it cleared by itself; 0 of 250 in another rotating process, 0 of 200 without rotation, and the Pixel Fold
+     * 0 of 500 (300 rotating). AT1 alone passed 20 of 20. So the class run (at2 first, by JUnit's method order) can
+     * hand AT1 that fault: it keeps its full reference row, and runs where the fault does not reach it.
+     */
     @Test
     fun at1PopupHidesTheSiblingAndClosingItBringsNativeBack() {
+        if (isEmulator()) {
+            val asked = InstrumentationRegistry.getArguments().getString("class").orEmpty()
+            if (asked != "${SiblingSurfaceTest::class.java.name}#at1PopupHidesTheSiblingAndClosingItBringsNativeBack") {
+                throw AssertionError(
+                    "#1989: on an emulator AT1 runs only in an instrumentation call of its own " +
+                        "(-e class <class>#<method>, as instrumented_classes.txt lists it), not with -e class '$asked'",
+                )
+            }
+        }
         // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
         // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
         onMain { OvtNativeTest.allowSdrNativeForTest(true) }
-        // #1989 (Reviewer D): the emulator's known wrong draw gets one fresh start (a new Activity and new renderers),
-        // always logged; a second one, or any other failure, fails. Real devices are never retried.
-        for (attempt in 1..2) {
-            try {
-                TestLaunch.scenario().use { scenario ->
-                    var activity: MainActivity? = null
-                    scenario.onActivity { activity = it }
-                    val main = activity!!
-                    withoutDebugOverlay(main) { withSplineToneMap(main) { at1(main) } }
-                }
-                return
-            } catch (fault: EmulatorGlFault) {
-                if (attempt == 2) throw AssertionError("the emulator's GL fault (#1989) twice in one AT1", fault)
-                ++emulatorGlFaults
-                Log.w(
-                    TAG,
-                    "OVT: SiblingSurfaceTest AT1 emulator GL fault (#1989), fresh start 1 of 1: ${fault.message}",
-                )
-                onMain { OvtNativeTest.allowSdrNativeForTest(true) }
-            }
+        TestLaunch.scenario().use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            withoutDebugOverlay(main) { withSplineToneMap(main) { at1(main) } }
         }
     }
 
@@ -123,6 +124,7 @@ class SiblingSurfaceTest {
         // #1968 (Reviewer D): libovt-render reads every NATIVE frame back at the screenshot's sample points.
         val points = samplePoints(main)
         onMain { OvtNativeTest.nativeReadbackPointsForTest(points.window) }
+        pointsSize = "size=${points.sibling[2]}x${points.sibling[3]} " // the window the points are for (#1989)
 
         // NATIVE HDR mode: View ▸ HDR output (Ctrl+H).
         requireHdrOutput(main, on = false)
@@ -168,7 +170,7 @@ class SiblingSurfaceTest {
             main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
         }
         requirePqPatches(main, "closed", "NATIVE after the popup", closedFrom)
-        Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS emulator GL faults (#1989) $emulatorGlFaults ${state(main)}")
+        Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
 
         keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
         waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
@@ -344,24 +346,6 @@ class SiblingSurfaceTest {
             current != null && current != "0" && current == drawn
         }
         return generations
-    }
-
-    /** Reviewer D: #1989's signature check, without the app: a matching line, too few right patches, a real device. */
-    @Test
-    fun emulatorGlFaultSignatureIsNarrow() {
-        val row = READBACK_REFERENCE_LUMA.getValue("emulator/Srgb8/Spline")
-        val inputs = "in{src=6/12 cll=0 fall=0 mdl=0..0 tgt=3/2 peak=203 min=0 tm=spline cr=0 pd=0 enc=Srgb8}"
-
-        fun line(luma: List<Int>) =
-            "frame=1 picture=1 size=320x180 $inputs " +
-                luma.mapIndexed { i, l -> "${10 + 50 * i},90=$l,$l,$l" }.joinToString(" ")
-        val fault = line(listOf(19, 128, 155, 0, 238, 255)) // patch 3 black, the others right
-        val twoRight = line(listOf(19, 0, 0, 0, 238, 90)) // only 2 patches right
-        assertTrue(emulatorGlFaultIn(fault, row, emulator = true))
-        assertFalse(emulatorGlFaultIn(twoRight, row, emulator = true))
-        assertFalse(emulatorGlFaultIn(fault, row, emulator = false)) // a real device: never retried
-        assertFalse(emulatorGlFaultIn(line(row.luma), row, emulator = true)) // a right frame is no fault
-        assertFalse(emulatorGlFaultIn(fault.replace(" peak=203 ", " peak=500 "), row, emulator = true)) // other inputs
     }
 
     // AT2: in NATIVE HDR mode a rotation keeps Selection.frame and the zoom, and the sibling re-attaches: PictureHost
@@ -1014,12 +998,9 @@ class SiblingSurfaceTest {
             if (!same || SystemClock.uptimeMillis() > deadline) break
             SystemClock.sleep(FIRST_FRAME_POLL_MS)
         }
-        val emulatorFault = requireFirstFrameDrawn(main, what)
+        requireFirstFrameDrawn(main, what)
         requireSiblingShownFirst(main, what, since)
-        if (shown) {
-            if (emulatorFault != null) throw EmulatorGlFault("$emulatorFault ${state(main)}")
-            return
-        }
+        if (shown) return
         val drawn = readbackPatches(firstReadback)
         val drawnVerdict =
             when {
@@ -1050,12 +1031,13 @@ class SiblingSurfaceTest {
     /**
      * Reviewer D: the first NATIVE frame on the window (the readback's frame=1, which libovt-render keeps beside the
      * last line) is always judged, also when no screenshot caught it. It must show the patches as drawn, and the
-     * readback's window must have the sibling's on-screen size, or its points would be elsewhere.
+     * readback's window must have the sibling's on-screen size and the size its points were taken for ([pointsSize]),
+     * or its points would be elsewhere (#1989 run 4: points taken before a relayout sampled two patch widths off).
      */
     private fun requireFirstFrameDrawn(
         main: MainActivity,
         what: String,
-    ): String? {
+    ) {
         val firstLine = OvtNativeTest.nativeFirstReadbackForTest().orEmpty()
         val lastLine = OvtNativeTest.nativeReadbackForTest().orEmpty()
         Log.i(TAG, "OVT: SiblingSurfaceTest $what readback first {$firstLine} last {$lastLine}")
@@ -1067,19 +1049,12 @@ class SiblingSurfaceTest {
                     "$what: the readback {$line} is not of the sibling's on-screen $onScreen${state(main)}",
                 )
             }
-        }
-        if (!drawnRight(firstLine, what) && isEmulatorGlFault(firstLine)) {
-            // #1989 (Reviewer D): retried only when the rest of this start passes. Here: the inputs (without the
-            // same-inputs readback match, which frame 1's fault breaks) and the last frame drawn right. The caller
-            // raises EmulatorGlFault only after the screencap checks passed too; a picture that stays wrong fails.
-            requireSameInputs(main, what, firstLine, lastLine, compareReadbacks = false)
-            if (!drawnRight(lastLine, "$what, last frame")) {
+            if (!line.contains(" $pointsSize")) {
                 throw AssertionError(
-                    "$what: first NATIVE frame wrong (#1989's signature) and the last frame too: {$firstLine}; " +
-                        "last frame {$lastLine} ${state(main)}",
+                    "$what: the readback {$line} is not of the window its points were taken for, $pointsSize" +
+                        state(main),
                 )
             }
-            return "$what: frame 1 has the emulator's known GL fault (#1989) {$firstLine}; last frame {$lastLine}"
         }
         requireSameInputs(main, what, firstLine, lastLine)
         if (!drawnRight(firstLine, what)) {
@@ -1088,7 +1063,6 @@ class SiblingSurfaceTest {
                     state(main),
             )
         }
-        return null
     }
 
     /**
@@ -1300,22 +1274,12 @@ class SiblingSurfaceTest {
         return neutral && rising && bright && matches
     }
 
-    /** #1989: the emulator's known wrong draw, which AT1 meets with one fresh start, logged (Reviewer D). */
-    class EmulatorGlFault(
-        message: String,
-    ) : AssertionError(message)
-
-    /**
-     * #1989's signature, on an emulator only: with a recorded row for the line's inputs, one or more patches black
-     * while at least three of the others match the row. Any other wrong readback is a plain failure.
-     */
-    private fun isEmulatorGlFault(line: String): Boolean = emulatorGlFaultIn(line, readbackReference, isEmulator())
-
     private fun isEmulator(): Boolean = Build.FINGERPRINT.contains("generic") || Build.HARDWARE == "ranchu"
 
     /** The reference rows of this run's device, output encoding and tone mapping (null: none, the rules alone). */
     private var screenReference: List<Int>? = null
     private var readbackReference: ReadbackRow? = null
+    private var pointsSize = "" // "size=WxH ": the sibling size the readback points were taken for
 
     /** A recorded readback row: [luma] holds for lines whose in{...} contains every part of [inputs]. */
     data class ReadbackRow(
@@ -1354,7 +1318,6 @@ class SiblingSurfaceTest {
         what: String,
         firstLine: String,
         lastLine: String,
-        compareReadbacks: Boolean = true,
     ) {
         val first = inputsOf(firstLine)
         val last = inputsOf(lastLine)
@@ -1367,7 +1330,7 @@ class SiblingSurfaceTest {
         // Reviewer D: frames drawn with the same inputs read back the same (±SAME_INPUTS_TOLERANCE). Inputs may move
         // only by the display's headroom (the Fold's peak= and min= ramp after a start); anything else is a bug in how
         // the parameters settle.
-        if (first == last && compareReadbacks) {
+        if (first == last) {
             val a = readbackPatches(firstLine)?.map { (r, g, b) -> (r + g + b) / 3 }
             val b = readbackPatches(lastLine)?.map { (r, g, b) -> (r + g + b) / 3 }
             if (a == null || b == null || a.zip(b).any { (x, y) -> abs(x - y) > SAME_INPUTS_TOLERANCE }) {
@@ -1622,34 +1585,6 @@ class SiblingSurfaceTest {
 
         /** How often the first NATIVE frame was gone before the first screenshot, over this process (#1968). */
         var missedFirstFrames = 0
-        var emulatorGlFaults = 0 // #1989: fresh starts after the emulator's known GL fault, in this process
-
-        fun readbackLuma(line: String): List<Int>? {
-            val values =
-                Regex("""\d+,\d+=(\d+),(\d+),(\d+)""")
-                    .findAll(line)
-                    .map { m -> (m.groupValues[1].toInt() + m.groupValues[2].toInt() + m.groupValues[3].toInt()) / 3 }
-                    .toList()
-            return values.takeIf { it.size == 6 }
-        }
-
-        /**
-         * #1989's signature: on an [emulator], with [row] recorded for the line's inputs, one or more patches black
-         * while at least three of the others match the row (±REFERENCE_TOLERANCE). Any other wrong line is not it.
-         */
-        fun emulatorGlFaultIn(
-            line: String,
-            row: ReadbackRow?,
-            emulator: Boolean,
-        ): Boolean {
-            if (!emulator || row == null) return false
-            val inputs = Regex("""in\{[^}]*\}""").find(line)?.value ?: return false
-            if (!row.inputs.all { inputs.contains(it) }) return false
-            val luma = readbackLuma(line) ?: return false
-            val black = luma.indices.filter { luma[it] < BLACK_LUMA && row.luma[it] >= BLACK_LUMA }
-            val right = luma.indices.count { it !in black && abs(luma[it] - row.luma[it]) <= REFERENCE_TOLERANCE }
-            return black.isNotEmpty() && right >= 3
-        }
 
         var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
