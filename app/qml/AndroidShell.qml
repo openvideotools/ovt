@@ -294,6 +294,45 @@ Page {
                           && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
+        if (geometry.endsWith(",0") && pictureGeometry.endsWith(",1")) {
+            // #1986, the way back: the sibling stays until Qt's frames without the hole are swapped (see below).
+            if (pendingHide === "") {
+                hideFrames = 0
+                hideFallback.restart()
+            }
+            pendingHide = geometry
+            if (root.Window.window)
+                root.Window.window.update() // a still window brings no other frame
+            return
+        }
+        pendingHide = ""
+        hideFallback.stop()
+        emitPictureGeometry(geometry)
+    }
+
+    // #1986, the way back (the mirror of the start's first-frame wait): a popup turns the hole off in Qt's next frame,
+    // but Qt draws into its TextureView on the render thread, frames later on a slow GPU, while the sibling's GONE goes
+    // out with the Android UI thread's next frame. Hidden first, the sibling left the hole over nothing: black on the
+    // display for 2-3 frames (the Mini's host grabs). So a hide is reported only kHideAfterFrames frames later, by
+    // which time the frame with the hole off has been swapped: frame N's sync carries the hole off, and frame N+2's
+    // afterAnimating comes after frame N+1's sync, which waits for frame N's render and swap (also in Qt's threaded
+    // render loop; frameSwapped itself comes on the render thread, no place for QML). At most hideFallback's interval
+    // later on a window that renders no frames.
+    readonly property int kHideAfterFrames: 3
+    property string pendingHide: ""
+    property int hideFrames: 0
+    function countHideFrame() {
+        if (pendingHide !== "" && ++hideFrames >= kHideAfterFrames)
+            emitPictureGeometry(pendingHide)
+    }
+    Timer {
+        id: hideFallback
+        interval: 1000 // the Mini's emulator draws a frame in 100-300 ms: three of them must fit
+        onTriggered: if (root.pendingHide !== "") root.emitPictureGeometry(root.pendingHide)
+    }
+    function emitPictureGeometry(geometry) {
+        pendingHide = ""
+        hideFallback.stop()
         if (geometry !== pictureGeometry) {
             pictureGeometry = geometry
             root.pictureSurfaceChanged(geometry)
@@ -326,6 +365,7 @@ Page {
     Connections {
         target: root.Window.window
         function onAfterAnimating() {
+            root.countHideFrame()
             root.updatePictureSurface()
             if (root.dialogOpen || root.popupRowsForTest !== "")
                 root.popupRowsForTest = root.dialogOpen ? root.popupRows() : ""
