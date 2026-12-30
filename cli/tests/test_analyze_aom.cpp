@@ -203,11 +203,13 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom stops c
   const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
   REQUIRE(shown.code == 0);
   std::set<int> shown_ids;
-  for (const json& rec : json::parse(shown.out).at("result")) {
+  const json shown_json = json::parse(shown.out);  // held: a range-for over a parse() temporary would dangle
+  for (const json& rec : shown_json.at("result")) {
     shown_ids.insert(rec.at("frame").at("id").at("decode_index").get<int>());
   }
   int first_hidden = -1;
-  for (const json& rec : json::parse(decoded.out).at("result")) {
+  const json decoded_json = json::parse(decoded.out);
+  for (const json& rec : decoded_json.at("result")) {
     const int d = rec.at("frame").at("id").at("decode_index").get<int>();
     if (!shown_ids.contains(d)) {
       first_hidden = d;
@@ -222,13 +224,14 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom stops c
                                "yuv", "--frames", "all", "-o", out.string(), "-f", "json"});
   INFO(dump.err << dump.out);
   CHECK(dump.code == 4);
+  const std::string text = dump.out + dump.err;  // -f json carries the diagnostics in the envelope
   std::size_t count = 0;
-  for (std::size_t at = dump.err.find("CLI-0012"); at != std::string::npos; at = dump.err.find("CLI-0012", at + 1)) {
+  for (std::size_t at = text.find("CLI-0012"); at != std::string::npos; at = text.find("CLI-0012", at + 1)) {
     ++count;
   }
   CHECK(count == 1);
-  CHECK(dump.err.find("decode index " + std::to_string(first_hidden) + " ") != std::string::npos);
-  CHECK(dump.err.find("plugin aom") != std::string::npos);
+  CHECK(text.find("decode index " + std::to_string(first_hidden) + ":") != std::string::npos);
+  CHECK(text.find("plugin aom") != std::string::npos);
   CHECK_FALSE(std::filesystem::exists(out));
   std::error_code ec;
   std::filesystem::remove(out, ec);
