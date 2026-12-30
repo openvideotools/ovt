@@ -537,10 +537,11 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(gui_syntax_lazy_units_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 180 SKIP_REGULAR_EXPRESSION
                                                                  "[1-9][0-9]* skipped")
     # WI-1.576 part c: the screenshot scenes of §14.10.2, rendered by the harness and compared with the Linux
-    # references by `imgdiff.py --mode ui`. They render on Vulkan under xvfb (Mesa lavapipe, the PR-lane renderer that
-    # §14.10.2 names), because Qt's software scene graph draws no custom geometry (the Timeline bars). Only this
-    # pinned Linux runner compares: the label is gui and screenshot, not fast, so neither the macOS PR lane nor the
-    # Mini runs them.
+    # references by `imgdiff.py --mode ui`. Qt's software scene graph draws no custom geometry (the Timeline bars), so
+    # they render through the RHI under xvfb. SPEC-ASSUMPTION(#1959): on OpenGL with Mesa llvmpipe, as the OpenGL QML
+    # lane above, not on lavapipe Vulkan as §14.10.2 says: on the gui runner Qt's Vulkan instance has no window
+    # surface (vkCreateXcbSurfaceKHR missing), so every scene hung. Only this pinned Linux runner compares: the label
+    # is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
     # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
     if(OVT_XVFB_RUN)
       foreach(_ovt_scene IN ITEMS syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
@@ -554,8 +555,14 @@ if(Python3_Interpreter_FOUND)
               "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
           set_tests_properties(
             gui_screenshot_${_ovt_scene}_${_ovt_theme}
-            PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT
-                       "OVT_RENDER_STUB=1;QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=vulkan")
+            PROPERTIES
+              LABELS
+              "gui;screenshot"
+              TIMEOUT
+              120
+              ENVIRONMENT
+              "OVT_RENDER_STUB=1;QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1"
+          )
         endforeach()
       endforeach()
       unset(_ovt_scene)

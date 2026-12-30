@@ -21,6 +21,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 
 
+HARNESS_TIMEOUT_S = 90
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--harness", required=True, type=Path)
@@ -33,9 +36,16 @@ def main() -> int:
     name = f"{args.scene}_{args.theme}"
     render = args.out / f"{name}.png"
     render.unlink(missing_ok=True)
-    harness = subprocess.run(
-        [str(args.harness), "--scene", args.scene, "--theme", args.theme, "--out", str(args.out)], check=False
-    )
+    try:
+        # Below the CTest TIMEOUT (120 s), so a hung render reports here, by name, instead of as a bare CTest timeout.
+        harness = subprocess.run(
+            [str(args.harness), "--scene", args.scene, "--theme", args.theme, "--out", str(args.out)],
+            check=False,
+            timeout=HARNESS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"FAIL {name}: the harness did not finish within {HARNESS_TIMEOUT_S} s")
+        return 1
     if harness.returncode != 0 or not render.is_file():
         print(f"FAIL {name}: the harness exited {harness.returncode} without a render")
         return 1

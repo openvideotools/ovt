@@ -171,10 +171,10 @@ Scenes of §14.10.2 in this part, each in the light and the dark theme: `syntax_
 `hdr_metadata_panel` (`hdr10_boxes.mp4`, the Metadata tab). `container_tree_selected` is part d's.
 
 Automated: `gui_screenshot_<scene>_<theme>` in the `gui` job (labels `gui;screenshot`), which renders with
-`ovt_studio_screenshots` on Vulkan (Mesa lavapipe) under xvfb and compares with `app/tests/screenshots/linux/<scene>_<theme>.png`
+`ovt_studio_screenshots` on OpenGL (Mesa llvmpipe; #1959) under xvfb and compares with `app/tests/screenshots/linux/<scene>_<theme>.png`
 through `imgdiff.py --mode ui`. A missing reference fails. The references are the renders of the `gui` runner
 (artifact `screenshots-linux`), committed after they were looked at; this file records the run they came from.
 
-Local check (cloud container, Qt 6.8.3, Mesa lavapipe under xvfb, 2026-12-29): all six scenes render, every scene
+Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): all six scenes render, every scene
 matches a second render of itself under `imgdiff --mode ui` (exit 0), and a missing reference fails with the render
 path named. The six local renders total 1.4 MB.

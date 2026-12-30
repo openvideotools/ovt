@@ -34,18 +34,19 @@ are `syntax_tree_hex_selected`, `timeline_1000_frames` (fixture made by
 `hdr_metadata_panel`; `container_tree_selected` follows with WI-1.576 part d.
 
 **The CI comparison:** `gui_screenshot_<scene>_<theme>` (labels `gui;screenshot`, not `fast`) runs
-`compare_scene.py`: it renders the scene and compares it with `linux/<scene>_<theme>.png`. It renders on Vulkan under
-xvfb (Mesa lavapipe), because Qt's software scene graph draws no custom geometry (the Timeline bars), with
+`compare_scene.py`: it renders the scene and compares it with `linux/<scene>_<theme>.png`. It renders through Qt
+Quick on OpenGL under xvfb (Mesa llvmpipe, like the OpenGL QML lane; lavapipe Vulkan has no window surface on the
+`gui` runner, #1959), because Qt's software scene graph draws no custom geometry (the Timeline bars), with
 `OVT_RENDER_STUB=1` for the picture area. Only the pinned Linux `gui` runner compares; macOS and the Mac Mini do not.
 A missing reference fails. The renders and any diffs go to `build/<preset>/screenshots/`, which the `gui` job uploads
 as the `screenshots-linux` artifact. A new or changed reference is taken from that artifact after a person has looked
-at it, never from the test itself. The references depend on the runner's Mesa lavapipe and on the bundled font, so
+at it, never from the test itself. The references depend on the runner's Mesa llvmpipe and on the bundled font, so
 a change of the runner image or of Mesa may need new ones, reviewed the same way. The harness always uses a temporary
 configuration folder of its own (it ignores `OVT_CONFIG_DIR`), so a scene never touches your settings or layouts. To
 render a scene locally the same way:
 
 ```sh
-OVT_RENDER_STUB=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=vulkan \
+OVT_RENDER_STUB=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 \
   xvfb-run -a -s "-screen 0 1920x1080x24" \
   build/linux-x64-debug/app/tests/screenshots/ovt_studio_screenshots --scene timeline_1000_frames --theme dark --out /tmp/shots
 ```
