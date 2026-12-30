@@ -20,13 +20,16 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "app.h"
 #include "completions.h"
+#include "output/cell_csv.h"
 #include "ovt_model_generated.h"
+#include "test_env.hpp"
 
 namespace {
 
@@ -87,7 +90,7 @@ Result analyze(const Stream& s, const std::vector<std::string>& args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock", "analyze", s.file};
   argv.insert(argv.end(), args.begin(), args.end());
   Result r;
@@ -333,7 +336,7 @@ TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spoo
     ctx.out = out;
     ctx.err = err;
     ctx.completions = ovt::cli::embedded_completions();
-    ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+    ctx.getenv = ovt::cli::testing::isolated_getenv;
     std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock",
                                      "--cache-dir",  cache.string(),
                                      "analyze",      from_stdin ? std::string("-") : s.file};
@@ -376,4 +379,55 @@ TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spoo
     }
   }
   CHECK(left.empty());
+}
+
+namespace {
+
+// A record of a 2 x 2 cell grid with no values: frame `shown`, the virtual root and `children` blocks under it.
+std::vector<uint8_t> grid_record(bool shown, int children) {
+  ovt::fb::FrameAnalysisT fa;
+  fa.schema_version = 1;
+  fa.frame = std::make_unique<ovt::fb::FrameInfoT>();
+  fa.frame->id = std::make_unique<ovt::fb::FrameId>(7, shown ? 3 : -1);
+  fa.frame->shown = shown;
+  fa.grid = std::make_unique<ovt::fb::CellGridT>();
+  fa.grid->cells_w = 2;
+  fa.grid->cells_h = 2;
+  for (int i = 0; i <= children; ++i) {
+    auto b = std::make_unique<ovt::fb::BlockT>();
+    b->id = static_cast<uint32_t>(i);
+    b->parent = i == 0 ? -1 : 0;
+    fa.blocks.push_back(std::move(b));
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  ovt::fb::FinishFrameAnalysisBuffer(fbb, ovt::fb::FrameAnalysis::Pack(fbb, &fa));
+  const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return {bytes.begin(), bytes.end()};
+}
+
+std::size_t csv_lines(const std::vector<uint8_t>& record) {
+  std::FILE* f = std::tmpfile();
+  REQUIRE(f != nullptr);
+  ovt::cli::AnalysisCsvWriter w(f, ovt::cli::CsvRows::Cell);
+  w.begin();
+  w.frame(*ovt::fb::GetFrameAnalysis(record.data()), 7, -1);
+  REQUIRE(w.finish());
+  std::rewind(f);
+  std::size_t lines = 0;
+  for (int c = std::fgetc(f); c != EOF; c = std::fgetc(f)) {
+    lines += c == '\n' ? 1 : 0;
+  }
+  (void)std::fclose(f);
+  return lines;
+}
+
+}  // namespace
+
+// #1903 (§7.5.3 A5, #1901): a frame the decoder does not output (ANA-0011) is shown = false with the virtual root as
+// its only block: no cell rows, only the header. A shown frame, or a hidden frame with a block tree (AV1), keeps its
+// cells_w * cells_h rows.
+TEST_CASE("analyze -f csv: no cell rows for a frame the decoder does not output", "[cli][analyze][fast]") {
+  CHECK(csv_lines(grid_record(false, 0)) == 1);
+  CHECK(csv_lines(grid_record(true, 0)) == 1 + 4);
+  CHECK(csv_lines(grid_record(false, 2)) == 1 + 4);
 }

@@ -24,6 +24,13 @@ FocusScope {
     property string panelId: "hex"
     readonly property alias hex: hex
     readonly property alias table: table
+    // What the test IPC reads (§14.10.3 script 1): the highlighted field and the file bytes of the rows in view.
+    readonly property var highlightedBitSpan: hex.highlightedBitSpan
+    readonly property real firstVisibleOffset: table.rows > 0 ? hex.offsetOfRow(Math.max(0, table.topRow)) : -1
+    readonly property real lastVisibleOffset: table.rows > 0
+                                              ? Math.min(hex.fileSize - 1,
+                                                         hex.offsetOfRow(Math.max(0, table.bottomRow)) + 15)
+                                              : -1
 
     objectName: "hexPanel"
     implicitHeight: 300
@@ -47,11 +54,101 @@ FocusScope {
         jobs: JobsModel
         sessions: StreamSessions
 
-        onRevealRequested: function (row) {
-            // Keep the row in view, centred when it was off screen.
-            if (row < table.topRow || row > table.bottomRow)
-                table.positionViewAtRow(Math.max(0, row - 2), Qt.AlignTop)
+        // Every reset (a new file, a new scope) starts at the first row. Qt 6.8's TableView keeps its top-left cell
+        // across a model reset and then walks row by row from there to the new position, which takes minutes past a
+        // few million rows (WI-1.576); scrolling to the top while the old rows still exist avoids the walk. A reveal
+        // after the reset positions the view again.
+        // `resetting` keeps followWindow / applyPending out while the model resets: setting contentY here moves the view
+        // and must not start a second window move inside this one. A wanted row does not outlive a reset either; the
+        // code that caused the reset sets it again after it.
+        onModelAboutToBeReset: {
+            panel.resetting = true
+            panel.pendingRow = -1
+            table.contentY = 0
         }
+        onModelReset: {
+            panel.resetting = false
+            panel.justReset = true
+        }
+
+        onRevealRequested: function (row) {
+            // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
+            if (row < table.topRow || row > table.bottomRow)
+                panel.positionAt(Math.max(0, row - 2), false)
+        }
+        onSourceChanged: {
+            panel.pendingRow = -1
+            panel.scrollError = ""
+        }
+    }
+
+    // The first view row on screen, over the whole file: the table holds only a window of the rows (#1547), so its own
+    // pixel range, scroll bar and topRow never see more than HexModel::kWindowRows rows.
+    // (From contentY, which moves at once; topRow follows after the delegates are laid out.)
+    readonly property real tableTopRow: Math.max(0, Math.floor(table.contentY / rowHeight))
+    readonly property real topViewRow: hex.windowFirstRow + tableTopRow
+    readonly property real visibleRows: Math.max(1, table.height / rowHeight)
+
+    // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
+    // position set meanwhile and reporting its old topRow / bottomRow until it has rebuilt (WI-1.576). So the position is
+    // set at once, and then checked on a timer: a tick is long after the rebuild, applies it again when the row is not
+    // there yet, and gives up after pendingLimitMs. Nothing here is driven by the table's own layout signals, so it cannot
+    // feed back into itself.
+    property int pendingRow: -1
+    property bool pendingExact: false
+    property real pendingSince: 0  // Date.now() when the wanted row was set; it is given up after pendingLimitMs
+    readonly property int pendingLimitMs: 5000
+    property bool resetting: false
+    // True from a model reset until the next timer tick: the table has not rebuilt yet, and positioning it now makes it
+    // walk every row between its old top row and the new one (33 s for 262 144 rows in a debug build).
+    property bool justReset: false
+    // Set when a wanted row could not be reached; shown beside the search status instead of staying on the wrong row.
+    property string scrollError: ""
+
+    function positionAt(row, exact) {
+        pendingRow = row
+        pendingExact = exact
+        pendingSince = Date.now()
+        scrollError = ""
+        if (!resetting && !justReset && table.rows > 0)
+            table.positionViewAtRow(row, Qt.AlignTop)
+    }
+
+    function applyPending() {
+        if (resetting || pendingRow < 0 || table.rows <= 0)
+            return
+        justReset = false
+        const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
+        const there = pendingExact ? (table.topRow === pendingRow || atEnd)
+                                   : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
+        if (there) {
+            pendingRow = -1
+        } else if (Date.now() - pendingSince > pendingLimitMs) {
+            scrollError = qsTr("Could not scroll to offset %1 (#1547)").arg(hex.offsetText(hex.offsetOfRow(pendingRow)))
+            pendingRow = -1
+        } else
+            table.positionViewAtRow(pendingRow, Qt.AlignTop)
+    }
+
+    Timer {
+        interval: 50
+        repeat: true
+        running: panel.pendingRow >= 0
+        onTriggered: panel.applyPending()
+    }
+
+    // Scrolls so that this view row is at the top; moves the table's window when it is not in it.
+    function scrollToViewRow(viewRow) {
+        const row = hex.showViewRow(Math.max(0, Math.min(viewRow, hex.totalRows - 1)))
+        if (row >= 0)
+            positionAt(row, true)
+    }
+
+    // Wheel, keys and flicks stay inside the window; near its edge the window follows, with the same row on top.
+    function followWindow() {
+        if (!resetting && pendingRow < 0 && hex.hasSource && table.rows > 0
+                && hex.nearWindowEdge(tableTopRow, tableTopRow + Math.ceil(visibleRows)))
+            scrollToViewRow(topViewRow)
     }
 
     Connections {
@@ -151,6 +248,14 @@ FocusScope {
                 text: panel.status()
                 color: OvtStyle.textMuted
             }
+            Label {
+                objectName: "hexScrollError"
+                visible: panel.scrollError !== ""
+                text: panel.scrollError
+                color: OvtStyle.error
+                elide: Text.ElideRight
+                Layout.maximumWidth: 420
+            }
             Item {
                 Layout.fillWidth: true
             }
@@ -159,6 +264,7 @@ FocusScope {
                 color: OvtStyle.textMuted
             }
             ComboBox {
+                popup.palette: OvtStyle.popupPalette
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexScope"
                 model: [qsTr("File"), qsTr("Unit"), qsTr("Box")]
@@ -177,115 +283,146 @@ FocusScope {
             text: textFor("hex")
         }
 
-        TableView {
-            id: table
-
-            objectName: "hexTable"
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: 0
             visible: hex.hasSource
-            clip: true
-            reuseItems: true
-            focus: true
-            activeFocusOnTab: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: hex
-            columnWidthProvider: column => panel.columnWidths[column]
-            rowHeightProvider: () => panel.rowHeight
-            ScrollBar.vertical: ScrollBar {
-            }
 
-            property real anchorOffset: -1
+            TableView {
+                id: table
 
-            // F3 / Shift+F3 are panel-local here (§11.4.3 precedence) and window-global (Motion vectors) elsewhere: the
-            // table claims them so that the window shortcut does not fire while it has focus.
-            Keys.onShortcutOverride: function (event) {
-                if (event.key === Qt.Key_F3)
-                    event.accepted = true
-            }
+                objectName: "hexTable"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                reuseItems: true
+                focus: true
+                activeFocusOnTab: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: hex
+                columnWidthProvider: column => panel.columnWidths[column]
+                rowHeightProvider: () => panel.rowHeight
+                // The user takes the view over (wheel, drag, flick): a position the panel was still applying is dropped.
+                onMovementStarted: panel.pendingRow = -1
+                onContentYChanged: panel.followWindow()
+                onTopRowChanged: panel.followWindow()
+                onBottomRowChanged: panel.followWindow()
 
-            // Panel keys. `B` (Add bookmark) is a window shortcut and is left alone: nothing here accepts it.
-            Keys.onPressed: function (event) {
-                if (Keymap.matches("action.hex.binary", event.key, event.modifiers)) {
-                    hex.showRibbon = !hex.showRibbon
-                    event.accepted = true
-                } else if (event.key === Qt.Key_F3) {
-                    event.accepted = (event.modifiers & Qt.ShiftModifier) ? hex.findPrevious() : hex.findNext()
+                property real anchorOffset: -1
+
+                // F3 / Shift+F3 are panel-local here (§11.4.3 precedence) and window-global (Motion vectors) elsewhere: the
+                // table claims them so that the window shortcut does not fire while it has focus.
+                Keys.onShortcutOverride: function (event) {
+                    if (event.key === Qt.Key_F3)
+                        event.accepted = true
                 }
-            }
 
-            delegate: Rectangle {
-                id: cell
+                // Panel keys. `B` (Add bookmark) is a window shortcut and is left alone: nothing here accepts it.
+                Keys.onPressed: function (event) {
+                    if (Keymap.matches("action.hex.binary", event.key, event.modifiers)) {
+                        hex.showRibbon = !hex.showRibbon
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_F3) {
+                        event.accepted = (event.modifiers & Qt.ShiftModifier) ? hex.findPrevious() : hex.findNext()
+                    }
+                }
 
-                required property int row
-                required property int column
-                required property string display
-                required property int band
-                required property bool epb
-                required property int highlight
-                required property bool loaded
-                required property bool selected
+                delegate: Rectangle {
+                    id: cell
 
-                readonly property bool isByte: column >= 1 && column <= 16
-                readonly property bool partial: highlight > 0 && highlight < 255
+                    required property int row
+                    required property int column
+                    required property string display
+                    required property int band
+                    required property bool epb
+                    required property int highlight
+                    required property bool loaded
+                    required property bool selected
 
-                implicitWidth: panel.columnWidths[column]
-                implicitHeight: panel.rowHeight
-                color: !loaded ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : (isByte ? panel.bandColor[band] : "transparent")
+                    readonly property bool isByte: column >= 1 && column <= 16
+                    readonly property bool partial: highlight > 0 && highlight < 255
 
-                Rectangle {
-                    // The selected field's bits: solid for whole bytes, a lighter fill with a rule for partial ones.
-                    visible: cell.isByte && cell.highlight > 0
-                    anchors.fill: parent
-                    color: Qt.rgba(1, 0.84, 0, cell.partial ? 0.22 : 0.45)
+                    implicitWidth: panel.columnWidths[column]
+                    implicitHeight: panel.rowHeight
+                    color: !loaded ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : (isByte ? panel.bandColor[band] : "transparent")
 
                     Rectangle {
-                        visible: cell.partial
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: 2
-                        color: panel.gold
-                    }
-                }
-                Rectangle {
-                    visible: cell.isByte && cell.selected
-                    anchors.fill: parent
-                    color: "transparent"
-                    border.color: OvtStyle.accent
-                    border.width: 1
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: column === 17 ? 8 : (cell.isByte ? (parent.width - width) / 2 : 4)
-                    text: cell.loaded ? cell.display : "··"
-                    color: column === 0 || column === 17 ? OvtStyle.textMuted : OvtStyle.text
-                    opacity: cell.epb ? 0.45 : 1
-                    font.family: "monospace"
-                    font.pixelSize: OvtStyle.fontSize
-                    font.strikeout: cell.epb
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: cell.isByte
-                    acceptedButtons: Qt.LeftButton
-                    onPressed: function (mouse) {
-                        table.forceActiveFocus()
-                        const offset = hex.offsetOfRow(cell.row) + cell.column - 1
-                        if (mouse.modifiers & Qt.ShiftModifier && table.anchorOffset >= 0) {
-                            hex.selectByteRange(table.anchorOffset, offset)
-                        } else {
-                            table.anchorOffset = offset
-                            hex.selectByteRange(offset, offset)
+                        // The selected field's bits: solid for whole bytes, a lighter fill with a rule for partial ones.
+                        visible: cell.isByte && cell.highlight > 0
+                        anchors.fill: parent
+                        color: Qt.rgba(1, 0.84, 0, cell.partial ? 0.22 : 0.45)
+
+                        Rectangle {
+                            visible: cell.partial
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 2
+                            color: panel.gold
                         }
                     }
-                    onPositionChanged: function (mouse) {
-                        if (!pressed)
-                            return
-                        const p = mapToItem(table.contentItem, mouse.x, mouse.y)
-                        const hit = table.cellAtPosition(p.x, p.y, true)
-                        if (hit.y >= 0 && hit.x >= 1 && hit.x <= 16 && table.anchorOffset >= 0)
-                            hex.selectByteRange(table.anchorOffset, hex.offsetOfRow(hit.y) + hit.x - 1)
+                    Rectangle {
+                        visible: cell.isByte && cell.selected
+                        anchors.fill: parent
+                        color: "transparent"
+                        border.color: OvtStyle.accent
+                        border.width: 1
                     }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: column === 17 ? 8 : (cell.isByte ? (parent.width - width) / 2 : 4)
+                        text: cell.loaded ? cell.display : "··"
+                        color: column === 0 || column === 17 ? OvtStyle.textMuted : OvtStyle.text
+                        opacity: cell.epb ? 0.45 : 1
+                        font.family: "monospace"
+                        font.pixelSize: OvtStyle.fontSize
+                        font.strikeout: cell.epb
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: cell.isByte
+                        acceptedButtons: Qt.LeftButton
+                        onPressed: function (mouse) {
+                            table.forceActiveFocus()
+                            const offset = hex.offsetOfRow(cell.row) + cell.column - 1
+                            if (mouse.modifiers & Qt.ShiftModifier && table.anchorOffset >= 0) {
+                                hex.selectByteRange(table.anchorOffset, offset)
+                            } else {
+                                table.anchorOffset = offset
+                                hex.selectByteRange(offset, offset)
+                            }
+                        }
+                        onPositionChanged: function (mouse) {
+                            if (!pressed)
+                                return
+                            const p = mapToItem(table.contentItem, mouse.x, mouse.y)
+                            const hit = table.cellAtPosition(p.x, p.y, true)
+                            if (hit.y >= 0 && hit.x >= 1 && hit.x <= 16 && table.anchorOffset >= 0)
+                                hex.selectByteRange(table.anchorOffset, hex.offsetOfRow(hit.y) + hit.x - 1)
+                        }
+                    }
+                }
+            }
+
+            ScrollBar {
+                id: vbar
+
+                objectName: "hexScrollBar"
+                Layout.fillHeight: true
+                orientation: Qt.Vertical
+                policy: ScrollBar.AlwaysOn
+                // Maps the whole file, not the table's window: position 0..1-size is the view row of the top line.
+                size: Math.min(1, panel.visibleRows / Math.max(1, hex.totalRows))
+                onPositionChanged: {
+                    if (pressed)
+                        panel.scrollToViewRow(Math.round(position * hex.totalRows))
+                }
+
+                Binding {
+                    target: vbar
+                    property: "position"
+                    value: panel.topViewRow / Math.max(1, hex.totalRows)
+                    when: !vbar.pressed
                 }
             }
         }

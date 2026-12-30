@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The `pssh` payload summaries and the key-rotation summary of EncryptionInfo (chapter 08 §8.10, WI-4.212).
+// The `pssh` payload summaries of EncryptionInfo (chapter 08 §8.10, WI-4.212). The key-rotation summary moved to
+// ovt/cxx/model/key_rotation.hpp (WI-4.212b, #1309).
 
 #include "container/isobmff/cenc_report.h"
 
@@ -38,22 +39,6 @@ void fill_pssh_summary(fb::PsshInfoT& info, std::span<const uint8_t> data) {
     }
     info.summary += " key_ids=[" + kids + "]";
   }
-}
-
-std::vector<KeyRun> key_rotation(const fb::EncryptionInfoT& info) {
-  std::vector<KeyRun> runs;
-  for (const auto& s : info.samples) {
-    if (!s) {
-      continue;
-    }
-    const std::vector<uint8_t>& kid = s->is_protected ? s->kid : std::vector<uint8_t>{};
-    if (!runs.empty() && runs.back().kid == kid && runs.back().last_sample + 1U == s->sample_index) {
-      runs.back().last_sample = s->sample_index;
-    } else {
-      runs.push_back({kid, s->sample_index, s->sample_index});
-    }
-  }
-  return runs;
 }
 
 }  // namespace ovt::container::isobmff

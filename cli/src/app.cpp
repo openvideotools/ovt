@@ -3,6 +3,7 @@
 
 #include "app.h"
 
+#include <flatbuffers/flatbuffers.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <unistd.h>
@@ -20,9 +21,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "cmd/dump_diff.h"
 #include "cmd/record_io_c.h"
@@ -30,9 +33,11 @@
 #include "input_spool.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
+#include "ovt/cache.h"
 #include "ovt/log.h"
 #include "ovt/plugins.h"
 #include "ovt/version.h"
+#include "ovt_model_generated.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 
 namespace ovt::cli {
@@ -222,6 +227,7 @@ std::optional<UsageError> resolve_format(const Cli& cli, const Context& ctx, Glo
 void resolve_paths(const Cli& cli, const Context& ctx, Globals& g) {
   const Cli::Raw& r = cli.raw();
   g.cache_dir = cli.given("cache-dir") ? r.cache_dir : env_value(ctx, "OVT_CACHE_DIR").value_or("");
+  g.cache_dir_given = !g.cache_dir.empty();
   if (g.cache_dir.empty()) {
     g.cache_dir = default_cache_dir(ctx);
   }
@@ -381,14 +387,57 @@ class OutputTarget {
 
 // ---- Commands -------------------------------------------------------------------------------------------
 
-bool write_version(const Globals& g, std::FILE* out) {
-  if (g.format == Format::Text) {
-    const std::string line =
-        fmt::format("{} {} (core {}, api {}.{}.{})\n", kName, OVT_VERSION_FULL, ovt_version_string(),
-                    OVT_API_VERSION_MAJOR, OVT_API_VERSION_MINOR, OVT_API_VERSION_PATCH);
-    return std::fwrite(line.data(), 1, line.size(), out) == line.size();
+// The plugins ovt_plugins_list() reports, as {id, version, license} in list order (FR-GEN-010). An empty list when
+// the call fails: `--version` must not fail because a plugin directory is unreadable.
+struct PluginVersion {
+  std::string id;
+  std::string version;
+  std::string license;
+};
+
+std::vector<PluginVersion> plugin_versions() {
+  std::vector<PluginVersion> out;
+  ovt_Buffer buf{};
+  if (ovt_plugins_list(&buf) != OVT_OK) {
+    return out;
   }
+  const auto str = [](const flatbuffers::String* v) { return v == nullptr ? std::string() : v->str(); };
+  const auto* list = flatbuffers::GetRoot<fb::PluginList>(buf.data);
+  if (list != nullptr && list->plugins() != nullptr) {
+    for (const fb::PluginInfo* p : *list->plugins()) {
+      out.push_back({str(p->id()), str(p->version()), str(p->license())});
+    }
+  }
+  ovt_buffer_free(&buf);
+  return out;
+}
+
+// Spec rc123 (#1369): chapter 12 §12.2 defines the text as one line and the JSON with five keys. Here the text
+// continues with a "third-party:" and a "plugins:" section after that line, and the JSON gains "plugins" and
+// "third_party" (FR-GEN-010). third_party[] is the array of ovt_build_info_json(); Qt is not linked by the CLI, so it
+// is not in this list (the GUI appends its own Qt entry).
+bool write_version(const Globals& g, std::FILE* out) {
   const auto build = nlohmann::json::parse(ovt_build_info_json(), nullptr, false);
+  const auto third_party = [&](const auto& visit) {
+    if (build.is_object() && build.contains("third_party") && build["third_party"].is_array()) {
+      for (const auto& e : build["third_party"]) {
+        visit(e.value("name", std::string()), e.value("version", std::string()));
+      }
+    }
+  };
+  const std::vector<PluginVersion> plugins = plugin_versions();
+  if (g.format == Format::Text) {
+    std::string text = fmt::format("{} {} (core {}, api {}.{}.{})\n", kName, OVT_VERSION_FULL, ovt_version_string(),
+                                   OVT_API_VERSION_MAJOR, OVT_API_VERSION_MINOR, OVT_API_VERSION_PATCH);
+    text += "third-party:\n";
+    third_party(
+        [&](const std::string& name, const std::string& version) { text += fmt::format("  {} {}\n", name, version); });
+    text += "plugins:\n";
+    for (const PluginVersion& p : plugins) {
+      text += fmt::format("  {} {} ({})\n", p.id, p.version, p.license);
+    }
+    return std::fwrite(text.data(), 1, text.size(), out) == text.size();
+  }
   const auto member = [&](const char* key) {
     return build.is_object() && build.contains(key) && build[key].is_string() ? build[key].get<std::string>() : "";
   };
@@ -416,6 +465,30 @@ bool write_version(const Globals& g, std::FILE* out) {
       }
     }
   }
+  w.end_array();
+  w.key("plugins");
+  w.begin_array();
+  for (const PluginVersion& p : plugins) {
+    w.begin_object();
+    w.key("id");
+    w.string(p.id);
+    w.key("version");
+    w.string(p.version);
+    w.key("license");
+    w.string(p.license);
+    w.end_object();
+  }
+  w.end_array();
+  w.key("third_party");
+  w.begin_array();
+  third_party([&](const std::string& name, const std::string& version) {
+    w.begin_object();
+    w.key("name");
+    w.string(name);
+    w.key("version");
+    w.string(version);
+    w.end_object();
+  });
   w.end_array();
   w.end_object();
   return w.finish();
@@ -878,6 +951,46 @@ int dispatch_analyze(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+int dispatch_stats(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "stats", {Format::Text, Format::Json, Format::Csv})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::StatsOutcome outcome = cmd::run_stats(cli.stats(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json carries the diagnostics in the envelope when the result is written; otherwise they go to stderr.
+  const bool in_output = code == ExitCode::Ok && g.format == Format::Json;
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 // `ovt dump --diff A B` (WI-1.507b): no input stream; -o is the report, as for the other commands.
 int dispatch_dump_diff(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = cmd::check_diff_usage(cli.dump(), g)) {
@@ -979,6 +1092,9 @@ std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context
   }
   if (cli.frames().app->parsed()) {
     return dispatch_frames(cli, g, ctx);
+  }
+  if (cli.stats().app->parsed()) {
+    return dispatch_stats(cli, g, ctx);
   }
   if (cli.analyze().app->parsed()) {
     return dispatch_analyze(cli, g, ctx);
@@ -1162,6 +1278,7 @@ Cli::Cli()
   cmd::add_index_command(*this, index_);
   cmd::add_frames_command(*this, frames_);
   cmd::add_hdr_command(*this, hdr_);
+  cmd::add_stats_command(*this, stats_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);
@@ -1170,6 +1287,23 @@ Cli::Cli()
   completion_ = app_.add_subcommand("completion", "Shell completion scripts (bash, zsh, fish)");
   add_choice(*completion_, "shell", raw_.shell, "Shell to print the completion script for", {"bash", "zsh", "fish"})
       ->required();
+}
+
+// §12.2.0 `--no-cache` ("neither read nor write the cache") and `--cache-dir` / $OVT_CACHE_DIR reach the library
+// here: an analysis session opens the process default cache by itself (ovt_analysis_open, chapter 7 §7.5.5), so
+// without this the flags governed only the StreamIndex cache of `ovt index`, and `ovt analyze --no-cache` still read
+// and wrote frame records (#1792). A directory is passed only when the user named one; otherwise NULL lets the library
+// resolve the same platform default. `ovt cache` sets both again for its own commands (cmd/cache.cpp).
+void apply_cache_globals(const Globals& g) {
+  if (g.no_cache) {
+    static_cast<void>(ovt_cache_set_enabled(0));
+    return;
+  }
+  // The directory is process-wide and persists: NULL restores the §6.7.1 rule, so an earlier run's --cache-dir (or
+  // `ovt cache`'s own setting) does not carry over into a run that named none. Not g.cache_dir: that is resolved
+  // through ctx, which need not be the environment the library reads.
+  static_cast<void>(ovt_cache_set_dir(g.cache_dir_given ? g.cache_dir.c_str() : nullptr));
+  static_cast<void>(ovt_cache_set_enabled(1));
 }
 
 int run(const std::vector<std::string>& args, Context& ctx) {
@@ -1189,6 +1323,7 @@ int run(const std::vector<std::string>& args, Context& ctx) {
   if (const auto stop = prepare_stdin_input(cli, g, ctx, spool)) {
     return *stop;
   }
+  apply_cache_globals(g);
 
   LogTarget log{ctx.err, g.format == Format::Json, false, g.log_level};
   std::FILE* log_file = nullptr;

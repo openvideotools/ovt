@@ -37,6 +37,7 @@
 #include "map_mi_ext.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
+#include "test_support/as_delivered.h"
 #include "test_support/corpus.h"
 
 namespace fb = ovt::fb;
@@ -422,10 +423,10 @@ TEST_CASE("aom map_mi_ext: mvd, tx_type and cdef_idx of av1-1-b8-05-mv equal pat
         coded_mvd += mvd[0].at(m) != -32768 ? 1U : 0U;
       }
     }
-    const auto& vfa = run[f].fa;
+    const std::vector<uint8_t> vfa = ovt::test::as_delivered(run[f].fa);
     for (const auto& v : ovt::model::validate_frame_analysis(vfa, fb::Codec::AV1)) {
       INFO(v.rule << " " << v.path << ": " << v.message);
-      CHECK((v.rule == "V-002" || v.rule == "V-017" || v.rule == "V-006"));  // host fills these (§7.5.3 A6)
+      CHECK((v.rule == "V-002" || v.rule == "V-017"));  // host fills these (§7.5.3 A6)
     }
   }
   CHECK(coded_mvd > 0);

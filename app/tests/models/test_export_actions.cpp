@@ -41,6 +41,8 @@
 #include "ovt/syntax.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
+#include "platform/file_mode.h"
+#include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
 #include "synthetic_index.h"
@@ -249,6 +251,13 @@ class FakePictureHost : public QObject {
     f.write(format == QStringLiteral("pgm") ? "P5\n1 1\n255\n\x40"
                                             : "YUV4MPEG2 W1 H1 F25:1 Ip A0:0 Cmono\nFRAME\n\x40");
     return {};
+  }
+  // PictureHost::cancelPngExport: records the call; `cancel_result` false stands for a request already written.
+  QList<quint64> cancelled;
+  bool cancel_result = true;
+  Q_INVOKABLE bool cancelPngExport(quint64 id) {
+    cancelled.append(id);
+    return cancel_result;
   }
   void finish(bool ok, const QString& error) { Q_EMIT pngExported(next, ok, error); }
 
@@ -533,9 +542,118 @@ TEST_CASE("ExportActions: a Frame as PNG request fails when the host goes, is re
   CHECK(spy.size() == 3);
 }
 
+// D1 on WI-1.454e: a request ExportActions reports failed is withdrawn from the host first, so the renderer can't write
+// it later (test_picture_host.cpp checks the host side with a real renderer). One the host already wrote is not
+// reported failed on a timeout: its own report completes it.
+TEST_CASE("ExportActions: a failed Frame as PNG request is withdrawn from the Picture host", "[fast][gui][export]") {
+  Fixture f;
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  FakePictureHost first;
+  FakePictureHost second;
+  f.actions.setPictureHost(&first);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  f.actions.setPictureHost(&second);  // another view takes over
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(first.cancelled == QList<quint64>{first.next});
+
+  f.actions.setPngTimeout(50);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  REQUIRE(spin_until([&] { return spy.size() == 2; }, 5s));
+  CHECK(spy.at(1).at(3).toString().contains(QStringLiteral("not rendered")));
+  CHECK(second.cancelled == QList<quint64>{second.next});
+
+  second.cancel_result = false;  // the renderer wrote the file just before the timeout
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("c.png")), QStringLiteral("sdr")));
+  REQUIRE(spin_until([&] { return second.cancelled.size() == 2; }, 5s));
+  CHECK(spy.size() == 2);  // not reported failed
+  CHECK(f.actions.busy());
+  second.finish(true, QString());  // its report arrives
+  REQUIRE(spy.size() == 3);
+  CHECK(spy.at(2).at(2).toBool());
+  CHECK_FALSE(f.actions.busy());
+}
+
+TEST_CASE("ExportActions: a Frame as PNG request fails when its file closes", "[fast][gui][export]") {
+  // WI-1.454e: Close File or Close All Files while a frame waits to be exported; the answer of the host comes too late.
+  Fixture f;
+  FakePictureHost host;
+  f.actions.setPictureHost(&host);
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  CHECK(f.actions.busy());
+  f.session.close();
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(f.actions.busy());
+  host.finish(true, QString());  // ignored
+  CHECK(spy.size() == 1);
+}
+
+TEST_CASE("ExportActions: a Frame as PNG request fails when another file becomes the active one",
+          "[fast][gui][export]") {
+  // WI-1.454e: the Picture would render the other file's frame next, so the request must not wait for it.
+  ovt::app::testing::qt_app();
+  QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const char* name) {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile out(path);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+    return path;
+  };
+  auto core = std::make_shared<FakeCore>();
+  ovt::app::Project project(dir.filePath(QStringLiteral("cfg")));
+  JobsModel jobs(2);
+  SelectionModel selection;
+  ovt::app::StreamSessions sessions(core);
+  sessions.bind(&project, &jobs, nullptr, &selection);
+  project.openFile(touch("a.264"));
+  project.openAs(touch("b.264"), ovt::app::Project::Reference);
+  REQUIRE(project.fileCount() == 2);
+  const QString a = project.files().at(0).id;
+  const QString b = project.files().at(1).id;
+  const auto ready = [&](const QString& id) {
+    return sessions.session(id) != nullptr && sessions.session(id)->state() == StreamSession::State::Ready;
+  };
+  REQUIRE(spin_until([&] { return ready(a) && ready(b); }, 5s));
+  REQUIRE(sessions.activeSession() == sessions.session(a));
+
+  ExportActions actions;
+  actions.bind(&sessions, &selection);
+  FakePictureHost host;
+  actions.setPictureHost(&host);
+  const QSignalSpy spy(&actions, &ExportActions::finished);
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  project.setActiveFile(b);
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("active")));
+  CHECK_FALSE(actions.busy());
+  host.finish(true, QString());  // a late answer for a.264's frame is ignored
+  CHECK(spy.size() == 1);
+
+  // The active file stays: the request is answered by the host as before.
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  host.finish(true, QString());
+  REQUIRE(spy.size() == 2);
+  CHECK(spy.at(1).at(2).toBool());
+
+  // Close All Files fails what is pending, and nothing is written.
+  REQUIRE(actions.run(kFramePng, dir.filePath(QStringLiteral("c.png")), QStringLiteral("sdr")));
+  project.closeAll();
+  REQUIRE(spy.size() == 3);
+  CHECK_FALSE(spy.at(2).at(2).toBool());
+  CHECK(spy.at(2).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(actions.busy());
+  CHECK_FALSE(QFile::exists(dir.filePath(QStringLiteral("c.png"))));
+}
+
 namespace {
 
-// Delivers a FrameAnalysis of an 8 x 8 cell grid with the FrameInfo the YUView CSV exporter needs.
+// Delivers a FrameAnalysis of an 8 x 8 cell grid with a FrameInfo.
 class GridAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   ovt_status analyse(int decode_index, ovt_Job* /*job*/, Bytes& out) override {
@@ -587,8 +705,11 @@ TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's ow
   CHECK(ok);
   CHECK(message.isEmpty());
   const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
+  CHECK(QFile::permissions(f.dir.filePath(QStringLiteral("menu.csv"))) == ovt::app::new_file_permissions());
   CHECK(menu == read_file(panel));
-  CHECK(menu.startsWith("%;"));  // the YUView CSV of WI-0.089
+  // The panel writes the §12.2.20 statistics CSV now (WI-2.524a); the YUView bytes check
+  // moved to test_stats_aggregator.cpp, against the core writer.
+  CHECK(menu.startsWith("histogram,bin,count,area_pct\n"));
 
   // A directory that cannot be written: a write error, not "nothing to export", and no stray part file.
   const QString missing = f.dir.filePath(QStringLiteral("no/such/dir/menu.csv"));
@@ -663,5 +784,26 @@ TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and
   session.close();
   REQUIRE(spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s));
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST_CASE("ExportActions: an export gets the mode of a new file under the umask", "[fast][gui][export]") {
+  // main()'s capture_umask() keeps the startup mask (the fallback off Linux).
+  const mode_t saved = ovt::app::detail::startup_umask();
+  const mode_t before = ::umask(027);
+  ovt::app::capture_umask();
+  ::umask(before);
+  CHECK(ovt::app::detail::startup_umask() == 027);
+  ovt::app::detail::startup_umask() = saved;
+
+  const QFileDevice::Permissions p = ovt::app::new_file_permissions(027);  // not the process's cached mask
+  CHECK(p.testFlag(QFileDevice::ReadOwner));
+  CHECK(p.testFlag(QFileDevice::WriteOwner));
+  CHECK(p.testFlag(QFileDevice::ReadGroup));
+  CHECK_FALSE(p.testFlag(QFileDevice::WriteGroup));
+  CHECK_FALSE(p.testFlag(QFileDevice::ReadOther));
+  CHECK_FALSE(p.testFlag(QFileDevice::WriteOther));
+  CHECK_FALSE(p.testFlag(QFileDevice::ExeOwner));
+}
+#endif
 
 #include "test_export_actions.moc"

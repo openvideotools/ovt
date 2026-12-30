@@ -74,9 +74,10 @@ class ContainerSource {
   [[nodiscard]] virtual std::size_t read(std::uint64_t /*offset*/, std::uint8_t* /*dst*/, std::size_t /*len*/) const {
     return 0;
   }
-  // Validate (WI-1.460f): the DiagnosticList of ovt_container_validate in `out`, or its failure status; then
-  // expand_all decodes every box, so that the tree carries every finding the decoders raise.
-  virtual ovt_status validate(std::vector<std::uint8_t>& /*out*/) { return OVT_E_UNSUPPORTED; }
+  // Validate (WI-1.460f): the DiagnosticList of ovt_container_validate_ex at Standard in `out`, or its failure status.
+  // The core expands every box first, so the list carries every finding the decoders raise (WI-1.224g); `job` (may be
+  // null) cancels it and receives its progress (WI-1.224h).
+  virtual ovt_status validate(std::vector<std::uint8_t>& /*out*/, ovt_Job* /*job*/) { return OVT_E_UNSUPPORTED; }
   virtual ovt_status expand_all() { return OVT_E_UNSUPPORTED; }
 };
 
@@ -99,7 +100,7 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   [[nodiscard]] std::vector<std::uint8_t> edit_list(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> encryption(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> hdr(int track_index) override;
-  ovt_status validate(std::vector<std::uint8_t>& out) override;
+  ovt_status validate(std::vector<std::uint8_t>& out, ovt_Job* job) override;
   ovt_status expand_all() override;
   [[nodiscard]] std::uint64_t size() const override;
   [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
@@ -272,8 +273,8 @@ class ContainerTreeModel : public QAbstractItemModel {
   // target is either the old file or the whole box. False, and nothing is written, when `path` exists and `replace` is
   // false, or when a job is already running; exportFinished reports the result.
   Q_INVOKABLE bool exportBoxBytes(const QModelIndex& index, const QString& path, bool replace = false);
-  // Runs the chapter 8 checks in a job and replaces this file's container findings in Diagnostics: the
-  // ovt_container_validate DiagnosticList where the core has it, and every finding on the fully expanded box tree.
+  // Runs the chapter 8 checks in a job and replaces this file's container findings in Diagnostics with the
+  // ovt_container_validate DiagnosticList (none for a format without rules).
   Q_INVOKABLE bool validate();
 
  Q_SIGNALS:
@@ -307,6 +308,9 @@ class ContainerTreeModel : public QAbstractItemModel {
   // The loaded boxes and the current box to the session, for the Hex panel's bands and Box scope.
   void publish_boxes();
   void run(const QString& name, std::function<void()> body, std::function<void()> done);
+  // Same, for a body that calls a core function taking an ovt_Job: it gets the job's handle (null without a JobsModel)
+  // and its status ends the job (OVT_E_CANCELLED shows the job as cancelled).
+  void run_job(const QString& name, std::function<ovt_status(ovt_Job*)> body, std::function<void()> done);
   void load_tree();
   void apply_tree(std::shared_ptr<const ContainerTreeSnapshot> snapshot, int expanded_node);
   // Adds nodes for boxes[first..] under `parent` and (re)names the parent's children.

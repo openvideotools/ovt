@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -152,6 +153,33 @@ std::optional<std::vector<ProbeFrame>> ffprobe_frames(const std::filesystem::pat
   return frames.empty() ? std::nullopt : std::optional(std::move(frames));
 }
 
+// `ffprobe -show_packets` of a raw stream: packet size by position. The h264 parser ends a packet at every field, so
+// this is where the second field of a pair is checked (-show_frames reports the first field's packet only).
+std::optional<std::map<uint64_t, uint64_t>> ffprobe_packets(const std::filesystem::path& path,
+                                                            std::string_view format) {
+  if (!ovt::test::units::tool_on_path("ffprobe")) {
+    return std::nullopt;
+  }
+  const auto out = ovt::test::units::capture("ffprobe -v error -f " + std::string(format) +
+                                             " -show_packets -show_entries packet=pos,size -of default=nw=1 '" +
+                                             path.string() + "' 2>/dev/null");
+  if (!out) {
+    return std::nullopt;
+  }
+  std::map<uint64_t, uint64_t> packets;
+  std::istringstream lines(*out);
+  std::optional<uint64_t> size;
+  for (std::string line; std::getline(lines, line);) {
+    if (line.starts_with("size=")) {
+      size = std::stoull(line.substr(5));
+    } else if (line.starts_with("pos=") && size && line != "pos=N/A") {
+      packets[std::stoull(line.substr(4))] = *size;
+      size.reset();
+    }
+  }
+  return packets.empty() ? std::nullopt : std::optional(std::move(packets));
+}
+
 struct Compare {
   bool types = true;       // H.265: FFmpeg's pict_type follows the first slice, so only single-slice streams compare
   bool all_output = true;  // false: FFmpeg drops pictures the index keeps (RASL at the start, no_output_of_prior_pics)
@@ -166,8 +194,10 @@ bool near(uint64_t a, uint64_t b, uint64_t slack) {
 }
 
 // Every ffprobe frame is the index frame that starts at its packet position, with that packet's size and picture
-// type, and the frames come in the index's display order.
-void compare_with_ffprobe(const fb::StreamIndex& si, const std::vector<ProbeFrame>& probe, const Compare& how) {
+// type, and the frames come in the index's display order. The second field of a pair is the `packets` entry at its
+// start, with that packet's size.
+void compare_with_ffprobe(const fb::StreamIndex& si, const std::vector<ProbeFrame>& probe, const Compare& how,
+                          const std::map<uint64_t, uint64_t>* packets = nullptr) {
   std::vector<const fb::FrameInfo*> shown;  // display order; the first field stands for a field pair
   for (const int32_t d : *si.display_order()) {
     shown.push_back(si.frames()->Get(static_cast<uint32_t>(d)));
@@ -187,17 +217,27 @@ void compare_with_ffprobe(const fb::StreamIndex& si, const std::vector<ProbeFram
     if (how.types) {
       CHECK(type_letter(f.type()) == probe[k].type);
     }
-    // A complementary field pair is one FFmpeg packet and two FrameInfo that share the display index.
-    uint64_t size = f.size_bytes();
-    const fb::FrameInfo* last = &f;
+    // A complementary field pair is two FrameInfo that share the display index, and two FFmpeg packets: the h264
+    // parser ends a packet at every field (the HCAFF1_HHI_B units golden has one packet per field), and the decoder
+    // takes pkt_pos and pkt_size from the packet that starts the frame (h264_frame_start runs for a frame or a first
+    // field only), so ffprobe reports the first field's packet. The second field must follow it directly.
+    const uint64_t end = frame_start(si, f) + f.size_bytes();
     const auto next_decode = static_cast<uint32_t>(f.id()->decode_index()) + 1;
     if (f.structure() != fb::PictureStructure::Frame && f.structure() != fb::PictureStructure::Mbaff &&
         next_decode < si.frames()->size() &&
         si.frames()->Get(next_decode)->id()->display_index() == f.id()->display_index()) {
-      last = si.frames()->Get(next_decode);
-      size += last->size_bytes();
+      const fb::FrameInfo& second = *si.frames()->Get(next_decode);
+      const uint64_t second_start = frame_start(si, second);
+      CHECK(second_start == end);
+      REQUIRE(packets != nullptr);  // a field pair needs the -show_packets oracle
+      const auto packet = packets->find(second_start);
+      CAPTURE(second_start, second.size_bytes());
+      REQUIRE(packet != packets->end());
+      CHECK(near(second_start + second.size_bytes() - trailing_eos_bytes(si, second), second_start + packet->second,
+                 how.slack));
     }
-    CHECK(near(frame_start(si, f) + size - trailing_eos_bytes(si, *last), probe[k].pos + probe[k].size, how.slack));
+    CAPTURE(end, trailing_eos_bytes(si, f), probe[k].size);
+    CHECK(near(end - trailing_eos_bytes(si, f), probe[k].pos + probe[k].size, how.slack));
   }
 }
 
@@ -458,8 +498,10 @@ void compare_corpus_streams(std::span<const CorpusCase> cases) {
     if (!probe) {
       continue;
     }
+    const auto packets = ffprobe_packets(*path, c.format);
+    REQUIRE(packets);
     const Bytes index = index_annexb(read_file(*path), c.codec);
-    compare_with_ffprobe(root(index), *probe, c.how);
+    compare_with_ffprobe(root(index), *probe, c.how, &*packets);
     ++compared;
   }
   if (compared == 0) {

@@ -11,6 +11,8 @@
 
 #include "pipeline/plane_views.h"
 
+#include "pipeline/plane_format.h"
+
 #include <cstdint>
 #include <string>
 
@@ -101,7 +103,8 @@ pl_tex PlaneViews::neutral_tex(pl_gpu gpu, int sample_bytes, unsigned bit_depth,
     return neutral_[i];
   }
   const char* name = sample_bytes == 1 ? "r8" : "r16";
-  pl_fmt fmt = pl_find_named_fmt(gpu, name);
+  const PlaneFormat chosen = plane_format(gpu, sample_bytes);  // R16F where there is no R16 (WI-A.411)
+  pl_fmt fmt = chosen.fmt;
   if (fmt == nullptr) {
     err = std::string("RND-0002 renderer init failed: plane view: no ") + name + " format";
     return nullptr;
@@ -113,7 +116,10 @@ pl_tex PlaneViews::neutral_tex(pl_gpu gpu, int sample_bytes, unsigned bit_depth,
   tp.sampleable = true;
   tp.host_writable = true;
   // Little-endian, LSB-aligned like the uploaded planes (§10.3.1): the code in the plane's own bit depth.
-  const std::array<uint8_t, 2> texel = {static_cast<uint8_t>(value & 0xFFU), static_cast<uint8_t>(value >> 8U)};
+  // On the R16F fallback the texel holds the half float of the same normalized value (plane_format.h).
+  const auto code = static_cast<std::uint16_t>(value);
+  const std::uint16_t stored = chosen.half ? unorm16_to_half(code) : code;
+  const std::array<uint8_t, 2> texel = {static_cast<uint8_t>(stored & 0xFFU), static_cast<uint8_t>(stored >> 8U)};
   tp.initial_data = texel.data();
   pl_tex_destroy(gpu, &neutral_[i]);
   neutral_[i] = pl_tex_create(gpu, &tp);

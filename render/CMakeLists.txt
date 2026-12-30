@@ -11,6 +11,8 @@ target_sources(ovt_render PRIVATE src/overlay/builder.cpp src/overlay/heatmap_so
 add_library(ovt::render ALIAS ovt_render)
 # WI-1.401: Picture -> pl_frame upload (§10.3.1).
 target_sources(ovt_render PRIVATE src/pipeline/frame_upload.cpp)
+# WI-A.411: the plane texture format, with the R16F fallback for GLES 3.0 without EXT_texture_norm16 (#1736).
+target_sources(ovt_render PRIVATE src/pipeline/plane_format.cpp)
 # WI-1.403: ViewState -> pl_render_params, target frames, dithering (§10.3.2, §10.3.4, §10.3.5).
 target_sources(ovt_render PRIVATE src/pipeline/render_params.cpp)
 # WI-1.408: plane modes Y/U/V/gray and raw code values (§10.6.1).
@@ -65,8 +67,18 @@ if(APPLE)
   target_link_libraries(ovt_render PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework Metal")
 endif()
 
+# WI-A.401: the EGL side of the Android NATIVE target (§10.4.3). The rules are portable (host tests with a fake EGL);
+# android_egl.cpp is the real EGL + ANativeWindow backend.
+target_sources(ovt_render PRIVATE src/platform/android_egl_rules.cpp)
+if(ANDROID)
+  target_sources(ovt_render PRIVATE src/platform/android_egl.cpp)
+  target_link_libraries(ovt_render PRIVATE android nativewindow log EGL)
+endif()
+
 # WI-1.407: display_probe() (§10.4.5). The rules are portable; one platform file queries the screen.
 target_sources(ovt_render PRIVATE src/platform/display_caps_rules.cpp)
+# WI-4.458: the Android probe's report store, rules and re-probe hook; portable, so the host tests run them.
+target_sources(ovt_render PRIVATE src/platform/display_caps_android_rules.cpp)
 if(APPLE)
   target_sources(ovt_render PRIVATE src/platform/display_caps_macos.mm)
   set_source_files_properties(src/platform/display_caps_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

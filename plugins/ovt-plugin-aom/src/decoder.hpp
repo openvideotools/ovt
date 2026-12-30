@@ -102,6 +102,7 @@ class Decoder {
   std::vector<FrameObu> tu_frames_;     // OBU_FRAME and OBU_FRAME_HEADER units of tu_, in order
   std::vector<size_t> tu_tile_groups_;  // offsets in tu_ of the OBU_FRAME and OBU_TILE_GROUP units (tile groups)
   int32_t tu_first_hint_ = -1;          // decode_index_hint of the first frame OBU of tu_
+  int32_t collected_hint_ = -1;         // decode_index_hint of the last frame OBU collected in tu_
   int32_t expected_next_ = -1;          // tu_first_hint_ + frames handled, after a decoded temporal unit; -1 unknown
   std::deque<Frame> frames_;
   std::vector<Diag> pending_diags_;  // attached to the next frame that comes out

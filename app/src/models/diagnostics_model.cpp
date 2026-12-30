@@ -22,6 +22,9 @@ QString DiagnosticLocation::text() const {
     case Kind::FrameBlock:
       return QStringLiteral("frame #%1 block %2").arg(decode_index).arg(block_id);
     case Kind::FrameProbe:
+      if (probe.x() < 0 || probe.y() < 0) {
+        return QStringLiteral("frame #%1").arg(display_index);  // the frame itself (GUI-ANA-0001, #1876)
+      }
       return QStringLiteral("frame #%1 at (%2, %3)").arg(display_index).arg(probe.x()).arg(probe.y());
     case Kind::FileOffset:
       return QStringLiteral("file offset 0x%1").arg(file_offset, 0, 16);

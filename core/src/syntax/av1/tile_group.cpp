@@ -49,6 +49,12 @@ void read_tile_range(SyntaxBuilder& b, const TileInfo& ti, TileGroup& tg, uint64
 
 }  // namespace
 
+TileRange parse_tile_group_range(BitReader& br, SyntaxBuilder& b, const TileInfo& ti) {
+  TileGroup tg;
+  read_tile_range(b, ti, tg, br.mark());
+  return {tg.tg_start, tg.tg_end, tg.tile_start_and_end_present_flag};
+}
+
 TileGroup parse_tile_group_obu(BitReader& br, SyntaxBuilder& b, const TileInfo& ti, uint32_t sz) {
   // AV1 §5.11.1
   TileGroup tg;

@@ -766,6 +766,26 @@ TEST_CASE("av1_metadata_hdr_mdcv_and_cll_units", "[syntax][av1][fast]") {
   CHECK(cd.has_hdr10plus == 0);
 }
 
+// #1685: the largest coded luminances. 0xFFFFFFFF in 24.8 is ~1.7e11 units, which saturates instead of wrapping;
+// in 18.14 it is round(0xFFFFFFFF * 10000 / 16384) = 2621439999, which fits.
+TEST_CASE("av1_metadata_hdr_mdcv_luminance_saturates", "[syntax][av1][fast]") {
+  const Metadata mdcv = parse_meta(obu(5, cat({{0x02},
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be16(0),
+                                               be32(0xFFFFFFFFU),
+                                               be32(0xFFFFFFFFU),
+                                               {0x80}})));
+  REQUIRE(mdcv.hdr_mdcv.has_value());
+  CHECK(mdcv.hdr_mdcv->mdcv_max_luminance == UINT32_MAX);
+  CHECK(mdcv.hdr_mdcv->mdcv_min_luminance == 2621439999U);
+}
+
 TEST_CASE("av1_metadata_itut_t35_hdr10plus_and_dolby", "[syntax][av1][fast]") {
   SECTION("HDR10+ (registry row 0x003C / 0x0001)") {
     // ST 2094-40 body with one window (the WI-1.120 fixture): application_identifier 4, version 1, maxscl

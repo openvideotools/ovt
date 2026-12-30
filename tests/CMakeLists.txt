@@ -38,6 +38,13 @@ if(NOT ANDROID)
   add_subdirectory("${PROJECT_SOURCE_DIR}/android/app/src/test/cpp" "${CMAKE_CURRENT_BINARY_DIR}/android_hdr")
 endif()
 
+# WI-A.454: host test of the Android sibling's window handover (app/src/platform/external_window_handover.cpp). It
+# needs no Qt, so it is added here rather than from app/tests, which exists only with OVT_BUILD_GUI: the ASan+UBSan
+# lane (OVT_BUILD_GUI=OFF) and the nightly TSan lane (no Qt) run it as well.
+if(NOT ANDROID)
+  add_subdirectory("${PROJECT_SOURCE_DIR}/app/tests/platform" "${CMAKE_CURRENT_BINARY_DIR}/app_platform")
+endif()
+
 # Golden glue (WI-0.556) and the perf harness (WI-0.560) add their directories when they land.
 foreach(_dir golden oracles perf downstream)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_dir}/CMakeLists.txt")

@@ -166,6 +166,15 @@ class IvfReader final : public Reader {
   [[nodiscard]] int track_count() const noexcept override { return 1; }
 
   [[nodiscard]] std::vector<uint8_t> tree() const override { return build_tree(); }
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index != 0) {
+      return {};
+    }
+    treefb::Fbb fbb;
+    fbb.Finish(add_track(fbb));
+    const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+    return {bytes.begin(), bytes.end()};
+  }
 
   ovt_status expand(uint64_t box_offset) override {
     if (box_offset == 0) {  // the IVF root: the next window of FRM children
@@ -178,11 +187,13 @@ class IvfReader final : public Reader {
   }
 
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override {
-    if (track_index != 0 || first > f_.frames.size()) {
+    if (track_index != 0) {
       return {};
     }
-    const size_t n = count == 0 ? f_.frames.size() - first : std::min<size_t>(count, f_.frames.size() - first);
-    return build_sample_table(first, n);
+    // Clamped to the table (#1671): a slice past the end is an empty table here; the entry point rejects it.
+    const size_t begin = std::min<size_t>(first, f_.frames.size());
+    const size_t n = count == 0 ? f_.frames.size() - begin : std::min<size_t>(count, f_.frames.size() - begin);
+    return build_sample_table(begin, n);
   }
 
  private:
@@ -193,6 +204,38 @@ class IvfReader final : public Reader {
   Timing timing_;
   mutable std::vector<int8_t> sync_;  // lazily computed is_sync per frame (-1 unknown); the handle is single-threaded
   size_t materialised_ = 0;           // FRM children present in the tree
+
+  // TrackInfo (§8.6.2): track_id 1, timebase-derived timescale, codec from the fourcc. Built at the same place in
+  // tree() and alone for track_info() (#1554).
+  [[nodiscard]] flatbuffers::Offset<fb::TrackInfo> add_track(treefb::Fbb& fbb) const {
+    const Header& h = f_.header;
+    const std::string four = fourcc_string(h.fourcc);
+    const uint64_t dur = track_duration();
+    const double dur_s = timing_.timescale == 0 ? -1.0 : static_cast<double>(dur) / timing_.timescale;
+    const auto handler_fourcc = fbb.CreateString("vide");
+    const auto entry_fourcc = fbb.CreateString(four);
+    const auto original_format = fbb.CreateString(four);
+    fb::TrackInfoBuilder tb(fbb);
+    tb.add_index(0);
+    tb.add_track_id(1);
+    tb.add_handler(fb::HandlerType::Video);
+    tb.add_handler_fourcc(handler_fourcc);
+    tb.add_codec(codec_of(h.fourcc));
+    tb.add_sample_entry_fourcc(entry_fourcc);
+    tb.add_original_format(original_format);
+    tb.add_sample_entry_count(1);
+    tb.add_timescale(timing_.timescale);
+    tb.add_duration(dur);
+    tb.add_duration_seconds(dur_s);
+    tb.add_enabled(true);
+    tb.add_in_movie(true);
+    tb.add_width(h.width);
+    tb.add_height(h.height);
+    tb.add_coded_width(h.width);
+    tb.add_coded_height(h.height);
+    tb.add_sample_count(f_.frames.size());
+    return tb.Finish();
+  }
 
   [[nodiscard]] int64_t dts_of(const Frame& fr) const noexcept {
     uint64_t v = 0;
@@ -314,32 +357,7 @@ class IvfReader final : public Reader {
       tree_diags.push_back(treefb::diagnostic(fbb, d.code, d.message, d.offset));
     }
 
-    // TrackInfo (§8.6.2): track_id 1, timebase-derived timescale, codec from the fourcc.
-    const uint64_t dur = track_duration();
-    const double dur_s = timing_.timescale == 0 ? -1.0 : static_cast<double>(dur) / timing_.timescale;
-    const auto handler_fourcc = fbb.CreateString("vide");
-    const auto entry_fourcc = fbb.CreateString(four);
-    const auto original_format = fbb.CreateString(four);
-    fb::TrackInfoBuilder tb(fbb);
-    tb.add_index(0);
-    tb.add_track_id(1);
-    tb.add_handler(fb::HandlerType::Video);
-    tb.add_handler_fourcc(handler_fourcc);
-    tb.add_codec(codec_of(h.fourcc));
-    tb.add_sample_entry_fourcc(entry_fourcc);
-    tb.add_original_format(original_format);
-    tb.add_sample_entry_count(1);
-    tb.add_timescale(timing_.timescale);
-    tb.add_duration(dur);
-    tb.add_duration_seconds(dur_s);
-    tb.add_enabled(true);
-    tb.add_in_movie(true);
-    tb.add_width(h.width);
-    tb.add_height(h.height);
-    tb.add_coded_width(h.width);
-    tb.add_coded_height(h.height);
-    tb.add_sample_count(f_.frames.size());
-    const auto track = tb.Finish();
+    const auto track = add_track(fbb);
     const auto tracks = fbb.CreateVector(&track, 1);
     fbb.Finish(fb::CreateContainerTree(fbb, fbb.CreateString("ivf"), fbb.CreateVector(&root, 1), tracks,
                                        fbb.CreateVector(tree_diags)));

@@ -394,8 +394,8 @@ TEST_CASE("WI-3.592 AT2: syn_align_drop7 aligns to +7, and to -7 with the stream
     CHECK(a.ref_frames == 60);
     CHECK(a.dist_frames == 53);
     // FR-VQ-003 pairing: 53 scored pairs. ref_frames == dist_frames + offset (60 == 53 + 7), so VQ-ALIGN-0003 (counts
-    // differ after alignment, §9.3.3) is correctly absent. The coded source times this Annex B stream as an assumed
-    // 25 fps since #1540 (#1537).
+    // differ after alignment, §9.3.3) is correctly absent. The coded source times this Annex B stream by its VUI clock
+    // (30 fps; x264 writes fixed_frame_rate_flag 0, so SYN-H264-0108) since #1539; before that, an assumed 25 fps.
     CHECK(r.frames_scored == 53);
     CHECK_FALSE(has_diag(r, "VQ-ALIGN-0003"));
   }
@@ -407,6 +407,35 @@ TEST_CASE("WI-3.592 AT2: syn_align_drop7 aligns to +7, and to -7 with the stream
     CHECK(a.status == "ok");
     CHECK(job->results().front().frames_scored == 53);
   }
+}
+
+TEST_CASE("FR-VQ-003: a distorted stream that ends early raises VQ-ALIGN-0003 beside VQ-ALIGN-0004 (#1556)",
+          "[metrics][align][golden][needs-corpus]") {
+  const DropFixture f = drop7_fixture();
+  // Reference = the 60-frame Y4M. Distorted = its frames 7..56 written losslessly: 50 frames that start 7 frames in and
+  // stop 3 frames early. Offset +7, and ref_frames (60) != dist_frames (50) + offset (7), so VQ-ALIGN-0003 fires
+  // (§9.3.3). syn_align_drop7 itself cannot show it: its distorted stream runs to the end (60 == 53 + 7).
+  std::vector<uint32_t> picks;
+  for (uint32_t j = 0; j < 50; ++j) {
+    picks.push_back(7 + j);
+  }
+  const std::string dist = (std::filesystem::temp_directory_path() / "ovt_fr_vq_003_early_end.y4m").string();
+  write_picked_y4m(f.y4m, picks, dist);
+  ovt::jobs::Pool pool{1};
+  PluginRegistry registry{no_plugin_files()};
+  ovt::metrics::register_builtin_kernels(registry);
+  auto job = run_job(pool, registry, f.y4m, dist, "{}");
+  const ovt::metrics::AlignmentReport& a = job->alignment();
+  CHECK(a.offset_frames == 7);
+  CHECK(a.confidence >= 0.5);
+  CHECK(a.ref_frames == 60);
+  CHECK(a.dist_frames == 50);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  CHECK(r.frames_scored == 50);
+  CHECK(has_diag(r, "VQ-ALIGN-0004"));
+  CHECK(has_diag(r, "VQ-ALIGN-0003"));
+  CHECK_FALSE(has_diag(r, "VQ-ALIGN-0001"));
+  std::filesystem::remove(dist);
 }
 
 TEST_CASE("WI-3.592 AT2: two frames duplicated mid-stream raise VQ-ALIGN-0004 and per-GOP re-alignment finds them",

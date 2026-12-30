@@ -229,7 +229,7 @@ TEST_CASE("ffmpeg plugin: caps and ABI table", "[fast][third_party]") {
   CHECK(caps->struct_size == sizeof(ovt_AnalysisCaps));
   CHECK(caps->codec == 1);  // ovt.fb.Codec.H264
   CHECK(std::string_view(caps->id) == "ffmpeg");
-  CHECK(std::string_view(caps->version).starts_with("0.1.0+ffmpeg."));
+  CHECK(std::string_view(caps->version).starts_with("0.1.1+ffmpeg."));
   const std::string_view lic(caps->license);
   CHECK((lic == "LGPL-2.1-or-later" || lic == "GPL-2.0-or-later" || lic == "LGPL-3.0-or-later" ||
          lic == "GPL-3.0-or-later"));

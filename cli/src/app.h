@@ -32,6 +32,7 @@
 #include "cmd/info.h"
 #include "cmd/plugins.h"
 #include "cmd/probe.h"
+#include "cmd/stats.h"
 #include "cmd/syntax.h"
 #include "exit_codes.h"
 
@@ -51,6 +52,7 @@ struct Globals {
   bool pretty = false;            // JSON layout: --pretty/--compact, else by the stdout TTY test
   std::string output = "-";
   std::string cache_dir;
+  bool cache_dir_given = false;  // --cache-dir or $OVT_CACHE_DIR named it (else the library's own default)
   bool no_cache = false;
   std::vector<std::string> plugin_dirs;
   bool plugin_dirs_from_flag = false;  // --plugin-dir given: plugin_dirs replace $OVT_PLUGIN_PATH (§12.1.2)
@@ -138,6 +140,7 @@ class Cli {
   [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
   [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
   [[nodiscard]] const cmd::HdrArgs& hdr() const noexcept { return hdr_; }
+  [[nodiscard]] const cmd::StatsArgs& stats() const noexcept { return stats_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
@@ -159,6 +162,7 @@ class Cli {
   cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
   cmd::HdrArgs hdr_;
+  cmd::StatsArgs stats_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;

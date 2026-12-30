@@ -10,12 +10,13 @@
 // only with --boxes; `tree.tracks` with --tracks; the view vectors of the flags given). --bytes (`{offset, length,
 // data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results. --hdr conflicts are
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
-// CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
-// §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
-// ovt_container_validate rules until WI-1.224b) is left out with one CLI-0012 Info; --edits reads
-// ovt_container_edit_list (WI-4.216b, #1304: per --track, csv columns of §12.2.2); --validate then
-// reports the findings already on the box tree, and --validate-level quick keeps the §8.5 group 0 and 1 codes
-// (CNT-0xxx, CNT-1xxx) only.
+// CLI-only key `bitrate`, --enc the CLI-only key `key_rotation` (the KID runs of `samples[]`, derived by
+// ovt/cxx/model/key_rotation.hpp, not a table field; WI-4.212b, #1309); --brands, --validate and --demux-check
+// findings go to the root `diagnostics`.
+// §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, ovt_container_validate
+// for a format without chapter 08 rules) is left out with one CLI-0012 Info; --edits reads ovt_container_edit_list
+// (WI-4.216b, #1304: per --track, csv columns of §12.2.2). --validate reports the list of ovt_container_validate
+// (WI-1.224g) at the --validate-level it names (ovt_container_validate_ex, WI-1.224h).
 
 #include "cmd/probe.h"
 
@@ -51,6 +52,7 @@
 #include "output/text_writer.h"
 #include "output/tree_flatten.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/key_rotation.hpp"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
 #include "ovt/status.h"
@@ -311,6 +313,7 @@ struct Probe {
   std::vector<BitrateRow> bitrate;
   std::vector<std::pair<std::string, bool>> brands;  // brand, known
   std::vector<Diagnostic> findings;                  // --brands, --validate, --demux-check: the root `diagnostics`
+  std::vector<Diagnostic> validated;                 // --validate: ovt_container_validate_ex's list at the level
   std::vector<std::uint8_t> bytes;
   std::uint64_t bytes_offset = 0;
 };
@@ -543,6 +546,54 @@ void compute_bitrate(Probe& p, std::uint64_t window_ms) {
   }
 }
 
+// The entries of a verified DiagnosticList whose code `keep` accepts, in list order.
+void list_findings(const std::vector<std::uint8_t>& list, const std::function<bool(std::string_view)>& keep,
+                   std::vector<Diagnostic>& out) {
+  const auto* root = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
+  if (root->diagnostics() == nullptr) {
+    return;
+  }
+  for (const fb::Diagnostic* d : *root->diagnostics()) {
+    if (!keep(sv(d->code()))) {
+      continue;
+    }
+    std::optional<std::pair<std::uint64_t, std::uint32_t>> span;
+    if (d->span() != nullptr) {
+      span = std::pair{d->span()->bit_offset(), d->span()->bit_length()};
+    }
+    out.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(sv(d->code())),
+                             std::string(sv(d->message())), span, std::string(sv(d->spec_ref()))});
+  }
+}
+
+// --validate (§12.2.2, WI-1.224g, WI-1.224h): the list of ovt_container_validate_ex at --validate-level, which runs the
+// rules over the whole tree (it expands every box, so it runs before the expansion driver and the tree is read after
+// it). A format without rules (OVT_E_UNSUPPORTED) or a failed call is one CLI-0012 and no findings; a cancel stops the
+// run.
+ovt_status validate(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+  const ovt_ValidationLevel level = a.validate_level == "quick"  ? OVT_VALIDATION_QUICK
+                                    : a.validate_level == "deep" ? OVT_VALIDATION_DEEP
+                                                                 : OVT_VALIDATION_STANDARD;
+  ovt_Buffer b{nullptr, 0};
+  const ovt_status st = ovt_container_validate_ex(p.c, level, job, &b);
+  const std::vector<std::uint8_t> list = take(b);
+  if (st == OVT_E_CANCELLED) {
+    return st;
+  }
+  if (st != OVT_OK) {
+    diags.push_back(
+        not_available("the ovt_container_validate rules", fmt::format("it returned {}", ovt_status_string(st))));
+    return OVT_OK;
+  }
+  flatbuffers::Verifier verifier(list.data(), list.size());
+  if (!verifier.VerifyBuffer<fb::DiagnosticList>("OVTD")) {
+    diags.push_back(not_available("the ovt_container_validate rules", "it returned a malformed DiagnosticList"));
+    return OVT_OK;
+  }
+  list_findings(list, [](std::string_view) { return true; }, p.validated);
+  return OVT_OK;
+}
+
 // --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
 // `diagnostics` like the --validate findings. A format without a libavformat demuxer (OVT_E_UNSUPPORTED) is one
 // CLI-0012 naming the format; any other failure is one CLI-0012 naming the status. Neither changes the exit code.
@@ -567,18 +618,7 @@ void demux_check(Probe& p, std::vector<Diagnostic>& diags) {
     diags.push_back(not_available("--demux-check", "ovt_container_demux_check returned a malformed DiagnosticList"));
     return;
   }
-  const auto* root = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
-  if (root->diagnostics() == nullptr) {
-    return;
-  }
-  for (const fb::Diagnostic* d : *root->diagnostics()) {
-    std::optional<std::pair<std::uint64_t, std::uint32_t>> span;
-    if (d->span() != nullptr) {
-      span = std::pair{d->span()->bit_offset(), d->span()->bit_length()};
-    }
-    p.findings.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(sv(d->code())),
-                                    std::string(sv(d->message())), span, std::string(sv(d->spec_ref()))});
-  }
+  list_findings(list, [](std::string_view) { return true; }, p.findings);
 }
 
 // Reads the tracks and the views asked for. An unavailable view adds a CLI-0012 and stays empty.
@@ -994,12 +1034,39 @@ std::string hdr_text(const Probe& p, const std::string& track) {
   return s;
 }
 
+std::string hex_bytes(std::span<const std::uint8_t> v) {
+  std::string s;
+  for (const std::uint8_t b : v) {
+    s += fmt::format("{:02x}", b);
+  }
+  return s;
+}
+
+// The key-rotation lines of `--enc` text (§12.2.2, WI-4.212b): one per run, or the `none` line when the track does not
+// rotate (§8.4.4 rule 7).
+std::string key_rotation_text(const fb::EncryptionInfo& e) {
+  const std::vector<model::KeyRun> runs = model::key_rotation(e);
+  if (!model::rotates_keys(e, runs)) {
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): a track without a per-sample map says so instead of claiming a
+    // single KID.
+    return runs.empty() ? "  key_rotation: none (no samples)\n" : "  key_rotation: none (single KID = default_KID)\n";
+  }
+  std::string s;
+  for (const model::KeyRun& r : runs) {
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): a run of unprotected samples prints `kid=clear` (the JSON key
+    // carries "").
+    s += fmt::format("  key_rotation: kid={} samples {}..{} ({})\n", r.kid.empty() ? "clear" : hex_bytes(r.kid),
+                     r.first_sample, r.last_sample, r.last_sample - r.first_sample + 1U);
+  }
+  return s;
+}
+
 std::string encryption_text(const Probe& p, const std::string& track) {
   if (p.encryption.empty()) {
     return {};
   }
   const auto* e = flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data());
-  return fmt::format("\nencryption {}\n  scheme = {}\n", track, sv(e->scheme_type()));
+  return fmt::format("\nencryption {}\n  scheme = {}\n{}", track, sv(e->scheme_type()), key_rotation_text(*e));
 }
 
 bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) {
@@ -1127,6 +1194,27 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
   return fbb.Release();
 }
 
+// `key_rotation` (§12.2.2, WI-4.212b): one entry per KID run of `samples[]`, `kid` hex ("" for unprotected runs).
+void write_json_key_rotation(JsonWriter& w, const fb::EncryptionInfo& e) {
+  w.key("key_rotation");
+  w.begin_array();
+  for (const model::KeyRun& r : model::key_rotation(e)) {
+    w.begin_object();
+    w.key("track_id");
+    w.unsigned_integer(e.track_id());
+    w.key("kid");
+    w.string(hex_bytes(r.kid));
+    w.key("first_sample");
+    w.unsigned_integer(r.first_sample);
+    w.key("last_sample");
+    w.unsigned_integer(r.last_sample);
+    w.key("sample_count");
+    w.unsigned_integer(r.last_sample - r.first_sample + 1U);
+    w.end_object();
+  }
+  w.end_array();
+}
+
 void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const std::string& path) {
   if (a.list_diagnostics) {
     write_json_registry(w);
@@ -1136,23 +1224,25 @@ void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const 
     write_json_tree(w, p);
   } else {
     // The ContainerRoot image (#829): the same table -f fb writes, already pruned by the --expand filter, plus the
-    // CLI-only `bitrate`.
+    // CLI-only `bitrate` and `key_rotation` (WI-4.212b, #1309).
     const flatbuffers::DetachedBuffer root = build_root(a, p, path, false);
     ContainerJson().write_root(w, root.data(), "ovt.fb.ContainerRoot", [&](JsonWriter& jw) {
-      if (a.bitrate.empty()) {
-        return;
+      if (!a.bitrate.empty()) {
+        jw.key("bitrate");
+        jw.begin_array();
+        for (const BitrateRow& r : p.bitrate) {
+          jw.begin_object();
+          jw.key("t_ms");
+          jw.unsigned_integer(r.t_ms);
+          jw.key("bps");
+          jw.unsigned_integer(r.bps);
+          jw.end_object();
+        }
+        jw.end_array();
       }
-      jw.key("bitrate");
-      jw.begin_array();
-      for (const BitrateRow& r : p.bitrate) {
-        jw.begin_object();
-        jw.key("t_ms");
-        jw.unsigned_integer(r.t_ms);
-        jw.key("bps");
-        jw.unsigned_integer(r.bps);
-        jw.end_object();
+      if (a.enc && !p.encryption.empty()) {
+        write_json_key_rotation(jw, *flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data()));
       }
-      jw.end_array();
     });
   }
 }
@@ -1202,7 +1292,8 @@ std::optional<UsageIssue> select_boxes(const ProbeArgs& a, Probe& p) {
   return std::nullopt;
 }
 
-// --brands and --validate: the findings of the root `diagnostics`; exit 5 when --validate finds an Error.
+// --brands and --validate: the findings of the root `diagnostics` (--validate's from validate(), already run); exit 5
+// when --validate finds an Error.
 void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
   if (a.brands) {
     read_brands(p);
@@ -1212,17 +1303,7 @@ void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
   if (!a.validate) {
     return;
   }
-  ovt_Buffer b{nullptr, 0};
-  const ovt_status st = ovt_container_validate(p.c, &b);
-  static_cast<void>(take(b));  // its DiagnosticList table (#691) is not in the schema yet
-  if (st != OVT_OK) {
-    o.diagnostics.push_back(not_available(
-        "the ovt_container_validate rules",
-        fmt::format("it returned {}; the findings already on the box tree are reported", ovt_status_string(st))));
-  }
-  const bool quick = a.validate_level == "quick";
-  tree_findings(
-      p, [&](std::string_view c) { return !quick || c.starts_with("CNT-0") || c.starts_with("CNT-1"); }, p.findings);
+  p.findings.insert(p.findings.end(), p.validated.begin(), p.validated.end());
   if (std::ranges::any_of(p.findings,
                           [](const Diagnostic& d) { return d.severity == "Error" || d.severity == "Fatal"; })) {
     o.code = ExitCode::Corrupt;
@@ -1399,6 +1480,11 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std
   p.expand = a.tree ? Expand{} : parse_expand(a.expand).value_or(Expand{});  // checked by check_probe_args
   p.offset = a.offset;
   p.show_boxes = a.boxes || a.tree || a.offset || !view_flag(a);
+  if (a.validate) {
+    if (const ovt_status st = validate(a, p, job.get(), o.diagnostics); st != OVT_OK) {
+      return fail(st);
+    }
+  }
   if (const ovt_status st = drive_expansion(p, job.get()); st != OVT_OK) {
     return fail(st);
   }

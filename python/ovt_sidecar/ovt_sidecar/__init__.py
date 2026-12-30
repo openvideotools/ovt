@@ -60,12 +60,13 @@ __all__ = [
 ]
 
 PROTOCOL = 1  # the "ovt_sidecar" value of the handshake (§9.7.2) and of $OVT_SIDECAR_PROTOCOL
+MAX_ENGINE_BYTES = 1024  # the configure reply's "engine" (#1520), as the host checks it
 BLOCK_SIZE = 16  # §9.7.3: the map object holds ceil(W/16) x ceil(H/16) float32 blocks
 MAX_LINE_BYTES = 1 << 20  # §9.7.1: at most 1 MiB per line, the newline excluded
 
 # ovt_ShmFrameHeader (§9.7.3), 64 bytes little-endian: magic, width, height, planes, sample_format, bit_depth, domain,
 # plane_offset[3], plane_stride[3], frame_number, then chroma_format and three reserved bytes.
-# SPEC-ASSUMPTION(#1351): byte 60 (reserved[0] in §9.7.3) is chroma_format (ruled; what the WI-4.304 host writes).
+# Spec rc121 (#1351): byte 60 (reserved[0] in §9.7.3) is chroma_format (ruled; what the WI-4.304 host writes).
 _HEADER = struct.Struct("<8s13IB3s")
 _MAGIC = b"OVTSHM01"
 DOMAINS = ("code_value", "linear_light", "pu21", "ictcp", "model_rgb")  # header `domain` codes, as the host sends them
@@ -270,7 +271,11 @@ def run(
                 write({"error": _error(code, e)}, out)
                 continue
             configured = True
-            write({"ok": True}, out)
+            reply: dict[str, Any] = {"ok": True}
+            engine = metric.engine()
+            if engine:  # SPEC-ASSUMPTION(#1520): the optional "engine" of the configure reply, 1 to 1024 bytes
+                reply["engine"] = engine.encode()[:MAX_ENGINE_BYTES].decode(errors="ignore")
+            write(reply, out)
         elif cmd == "score":
             frame = msg.get("frame")
             if not configured:
@@ -289,7 +294,7 @@ def run(
             except Exception as e:  # noqa: BLE001 - a failed frame is NaN plus a warning on the host (§9.7.4)
                 write({"frame": frame, "error": _error(getattr(e, "code", "score_failed"), e)}, out)
                 continue
-            # SPEC-ASSUMPTION(#1351): the reply's "map" names the object the host gave (ruled), or is null.
+            # Spec rc121 (#1351): the reply's "map" names the object the host gave (ruled), or is null.
             write({"frame": frame, "values": [float(v) for v in values], "map": map_url}, out)
         elif cmd == "finish":
             try:

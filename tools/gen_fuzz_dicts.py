@@ -37,7 +37,7 @@ OUT_DIR = ROOT / "core" / "tests" / "fuzz" / "dictionaries"
 REGISTRY = ROOT / "core" / "src" / "container" / "isobmff" / "box_registry.gen.cpp"
 
 # §14.6 dictionary content -> the fuzz targets (ovt_fuzz_<target>) of the rows that name it.
-# SPEC-ASSUMPTION(#1497): §14.6 names targets that are not built under those names (fuzz_syntax_h264_nal, ...); each
+# Spec rc126 (#1497): §14.6 names targets that are not built under those names (fuzz_syntax_h264_nal, ...); each
 # row maps to the built targets that exercise its entry point.
 TARGETS: dict[str, tuple[str, ...]] = {
     "isobmff": ("container_isobmff",),

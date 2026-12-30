@@ -8,8 +8,20 @@
 # WI-0.084: the model helpers (grid, tree, units, labels); test_labels compares labels_golden.txt.
 # WI-0.087: the PictureStore and the ovt/decode.h view types.
 # WI-0.085: canonicalize() and structural_diff() on the WI-0.093 fixture (ovt_golden_fixtures: sha256_hex).
-add_executable(ovt_tests_model test_bfbs_resources.cpp test_canonical.cpp test_grid.cpp test_labels.cpp
-                               test_picture_c_api.cpp test_picture_store.cpp test_tree.cpp test_units.cpp)
+# WI-4.212b: the key-rotation summary of ovt/cxx/model/key_rotation.hpp (key_rotation_test.cpp, moved from the
+# container tests, #1309).
+add_executable(
+  ovt_tests_model
+  key_rotation_test.cpp
+  test_bfbs_resources.cpp
+  test_canonical.cpp
+  test_grid.cpp
+  test_labels.cpp
+  test_picture_c_api.cpp
+  test_picture_store.cpp
+  test_tree.cpp
+  test_units.cpp
+  test_verifier_options.cpp)
 target_link_libraries(ovt_tests_model PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags ovt_test_support
                                               ovt_golden_fixtures ${flatbuffers_TARGET} ${Catch2_TARGET})
 target_compile_definitions(
@@ -69,8 +81,8 @@ ovt_catch_discover_tests(test_yuview_csv EXTRA_LABELS golden)
 
 # WI-0.086: the §6.9 validator on the same fixtures (acceptance tests 1-3; mutators in mutate.hpp).
 add_executable(test_validator test_validator.cpp)
-target_link_libraries(test_validator PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags ${flatbuffers_TARGET}
-                                             ${Catch2_TARGET})
+target_link_libraries(test_validator PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags ovt_test_support
+                                             ${flatbuffers_TARGET} ${Catch2_TARGET})
 target_compile_definitions(test_validator PRIVATE "OVT_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\"")
 ovt_set_license(test_validator "LGPL-2.1-or-later")
 ovt_catch_discover_tests(test_validator EXTRA_LABELS golden)

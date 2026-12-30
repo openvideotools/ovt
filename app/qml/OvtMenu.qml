@@ -11,6 +11,8 @@ import OvtStudio
 Menu {
     id: menu
 
+    palette: OvtStyle.popupPalette
+
     required property var actions
     // The component of a menu, handed down from OvtMenuBar: a menu cannot instantiate its own type (QML rejects
     // the recursion), and the Component needs no recursion when it comes from outside.
@@ -40,6 +42,8 @@ Menu {
             required property var entry
 
             implicitHeight: OvtStyle.hitHeight(menuItem)
+            // Spec rc126 (#1623): screen readers get the reason of a disabled item too (TalkBack, VoiceOver).
+            Accessible.description: menuItem.enabled ? "" : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
             // the shortcut layer owns the keys, so a rebinding in keymap.json changes both, WI-1.466).
@@ -54,10 +58,27 @@ Menu {
                     visible: indicatorWidth > 0
                     Layout.preferredWidth: Math.max(0, indicatorWidth + menuItem.spacing - OvtStyle.spacing * 2)
                 }
-                Label {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: menuItem.text
-                    color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    spacing: 0
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: menuItem.text
+                        color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    }
+                    // Spec rc126 (#1623): why a disabled item cannot run, as a second line (no hover on touch).
+                    Label {
+                        readonly property string reason: menuItem.enabled ? ""
+                            : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
+
+                        objectName: "menuItemReason"
+                        Layout.fillWidth: true
+                        visible: reason !== ""
+                        text: reason
+                        color: OvtStyle.textMuted
+                        font.pixelSize: Math.round(menuItem.font.pixelSize * 0.85)
+                    }
                 }
                 Label {
                     readonly property string keys: (Keymap.revision, menu?.actions.shortcutText(menuItem.entry.id) ?? "")
@@ -90,7 +111,7 @@ Menu {
         MenuSeparator {}
     }
 
-    // Replaces the items of a menu whose entries change (File ▸ Open Recent), each time it is about to show.
+    // Replaces the items of a menu whose entries change (File ▸ Open Recent, File ▸ Switch File), each time it is about to show.
     function refill(newEntries) {
         while (menu.count > 0)
             menu.removeItem(menu.itemAt(0))
@@ -119,6 +140,8 @@ Menu {
                     subItem.implicitHeight = Qt.binding(() => OvtStyle.hitHeight(subItem))
                 if (entry.recent === true)
                     sub.aboutToShow.connect(() => sub.refill(menu.actions.recentItems()))
+                if (entry.switchFiles === true)
+                    sub.aboutToShow.connect(() => sub.refill(menu.actions.switchFileItems()))
             } else {
                 menu.addItem(itemComponent.createObject(menuParent, {"entry": entry}))
             }

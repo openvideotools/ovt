@@ -17,8 +17,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -417,9 +419,25 @@ TEST_CASE("seek_to_sample: a map with offsets only seeks through the AVIOContext
 
 namespace {
 
+// A CNT-0901 "extradata differs" finding: (track_ID, configuration box bytes, libavformat extradata bytes).
+using ExtradataFinding = std::tuple<int64_t, uint64_t, uint64_t>;
+
+// The findings of one entry's manifest `expected.cnt_0901` (#1751); empty when it has none.
+std::multiset<ExtradataFinding> expected_extradata_findings(const nlohmann::json& entry) {
+  std::multiset<ExtradataFinding> out;
+  if (!entry.contains("expected") || !entry.at("expected").contains("cnt_0901")) {
+    return out;
+  }
+  for (const auto& f : entry.at("expected").at("cnt_0901")) {
+    REQUIRE(f.at("item") == "extradata");
+    out.emplace(f.at("track_ID").get<int64_t>(), f.at("ours").get<uint64_t>(), f.at("libavformat").get<uint64_t>());
+  }
+  return out;
+}
+
 // Opens `path` twice (Role A and Role B), matches and checks the §8.1.4 acceptance conditions. Returns false when the
 // demuxer cannot open the file (the entry is then not part of the sweep).
-bool check_corpus_file(const std::filesystem::path& path) {
+bool check_corpus_file(const std::filesystem::path& path, const std::multiset<ExtradataFinding>& expected = {}) {
   auto file_a = ovt::io::RandomAccessFile::open(path.string());
   RoleA a = role_a(std::move(file_a));
   auto r = Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "isobmff");
@@ -440,11 +458,23 @@ bool check_corpus_file(const std::filesystem::path& path) {
     });
     CHECK((t->avstream_index >= 0 || named));
   }
-  // codec_private byte comparison passes for avcC / hvcC / av1C (a mismatch would be a CNT-0901 on the pair).
+  // codec_private byte comparison passes for avcC / hvcC / av1C (a mismatch would be a CNT-0901 on the pair), except
+  // for the mismatches the manifest lists, which must all occur with the listed byte counts and nothing else (#1751).
+  static const std::regex finding(
+      R"(^track_ID (\d+) / stream \d+: extradata differs from the \w+ payload \((\d+) vs (\d+) bytes\)$)");
+  std::multiset<ExtradataFinding> got;
   for (const auto& dg : diags) {
     INFO(path << ": " << dg.code << " " << dg.message);
-    CHECK(dg.message.find("extradata differs") == std::string::npos);
+    if (dg.message.find("extradata differs") == std::string::npos) {
+      continue;
+    }
+    std::smatch m;
+    REQUIRE(std::regex_match(dg.message, m, finding));
+    CHECK(dg.code == "CNT-0901");
+    got.emplace(std::stoll(m[1].str()), std::stoull(m[3].str()), std::stoull(m[2].str()));
   }
+  INFO(path << ": " << got.size() << " extradata findings, " << expected.size() << " listed in the manifest");
+  CHECK(got == expected);
   return true;
 }
 
@@ -472,7 +502,7 @@ TEST_CASE("match: every corpus MP4 matches all vide/soun/subt tracks (acceptance
       }
       continue;
     }
-    if (check_corpus_file(*path)) {
+    if (check_corpus_file(*path, expected_extradata_findings(entry))) {
       ++checked;
     }
   }

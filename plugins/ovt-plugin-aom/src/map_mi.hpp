@@ -29,6 +29,9 @@ struct MappedBlocks {
   flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<ovt::fb::SymbolCost>>> symbols;  // WI-2.157
   flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<flatbuffers::String>>> symbol_names;
   std::vector<std::string> warnings;  // messages for Warning Diagnostics on the frame
+  // Messages for Error Diagnostics on the frame (#1816): the block tree does not describe the frame (a cell no
+  // reconstructed leaf covers), so a consumer must not trust blocks / grid.block_id of this record.
+  std::vector<std::string> errors;
   struct Note {
     std::string code;
     std::string message;

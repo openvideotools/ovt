@@ -385,7 +385,7 @@ This document lists the third-party components included in this artefact, their 
 | Component | Version | Licence | Modified | Homepage |
 | FFmpeg | n7.1.1 | LGPL-2.1-or-later | no | https://ffmpeg.org |
 | libaom | 3.12.1 | BSD-2-Clause AND LicenseRef-AOM-Patent-License-1.0 | no | https://aomedia.org |
-| libde265 | 1.0.15 | LGPL-3.0-or-later | **yes** — patches: 0001-de265-internals-api.patch (Upstream-Status: Submitted <url>) | https://github.com/strukturag/libde265 |
+| libde265 | 1.1.3 | LGPL-3.0-or-later | **yes** — patches: 0001-de265-internals-api.patch (Upstream-Status: Submitted <url>) | https://github.com/strukturag/libde265 |
 …
 
 ## Required statements

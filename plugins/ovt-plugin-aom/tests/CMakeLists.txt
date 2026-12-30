@@ -41,8 +41,9 @@ target_include_directories(ovt_plugin_aom_map_mi_tests PRIVATE "${CMAKE_CURRENT_
 target_include_directories(ovt_plugin_aom_map_mi_tests SYSTEM
                            PRIVATE "$<TARGET_PROPERTY:tp::aom,INTERFACE_INCLUDE_DIRECTORIES>")
 add_dependencies(ovt_plugin_aom_map_mi_tests tp_libaom)
-target_link_libraries(ovt_plugin_aom_map_mi_tests PRIVATE ovt_core_objects ovt_schemas ovt_test_support ovt::flags
-                                                          nlohmann_json::nlohmann_json ${Catch2_TARGET})
+target_link_libraries(
+  ovt_plugin_aom_map_mi_tests PRIVATE ovt_core_objects ovt_schemas ovt_plugin_support ovt_test_support ovt::flags
+                                      nlohmann_json::nlohmann_json ${Catch2_TARGET})
 target_compile_definitions(
   ovt_plugin_aom_map_mi_tests PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
                                       "OVT_AOM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\"")
@@ -102,11 +103,27 @@ ovt_catch_discover_tests(ovt_plugin_aom_golden_tests)
 add_executable(ovt_plugin_aom_map_mi_ext_tests test_aom_map_mi_ext.cpp ../src/map_mi.cpp ../src/map_mi_ext.cpp
                                                ../src/partition_reconstruct.cpp ../src/map_accounting.cpp)
 target_include_directories(ovt_plugin_aom_map_mi_ext_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-target_link_libraries(ovt_plugin_aom_map_mi_ext_tests PRIVATE ovt_core_objects ovt_schemas ovt_test_support ovt::flags
-                                                              nlohmann_json::nlohmann_json ${Catch2_TARGET})
+target_link_libraries(
+  ovt_plugin_aom_map_mi_ext_tests PRIVATE ovt_core_objects ovt_schemas ovt_plugin_support ovt_test_support ovt::flags
+                                          nlohmann_json::nlohmann_json ${Catch2_TARGET})
 target_compile_definitions(
   ovt_plugin_aom_map_mi_ext_tests PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
                                           "OVT_AOM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\"")
 add_dependencies(ovt_plugin_aom_map_mi_ext_tests ovt_plugin_aom)
 ovt_set_license(ovt_plugin_aom_map_mi_ext_tests "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_plugin_aom_map_mi_ext_tests)
+
+# #1809: the chapter 14 §14.6.1 conformance harness (WI-2.153) on the real plugin over the small committed index-builder seeds (12+
+# frames each, the ones the mock plugin's run uses). It runs the chapter 06 validator on every record the plugin
+# writes, so a non-canonical nested buffer (V-032) or a tree rule fails here, not first on the corpus runner.
+ovt_add_plugin_conformance(
+  aom
+  PLUGIN_DIR
+  "${PROJECT_BINARY_DIR}/plugins/lib"
+  PLUGIN
+  aom
+  STREAMS
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_420.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_444_restoration.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_film_grain.bin|1|obu|av1"
+  "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_lossless.bin|1|obu|av1")

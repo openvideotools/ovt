@@ -3,6 +3,9 @@
 
 #include "models/frame_analysis_store.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLoggingCategory>
 #include <QModelIndex>
 #include <QVariant>
 
@@ -16,6 +19,8 @@
 namespace ovt::app {
 
 namespace {
+
+Q_LOGGING_CATEGORY(lcAnalysis, "ovt.analysis", QtWarningMsg)
 
 bool verified(const std::vector<std::uint8_t>& bytes) {
   flatbuffers::Verifier verifier(bytes.data(), bytes.size());
@@ -52,6 +57,17 @@ bool FrameAnalyzer::read_plane(const std::string& /*blob_id*/, std::vector<std::
   return false;
 }
 
+FrameAnalyzer::Error FrameAnalyzer::last_error() {
+  return {};
+}
+
+FrameAnalyzer::Error CoreFrameAnalyzer::last_error() {
+  const char* json = ovt_last_error_json();
+  const QJsonObject error = QJsonDocument::fromJson(QByteArray(json != nullptr ? json : "null")).object();
+  return {error.value(QStringLiteral("code")).toString().toStdString(),
+          error.value(QStringLiteral("message")).toString().toStdString()};
+}
+
 bool CoreFrameAnalyzer::read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out) {
   ovt_Buffer buffer{};
   if (ovt_analysis_plane_copy(analysis_, blob_id.c_str(), &buffer) != OVT_OK) {
@@ -72,6 +88,7 @@ struct FrameAnalysisStore::Result {
   int decode_index = -1;
   std::uint32_t mask = 0;
   std::vector<std::uint8_t> bytes;
+  FrameAnalyzer::Error error;  // the analyzer's last_error() after a failing call
 };
 
 FrameAnalysisStore::FrameAnalysisStore(JobsModel* jobs, FrameAnalyzer* analyzer, QString owner, QObject* parent)
@@ -135,6 +152,9 @@ void FrameAnalysisStore::request(FrameId frame, bool immediate) {
   if (index < 0) {
     return;
   }
+  if (failures_.erase(index) > 0) {  // an explicit request retries a failed frame: the badge goes
+    refresh_progress();
+  }
   if (const auto found = grids_.find(index); found != grids_.end()) {
     touch(found->second);
     if (!needs_analysis(index)) {
@@ -159,7 +179,7 @@ void FrameAnalysisStore::request(FrameId frame, bool immediate) {
 }
 
 void FrameAnalysisStore::requestIfAuto(FrameId frame) {
-  if (auto_analyse_) {
+  if (auto_analyse_ && !hasFailed(frame)) {
     request(frame);
   }
 }
@@ -189,7 +209,12 @@ void FrameAnalysisStore::start_job(int decode_index) {
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
-        return analyzer->analyse_with_planes(result->decode_index, result->mask, ctx.handle(), result->bytes);
+        const ovt_status status =
+            analyzer->analyse_with_planes(result->decode_index, result->mask, ctx.handle(), result->bytes);
+        if (status != OVT_OK && status != OVT_E_CANCELLED) {
+          result->error = analyzer->last_error();  // thread-local in the core: read it on this thread
+        }
+        return status;
       },
       owner_);
   running_.emplace(id, std::move(result));
@@ -211,10 +236,20 @@ void FrameAnalysisStore::on_job_finished(quint64 job_id, int status) {
     status = OVT_E_CORRUPT;  // a plugin must not hand the GUI a buffer that does not verify
   }
   if (status == OVT_OK) {
+    failures_.erase(result->decode_index);
     insert(result->decode_index, std::move(result->bytes), result->mask);
     Q_EMIT arrived(frame);
   } else if (status != OVT_E_CANCELLED) {
-    Q_EMIT failed(frame, status);
+    // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): kept until a request retries it, so the Picture shows the badge, not
+    // "press A".
+    const QString code = QString::fromStdString(result->error.code);
+    const QString message = QString::fromStdString(result->error.message);
+    failures_[result->decode_index] = Failure{status, code, message};
+    const QString of = owner_.isEmpty() ? QStringLiteral("failed:") : QStringLiteral("of %1 failed:").arg(owner_);
+    const QString detail = code.isEmpty() ? QStringLiteral("(no detail)") : code + QStringLiteral(": ") + message;
+    qCWarning(lcAnalysis).noquote() << "analysis of frame" << result->decode_index << of
+                                    << ovt_status_string(static_cast<ovt_status>(status)) << detail;
+    Q_EMIT failed(frame, status, code, message);
   }
   refresh_progress();
 }
@@ -268,6 +303,7 @@ void FrameAnalysisStore::cancelAll() {
 void FrameAnalysisStore::clear() {
   cancelAll();
   grids_.clear();
+  failures_.clear();
   lru_.clear();
   refresh_progress();
 }
@@ -283,9 +319,20 @@ void FrameAnalysisStore::setCurrentDecodeIndex(int decode_index) {
   setCurrentFrame(frame);
 }
 
+QString FrameAnalysisStore::failedText() const {
+  const auto found = failures_.find(current_.decode_index);
+  if (found == failures_.end()) {
+    return {};
+  }
+  const QString code = !found->second.code.isEmpty()
+                           ? found->second.code
+                           : QString::fromLatin1(ovt_status_string(static_cast<ovt_status>(found->second.status)));
+  return tr("Analysis of frame %1 failed (%2)").arg(current_.decode_index).arg(code);
+}
+
 bool FrameAnalysisStore::pending() const {
   const int index = current_.decode_index;
-  if (index < 0 || grids_.contains(index)) {
+  if (index < 0 || grids_.contains(index) || failures_.contains(index)) {
     return false;
   }
   return overlays_requested_ || running_frame_.contains(index) || std::ranges::find(queued_, index) != queued_.end();
@@ -323,8 +370,11 @@ void FrameAnalysisStore::refresh_progress() {
       }
     }
   }
-  if (now_pending != last_pending_ || progress != progress_ || eta != eta_seconds_ || text != text_) {
+  const QString failed = failedText();
+  if (now_pending != last_pending_ || progress != progress_ || eta != eta_seconds_ || text != text_ ||
+      failed != failed_text_) {
     last_pending_ = now_pending;
+    failed_text_ = failed;
     progress_ = progress;
     eta_seconds_ = eta;
     text_ = text;

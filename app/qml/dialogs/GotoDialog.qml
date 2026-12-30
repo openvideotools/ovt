@@ -15,6 +15,8 @@ import OvtStudio
 Dialog {
     id: dialog
 
+    palette: OvtStyle.popupPalette
+
     objectName: "gotoDialog"
     property var handler: null
     // The last parsed target, for tests and callers that do not use a handler.

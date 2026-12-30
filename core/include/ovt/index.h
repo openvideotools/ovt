@@ -114,7 +114,9 @@ OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_in
 /** Decode index of the nearest random access point at or before @p decode_index; -1 when there is none, the index
  *  is not built or @p decode_index is out of range. */
 OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) OVT_NOEXCEPT;
-/** Merged container and bitstream colour description; conflicts are logged. */
+/** Merged container and bitstream colour description; conflicts are logged. OVT_E_INVALID_ARG for a null argument
+ *  or before ovt_stream_build_index() (last_error "build the index first"); OVT_E_UNSUPPORTED for a codec without
+ *  a bitstream probe; OVT_OK otherwise. */
 OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) OVT_NOEXCEPT;
 /** The units @p unit_indices re-framed as @p to_format ("annexb", "obu", "ivf") in *@p out_bytes. */
 OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,

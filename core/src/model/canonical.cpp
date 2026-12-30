@@ -304,12 +304,12 @@ class AlignedCopy {
 // (regression input core/tests/fuzz/regressions/canonical/; upstream report tracked as a follow-up of #271).
 // This verifier walks the schema the same way but checks every slot first (Table::VerifyOffset), as generated
 // verifiers do, and it enforces `required`. Unions and 64-bit vectors, which the OVT schemas do not use, fail.
-// Limits are those of WI-0.094 (verifier_options(): max_depth 64, max_tables 10 000 000), as in the validator.
-// The depth is bounded by max_depth (VerifyTableStart / EndTable), hence the recursion is too.
+// Limits are those of WI-0.094 (verifier_options(): max_depth 64, max_tables max(10 000 000, size / 4), #1605), as in
+// the validator. The depth is bounded by max_depth (VerifyTableStart / EndTable), hence the recursion is too.
 class SafeVerifier {
  public:
   SafeVerifier(const reflection::Schema& schema, ByteView buffer)
-      : schema_(schema), verifier_(buffer.data(), buffer.size(), detail::verifier_options()) {}
+      : schema_(schema), verifier_(buffer.data(), buffer.size(), detail::verifier_options(buffer.size())) {}
 
   // NOLINTNEXTLINE(misc-no-recursion): bounded by the schema, the verifier depth and the nested-buffer limit
   bool table(const reflection::Object& object, const flatbuffers::Table* table) {
@@ -1015,10 +1015,64 @@ class Differ {
   }
 };
 
+void visit_nested_buffers(const reflection::Schema& schema, const reflection::Object& object,
+                          const flatbuffers::Table& table, const std::string& path, const detail::NestedBufferFn& fn);
+
+// One field of visit_nested_buffers: a child table or a vector of tables is entered, a nested buffer is reported.
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the schema and the verifier depth
+void visit_nested_field(const reflection::Schema& schema, const reflection::Object& object,
+                        const reflection::Field& field, const flatbuffers::Table& table, const std::string& path,
+                        const detail::NestedBufferFn& fn) {
+  const auto& type = type_of(field);
+  if (type.base_type() == BaseType::Obj) {
+    const auto& sub = object_at(schema, type.index());
+    const auto* child = sub.is_struct() ? nullptr : table.GetPointer<const flatbuffers::Table*>(field.offset());
+    if (child != nullptr) {
+      visit_nested_buffers(schema, sub, *child, path, fn);
+    }
+    return;
+  }
+  if (type.base_type() != BaseType::Vector) {
+    return;
+  }
+  if (type.element() == BaseType::Obj) {
+    const auto& sub = object_at(schema, type.index());
+    const auto* tables =
+        sub.is_struct() ? nullptr : vector_field<flatbuffers::Offset<flatbuffers::Table>>(table, field);
+    for (flatbuffers::uoffset_t i = 0; tables != nullptr && i < tables->size(); ++i) {
+      visit_nested_buffers(schema, sub, *tables->Get(i), path + '[' + std::to_string(i) + ']', fn);
+    }
+    return;
+  }
+  if (type.element() == BaseType::UByte) {
+    const auto bytes = vector_bytes(table, field, 1);
+    if (const auto* nested = bytes.empty() ? nullptr : nested_object(schema, object, field, table); nested != nullptr) {
+      fn(path, *nested, bytes);
+    }
+  }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the schema and the verifier depth
+void visit_nested_buffers(const reflection::Schema& schema, const reflection::Object& object,
+                          const flatbuffers::Table& table, const std::string& path, const detail::NestedBufferFn& fn) {
+  const auto prefix = path.empty() ? std::string{} : path + '.';
+  for (const auto* field : fields_of(object)) {
+    if (!field->deprecated()) {
+      visit_nested_field(schema, object, *field, table, prefix + name_of(*field), fn);
+    }
+  }
+}
+
 }  // namespace
 
-// The helpers shared with the JSON exporter and importer (WI-0.088), declared in reflect_access.hpp.
+// The helpers shared with the JSON exporter, the importer (WI-0.088) and the validator (V-032), declared in
+// reflect_access.hpp.
 namespace detail {
+
+void for_each_nested_buffer(const reflection::Schema& schema, const reflection::Object& object,
+                            const flatbuffers::Table& table, const std::string& path, const NestedBufferFn& fn) {
+  visit_nested_buffers(schema, object, table, path, fn);
+}
 
 ReflectedRoot resolve_root(SchemaId id, std::string_view root_table, const char* caller) {
   const auto resolved = resolve(id, root_table, caller);

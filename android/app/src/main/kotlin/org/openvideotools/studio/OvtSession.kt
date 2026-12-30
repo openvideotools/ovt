@@ -62,11 +62,17 @@ object OvtSession {
         listener.onFileChanged(current)
     }
 
-    /** Unbinds [listener] if it is still the bound one (called from `onDestroy`); the handles stay open. */
+    /**
+     * Unbinds [listener] if it is still the bound one (called from `onDestroy`); the handles stay open. Returns
+     * whether it was: false when a newer Activity has bound since (a CLEAR_TASK relaunch, whose old Activity is
+     * destroyed after the new one was created), whose file this Activity must then not close (#1677).
+     */
     @MainThread
-    fun unbind(listener: Listener) {
+    fun unbind(listener: Listener): Boolean {
         checkMainThread()
-        if (this.listener === listener) this.listener = null
+        if (this.listener !== listener) return false
+        this.listener = null
+        return true
     }
 
     /**
@@ -88,7 +94,7 @@ object OvtSession {
         }
     }
 
-    /** Closes the open file, if any (the Activity is finishing, or File ▸ Close). */
+    /** Closes the open file, if any (the bound Activity is finishing, or File ▸ Close). */
     @MainThread
     fun close() {
         checkMainThread()

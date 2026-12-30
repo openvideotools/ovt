@@ -49,6 +49,7 @@ add_library(
   src/cmd/plugins.cpp
   src/cmd/probe.cpp
   src/cmd/record_io_c.cpp
+  src/cmd/stats.cpp
   src/cmd/syntax.cpp
   src/syntax_filter.cpp
   src/output/cell_csv.cpp
@@ -67,8 +68,11 @@ add_library(
   "${PROJECT_SOURCE_DIR}/core/src/index/source_hash.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/io/y4m_header.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/model/key_rotation.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
-  "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp")
+  "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+  # `ovt stats` (WI-2.524b): the statistics aggregator and CSV writer the Studio Statistics panel also compiles in.
+  "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
                            PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
@@ -146,6 +150,12 @@ ovt_set_license(ovt_cli "GPL-3.0-or-later")
 
 if(OVT_BUILD_TESTS)
   ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
+  # #1716: ovt_tests_cli renders through libovt-render and `ovt doctor` probes the GPU, so both load lavapipe; in the
+  # clang 16 ASan build they preload Mesa's libLLVM (render/tests/lsan_dtls_preload.cmake).
+  set(cli_lavapipe_env "")
+  if(COMMAND ovt_lsan_dtls_preload)
+    ovt_lsan_dtls_preload(cli_lavapipe_env)
+  endif()
   add_executable(
     ovt_tests_cli
     tests/test_globals.cpp
@@ -179,7 +189,17 @@ if(OVT_BUILD_TESTS)
             "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
             "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
-  ovt_catch_discover_tests(ovt_tests_cli)
+  ovt_catch_discover_tests(ovt_tests_cli ENVIRONMENT_MODIFICATION ${cli_lavapipe_env})
+  # #1476: WI-1.505 acceptance test 1 times five builds against five cache reads and needs a 5x speed-up. Under the
+  # parallel ctest of the macOS CI job the machine's load decided the result (4.2x on 12-24, 3.6x on #1728; the cache
+  # hit itself happened both times). RUN_SERIAL times it with nothing else running; the ratio and the input are
+  # unchanged. The test is added at ctest time by the discovery include above, so its property goes in a second include
+  # file that ctest reads after that one (as in core/tests/decode).
+  set(_ovt_cli_serial "${CMAKE_CURRENT_BINARY_DIR}/ovt_tests_cli_serial.cmake")
+  file(WRITE "${_ovt_cli_serial}"
+       "set_tests_properties(\"index AT1: a second run reads the cache (log line `cache hit`) and is faster\"\n"
+       "  PROPERTIES RUN_SERIAL TRUE)\n")
+  set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_ovt_cli_serial}")
 
   # WI-2.520: `ovt plugins` over the mock plugins of core/tests/analysis/mock_plugin and the fake (abi_version 2)
   # plugin of core/tests/plugins; its own executable because the plugin host is a process singleton that keeps every
@@ -209,6 +229,17 @@ if(OVT_BUILD_TESTS)
   add_dependencies(ovt_tests_cli_analyze ovt_plugin_mock)
   ovt_set_license(ovt_tests_cli_analyze "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_analyze)
+  # WI-2.524b: `ovt stats` in-process over the mock plugins (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_stats tests/test_stats.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_stats PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                    ${nlohmann_json_TARGET})
+  target_include_directories(ovt_tests_cli_stats PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+  target_compile_definitions(
+    ovt_tests_cli_stats PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_stats ovt_plugin_mock ovt_plugin_mock_pred)
+  ovt_set_license(ovt_tests_cli_stats "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_stats)
 
   # WI-2.521b acceptance test 1: aom-inspect with ovt-plugin-aom on the AV1 corpus against the libaom `inspect`
   # goldens of tests/golden/av1 (own executable: the plugin host is a process singleton).
@@ -250,7 +281,7 @@ if(OVT_BUILD_TESTS)
     ovt_tests_cli_doctor PRIVATE "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\""
                                  "OVT_CLI_TEST_OVT_EXE=\"$<TARGET_FILE:ovt_cli>\"")
   ovt_set_license(ovt_tests_cli_doctor "GPL-3.0-or-later")
-  ovt_catch_discover_tests(ovt_tests_cli_doctor)
+  ovt_catch_discover_tests(ovt_tests_cli_doctor ENVIRONMENT_MODIFICATION ${cli_lavapipe_env})
 
   # The real binary, for the acceptance lines that are about the process (exit status, stream contents).
   add_test(NAME cli_completion_zsh COMMAND ovt_cli completion zsh)

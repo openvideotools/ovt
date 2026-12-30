@@ -268,6 +268,13 @@ function(ovt_tp_import_static imported ep library include_dir)
   set_target_properties(${imported} PROPERTIES IMPORTED_LOCATION "${INSTALL_DIR}/${library}"
                                                INTERFACE_INCLUDE_DIRECTORIES "${INSTALL_DIR}/${include_dir}")
   add_dependencies(${imported} ${ep})
+  # Relink every consumer when the library is rebuilt (#1599). ExternalProject attaches BUILD_BYPRODUCTS to the build
+  # step, but the install step is what writes ${INSTALL_DIR}/${library}: Ninja re-stats the byproduct right after the
+  # build step, finds it unchanged and drops the consumers' link steps from the plan, so a rebuilt library reached a
+  # plugin only on the next build. The install stamp is written when the install step has run, so a link dependency
+  # on it keeps the link step in the plan.
+  externalproject_get_property(${ep} STAMP_DIR)
+  set_property(TARGET ${imported} PROPERTY INTERFACE_LINK_DEPENDS "${STAMP_DIR}/${ep}-install")
   set(patched "")
   get_property(was_patched GLOBAL PROPERTY OVT_TP_PATCHED_${ep})
   if(was_patched)

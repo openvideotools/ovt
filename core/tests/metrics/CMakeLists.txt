@@ -12,6 +12,7 @@ add_executable(
   abi_header_c.c
   metrics_golden_suite.cpp
   test_metrics_domain.cpp
+  test_metrics_export.cpp
   test_metrics_frame_source.cpp
   test_metrics_hdr.cpp
   test_metric_abi.cpp
@@ -38,8 +39,17 @@ add_executable(
   test_pipeline_domain.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
-target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
-                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET} ${zimg_TARGET})
+target_link_libraries(
+  ovt_tests_metrics
+  PRIVATE ovt_core_objects
+          ovt_test_support
+          ovt::flags
+          ${flatbuffers_TARGET}
+          ${nlohmann_json_TARGET}
+          ${nlohmann_json_schema_validator_TARGET}
+          ${Catch2_TARGET}
+          ${hwy_TARGET}
+          ${zimg_TARGET})
 # libvmaf's C API: test_metrics_pooling.cpp compares the pooled harmonic mean with vmaf_score_pooled() (WI-3.311 AT1).
 target_link_libraries(ovt_tests_metrics PRIVATE tp::vmaf)
 target_compile_definitions(
@@ -50,11 +60,24 @@ target_compile_definitions(
           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
+# The scalar reference of the Y'CbCr bit-for-bit test must not be fused into multiply-adds (clang does by default on
+# arm64), as the kernels it is compared with are built (core/src/metrics/CMakeLists.txt, #1737).
+set_source_files_properties(test_metrics_domain.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 get_property(_ovt_example_metrics GLOBAL PROPERTY OVT_EXAMPLE_METRIC_TARGETS)
 add_dependencies(ovt_tests_metrics ${_ovt_example_metrics})
 ovt_set_license(ovt_tests_metrics "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_metrics)
+
+# WI-3.312 AT1: `python -c "import csv"` parses out_frames.csv with ten columns per row (check_export_csv.py runs the
+# Catch2 case with OVT_TEST_FIXED_DIR and reads the file it leaves).
+find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME metrics_export_csv_python
+           COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_export_csv.py"
+                   $<TARGET_FILE:ovt_tests_metrics> "${CMAKE_CURRENT_BINARY_DIR}/export_csv_at1")
+  set_tests_properties(metrics_export_csv_python PROPERTIES LABELS "fast;unit;metrics")
+endif()
 
 # ---- C API test: ovt/metrics.h through the shared library (acceptance test 3 via ovt_metrics_list_descriptors) --
 add_executable(ovt_tests_metrics_c_api test_metrics_c_api.cpp)
@@ -151,4 +174,15 @@ if(NOT ANDROID)
   target_compile_definitions(ovt_tests_metrics_sidecar PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
   ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
   ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
+  # WI-4.304c: sidecars as metric ids in the registry, MetricJob and the C API.
+  target_sources(ovt_tests_metrics_sidecar PRIVATE test_metrics_sidecar_job.cpp)
+  # ovt_buffer_free is defined in ovt_core itself (core/src/status.cpp), as for ovt_fuzz_c_api_model.
+  target_link_libraries(ovt_tests_metrics_sidecar PRIVATE ovt::core)
+  # The 64-slot test takes every slot of its process (#1586), so it has an executable of its own.
+  add_executable(ovt_tests_metrics_sidecar_slots test_metrics_sidecar_slots.cpp)
+  target_include_directories(ovt_tests_metrics_sidecar_slots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  target_link_libraries(ovt_tests_metrics_sidecar_slots PRIVATE ovt_core_objects ovt::flags ${flatbuffers_TARGET}
+                                                                ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_metrics_sidecar_slots "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_metrics_sidecar_slots)
 endif()

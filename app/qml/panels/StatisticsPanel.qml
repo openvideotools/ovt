@@ -4,7 +4,8 @@
 // Statistics panel (chapter 11 §11.3.12, WI-2.485): distributions of block sizes, prediction kinds, modes, QP, transform
 // sizes and types, reference usage, partitions and motion vectors over a frame, the Selection rectangle or a range of
 // frames, as a chart (Qt Graphs 2D, StatisticsCharts.qml, where the module exists) and the table beside it. All numbers
-// come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the core's YUView exporter.
+// come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the `ovt stats` CSV of the
+// core writer (WI-2.524a).
 // Frames without an analysis are analysed first, one job at a time, and the table follows each arrival.
 
 import QtQuick
@@ -74,6 +75,8 @@ Item {
             ComboBox {
                 id: scopeBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "scopeBox"
                 model: [qsTr("Frame"), qsTr("Selection"), qsTr("Range")]
@@ -106,6 +109,8 @@ Item {
             ComboBox {
                 id: chartBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartBox"
                 model: [qsTr("Block size"), qsTr("Pred kind"), qsTr("Intra mode Y"), qsTr("Intra mode C"),
@@ -118,6 +123,8 @@ Item {
             ComboBox {
                 id: normBox
 
+                popup.palette: OvtStyle.popupPalette
+
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "normBox"
                 model: [qsTr("Count"), qsTr("Area (cells)"), qsTr("Bits")]
@@ -127,6 +134,8 @@ Item {
             }
             ComboBox {
                 id: kindBox
+
+                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartKindBox"
@@ -167,7 +176,7 @@ Item {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "exportPathField"
                 Layout.fillWidth: true
-                placeholderText: qsTr("YUView statistics CSV file")
+                placeholderText: qsTr("Statistics CSV file")
                 text: decodeURIComponent(StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString()
                                          .replace(/^file:\/\//, "")) + "/ovt-statistics.csv"
                 Accessible.name: "File path"

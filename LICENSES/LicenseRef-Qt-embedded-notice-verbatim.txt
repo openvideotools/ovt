@@ -1,0 +1,4 @@
+The files under third_party/qt-embedded/licenses/ and third_party/qt-embedded/spdx/ are verbatim copies of the licence
+and copyright notices that Qt 6.8.3 ships for the third-party code its libraries embed (the files named by Qt's
+qt_attribution.json). Each file states its own terms and copyright holders. They are kept unmodified so that
+THIRD_PARTY_NOTICES.md can reproduce them, as those licences require of a binary distribution.

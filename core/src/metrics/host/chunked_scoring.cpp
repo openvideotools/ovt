@@ -169,6 +169,7 @@ void merge_metrics(const std::vector<ChunkRange>& chunks, std::vector<ChunkResul
         to.bit_depth = from.bit_depth;
         to.planes = from.planes;
         to.sequence = chunks.size() == 1 ? std::move(from.sequence) : nullptr;
+        to.engine = std::move(from.engine);
       }
       for (size_t f = 0; f < from.frames.size(); ++f) {
         const uint32_t at = from.pair_of[f] + c.score_begin;

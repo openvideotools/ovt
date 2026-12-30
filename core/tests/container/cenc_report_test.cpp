@@ -3,8 +3,8 @@
 //
 // Tests of the encryption report (chapter 08 §8.10, WI-4.212): the `pssh` payload summaries (PlayReady, Widevine), PIFF
 // parity (the `uuid` track and sample encryption boxes map into the same EncryptionInfo fields as `tenc` / `senc`) and
-// the key-rotation summary. Files are built in memory; AT1 appends a PlayReady `pssh` to the corpus file
-// `syn_mp4_cenc_cbcs` and AT2 reads `syn_mp4_piff` ([needs-corpus]).
+// the override KID through the key-rotation helper. Files are built in memory; AT1 appends a PlayReady `pssh` to the
+// corpus file `syn_mp4_cenc_cbcs` and AT2 reads `syn_mp4_piff` ([needs-corpus]).
 
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
@@ -28,6 +28,7 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/container.h"
+#include "ovt/cxx/model/key_rotation.hpp"
 #include "ovt_container_generated.h"
 #include "test_support/corpus.h"
 
@@ -240,6 +241,13 @@ std::unique_ptr<ovt::fb::EncryptionInfoT> encryption_of(ovt_Container* c) {
   return info;
 }
 
+// The key-rotation runs of an unpacked EncryptionInfo (the helper reads the FlatBuffer, WI-4.212b).
+std::vector<ovt::model::KeyRun> key_runs_of(const ovt::fb::EncryptionInfoT& info) {
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::EncryptionInfo::Pack(fbb, &info));
+  return ovt::model::key_rotation(*flatbuffers::GetRoot<ovt::fb::EncryptionInfo>(fbb.GetBufferPointer()));
+}
+
 Bytes read_file(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   REQUIRE(in.good());
@@ -332,7 +340,7 @@ TEST_CASE("cenc report: a PIFF senc override block replaces the tenc KID and IV 
       REQUIRE(s.subsamples.size() == 1);
       CHECK(s.subsamples[0]->protected_bytes == kSampleSize - 5);
     }
-    const auto runs = iso::key_rotation(*info);
+    const auto runs = key_runs_of(*info);
     REQUIRE(runs.size() == 1);
     CHECK(runs[0].kid == other_kid);
   }
@@ -388,37 +396,6 @@ TEST_CASE("cenc report: file text in a summary is escaped and capped", "[contain
     CHECK(text.find("\xE2\x80\xA6, ALGID=A\\x07") != std::string::npos);  // cut, then the marker
     CHECK(text.find(std::string(257, 'u')) == std::string::npos);
   }
-}
-
-TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][cenc][report][fast]") {
-  ovt::fb::EncryptionInfoT info;
-  const Bytes a(16, 1);
-  const Bytes b(16, 2);
-  const auto add = [&](uint64_t index, bool prot, const Bytes& kid) {
-    auto s = std::make_unique<ovt::fb::SampleEncryptionT>();
-    s->sample_index = index;
-    s->is_protected = prot;
-    s->kid = kid;
-    info.samples.push_back(std::move(s));
-  };
-  add(0, true, a);
-  add(1, true, a);
-  add(2, true, b);
-  add(3, false, b);
-  add(4, true, a);
-  const auto runs = iso::key_rotation(info);
-  REQUIRE(runs.size() == 4);
-  CHECK(runs[0].kid == a);
-  CHECK(runs[0].first_sample == 0);
-  CHECK(runs[0].last_sample == 1);
-  CHECK(runs[1].kid == b);
-  CHECK(runs[1].first_sample == 2);
-  CHECK(runs[1].last_sample == 2);
-  CHECK(runs[2].kid.empty());  // the unprotected sample
-  CHECK(runs[2].first_sample == 3);
-  CHECK(runs[3].kid == a);
-  CHECK(runs[3].first_sample == 4);
-  CHECK(iso::key_rotation(ovt::fb::EncryptionInfoT{}).empty());
 }
 
 // ---- the real files (AT1, AT2) ---------------------------------------------------------------------------------

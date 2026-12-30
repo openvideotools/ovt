@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMetaObject>
 
 #include <algorithm>
 #include <chrono>
@@ -254,6 +255,7 @@ void PictureDecodeFeed::set_sessions(QObject* sessions) {
   if (auto* streams = qobject_cast<StreamSessions*>(sessions); streams != nullptr) {
     connect(streams, &StreamSessions::activeChanged, this, &PictureDecodeFeed::update_source);
     connect(streams, &StreamSessions::indexReady, this, &PictureDecodeFeed::update_source);
+    connect(streams, &StreamSessions::filesStateChanged, this, &PictureDecodeFeed::update_source);
   }
   update_source();
   Q_EMIT bindingChanged();
@@ -315,6 +317,13 @@ void PictureDecodeFeed::update_source() {
   } else {
     setSource(second_decoder_ ? session->second_decoder() : session->decoder(), session->owner(), session->index());
   }
+  // #1771: without a decoder the feed asks for nothing, so no job can fail and say why; the sessions know.
+  const QString unavailable =
+      streams != nullptr && decoder_ == nullptr ? streams->pictureUnavailable(file_id_) : QString();
+  if (unavailable != unavailable_) {
+    unavailable_ = unavailable;
+    Q_EMIT unavailableChanged();
+  }
 }
 
 void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
@@ -325,6 +334,11 @@ void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
   decoder_ = decoder;
   owner_ = owner;
   index_ = std::move(index);
+  // Another file (or none): a Frame as PNG asked for on the previous file's picture must not get this file's frame,
+  // and none is accepted until this file's first picture is shown (PictureHost::beginPictureSource, by name).
+  if (host_ != nullptr) {
+    QMetaObject::invokeMethod(host_.data(), "beginPictureSource", Qt::DirectConnection);
+  }
   // A job of the previous stream finishes on its own (its session waits for it); its picture is not shown. So on a file
   // switch two jobs can run at once for a moment, each on its own stream's decoder: the one-in-flight rule is per
   // decoder (an ovt_Decoder is used by one thread at a time), not per feed.
@@ -424,9 +438,14 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
     deliver(result->frame);
     Q_EMIT shown(result->display_index);
   } else if (status != OVT_E_CANCELLED) {
-    // §11.3.2 error state: the last decoded picture stays, the message says why.
+    // §11.3.2 error state: the last decoded picture stays, the message says why. Before this file's first picture
+    // the one shown is the previous file's: the panel clears instead (and the host's "still decoding" export
+    // blocker goes with that picture; reviewer D on #1661).
     const QString detail = result != nullptr ? result->error : QString();
     set_error(detail.isEmpty() ? QString::fromUtf8(ovt_status_string(static_cast<ovt_status>(status))) : detail);
+    if (shown_display_ < 0) {
+      deliver(nullptr);
+    }
   }
   if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
     const int next = pending_;

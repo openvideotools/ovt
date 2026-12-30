@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "map_grid.hpp"
+#include "ovt/plugin_support/canonical_nested.hpp"
 
 namespace ovt::de265 {
 
@@ -205,13 +206,10 @@ class Mapper {
            static_cast<std::size_t>(x >> d_.ctb_log2);
   }
 
+  // Canonical form (#1809): the host copies the nested buffer as it is (chapter 06 §6.9 V-032, #1803).
   template <typename Builder>
   std::vector<uint8_t> finish(Builder& b) {
-    ext_fbb_.Finish(b.Finish());
-    const std::span<const uint8_t> buf(ext_fbb_.GetBufferPointer(), ext_fbb_.GetSize());
-    std::vector<uint8_t> out(buf.begin(), buf.end());
-    ext_fbb_.Clear();
-    return out;
+    return ovt::plugin_support::finish_canonical<typename Builder::Table>(ext_fbb_, b.Finish());
   }
 
   std::vector<uint8_t> hevc_ctu(int32_t rs, int32_t ts, uint16_t slice, uint16_t tile_idx, bool end_of_segment,
@@ -330,10 +328,15 @@ class Mapper {
     for (std::size_t k = 0; k < pus.size(); ++k) {
       emit_pu(cu, id, pus[k], static_cast<uint8_t>(k));
     }
-    // No transform tree for skipped and PCM CUs. libde265 records the split flags only while it reads a
-    // transform_tree(), so an unsplit CU larger than the largest transform (64x64) had rqt_root_cbf = 0.
+    // No transform tree for skipped and PCM CUs, nor for an inter CU whose rqt_root_cbf was 0 (H.265 7.3.8.5: no
+    // transform_tree() is read, so there is no TU and tx_log2 stays 255; #1599). With patch 0002 the signalled
+    // flag decides (255 = not signalled, inferred 1). Without it only the luma coefficient flag is kept, which does
+    // not tell a chroma-only residual from rqt_root_cbf = 0, so the tree is emitted (SPEC-ASSUMPTION(#461)),
+    // except for an unsplit CU larger than the largest transform (64x64): libde265 records the split flags only
+    // while it reads a transform_tree(), so that CU had rqt_root_cbf = 0.
     const bool unsplit_64 = cu.log2 > kMaxTbLog2 && (d_.tu[cell(cu.x, cu.y)] & 1U) == 0;
-    if (residual && !unsplit_64) {
+    const bool tree_read = syn_ != nullptr ? (intra || cs.rqt_root_cbf != 0) : !unsplit_64;
+    if (residual && tree_read) {
       tu_tree(cu, cu.x, cu.y, cu.log2, 0, 0, id);
     }
   }
@@ -594,8 +597,7 @@ flatbuffers::Offset<flatbuffers::Vector<uint8_t>> filter_params(flatbuffers::Fla
   p.add_slice_tc_offset_div2(tc_v);
   p.add_slice_sao_luma_flag(sao_luma_v);
   p.add_slice_sao_chroma_flag(sao_chroma_v);
-  f.Finish(p.Finish());
-  return fbb.CreateVector(f.GetBufferPointer(), f.GetSize());
+  return fbb.CreateVector(ovt::plugin_support::finish_canonical(f, p.Finish()));  // canonical (#1809)
 }
 
 fb::Rect ctb_box(const BlockData& d, const PictureFormat& fmt, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {

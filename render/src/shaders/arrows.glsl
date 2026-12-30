@@ -4,13 +4,15 @@
 // Overlay passes 8 (intra direction strokes) and 9 (MV arrows) of chapter 10 §10.5.6, drawn by vertex pulling
 // (§10.5, §10.5.4; WI-2.434). One draw covers a range of instances; every instance has K = 9 vertices: corners 0-5
 // are the shaft quad (two triangles) or the 2x2 px dot, 6-8 the head triangle. The vertex buffer holds only the
-// integer corner (r8u, or r16u/r32u where the device aligns vertex strides); the instance data is fetched from two
-// textures: `geom` RGBA32F {ox, oy, vx, vy} (luma samples) and `attr` RGBA32UI {color_idx | flags << 8, id, 0, 0}.
-// `palette` holds the §10.5.2 colours (arrows are opaque).
+// integer corner (r8u, or r16u/r32u where the device aligns vertex strides; GL streams a float and the corner is
+// VID % 9); the instance data is fetched from two textures: `geom` {ox, oy, vx, vy} (luma samples, float) and `attr`
+// {color_idx | flags << 8, id, 0, 0} (uint), read through ovt_geom() and ovt_attr() (PassDialect::wide_sampler:
+// RGBA32F / RGBA32UI on Vulkan, two RGBA16UI texels on GL). `palette` holds the §10.5.2 colours (arrows are opaque).
 //
-// The prelude of pass_arrows.cpp declares `pc` (viewport_half, pan, clip, zoom, dpr, min_px, mode, first, tex_w), the
-// samplers and, for the fragment stage, `out_color`; it defines OVT_VERTEX for the vertex stage. Vulkan GLSL
-// (gl_VertexIndex); a GLES backend would use gl_VertexID through the same macro (§10.5).
+// The prelude of pass_arrows.cpp (PassDialect::header, one source for Vulkan and GLES 3.00, #1530) declares `pc`
+// (viewport_half, pan, clip, zoom, dpr, min_px, mode, first, tex_w), VID, OVT_VARYING(n), the samplers and fetch
+// functions, OVT_CORNER for the vertex stage and the output (`out_color`, or OVT_WRITE_ID for the id run); it defines
+// OVT_VERTEX for the vertex stage.
 
 const uint kInstBi = 1u;
 const uint kInstDashed = 2u;
@@ -21,11 +23,10 @@ const uint kModeSkipBi = 2u;  // list draws while MvBi is on: bi instances are l
 
 #ifdef OVT_VERTEX
 
-layout(location = 0) in uint corner;
-layout(location = 0) flat out vec4 v_color;
-layout(location = 1) out float v_dist;  // device px along the shaft from the origin
-layout(location = 2) flat out uint v_dashed;
-layout(location = 3) flat out uint v_id;  // attr.y: the FrameAnalysis.mvs index of an arrow (id buffer, WI-2.435)
+OVT_VARYING(0) flat out vec4 v_color;
+OVT_VARYING(1) out float v_dist;  // device px along the shaft from the origin
+OVT_VARYING(2) flat out uint v_dashed;
+OVT_VARYING(3) flat out uint v_id;  // attr.y: the FrameAnalysis.mvs index of an arrow (id buffer, WI-2.435)
 
 // Outside the clip volume; every vertex of a culled instance (and of an unused triangle) is this same point, so the
 // triangle is degenerate with three identical vertices and no tiler rasterises a sliver (WI-2.434 pitfall).
@@ -48,10 +49,10 @@ void hide() {
 }
 
 void main() {
-  int inst = pc.first + gl_VertexIndex / 9;
+  int inst = pc.first + VID / 9;
   ivec2 t = ivec2(inst % pc.tex_w, inst / pc.tex_w);
-  vec4 g = texelFetch(geom, t, 0);
-  uvec4 a = texelFetch(attr, t, 0);
+  vec4 g = ovt_geom(t);
+  uvec4 a = ovt_attr(t);
   uint flags = a.x >> 8;
   bool bi_draw = (pc.mode & kModeBiDraw) != 0u;
   bool stroke = (flags & kInstIntraStroke) != 0u;
@@ -79,7 +80,7 @@ void main() {
     idx = 3u;
   }
   vec4 c = vec4(texelFetch(palette, ivec2(int(idx), 0), 0).rgb, 1.0);
-  uint k = corner;
+  uint k = uint(OVT_CORNER);
   float len = length(e - o);
   vec2 p;
   float dist = 0.0;
@@ -133,17 +134,17 @@ void main() {
 
 // Id-buffer run of pass 9 (§10.5.6): 0x80000000 | mv_index, unblended. Dash gaps are written too, so an L1 arrow
 // can be picked anywhere along its shaft.
-layout(location = 3) flat in uint v_id;
+OVT_VARYING(3) flat in uint v_id;
 
 void main() {
-  out_id = 0x80000000u | v_id;
+  OVT_WRITE_ID(0x80000000u | v_id);
 }
 
 #else
 
-layout(location = 0) flat in vec4 v_color;
-layout(location = 1) in float v_dist;
-layout(location = 2) flat in uint v_dashed;
+OVT_VARYING(0) flat in vec4 v_color;
+OVT_VARYING(1) in float v_dist;
+OVT_VARYING(2) flat in uint v_dashed;
 
 void main() {
   // 4 px on / 2 px off in device pixels (x dpr).

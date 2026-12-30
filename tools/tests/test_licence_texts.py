@@ -24,6 +24,7 @@ EXPECTED = {
     "CC0-1.0.txt",  # generated corpus test patterns (WI-1.413)
     "LicenseRef-AOM-Patent-License-1.0.txt",
     "LicenseRef-DCO-verbatim.txt",  # DCO, taken verbatim (WI-0.604)
+    "LicenseRef-Qt-embedded-notice-verbatim.txt",  # the texts shipped as notices for code embedded in Qt (WI-0.060)
     # Texts of code bundled in dependencies (third_party/licenses/, WI-0.017 follow-up; REUSE needs each id's text).
     "ISC.txt",
     "MIT.txt",
@@ -34,6 +35,7 @@ EXPECTED = {
     "Apache-2.0.txt",  # core/share/models/uvq/labels_yt8m.txt, data from google/uvq (WI-3.314)
     "BSD-3-Clause-Clear.txt",  # box_registry.gen.cpp, facts from MPEG FileFormatConformance (WI-1.203, #574)
     "Bitstream-Vera.txt",  # render/fonts/dejavu_sans_mono_sdf.h, SDF atlas of DejaVu Sans Mono (WI-2.433)
+    "LLVM-exception.txt",  # third_party/system-licenses/libcxx/, the NDK's libc++_shared.so in the APK (#1645)
 }
 
 

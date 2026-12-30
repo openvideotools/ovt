@@ -467,7 +467,7 @@ TEST_CASE("render_test_arrows: R-8K-1 viewport-culled subset keeps the segments"
 // ---- GPU: the pass on lavapipe / MoltenVK ------------------------------------------------------------------------
 
 // Acceptance test 2: MV (16, 0) = 1 luma sample at zoom 1 is a 2x2 px dot (mv_min_px = 2).
-TEST_CASE("render_test_arrows: a 1-sample MV is a 2x2 dot (AT2)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_arrows: a 1-sample MV is a 2x2 dot (AT2)", "[fast][render][vulkan][gles][overlay]") {
   const OwnedPicture pic = grey_picture(64, 64);
   auto surface = surface_or_skip(64, 64);
   surface->set_frame(pic.pic);
@@ -492,7 +492,8 @@ TEST_CASE("render_test_arrows: a 1-sample MV is a 2x2 dot (AT2)", "[fast][render
   CHECK(count_near(arrow, kOrange) > 20);
 }
 
-TEST_CASE("render_test_arrows: list coding, MvBi, strokes and R-MV-1 (§10.5.4)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_arrows: list coding, MvBi, strokes and R-MV-1 (§10.5.4)",
+          "[fast][render][vulkan][gles][overlay]") {
   const OwnedPicture pic = grey_picture(128, 64);
   auto surface = surface_or_skip(128, 64);
   surface->set_frame(pic.pic);
@@ -567,7 +568,7 @@ TEST_CASE("render_test_arrows: list coding, MvBi, strokes and R-MV-1 (§10.5.4)"
 // The overlay golden (§10.9.2 item 4: 1920x1080 viewport, dpr 1): the centre of synthetic_4k_mv at zoom 1, so most of
 // the frame's 518,400 instances are culled in the vertex shader and the rest are drawn. Determinism: two renders
 // are byte-identical (§10.9.2 item 5).
-TEST_CASE("render_test_arrows: synthetic_4k_mv golden (§10.9.2)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_arrows: synthetic_4k_mv golden (§10.9.2)", "[fast][render][vulkan][gles][overlay]") {
   const std::vector<uint8_t> fa = synthetic_4k_mv();
   const OwnedPicture pic = grey_picture(3840, 2160);
   auto surface = surface_or_skip(1920, 1080);

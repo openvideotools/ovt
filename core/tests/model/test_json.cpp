@@ -142,6 +142,11 @@ Bytes tiny_metrics(double score) {
     auto frame = std::make_unique<fb::FrameScoreT>();
     frame->frame = std::make_unique<fb::FrameId>(i, i);
     frame->values = {i == 0 ? 41.25 : score, 0.1, 1e-7};
+    // WI-3.312c: the distorted picture's type, temporal id and pts; a NaN pts (the schema default) would print as a
+    // bare `nan` without strict_numbers, so the fixture sets a value.
+    frame->frame_type = i == 0 ? fb::FrameType::I : fb::FrameType::P;
+    frame->temporal_id = static_cast<std::uint8_t>(i);
+    frame->pts_seconds = 0.04 * i;
     result->frames.push_back(std::move(frame));
   }
   result->pooled_mean = {0.1 + 0.2, 1e21, -0.0};
@@ -361,7 +366,9 @@ TEST_CASE("to_json writes values, not layout", "[model][json]") {
   flatbuffers::FlatBufferBuilder builder;
   builder.Finish(fb::CreateFrameScore(builder, nullptr, builder.CreateVector(std::vector<double>{})));
   const Bytes empty(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
-  CHECK(to_json(empty, SchemaId::Metrics, "ovt.fb.FrameScore", kCompact) == "{\"values\": [],\"map_block_size\": 0}");
+  // Default scalars are written too (§6.8.1 output_default_scalars_in_json), the WI-3.312c fields included.
+  CHECK(to_json(empty, SchemaId::Metrics, "ovt.fb.FrameScore", kCompact) ==
+        "{\"values\": [],\"map_block_size\": 0,\"frame_type\": \"Unknown\",\"temporal_id\": 0,\"pts_seconds\": nan}");
 
   // Floats print as the shortest text of the float, not of its double.
   const std::string float_text = to_json(float_measure(), SchemaId::Model, kHdrFrameMeasure, kCompact);

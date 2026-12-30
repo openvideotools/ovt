@@ -56,6 +56,8 @@ std::vector<ActionDef> build_registry() {
       win("file.save", "Save project", {"Ctrl+S"}),
       win("file.saveAs", "Save project as", {"Ctrl+Shift+S"}),
       win("file.close", "Close file", {"Ctrl+W"}),
+      // WI-1.454e (#1353): the §11.4.3 Close all files row.
+      win("file.closeAll", "Close all files", {"Ctrl+Shift+W"}),
       win("file.quit", "Quit", {"Ctrl+Q"}),
       win("file.newWindow", "New window", {"Ctrl+N"}),
       win("edit.preferences", "Preferences", {"Ctrl+,"}),

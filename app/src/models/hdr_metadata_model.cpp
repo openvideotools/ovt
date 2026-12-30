@@ -23,6 +23,7 @@
 
 #ifdef OVT_HAVE_PICTURE_HOST
 #include "ovt/render/display_caps.h"
+#include "platform/display_caps_rules.h"
 #endif
 #if defined(OVT_LINUX_NATIVE_HOST)
 #include <QLatin1String>
@@ -242,6 +243,7 @@ bool HdrMetadataModel::setFromJson(const QVariantMap& json) {
 void HdrMetadataModel::setStreamColor(const ovt_ColorDescription& color) {
   HdrInput in;
   in.bitstream_only = true;
+  in.kind = ovt_color_hdr_kind(&color);  // the core's §8.4.6 rule (WI-1.240d); the panel only shows it (FR-GUI-101)
   in.color = color_from(color);
   in.dv_profile = color.dv_profile;
   in.dv_level = color.dv_level;
@@ -346,6 +348,16 @@ QString HdrMetadataModel::provenance(const HdrSignalInfo& signal) {
     return QStringLiteral("Bitstream");
   }
   return QStringLiteral("container ") + s;  // colr, mdcv, clli, dvcC, dvvC, av1C, vpcC
+}
+
+QString HdrMetadataModel::mdcv_from_box() const {
+  const HdrSignalInfo* s = first_present({"mdcv"});
+  return s != nullptr ? s->summary : QString();
+}
+
+QString HdrMetadataModel::mdcv_from_sei() const {
+  const HdrSignalInfo* s = first_present({"sei_137", "obu_metadata_2"});
+  return s != nullptr ? s->summary : QString();
 }
 
 const HdrSignalInfo* HdrMetadataModel::first_present(std::initializer_list<const char*> sources) const {
@@ -467,9 +479,6 @@ void HdrMetadataModel::rebuild_static_rows() {
 QString HdrMetadataModel::kind_text() const {
   if (!has_) {
     return {};
-  }
-  if (input_.bitstream_only) {
-    return tr("Not classified (bitstream description only)");
   }
   if (input_.kind == 1) {
     const std::string_view name =
@@ -638,10 +647,20 @@ DisplayCapsModel::DisplayCapsModel() {
     connect(app, &QGuiApplication::screenRemoved, this, &DisplayCapsModel::reprobe);
     connect(app, &QGuiApplication::primaryScreenChanged, this, &DisplayCapsModel::reprobe);
   }
+#if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+  // WI-4.458 step 2: Kotlin's display reports (launch, onDisplayChanged, hdrSdrRatio past 5 %) arrive on the Android
+  // main thread. The callback only posts, queued to this model on the Qt thread; `this` as the context object drops
+  // the call once the model is gone, and the watcher's destructor waits for a callback in flight.
+  watcher_ = render::detail::watch_display(render::DisplayTarget{}, [this] {
+    QMetaObject::invokeMethod(this, &DisplayCapsModel::reprobe, Qt::QueuedConnection);
+  });
+#endif
   probeNow();
 }
 
-DisplayCapsModel::~DisplayCapsModel() = default;
+DisplayCapsModel::~DisplayCapsModel() {
+  watcher_.reset();  // before any member the posted re-probe would touch
+}
 
 DisplayCapsInfo DisplayCapsModel::default_probe() {
   DisplayCapsInfo info;

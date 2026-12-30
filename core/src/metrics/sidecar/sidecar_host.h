@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -51,6 +52,7 @@ inline constexpr size_t kMaxLineBytes = size_t{1} << 20;  // §9.7.1: ≤ 1 MiB 
 inline constexpr size_t kStderrTailLines = 20;            // §9.7.4: VQ-SIDE-0004 carries the last 20 lines
 inline constexpr size_t kMaxShmNameBytes = 31;            // macOS PSHMNAMLEN (#1351: checked before spawning)
 inline constexpr int kMaxConsecutiveFrameErrors = 3;      // §9.7.4: the third consecutive error fails the metric
+inline constexpr size_t kMaxEngineBytes = 1024;           // #1520: the configure reply's "engine", at most 1 KiB
 
 // ---- Manifest and discovery (§9.7.1) ----------------------------------------------------------------------------
 
@@ -63,6 +65,7 @@ struct Manifest {
   double frame_timeout_s = 120.0;                        //
   std::string shm = "posix";                             // the only transport this host offers
   std::string path;                                      // the file it came from (empty when parsed from text)
+  std::string sha256;  // hex SHA-256 of the file's bytes, the descriptor cache key (#1585); empty from text
 };
 
 // Parses one manifest. OVT_E_INVALID_ARG names the offending key; unknown keys are rejected so that a misspelt
@@ -74,7 +77,8 @@ struct Manifest {
 [[nodiscard]] std::vector<std::string> manifest_dirs(const char* ovt_sidecar_path, const std::string& share_dir);
 
 struct Discovery {
-  std::vector<Manifest> manifests;                            // sorted by id; the first directory holding an id wins
+  std::vector<Manifest> manifests;  // sorted by id; the first directory holding an id wins
+  std::vector<Manifest> ordered;    // the same manifests in discovery order: directory, then file name (#1586)
   std::vector<std::pair<std::string, std::string>> rejected;  // (path, reason)
 };
 
@@ -142,6 +146,13 @@ static_assert(sizeof(ShmFrameHeader) == 64, "ovt_ShmFrameHeader is 64 bytes (§9
 // <tmp>/ovt-shm-<uid>), confstr(_CS_DARWIN_USER_TEMP_DIR)/ovt-shm on macOS. Created 0700 when missing, and refused
 // (OVT_E_IO) unless lstat() shows a real directory owned by this user with no group or other permission bits.
 [[nodiscard]] Result<std::string> ledger_dir();
+// Tests only: ledger_dir() returns `dir` instead (it is still checked and created like the default); "" restores the
+// default. A test that plants stale entries uses its own directory, so that other test processes' sweeps, which run
+// at the same time under ctest -j, cannot take them first (#1881).
+void set_ledger_dir_for_tests(std::string dir);
+// Tests only: `hook` runs inside LedgerEntry::acquire() between its open() and flock(), so a test can sweep in that
+// gap the way another process can (#1883). An empty function removes it.
+void set_acquire_gap_hook_for_tests(std::function<void()> hook);
 // The check ledger_dir() applies to an existing or newly created `path`; exposed for the tests.
 [[nodiscard]] Result<void> private_dir(const std::string& path);
 
@@ -273,6 +284,9 @@ class SidecarHost {
   [[nodiscard]] Result<std::vector<FrameResult>> submit(const ovt_MetricPlanes* ref, const ovt_MetricPlanes& dist,
                                                         ovt_FrameId id);
 
+  // Waits for the replies of every frame in flight (WI-4.304c: the metric adapter scores one frame at a time).
+  [[nodiscard]] Result<std::vector<FrameResult>> drain();
+
   // Collects the frames still in flight, then sends "finish". `sequence` is the reply's "values" (null allowed).
   struct Finished {
     std::vector<FrameResult> frames;
@@ -288,6 +302,8 @@ class SidecarHost {
   [[nodiscard]] bool running() const noexcept { return pid_ > 0; }
   [[nodiscard]] const std::string& id() const noexcept { return manifest_.id; }
   [[nodiscard]] const nlohmann::json& descriptor() const noexcept { return descriptor_; }
+  // MetricsResult.engine (#1520): the configure reply's "engine", else "<id> <descriptor version>".
+  [[nodiscard]] const std::string& engine() const noexcept { return engine_; }
   [[nodiscard]] std::vector<std::string> shm_names() const;
   [[nodiscard]] const std::vector<Diagnostic>& diagnostics() const noexcept { return diagnostics_; }
 
@@ -313,6 +329,8 @@ class SidecarHost {
   // The next buffered message that is not a heartbeat, a protocol failure, or nullopt when no line is complete yet.
   [[nodiscard]] std::optional<Result<nlohmann::json>> buffered_message();
   [[nodiscard]] Result<FrameResult> collect_oldest();
+  // Acts on the reply to configure: ok (with its optional "engine"), a refusal, or a protocol error.
+  [[nodiscard]] Result<void> configure_reply(const nlohmann::json& reply);
   // One poll() of stdout and stderr for at most `wait`, feeding what arrived; false on a poll() failure.
   [[nodiscard]] bool pump(std::chrono::milliseconds wait);
   [[nodiscard]] Result<nlohmann::json> fail(std::string_view code, std::string message,
@@ -333,6 +351,7 @@ class SidecarHost {
   std::deque<std::string> stderr_tail_;
   nlohmann::json descriptor_;
   nlohmann::json capabilities_;
+  std::string engine_;
   bool configured_ = false;
   bool full_reference_ = true;
   size_t value_count_ = 1;

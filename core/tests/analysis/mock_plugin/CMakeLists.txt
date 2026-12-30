@@ -62,6 +62,8 @@ ovt_add_mock_plugin(
   "OVT_MOCK_ID=\"tinyplayback\""
   OVT_MOCK_PLAYBACK
   OVT_MOCK_PLAYBACK_API_SIZE=4)
+# WI-2.524b: a pred grid with PCM cells, for `ovt stats --toolset`.
+ovt_add_mock_plugin(ovt_plugin_mock_pred DIR pred ID mockpred DEFINES "OVT_MOCK_ID=\"mockpred\"" OVT_MOCK_PRED)
 ovt_add_mock_plugin(ovt_plugin_mock_dup DIR mock_dup ID mock DEFINES "OVT_MOCK_VERSION=\"2.0.0-duplicate\"")
 ovt_add_mock_plugin(ovt_plugin_mock_abi2 DIR bad_abi ID abi2 DEFINES "OVT_MOCK_ID=\"abi2\"" OVT_MOCK_ABI_VERSION=2)
 # Rejected: wrong caps->id, bad codec, struct_size < v1, NULL entry. mock_hevc: an H265 id for default_for().
@@ -129,3 +131,30 @@ ovt_add_mock_plugin(
   "OVT_MOCK_ID=\"mockbadblob\""
   OVT_MOCK_PLANES
   OVT_MOCK_BAD_BLOB_ID)
+# #1796: a valid record that is not in canonical form (non-canonical AvcMb ext, struct padding bytes set).
+ovt_add_mock_plugin(ovt_plugin_mock_noncanonical DIR noncanonical ID mocknoncanon DEFINES
+                    "OVT_MOCK_ID=\"mocknoncanon\"" OVT_MOCK_NONCANONICAL)
+# #1823: partitions (H.264 / H.265: one Slice per VCL unit; AV1: two parentless Tiles) with unit and bytes left for
+# the host's A6 to fill.
+ovt_add_mock_plugin(ovt_plugin_mock_partitions DIR partitions ID mockparts DEFINES "OVT_MOCK_ID=\"mockparts\""
+                    OVT_MOCK_PARTITIONS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_hevc_partitions
+  DIR
+  hevc_partitions
+  ID
+  mockhevcparts
+  DEFINES
+  "OVT_MOCK_ID=\"mockhevcparts\""
+  OVT_MOCK_CODEC=2
+  OVT_MOCK_PARTITIONS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_av1_partitions
+  DIR
+  av1_partitions
+  ID
+  mockav1parts
+  DEFINES
+  "OVT_MOCK_ID=\"mockav1parts\""
+  OVT_MOCK_CODEC=3
+  OVT_MOCK_PARTITIONS)

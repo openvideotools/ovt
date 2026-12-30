@@ -30,6 +30,7 @@
 #include "app.h"
 #include "completions.h"
 #include "container/diagnostics.h"
+#include "test_env.hpp"
 #include "test_support/corpus.h"
 
 namespace {
@@ -77,8 +78,10 @@ Bytes matrix() {
   return words({0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000});
 }
 
-// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd.
-Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
+// `elst` (WI-4.216b), when given, goes into an `edts` placed in the trak after tkhd. `complete`: also the boxes and
+// parameter sets the Standard rules ask for (dinf/dref, one SPS and one PPS in avcC), so that ovt_container_validate
+// finds no Error (WI-1.224g); the goldens use the bare file.
+Bytes moov(bool encrypted = false, const Bytes& elst = {}, bool complete = false) {
   const Bytes mvhd = full_box(
       "mvhd", 0, cat({words({0, 0, 1000, 0, 0x10000}), Bytes{1, 0}, Bytes(10, 0), matrix(), Bytes(24, 0), words({2})}));
   const Bytes tkhd =
@@ -87,8 +90,14 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes hdlr = full_box("hdlr", 0, cat({words({0}), Bytes{'v', 'i', 'd', 'e'}, Bytes(13, 0)}));
   Bytes entry = Bytes(6, 0);
   put(entry, 1, 2);
-  entry = cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
-               words({0x18, 0xFFFF}, 2), box("avcC", Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
+  entry =
+      cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
+           words({0x18, 0xFFFF}, 2),
+           box("avcC", complete ? Bytes{0x01, 0x4D, 0x40, 0x0A, 0xFF, 0xE1, 0x00, 0x17, 0x67, 0x4D, 0x40, 0x0A, 0xEC,
+                                        0xA2, 0x3D, 0x80, 0x88, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x03, 0x01,
+                                        0x90, 0x78, 0x91, 0x2C, 0xB0, 0x01, 0x00, 0x05, 0x68, 0xEA, 0xE3, 0xCB, 0x20}
+                                // the avcC of core/tests/data/container_stream/h264.mp4
+                                : Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
   if (encrypted) {  // a cenc sinf: frma avc1, schm cenc, tenc (protected, 8-byte IVs, KID a0..af)
     Bytes kid;
     for (std::uint8_t i = 0; i < 16; ++i) {
@@ -101,15 +110,19 @@ Bytes moov(bool encrypted = false, const Bytes& elst = {}) {
   const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box(encrypted ? "encv" : "avc1", entry)})),
                                       full_box("stts", 0, words({0})), full_box("stsc", 0, words({0})),
                                       full_box("stsz", 0, words({0, 0})), full_box("stco", 0, words({0}))}));
-  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), stbl}));
+  const Bytes dinf = complete ? box("dinf", full_box("dref", 0, cat({words({1}), full_box("url ", 1, {})}))) : Bytes{};
+  const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), dinf, stbl}));
   const Bytes edts = elst.empty() ? Bytes{} : box("edts", elst);
   const Bytes trak = box("trak", cat({tkhd, edts, box("mdia", cat({mdhd, hdlr, minf}))}));
   const Bytes mvex = box("mvex", full_box("trex", 0, words({1, 1, 100, 0, 0})));
   return box("moov", cat({mvhd, trak, mvex}));
 }
 
-// One fragment of `n` samples of 16 bytes and duration 100; the first sample of each fragment is sync.
-Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool senc = false) {
+// One fragment of `n` samples of 16 bytes and duration 100; the first sample of each fragment is sync. With `seig_kid`
+// (16 bytes) the traf carries a `seig` sample group (traf-level `sgpd` v1 + `sbgp`) that maps every sample to that KID
+// (WI-4.212b AT1, #1453).
+Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool senc = false,
+               const Bytes& seig_kid = {}) {
   const auto build = [&](std::uint32_t data_offset) {
     Bytes trun_entries;
     for (std::uint32_t i = 0; i < n; ++i) {
@@ -125,21 +138,32 @@ Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool
       }
       senc_box = full_box("senc", 2, records);
     }
+    Bytes groups;
+    if (!seig_kid.empty()) {  // one CencSampleEncryptionInformationGroupEntry (protected, 8-byte IVs, `seig_kid`)
+      const Bytes entry = cat({Bytes{0, 0, 1, 8}, seig_kid});
+      groups = cat({full_box("sgpd", 0x01000000, cat({Bytes{'s', 'e', 'i', 'g'}, words({20, 1}), entry})),
+                    full_box("sbgp", 0, cat({Bytes{'s', 'e', 'i', 'g'}, words({1, n, 0x10001})}))});
+    }
     const Bytes traf =
         box("traf", cat({full_box("tfhd", 0x020000, words({1})), full_box("tfdt", 0x01000000, words({base_time}, 8)),
-                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries})), senc_box}));
+                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries})), groups, senc_box}));
     return box("moof", cat({full_box("mfhd", 0, words({seq})), traf}));
   };
   const Bytes moof = build(static_cast<std::uint32_t>(build(0).size() + 8));
   return cat({moof, box("mdat", Bytes(std::size_t{16} * n, 0xAB))});
 }
 
-Bytes fragmented_mp4(int fragments, bool encrypted = false, const Bytes& elst = {}) {
+// `rotate_from`: the first sample (a multiple of 4) whose fragments map their samples to `kRotatedKid` through `seig`.
+const Bytes kRotatedKid(16, 0x5C);
+Bytes fragmented_mp4(int fragments, bool encrypted = false, const Bytes& elst = {},
+                     std::optional<std::uint32_t> rotate_from = std::nullopt, bool complete = false) {
   Bytes b =
       cat({box("ftyp", cat({Bytes{'i', 's', 'o', '6'}, words({0}), Bytes{'i', 's', 'o', '6', 'm', 'p', '4', '1'}})),
-           moov(encrypted, elst)});
+           moov(encrypted, elst, complete)});
   for (int i = 0; i < fragments; ++i) {
-    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted)});
+    const bool rotated = rotate_from && static_cast<std::uint32_t>(i) * 4U >= *rotate_from;
+    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted,
+                         rotated ? kRotatedKid : Bytes{})});
   }
   return b;
 }
@@ -199,7 +223,7 @@ Result invoke(std::vector<std::string> args) {
   ctx.out = out;
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
-  ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+  ctx.getenv = ovt::cli::testing::isolated_getenv;
   Result r;
   r.code = ovt::cli::run(args, ctx);
   r.out = slurp(out);
@@ -268,6 +292,101 @@ std::size_t count_moofs(const Bytes& file) {
     at += std::max<std::size_t>(size, 8);
   }
   return n;
+}
+
+// ---- a PlayReady `pssh` (WI-4.212 AT1 / WI-4.212b AT2): WRMHEADER 4.0.0.0 carrying the KID as a PlayReady GUID ------
+
+std::string base64(const Bytes& in) {
+  static constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (std::size_t i = 0; i < in.size(); i += 3) {
+    const std::uint32_t n = (std::uint32_t{in[i]} << 16U) | (i + 1 < in.size() ? std::uint32_t{in[i + 1]} << 8U : 0U) |
+                            (i + 2 < in.size() ? std::uint32_t{in[i + 2]} : 0U);
+    out += kDigits[(n >> 18U) & 63U];
+    out += kDigits[(n >> 12U) & 63U];
+    out += i + 1 < in.size() ? kDigits[(n >> 6U) & 63U] : '=';
+    out += i + 2 < in.size() ? kDigits[n & 63U] : '=';
+  }
+  return out;
+}
+
+// The KID as a PlayReady GUID: the first three groups little-endian.
+Bytes guid_of(Bytes kid) {
+  std::swap(kid[0], kid[3]);
+  std::swap(kid[1], kid[2]);
+  std::swap(kid[4], kid[5]);
+  std::swap(kid[6], kid[7]);
+  return kid;
+}
+
+Bytes utf16le(std::string_view s) {
+  Bytes b;
+  for (const char c : s) {
+    b.push_back(static_cast<std::uint8_t>(c));
+    b.push_back(0);
+  }
+  return b;
+}
+
+Bytes le(std::uint64_t v, int nbytes) {
+  Bytes b;
+  put(b, v, nbytes);
+  std::ranges::reverse(b);
+  return b;
+}
+
+Bytes playready_pssh(const Bytes& kid) {
+  const std::string xml =
+      "<WRMHEADER xmlns=\"http://schemas.microsoft.com/DRM/2007/03/PlayReadyHeader\" version=\"4.0.0.0\"><DATA>"
+      "<PROTECTINFO><KEYLEN>16</KEYLEN><ALGID>AESCBC</ALGID></PROTECTINFO><KID>" +
+      base64(guid_of(kid)) + "</KID><LA_URL>https://license.example/rightsmanager.asmx</LA_URL></DATA></WRMHEADER>";
+  const Bytes record = cat({le(1, 2), le(utf16le(xml).size(), 2), utf16le(xml)});
+  const Bytes object = cat({le(6 + record.size(), 4), le(1, 2), record});
+  const Bytes system_id = {0x9a, 0x04, 0xf0, 0x79, 0x98, 0x40, 0x42, 0x86,
+                           0xab, 0x92, 0xe6, 0x5b, 0xe0, 0x88, 0x5f, 0x95};
+  return full_box("pssh", 0, cat({system_id, words({object.size()}), object}));
+}
+
+// Appends `extra` to the `moov` box of `file` (a 32-bit-size `moov`).
+Bytes append_to_moov(Bytes file, const Bytes& extra) {
+  for (std::size_t at = 0; at + 8 <= file.size();) {
+    const std::size_t size = (std::size_t{file[at]} << 24U) | (std::size_t{file[at + 1]} << 16U) |
+                             (std::size_t{file[at + 2]} << 8U) | file[at + 3];
+    REQUIRE(size >= 8);
+    if (std::string_view(reinterpret_cast<const char*>(&file[at + 4]), 4) == "moov") {
+      Bytes grown;
+      put(grown, size + extra.size(), 4);
+      std::copy(grown.begin(), grown.end(), file.begin() + static_cast<std::ptrdiff_t>(at));
+      file.insert(file.begin() + static_cast<std::ptrdiff_t>(at + size), extra.begin(), extra.end());
+      return file;
+    }
+    at += size;
+  }
+  FAIL("no moov");
+  return file;
+}
+
+// The `tenc` default_KID of `file` (16 bytes after version/flags, reserved, pattern, isProtected and IV size).
+Bytes tenc_kid_of(const Bytes& file) {
+  const auto it =
+      std::search(file.begin(), file.end(), std::string_view("tenc").begin(), std::string_view("tenc").end());
+  REQUIRE(it != file.end());
+  const auto kid = it + 4 + 4 + 4;
+  REQUIRE(std::distance(kid, file.end()) >= 16);
+  return {kid, kid + 16};
+}
+
+std::string hex(const Bytes& b, bool dashed = false) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string s;
+  for (std::size_t i = 0; i < b.size(); ++i) {
+    if (dashed && (i == 4 || i == 6 || i == 8 || i == 10)) {
+      s += '-';
+    }
+    s += kHex[b[i] >> 4U];
+    s += kHex[b[i] & 15U];
+  }
+  return s;
 }
 
 }  // namespace
@@ -377,6 +496,82 @@ TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per prot
       "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsample_count,clear_bytes,protected_"
       "bytes,senc_entry_offset");
   CHECK(rows[1].starts_with("0,1,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf,0000000000001000,cenc,0,0,1,4,12,"));
+}
+
+// WI-4.212b (#1309): the CLI-only `key_rotation` of --enc, derived from samples[] by ovt/cxx/model/key_rotation.hpp.
+TEST_CASE("WI-4.212b AT1: probe --enc -f json lists two key_rotation runs when seig switches the KID at sample 48",
+          "[cli][probe][fast]") {
+  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the file is built in memory by the test (not derived from
+  // syn_mp4_cenc_cbcs).
+  const TempFile f(fragmented_mp4(16, true, {}, 48));
+  const json r = run_json(f.path, {"--enc"}).at("result");
+  const json& runs = r.at("key_rotation");
+  REQUIRE(runs.size() == 2);
+  CHECK(runs[0].at("track_id") == 1);
+  CHECK(runs[0].at("first_sample") == 0);
+  CHECK(runs[0].at("last_sample") == 47);
+  CHECK(runs[0].at("sample_count") == 48);
+  CHECK(runs[0].at("kid") == "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf");
+  CHECK(runs[1].at("first_sample") == 48);
+  CHECK(runs[1].at("last_sample") == 63);
+  CHECK(runs[1].at("sample_count") == 16);
+  CHECK(runs[1].at("kid") == hex(kRotatedKid));  // the seig KID
+  CHECK(r.at("encryption").at(0).at("samples").at(48).at("kid") == hex(kRotatedKid));
+  CHECK(r.at("encryption").at(0).at("default_kid") == "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf");
+}
+
+TEST_CASE("probe --enc -f text: key_rotation lines per run, or the none line", "[cli][probe][fast]") {
+  SECTION("a track whose KID rotates") {
+    const TempFile f(fragmented_mp4(16, true, {}, 48));
+    const Result r = invoke({f.path.string(), "--enc", "-f", "text"});
+    REQUIRE(r.code == 0);
+    CHECK(r.out.find("\nencryption (track 0)\n  scheme = cenc\n"
+                     "  key_rotation: kid=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf samples 0..47 (48)\n"
+                     "  key_rotation: kid=" +
+                     hex(kRotatedKid) + " samples 48..63 (16)\n") != std::string::npos);
+  }
+  SECTION("a track with one KID, the default") {
+    const TempFile f(fragmented_mp4(2, true));
+    const Result r = invoke({f.path.string(), "--enc", "-f", "text"});
+    REQUIRE(r.code == 0);
+    CHECK(r.out.find("  scheme = cenc\n  key_rotation: none (single KID = default_KID)\n") != std::string::npos);
+    CHECK(run_json(f.path, {"--enc"}).at("result").at("key_rotation").size() == 1);
+  }
+  SECTION("a clear track has no per-sample map") {
+    // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): `none (no samples)` instead of claiming a single KID.
+    const TempFile f(fragmented_mp4(2));
+    const Result r = invoke({f.path.string(), "--enc", "-f", "text"});
+    REQUIRE(r.code == 0);
+    CHECK(r.out.find("  key_rotation: none (no samples)\n") != std::string::npos);
+    CHECK(run_json(f.path, {"--enc"}).at("result").at("key_rotation") == json::array());
+  }
+}
+
+TEST_CASE("WI-4.212b AT2: probe --enc --format json of syn_mp4_cenc_cbcs with a PlayReady pssh shows the WRMHEADER KID",
+          "[cli][probe][needs-corpus][fast]") {
+  const fs::path dir = ovt::test::corpus_or_skip("syn_mp4_edit_list_frag_cenc").parent_path();
+  const fs::path path = dir / "syn_mp4_cenc_cbcs.mp4";
+  if (!fs::is_regular_file(path)) {
+    INFO("corpus file missing: syn_mp4_cenc_cbcs.mp4");
+    CHECK_FALSE(ovt::test::require_corpora());
+    SKIP("syn_mp4_cenc_cbcs.mp4 is not in the corpus cache");
+  }
+  const Bytes plain = read_file(path);
+  const Bytes kid = tenc_kid_of(plain);
+  const TempFile f(append_to_moov(plain, playready_pssh(kid)));
+  const Result r = invoke({f.path.string(), "--enc", "--format", "json"});
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  const json e = json::parse(r.out).at("result").at("encryption").at(0);
+  REQUIRE_FALSE(e.at("pssh").empty());
+  // §12.2.2 `--enc` / §8.4.4 rule 7 (#1453, rc126): the recipe's Common pssh comes first, so the appended PlayReady box
+  // is the last entry.
+  const json& pssh = e.at("pssh").back();
+  CHECK(pssh.at("system_name") == "PlayReady");
+  CHECK(pssh.at("summary").get<std::string>().find("KID=" + hex(kid, true)) != std::string::npos);
+  REQUIRE_FALSE(e.at("samples").empty());
+  CHECK(e.at("samples").at(0).at("kid") == hex(kid));
+  CHECK(json::parse(r.out).at("result").at("key_rotation").size() == 1);  // one key: the recipe's single KID
 }
 
 TEST_CASE("probe AT1 on syn_mp4_frag: init and media segments joined", "[cli][probe][needs-corpus]") {
@@ -662,9 +857,11 @@ TEST_CASE("probe: --demux-check reports the track-to-stream findings, not CLI-00
 }
 
 TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an Error", "[cli][probe][fast]") {
-  Bytes mp4 = fragmented_mp4(1);
+  Bytes mp4 = fragmented_mp4(1, false, {}, std::nullopt, true);
   const TempFile ok(mp4);
-  CHECK(invoke({ok.path.string(), "--validate", "-f", "json"}).code == 0);
+  const Result clean = invoke({ok.path.string(), "--validate", "-f", "json"});
+  INFO(clean.out);
+  CHECK(clean.code == 0);
   mp4.resize(mp4.size() - 10);  // the last mdat now runs past the end of the file
   const TempFile cut(mp4);
   const Result r = invoke({cut.path.string(), "--validate", "-f", "json"});
@@ -673,6 +870,35 @@ TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an E
   CHECK(j.at("status") == "CORRUPT");
   CHECK_FALSE(j.at("result").at("diagnostics").empty());
   CHECK(invoke({cut.path.string(), "-f", "json"}).code == 0);  // without --validate the findings do not fail
+}
+
+TEST_CASE("probe: --validate-level deep exits 5 on a Deep-only Error, with no CLI-0012", "[cli][probe][fast]") {
+  // WI-1.224h AT4: CNT-7009 (Error) reads sample bytes, so only `deep` raises it; the level goes to
+  // ovt_container_validate_ex, not a CLI-0012 stub.
+  const fs::path file = fs::path(OVT_CLI_TEST_GOLDEN_DIR) /
+                        "../../../tests/corpora/synthetic/isobmff-broken/syn_mp4_broken_av01_unsized_obu.mp4";
+  REQUIRE(fs::is_regular_file(file));
+  const auto codes = [](const Result& r) {
+    std::vector<std::string> out;
+    const json j = json::parse(r.out);
+    for (const auto& d : j.at("result").value("diagnostics", json::array())) {
+      out.push_back(d.at("code").get<std::string>());
+    }
+    return out;
+  };
+  const Result deep = invoke({file.string(), "--validate", "--validate-level", "deep", "-f", "json"});
+  INFO(deep.out);
+  CHECK(deep.code == 5);
+  const std::vector<std::string> found = codes(deep);
+  CHECK(std::ranges::count(found, "CNT-7009") > 0);
+  CHECK(std::ranges::count(found, "CLI-0012") == 0);
+  for (const char* level : {"standard", "quick"}) {
+    CAPTURE(level);
+    const Result r = invoke({file.string(), "--validate", "--validate-level", level, "-f", "json"});
+    CHECK(r.code == 0);
+    CHECK(std::ranges::count(codes(r), "CNT-7009") == 0);
+    CHECK(std::ranges::count(codes(r), "CLI-0012") == 0);
+  }
 }
 
 namespace {

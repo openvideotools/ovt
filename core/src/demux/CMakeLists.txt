@@ -12,3 +12,10 @@ target_sources(ovt_core_objects PRIVATE demuxer.cpp avio_adapter.cpp match_track
 # (core-objects rule 1, #62). The plugin flavour (tp::ffmpeg_plugin) must never be linked next to it.
 # ovt_schemas orders the build after flatc and puts ovt_model_generated.h (fb::DiagnosticT) on the include path.
 target_link_libraries(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:tp::ffmpeg_core>" PRIVATE ovt_schemas)
+# libavcodec_ovt carries dav1d inside it (FFmpeg's --enable-libdav1d against the static tp::dav1d), but the shared core
+# flavour names only FFmpeg's own libraries, so the licence manifest would not list dav1d unless a test target happened to
+# link it, and a build without tests would ship dav1d without its BSD-2-Clause notice (the Android APK had this gap, #1628).
+# Naming tp::dav1d here records it; the archive adds no code, because nothing in the core refers to its symbols.
+if(TARGET tp::dav1d)
+  target_link_libraries(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:tp::dav1d>")
+endif()

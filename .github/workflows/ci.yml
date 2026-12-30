@@ -94,6 +94,9 @@ jobs:
       vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
+    env:
+      # Disk space on the Mini when it runs there (tools/ci/disk-guard.sh, #1898): no build tree, only the checkout.
+      OVT_RUNNER_JOB_GB: "3"
     timeout-minutes: 30
     steps:
       - name: Hosted jobs switched off
@@ -240,6 +243,10 @@ jobs:
       # definition under core/src/ is noexcept and either trivial or entered through ovt::api::guarded().
       - name: C API boundary (noexcept and guard)
         run: python -I tools/check_c_api.py --sources
+      # WI-1.513 (#1615): every OVT_API declaration of chapter 12 §12.3 is in a header under core/include/ovt/ or named
+      # by the work item that produces it, so the spec and the headers stay in step.
+      - name: C API declarations of chapter 12 §12.3
+        run: python -I tools/check_c_api.py --spec
       - name: C API Doxygen comments
         if: runner.environment == 'github-hosted'
         run: |
@@ -262,6 +269,9 @@ jobs:
       vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
+    env:
+      # Disk space on the Mini when it runs there (tools/ci/disk-guard.sh, #1898): no build tree, only the checkout.
+      OVT_RUNNER_JOB_GB: "3"
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -319,6 +329,10 @@ jobs:
     # 100 since 2026-12-25: main's fd468a4, with the ccache and the third_party prefix both cold after #1515's pin change,
     # took 79 of the 80 minutes (setup 2, configure + build + test 77). The third_party step below has its own 40.
     timeout-minutes: 100
+    env:
+      # ffmpeg-container below gives the pinned FFmpeg 6.1 + x265: tools_pytest's byte-exact pattern check must run
+      # here, so a missing or different encoder fails it instead of skipping it (#1909).
+      OVT_REQUIRE_PATTERN_ENCODER: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -375,6 +389,11 @@ jobs:
           fi
           printf '%s\n' "${libs[@]}"
           python -I tools/ci/check_glibc_floor.py --floor 2.28 --allow tools/ci/glibc-floor-allow.txt "${libs[@]}"
+          # The allow file admits these two only for libstdc++'s own use; a direct use in OVT code would hide behind it.
+          if git grep -nE 'pthread_cond_clockwait|__libc_single_threaded|sys/single_threaded\.h' -- core plugins cli app python; then
+            echo "::error::OVT code names a glibc >2.28-only API that tools/ci/glibc-floor-allow.txt allows only for libstdc++'s own use"
+            exit 1
+          fi
 
       # WI-0.032: the licence gate on the built tree (chapter 13 §13.2.3). A transitive vcpkg dependency can pull in a
       # licence that vcpkg.json does not list, so the gate reads the manifest CMake wrote and the installed SPDX files.
@@ -444,8 +463,15 @@ jobs:
       !cancelled() && needs.changes.outputs.macos != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 90
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 110
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898): measured 4.8 GB at peak (2026-12-29), so
+      # 7 lets it start beside coverage (5 + 7 + 12 = 24 GB).
+      OVT_RUNNER_JOB_GB: "7"
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -458,6 +484,7 @@ jobs:
           triplet: arm64-osx-ovt
           corpora: fast # tools/fetch_corpora.py --tags fast, cached by manifest hash (chapter 14 §14.2.4)
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
+          qt-persistent: "true" # a test job: the kit stays in a folder shared by the machine's runners (tools/ci/qt_dir.sh)
 
       - name: Configure, build, test
         run: cmake --workflow --preset ci-macos-arm64 # JUnit at build/macos-arm64-release/junit.xml
@@ -511,6 +538,11 @@ jobs:
           path: dist/ovt-macos-arm64.zip
           retention-days: 30
 
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
+
   gui:
     # chapter 14 §14.10 (WI-1.465): the GUI lane on Linux, offscreen and with the stub renderer for chrome tests. It builds
     # only the GUI targets and runs `ctest -L gui`: the Catch2 model and test-IPC tests, the Qt Quick tests, the
@@ -530,6 +562,12 @@ jobs:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           qt: "true"
+          # WI-1.576 scripts 1, 2 and 5 also run on the corpus files §14.10.3 names (gui_*_corpus_pytest): the fast set
+          # holds jctvc_AMP_A_Samsung_7; the syn_* files are made only by the nightly oracle image and skip here.
+          corpora: fast
+          # Restore only: gui finishes before build-linux-x64, so its save (OVT_ENABLE_TEST_IPC=ON, GUI targets only)
+          # took the 3-hour ccache key, and pull requests' build-linux-x64 restored it (2026-12-28).
+          save-ccache: "false"
 
       # OVT_ENABLE_TEST_IPC is OFF in every preset (the release bundles never contain the test IPC); this job turns it on.
       - name: Configure
@@ -539,10 +577,17 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
-          ovt_tests_app_display_density
+          ovt_tests_app_display_density ovt
+
+      # WI-1.457c: syn_h264_lazy_10100 is generated, not fetched, so the job makes it with the recipe's tools; the script
+      # fails instead of skipping here (OVT_REQUIRE_GENERATED_CORPORA), and compares with the `ovt` CLI built above.
+      - name: x264 for the generated corpora (setup-ovt installs ffmpeg)
+        run: sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends x264
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)
+        env:
+          OVT_REQUIRE_GENERATED_CORPORA: "1"
         run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
 
       - name: Upload JUnit
@@ -660,8 +705,14 @@ jobs:
       vars.OVT_HOSTED_RUNNERS == 'off' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 60
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 80
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -695,6 +746,11 @@ jobs:
           path: build/*/test-diagnostics/
           if-no-files-found: ignore
 
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
+
   coverage:
     # Clang source-based coverage (OVT_COVERAGE, chapter 13 §13.2.2) of the unit tests, gated by
     # tools/coverage_gate.py (chapter 04 NFR-028); steps in .github/actions/coverage, shared with nightly.yml.
@@ -703,8 +759,14 @@ jobs:
     # workflow_dispatch on a branch.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: [self-hosted, macos-arm64]
-    timeout-minutes: 60
+    # +20: tools/ci/disk-guard.sh may wait up to 20 minutes for disk space on the Mini (#1898).
+    timeout-minutes: 80
     env:
+      # Disk space this job needs on the Mini (tools/ci/disk-guard.sh, #1898).
+      OVT_RUNNER_JOB_GB: "15"
+      # MoltenVK logs errors only: at its default (info) a failing GPU test's output sat under ~3 700 lines of
+      # extension and device lists (#1829). Logging only; no test reads these lines.
+      MVK_CONFIG_LOG_LEVEL: "1"
       # The Mini's 3 runners share 10 cores: 3 jobs each keeps the machine at about its core count.
       CMAKE_BUILD_PARALLEL_LEVEL: "3"
       VCPKG_MAX_CONCURRENCY: "3"
@@ -712,6 +774,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/coverage
+
+      # Last: give this job's build trees back to the other runners now, not at this runner's next checkout (#1898).
+      - name: Delete the build trees (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: tools/ci/drop-build-trees.sh
 
   # Android APKs and AAB (chapter 13 §13.7.1 row android-build, WI-0.034): both ABIs through the Qt Gradle plugin of
   # android/app/build.gradle.kts (WI-0.050). GitHub's ubuntu-22.04 image carries the Android SDK, JDK 17, CMake and
@@ -735,21 +802,20 @@ jobs:
           triplet: android-ovt
 
       # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
-      # third_party/ffmpeg/** is hashed for the Android prefixes only (WI-0.057: the 16 KB link flag lives in
-      # configure_flags.cmake), as setup-ovt does for the android-* presets; the desktop keys leave it out.
+      # The hash is setup-ovt's tools/ci/tp_key.py hash, as in the x86_64 key (third_party/ffmpeg/** included, WI-0.057).
       - name: third_party install prefix cache (arm64-v8a)
         if: steps.setup.outputs.save-tp == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ steps.setup.outputs.tp-hash }}
 
       - name: third_party install prefix cache (arm64-v8a) (restore only)
         if: steps.setup.outputs.save-tp != 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ steps.setup.outputs.tp-hash }}
 
       - name: Qt for Android cache
         if: steps.setup.outputs.save-qt == 'true'
@@ -839,7 +905,7 @@ jobs:
           if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
 
-      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # WI-0.057, chapter 13 §13.4.6 item 2 (#1390, rc123): 16 KB page support of
       # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
       # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
       # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
@@ -1050,13 +1116,15 @@ jobs:
           arch: x86_64
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -show-kernel
           # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
           # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
+          # --stall-dumps (#1673): a test that stalls (RecreationTest) is held 30 s and the app's thread stacks are taken.
           script: |
             tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
-            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out --stall-dumps
+            tools/android/screen_off_launch.sh --out build/smoke-out
             tools/android/relaunch_race.sh --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
@@ -1076,7 +1144,10 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt
             build/smoke-out/race-*.png
+            build/smoke-out/screenoff-*.logcat.txt
+            build/smoke-out/screenoff-*.png
           if-no-files-found: warn
