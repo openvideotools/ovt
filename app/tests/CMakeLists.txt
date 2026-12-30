@@ -560,7 +560,7 @@ if(Python3_Interpreter_FOUND)
     # The chrome scenes use the stub renderer. WI-1.576 part e: planes_y_u_v shows a decoded picture, so it runs with
     # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one.
     if(OVT_XVFB_RUN)
-      set(_ovt_scenes syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+      set(_ovt_scenes container_tree_selected syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
       if(OVT_BUILD_RENDER)
         list(APPEND _ovt_scenes planes_y_u_v)
       endif()

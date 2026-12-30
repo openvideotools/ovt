@@ -71,6 +71,8 @@ constexpr int kRenderTimeoutMs = 20000;
 constexpr int kKickIntervalMs = 50;
 constexpr int kPictureWaitMs = 10000;  // how long a picture scene waits for its decoded picture
 constexpr int kPicturePollMs = 20;
+// Distance of the parked pointer from the window's top-right corner: on the menu bar, right of the last menu.
+constexpr int kPointerParkInset = 8;
 constexpr int kSettleFrames = 3;  // frames to wait for after the scene is shown, so animations and layouts settle
 
 // The bundled UI font. System fonts are never used in tests, so a missing file is reported on stderr.
@@ -80,7 +82,7 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // chapter 11 §11.2.2 in the harness's config directory, so the panels exist from the start) and a script: test-IPC
 // requests of chapter 14 §14.10.3 run in-process through the same CommandDispatch the test IPC uses, so a scene is
 // set up exactly as an interaction script would set it up. `%SRC%` in a request stands for the source directory.
-// WI-1.576 lists the phase-1 scenes of §14.10.2; container_tree_selected arrives with its part d.
+// WI-1.576 lists the phase-1 scenes of §14.10.2.
 //
 // A picture scene shows a decoded picture, so it needs the renderer and fails under OVT_RENDER_STUB=1 or in a build
 // without one. Its picture_keys are pressed one by one after the window is grabbed; after each, the picture area alone
@@ -92,7 +94,7 @@ struct Scene {
   std::string_view name;
   const char* url;
   const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
-  std::array<const char*, 6> script{};  // JSON requests, run in order; nullptr ends the list
+  std::array<const char*, 8> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
 };
@@ -113,6 +115,15 @@ constexpr const char* kTimelineLayout =
     R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.35,"groups":[)"
     R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
     R"({"area":"bottom","panelIds":["timeline"],"currentIndex":0,"sizeFraction":1}]}})";
+// container_tree_selected: the Container panel (Boxes tab) beside the Picture panel, wide enough for every column of
+// the tree and the Field table. The Hex view is left out: its dense text would push the references past 2 MB.
+constexpr const char* kContainerLayout =
+    R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+    R"("leftVisible":true,"rightVisible":false,"bottomVisible":false,)"
+    R"("leftSize":0.6,"rightSize":0.3,"bottomSize":0.3,"groups":[)"
+    R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
+    R"({"area":"left","panelIds":["container"],"currentIndex":0,"sizeFraction":1}]}})";
+
 constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"Analyze",)"
                                    R"("leftVisible":false,"rightVisible":true,"bottomVisible":false,)"
                                    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
@@ -121,7 +132,7 @@ constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"
 
 // `welcome` (WI-1.464): a fresh profile (the harness uses an empty config directory), so the window shows the Welcome
 // page and the privacy banner.
-constexpr std::array<Scene, 6> kScenes{{
+constexpr std::array<Scene, 7> kScenes{{
     {"main_window", kMain, nullptr, {}},
     {"welcome", kMain, nullptr, {}},
     // The SPS field of script 1 (§14.10.3) selected: its row in the Syntax tree and its bits in the Hex view.
@@ -133,6 +144,16 @@ constexpr std::array<Scene, 6> kScenes{{
       R"({"cmd":"select-syntax-node","args":["units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples"]})",
       R"({"cmd":"click","args":["syntaxExpandToLevel"]})",
       R"({"cmd":"select-syntax-node","args":["units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples"]})"}},
+    // An MP4 in the Container panel: moov opened (→) and mvhd selected, its fields beside the tree.
+    // Rows are 24 px (OvtStyle.minHitTarget), so item-local y 84 is row 3 (moov) and 108 row 4 (mvhd); the wait lets
+    // the tree lay out moov's children before the second click.
+    {"container_tree_selected",
+     kMain,
+     kContainerLayout,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/h264.mp4"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"click","args":["containerBoxTree",60,84]})",
+      R"({"cmd":"key","args":["Right"]})", R"({"cmd":"wait-idle","args":[5000]})",
+      R"({"cmd":"click","args":["containerBoxTree",60,108]})"}},
     // 1000 frames of a GOP of 50 with B-frames, the whole stream in view
     // (app/tests/data/screenshots/make_screenshot_fixtures.sh).
     {"timeline_1000_frames",
@@ -294,16 +315,21 @@ QQuickItem* shown_picture(QQuickWindow* window) {
   return host;
 }
 
-// Moves the pointer to the centre of the shown picture, so the status bar's sample read-out (x, y and the sample
-// values) shows a fixed sample on purpose instead of wherever the display server left its pointer. The pointer then
-// stays there for the strip's grabs.
-bool hover_picture_centre(QQuickWindow* window) {
-  QQuickItem* host = shown_picture(window);
-  if (host == nullptr) {
-    return false;
+// Puts the pointer at a fixed place before the grab, never wherever the display server left it: a hovered control
+// or a status-bar read-out would otherwise depend on the machine. A picture scene hovers the centre of the shown
+// picture, so the status bar's sample read-out (x, y and the sample values) is a fixed sample on purpose (§14.10.2);
+// the pointer then stays there for the strip's grabs. Any other scene parks it on the empty right end of the menu bar,
+// where nothing reacts to hover.
+bool place_pointer(QQuickWindow* window, bool picture) {
+  QPoint at(window->width() - kPointerParkInset, kPointerParkInset);
+  if (picture) {
+    QQuickItem* host = shown_picture(window);
+    if (host == nullptr) {
+      return false;
+    }
+    at = host->mapToScene(QPointF(host->width() / 2.0, host->height() / 2.0)).toPoint();
   }
-  const QPoint centre = host->mapToScene(QPointF(host->width() / 2.0, host->height() / 2.0)).toPoint();
-  QTest::mouseMove(window, centre);
+  QTest::mouseMove(window, at);
   return wait_frames(window, kSettleFrames);
 }
 
@@ -461,7 +487,7 @@ int main(int argc, char* argv[]) {
   window->show();
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
-      !wait_frames(window, kSettleFrames) || (scene->picture && !hover_picture_centre(window))) {
+      !wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }
 
