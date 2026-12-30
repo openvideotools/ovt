@@ -194,8 +194,9 @@ QString HdrMetadataModel::metadataJson() const {
   if (hdr_bytes_.isEmpty()) {
     return {};
   }
-  const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(
-      reinterpret_cast<const std::uint8_t*>(hdr_bytes_.constData()));  // NOLINT(*-reinterpret-cast)
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto* bytes = reinterpret_cast<const std::uint8_t*>(hdr_bytes_.constData());
+  const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(bytes);
   return fb_table_json(root, fb::HdrMetadataTypeTable());
 }
 

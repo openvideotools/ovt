@@ -239,8 +239,9 @@ TEST_CASE("the HDR panel copies the HdrMetadata table the core returned, and it 
 
   HdrMetadataModel model;
   CHECK(model.metadataJson().isEmpty());
-  REQUIRE(model.setHdrMetadata(QByteArray(reinterpret_cast<const char*>(fbb.GetBufferPointer()),  // NOLINT(*-cast)
-                                          static_cast<qsizetype>(fbb.GetSize()))));
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto* raw = reinterpret_cast<const char*>(fbb.GetBufferPointer());
+  REQUIRE(model.setHdrMetadata(QByteArray(raw, static_cast<qsizetype>(fbb.GetSize()))));
   const auto back =
       parse_back<ovt::fb::HdrMetadata>(model.metadataJson(), ovt::model::SchemaId::Container, "ovt.fb.HdrMetadata");
   CHECK(*back == table);
