@@ -398,7 +398,9 @@ void PictureDecodeFeed::request(int decode_index, int display_index) {
   }
   ++flow_requests_;
   const bool was_loading = loading();
-  if (running_ != 0) {
+  // One job in flight per decoder: a frame n−1 job that runs makes the shown picture's request wait for it, like a
+  // running picture job does (its end starts the pending one).
+  if (running_ != 0 || previous_running_ != 0) {
     if (pending_ >= 0) {
       ++flow_replaced_;
     } else {
@@ -452,6 +454,14 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
     } else if (status != OVT_E_CANCELLED && result != nullptr) {
       previous_failed_ = result->display_index;  // the rows stay at their muted line; no retry loop
     }
+    if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
+      const int next = pending_;
+      pending_ = -1;
+      flow_wait_ns_ += pending_clock_.nsecsElapsed();
+      start(next);
+      Q_EMIT loadingChanged();
+      return;
+    }
     update_previous();
     return;
   }
@@ -500,7 +510,13 @@ int PictureDecodeFeed::previous_target(bool display_order) const {
   if (display_order) {
     return shown_display_ > 0 ? shown_display_ - 1 : -1;
   }
-  if (index_ == nullptr || shown_decode_ < 1) {
+  if (shown_decode_ < 1) {
+    return -1;
+  }
+  if (display_of_decode_) {
+    return display_of_decode_(shown_decode_ - 1);
+  }
+  if (index_ == nullptr) {
     return -1;
   }
   const auto* frames = index_->index().frames();

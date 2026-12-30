@@ -191,6 +191,9 @@ class PictureDecodeFeed : public QObject {
     std::function<void(bool)> pending;
   };
   void setPreviousHooks(PreviousHooks hooks) { previous_hooks_ = std::move(hooks); }
+  // Decode order needs the index (decode index → display index); tests supply it here (-1 = never shown).
+  void setDisplayOfDecode(std::function<int(int)> map) { display_of_decode_ = std::move(map); }
+  [[nodiscard]] bool previousRunning() const { return previous_running_ != 0; }
   // Decode jobs started for frame n−1 (acceptance test 2: none while the probe is unpinned).
   [[nodiscard]] int previousJobsStarted() const { return previous_jobs_started_; }
 
@@ -253,6 +256,7 @@ class PictureDecodeFeed : public QObject {
   int shown_decode_ = -1;
   int jobs_started_ = 0;
   PreviousHooks previous_hooks_;
+  std::function<int(int)> display_of_decode_;
   quint64 previous_running_ = 0;  // the frame n−1 job in flight (0 = none)
   std::shared_ptr<Result> previous_result_;
   int previous_failed_ = -1;  // display index whose decode failed for the picture shown; not retried until it changes
