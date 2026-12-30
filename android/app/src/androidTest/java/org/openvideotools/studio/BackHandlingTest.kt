@@ -33,7 +33,17 @@ class BackHandlingTest {
     private val context: Context = instrumentation.targetContext
 
     @Test
-    fun backClosesTheOpenDialogThenBackgroundsWithoutFinishing() {
+    fun backClosesTheOpenDialogThenBackgroundsWithoutFinishing() = backClosesThenBackgrounds(TestLaunch.PANELS)
+
+    /**
+     * The same in the player layout (§11.5.8 item 5, WI-A.460): the dialog opens over the full-window picture and the
+     * keys reach the shell with the player's controls hidden; Back closes the dialog, then backgrounds the task (hiding
+     * the controls is not a Back step). The player's sheets come with WI-A.461 to WI-A.463, and their Back case with them.
+     */
+    @Test
+    fun backInThePlayerLayout() = backClosesThenBackgrounds(TestLaunch.PLAYER)
+
+    private fun backClosesThenBackgrounds(layout: String) {
         // Each lifecycle stage of every Activity, with the time: shows who stops or destroys the Activity, and when.
         val stages =
             ActivityLifecycleCallback { activity, stage ->
@@ -41,10 +51,12 @@ class BackHandlingTest {
             }
         ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(stages)
         keys.wakeScreen()
-        val main = launchFromLauncher()
+        val main = launchFromLauncher(layout)
         try {
             waitUntil("Qt has started") { main.qtStarted }
             waitUntil("the shell is ready") { main.shellValue("dialogOpen") == false }
+            val player = layout == TestLaunch.PLAYER && main.resources.configuration.screenWidthDp < TestLaunch.PLAYER_MAX_DP
+            waitUntil("the shell is in the $layout layout") { main.shellValue("playerActive") == player }
             // #1392: the callback is always enabled, so the system never handles (and finishes on) Back.
             assertTrue("Back callback enabled with nothing open", onMain { main.backCallbackEnabled })
 
@@ -79,12 +91,12 @@ class BackHandlingTest {
      * a task root on Back unless the home app itself launched it (Fold run v10, 2026-12-23), so this is the case the
      * Activity's own Back callback has to handle: only a test or another app can launch it this way.
      */
-    private fun launchFromLauncher(): MainActivity {
+    private fun launchFromLauncher(layout: String): MainActivity {
         val intent =
             context.packageManager
                 .getLaunchIntentForPackage(context.packageName)!!
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        context.startActivity(intent)
+        context.startActivity(TestLaunch.pin(intent, layout))
         var launched: MainActivity? = null
         waitUntil("MainActivity is resumed") {
             launched =

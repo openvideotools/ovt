@@ -659,6 +659,7 @@ class MainActivity : AppCompatActivity() {
                 pushNightMode(resources.configuration)
                 followShellTheme()
                 followDebugHandleLift()
+                applyLayoutForTest()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -825,6 +826,20 @@ class MainActivity : AppCompatActivity() {
     private fun onShellTheme(dark: Boolean?) {
         if (isDestroyed || dark == null) return
         setSystemBarIconsDark(!dark)
+    }
+
+    /**
+     * Instrumented runs choose the layout (§11.5.2 panels, §11.5.8 player, WI-A.460) with the launch intent's
+     * [EXTRA_LAYOUT_FOR_TEST], which only a debuggable build reads: androidTest's TestLaunch sets it, "panels" for the
+     * tests written for the panel layout, "player" for those of the player. The intent survives recreation, so a
+     * recreated Activity keeps its layout. Without it the user's setting applies (`android.layout`, player by default).
+     * The setting itself is not touched.
+     */
+    private fun applyLayoutForTest() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val layout = intent?.getStringExtra(EXTRA_LAYOUT_FOR_TEST) ?: return
+        Log.i(TAG, "OVT: layout for test $layout")
+        shell.write(SHELL_LAYOUT_FOR_TEST, layout)
     }
 
     private fun setSystemBarIconsDark(darkIcons: Boolean) {
@@ -1650,6 +1665,10 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_SYSTEM_NIGHT_PROPERTY = "systemNight"
         const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
         const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
+
+        /** AndroidShell.qml's layout override for instrumented runs, and the launch extra that sets it (WI-A.460). */
+        const val SHELL_LAYOUT_FOR_TEST = "layoutForTest"
+        const val EXTRA_LAYOUT_FOR_TEST = "org.openvideotools.studio.LAYOUT_FOR_TEST"
         const val SHELL_THEME_FOR_TEST = "themeForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 

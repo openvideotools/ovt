@@ -31,7 +31,7 @@ class WindowResizeTest {
     fun resizeKeepsTheActivityAndReachesTheShell() {
         keys.wakeScreen()
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            TestLaunch.scenario().use { scenario ->
                 val main = startedActivity(scenario)
                 val created = onMain { MainActivity.createCount }
                 val before = onMain { main.resources.configuration.screenWidthDp }
@@ -61,10 +61,42 @@ class WindowResizeTest {
         }
     }
 
+    /**
+     * WI-A.460 (§11.5.2, §11.5.8): a resize across 1200 dp switches between the player layout and the three-pane one,
+     * and back, without recreating the Activity. The display is sized in pixels for 900 and 1300 dp at its density.
+     */
+    @Test
+    fun crossing1200DpSwitchesThePlayerLayout() {
+        keys.wakeScreen()
+        try {
+            TestLaunch.scenario(TestLaunch.PLAYER).use { scenario ->
+                val main = startedActivity(scenario)
+                val created = onMain { MainActivity.createCount }
+                val density = onMain { main.resources.displayMetrics.densityDpi }
+                val heightPx =
+                    onMain {
+                        main.resources.displayMetrics.heightPixels
+                            .coerceAtLeast(NARROW_DP)
+                    }
+                for ((dp, player) in listOf(NARROW_DP to true, WIDE_DP to false, NARROW_DP to true)) {
+                    // The window is the display less nothing on a full-screen emulator: a few dp of slack either way.
+                    shell("wm size ${dp * density / DENSITY_DEFAULT}x$heightPx")
+                    waitUntil("the shell is ${if (player) "in" else "out of"} the player layout at $dp dp") {
+                        main.shellValue("playerActive") == player
+                    }
+                }
+                assertEquals("no Activity recreation (onCreate count)", created, onMain { MainActivity.createCount })
+                scenario.onActivity { assertSame("the same Activity instance", main, it) }
+            }
+        } finally {
+            shell("wm size reset")
+        }
+    }
+
     @Test
     fun rightClickAndWheelReachQt() {
         keys.wakeScreen()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val main = startedActivity(scenario)
             keys.awaitFocus(main)
             val created = onMain { MainActivity.createCount }
@@ -213,6 +245,9 @@ class WindowResizeTest {
     }
 
     private companion object {
+        const val NARROW_DP = 900 // the two-pane class: the player layout
+        const val WIDE_DP = 1300 // the three-pane class: no player layout
+        const val DENSITY_DEFAULT = 160 // DisplayMetrics.DENSITY_DEFAULT
         const val WIDTH = MainActivity.SHELL_WIDTH_PROPERTY
         const val RIGHT_CLICK_LINE = "OVT: Qt context menu request (right button)"
         const val WHEEL_LINE = "OVT: Qt wheel"

@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// WI-A.460: the Android player layout (chapter 11 §11.5.8). Below 1200 dp AndroidShell shows the Picture panel alone,
+// full window, with the controls over it or in its letterbox; `android.layout = "panels"` gives the panel layout back
+// with the same panel item. The compact layouts are turned on as tst_breakpoints.qml does (AppShell.compactEnabled,
+// Platform.widthDp), since this desktop test is not Android.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtTest
+import OvtStudio
+
+TestCase {
+    id: testCase
+
+    name: "PlayerShell"
+    when: windowShown
+
+    Window {
+        id: host
+
+        width: 841
+        height: 701
+        visible: true
+    }
+
+    Component {
+        id: shellComponent
+
+        AndroidShell {
+            width: 841
+            height: 701
+            insetsKnown: true
+        }
+    }
+
+    // A sheet as WI-A.461 to WI-A.463 add them: a plain Item.
+    Component {
+        id: testSheet
+
+        Rectangle {
+            objectName: "testSheet"
+            property Item player: null
+            color: "#e6181d24"
+        }
+    }
+
+    function initTestCase() {
+        testSetup.attachSelection()
+    }
+
+    function init() {
+        Project.closeAll()
+        Settings.setValue("android", "layout", "player")
+        Platform.widthDp = 841
+    }
+
+    function cleanup() {
+        Settings.setValue("android", "layout", "player")
+        Platform.widthDp = 1280
+    }
+
+    function shown(item) {
+        return item !== null && item.visible && item.opacity > 0 && item.width > 0 && item.height > 0
+    }
+
+    function createShell(size) {
+        const shell = createTemporaryObject(shellComponent, host.contentItem, size || {})
+        verify(shell !== null)
+        shell.shellItem.compactEnabled = true
+        tryVerify(function () { return shell.playerActive })
+        return shell
+    }
+
+    function overlayChildrenShown(shell) {
+        return Array.from(shell.Overlay.overlay.children).filter(c => c.visible).length
+    }
+
+    // AT1: the Picture panel fills the window; no menu bar, toolbar, status bar or tab bar shows.
+    function test_pictureFillsTheWindow() {
+        const shell = createShell()
+        const player = shell.playerItem
+        const picture = shell.shellItem.dockWorkspace.panelItem("picture")
+        tryCompare(picture, "parent", findChild(player, "playerStage"))
+        compare(picture.width, shell.width)
+        compare(picture.height, shell.height)
+        verify(picture.bare)
+        verify(!shown(findChild(shell, "menuBar")))
+        verify(!shown(findChild(shell, "toolBar")))
+        verify(!shell.footer.visible)
+        compare(shell.shellItem.dockWorkspace.reservedPanel, "picture")
+        // The HDR sibling follows the panel into the player (§11.5.5 item 1).
+        tryVerify(function () { return shell.pictureGeometry.startsWith("0,0,") })
+    }
+
+    // With no file the top bar stays, and the Welcome page sits below it.
+    function test_noFileKeepsTheTopBar() {
+        const shell = createShell()
+        const player = shell.playerItem
+        verify(player.controlsVisible)
+        const bar = findChild(player, "playerTopBar")
+        tryVerify(function () { return shown(bar) })
+        const picture = shell.shellItem.dockWorkspace.panelItem("picture")
+        compare(picture.welcomeTopMargin, bar.height)
+        verify(!shown(findChild(player, "playerBottomBar")))
+    }
+
+    // AT2: a tap shows the controls; in the letterbox on an 841 × 701 dp window with a 16:9 picture, over the picture
+    // on a scrim at 797 × 411 dp.
+    function test_controlsPlacement() {
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        const shell = createShell()
+        const player = shell.playerItem
+        player.pictureAspect = 16 / 9
+        player.showControls()
+        verify(player.letterbox)  // (701 - 841 / (16 / 9)) / 2 = 114 dp bands
+        verify(!findChild(player, "playerTopScrim").visible)
+
+        const wide = createShell({"width": 797, "height": 411})
+        wide.playerItem.pictureAspect = 16 / 9
+        wide.playerItem.showControls()
+        verify(!wide.playerItem.letterbox)
+        tryVerify(function () { return findChild(wide.playerItem, "playerTopScrim").visible })
+    }
+
+    // A file is open (any file: the Project lists it whatever its contents), so the controls start hidden and a tap
+    // toggles them.
+    function test_tapTogglesControls() {
+        const shell = createShell()
+        const player = shell.playerItem
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        tryVerify(function () { return player.hasFile })
+        verify(!player.controlsVisible)
+        tapAt(player, player.width / 2, player.height / 2)
+        tryVerify(function () { return player.controlsShown })
+        tryVerify(function () { return shown(findChild(player, "playerTopBar")) })
+        compare(findChild(player, "playerFileName").text, "tst_player_shell.qml")
+        // A tap on the bar is the bar's: the controls stay.
+        tapAt(findChild(player, "playerTopBar"), 4, 4)
+        verify(player.controlsShown)
+        tapAt(player, player.width / 2, player.height / 2)
+        tryVerify(function () { return !player.controlsShown })
+        // A mouse click shows them and leaves them shown.
+        wait(player.touchEcho)
+        mouseClick(player, player.width / 2, player.height / 2)
+        tryVerify(function () { return player.controlsShown })
+        mouseClick(player, player.width / 2 + 10, player.height / 2)
+        wait(300)
+        verify(player.controlsShown)
+        // A touch right after a mouse move still toggles: the mouse side gives way.
+        tapAt(player, player.width / 2, player.height / 2)
+        wait(300)
+        verify(!player.controlsShown)
+    }
+
+    function tapAt(item, x, y) {
+        const touch = touchEvent(item)
+        touch.press(0, item, x, y).commit()
+        wait(20)
+        touch.release(0, item, x, y).commit()
+    }
+
+    // AT3: playing, the controls hide 3 s after the last touch; paused, they stay; a sheet keeps them.
+    function test_autoHide() {
+        const shell = createShell()
+        const player = shell.playerItem
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        tryVerify(function () { return player.hasFile })
+        player.hideDelay = 300
+        // Paused: the controls stay.
+        player.playing = false
+        player.showControls()
+        wait(600)
+        verify(player.controlsShown)
+        // Playing: they hide once the delay has passed without a touch; a touch starts the delay again.
+        player.playing = true
+        wait(200)
+        player.poke()
+        wait(200)
+        verify(player.controlsShown)
+        tryVerify(function () { return !player.controlsShown }, 1000)
+        // A sheet keeps them.
+        player.sheetComponents = {"info": testSheet}
+        player.showControls()
+        player.openSheetNamed("info")
+        wait(600)
+        verify(player.controlsShown)
+        player.closeSheet()
+        tryVerify(function () { return !player.controlsShown }, 1000)
+    }
+
+    // AT4: the switch to the panel layout and back keeps the panel item, the frame and the zoom.
+    function test_layoutSwitchKeepsState() {
+        const shell = createShell()
+        const ws = shell.shellItem.dockWorkspace
+        const picture = ws.panelItem("picture")
+        Selection.selectFrame(17, -1, "test")
+        Settings.setValue("android", "layout", "panels")
+        tryVerify(function () { return !shell.playerActive })
+        compare(ws.reservedPanel, "")
+        verify(!picture.bare)
+        verify(picture.parent !== findChild(shell.playerItem, "playerStage"))
+        tryVerify(function () { return shown(picture) }, 2000, "picture " + picture.visible + " " + picture.width + "x" + picture.height + " parent " + picture.parent)
+        verify(shown(shell.footer))
+        compare(Selection.frameDecodeIndex, 17)
+        // View ▸ Player layout brings the player back.
+        verify(shell.shellItem.actions.isEnabled("view.playerLayout"))
+        verify(!shell.shellItem.actions.isChecked("view.playerLayout"))
+        shell.shellItem.actions.trigger("view.playerLayout")
+        tryVerify(function () { return shell.playerActive })
+        compare(ws.panelItem("picture"), picture)
+        compare(picture.parent, findChild(shell.playerItem, "playerStage"))
+        compare(Selection.frameDecodeIndex, 17)
+    }
+
+    // The Panels button of the top bar (until the More sheet) switches too.
+    function test_panelsButton() {
+        const shell = createShell()
+        const button = findChild(shell.playerItem, "playerPanelLayout")
+        tryVerify(function () { return shown(button) })
+        mouseClick(button)
+        tryVerify(function () { return !shell.playerActive })
+    }
+
+    // At 1200 dp and wider the three-pane layout applies whatever the setting; the desktop never sees the entry.
+    function test_widePanelsAndDesktop() {
+        const shell = createShell()
+        Platform.widthDp = 1300
+        tryVerify(function () { return !shell.playerActive })
+        verify(!shell.shellItem.actions.isEnabled("view.playerLayout"))
+        const view = shell.shellItem.actions.menus.find(m => m.text === "View")
+        verify(view.items.every(i => i.id !== "view.playerLayout"))
+    }
+
+    // AT5: Back closes a sheet first; nothing goes into Overlay.overlay.
+    function test_backClosesTheSheet() {
+        const shell = createShell()
+        const player = shell.playerItem
+        player.sheetComponents = {"info": testSheet}
+        const info = findChild(player, "playerInfo")
+        tryVerify(function () { return shown(info) })
+        mouseClick(info)
+        compare(player.openSheet, "info")
+        verify(player.sheetItem !== null)
+        verify(shell.backConsumable)
+        compare(overlayChildrenShown(shell), 0)
+        // Side sheet at this width, between the bars.
+        compare(player.sheetItem.width, 312)
+        verify(shell.handleBack())
+        compare(player.openSheet, "")
+        verify(!shell.backConsumable)
+        compare(overlayChildrenShown(shell), 0)
+        verify(!shell.handleBack())
+    }
+
+    // A narrow window opens sheets from the bottom.
+    function test_bottomSheetWhenNarrow() {
+        const shell = createShell({"width": 411, "height": 800})
+        Platform.widthDp = 411
+        const player = shell.playerItem
+        player.sheetComponents = {"info": testSheet}
+        player.openSheetNamed("info")
+        const sheet = findChild(player, "playerSheet")
+        compare(sheet.width, 411)
+        compare(sheet.y + sheet.height, player.height)
+    }
+}

@@ -44,7 +44,8 @@ class StartupRecreationTest {
         }
         try {
             context.startActivity(
-                Intent(context, MainActivity::class.java)
+                TestLaunch
+                    .mainActivity(context)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             )
             waitUntil("the first MainActivity was recreated") { first != null }

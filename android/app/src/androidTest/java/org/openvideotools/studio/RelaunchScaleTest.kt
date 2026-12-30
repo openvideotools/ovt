@@ -47,7 +47,8 @@ class RelaunchScaleTest {
             // only an Activity that finds Qt running already must never be laid out wider than its view.
             val relaunch = OvtQtResume.isQtStarted()
             context.startActivity(
-                Intent(context, MainActivity::class.java)
+                TestLaunch
+                    .mainActivity(context)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             )
             val activity =
