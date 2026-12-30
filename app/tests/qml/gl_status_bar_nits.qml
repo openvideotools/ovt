@@ -101,9 +101,31 @@ TestCase {
         const nits = Math.round(panel.host.luminanceAt(32, 24))
         tryVerify(function () { return cursor.text.endsWith(" · " + nits + " nit") }, 5000, cursor.text)
         verify(/^x 32 y 24 · Y \d+ U \d+ V \d+ · \d+ nit$/.test(cursor.text), cursor.text)
-        // Light above PQ black: a 10-bit limited-range luma code above 64 gives a luminance above 0.
+        // (32, 24) of frame 2 is Y 104 (the Mini's reference read-out): just above 10-bit PQ black (64), about 0.05 nit,
+        // so the tail reads "· 0 nit" and the unrounded value lies between 0 and 1.
         const raw = panel.host.luminanceAt(32, 24)
-        const y = panel.host.codeValues(32, 24)[0]
-        verify(y <= 64 || raw > 0, "Y " + y + " but " + raw + " nit")
+        compare(panel.host.codeValues(32, 24)[0], 104)
+        verify(raw > 0 && raw < 1, raw + " nit at Y 104")
+        // The lit end: the sample of the highest luma code reads at least 1 nit in the tail.
+        let lit = Qt.point(-1, -1)
+        let litY = -1
+        for (let yy = 0; yy < panel.host.pictureHeight; ++yy) {
+            for (let xx = 0; xx < panel.host.pictureWidth; ++xx) {
+                const code = panel.host.codeValues(xx, yy)[0]
+                if (code > litY) {
+                    litY = code
+                    lit = Qt.point(xx, yy)
+                }
+            }
+        }
+        verify(litY > 400, "brightest luma code " + litY)  // well above PQ black: some tens of nits or more
+        p = c.devicePoint(lit.x + 0.5, lit.y + 0.5)
+        c.hoverAt(p.x, p.y)
+        compare(c.hover, lit)
+        tryVerify(function () { return panel.host.luminanceAt(lit.x, lit.y) >= 1 }, 10000,
+                  "Y " + litY + " at " + lit.x + "," + lit.y + ": " + panel.host.luminanceAt(lit.x, lit.y) + " nit")
+        const litNits = Math.round(panel.host.luminanceAt(lit.x, lit.y))
+        tryVerify(function () { return cursor.text.endsWith(" · " + litNits + " nit") }, 5000, cursor.text)
+        verify(litNits >= 1, cursor.text)
     }
 }
