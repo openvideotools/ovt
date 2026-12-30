@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc146 — 2026-12-30
+
+PATCH-level: spec-amendment pass 107 folds the accepted spec-question answers #1964 (WI-A.452d, Android SAF export of the other Export items) and #1958 (WI-A.460b acceptance test 3 system-bar check) and #1965 (WI-2.159b test build and snapshot use) and #1967 (WI-2.488c Copy-as-JSON scope and round-trip rule; WI-3.450 Metrics hook) into the specification.
+
+- `11-gui.md` WI-A.452c Notes and new WI-A.452d, `04-requirements.md` FR-AND-017 claim row, `16-roadmap-and-work-items.md` row, MA.2 list and counts (Reviewer D ruling on `spec-question` #1964): Frame as PNG, Plane as PGM/Y4M, Statistics CSV, Syntax as JSON and Selected Unit bytes go through `ACTION_CREATE_DOCUMENT` and `ContentFds.openWriteFd` on Android (§11.5.6, FR-AND-005), Frame as PNG shows the FR-AND-017 SDR note; until WI-A.452d lands those items stay disabled on Android and WI-A.452c's FR-AND-017 claim covers Container as JSON only.
+- `11-gui.md` WI-A.460b acceptance test 3 (Reviewer D ruling on `spec-question` #1958): `isVisible(statusBars())` and `isVisible(navigationBars())` are checked separately in both directions, because `Type.systemBars()` includes the caption bar a full-screen window lacks; no test asserts that the top inset shrinks in immersive mode.
+- `07-bitstream-and-decoders.md` §7.6.1 `Reconstruction` row and WI-2.159b (Fable ruling on `spec-question` #1965): patch 0003 takes the `recon` snapshot for every decoded frame and the plugin serves it for hidden frames only, shown frames keep the WI-2.158 output image, which equals it; acceptance test 2's "plugin built without patch 0003" is the `ovt_plugin_aom_no0003` test build (`OVT_AOM_NO_HIDDEN_RECON=1`, never installed); Produces gains `cli/tests/test_dump_aom_hidden.cpp` and `aom_recon_oracle.inc` and names `src/decoder.cpp` in place of `planes.cpp`.
+- `11-gui.md` WI-2.488c and WI-3.450 (Reviewer D ruling on `spec-question` #1967): `Ctrl+Shift+C` covers the 18 built panels and the Metrics panel's `copyJson()` is WI-3.450's (Steps 7, acceptance test 4, round-trip through `ovt_metrics.fbs`); the focused row is the view's current row; projection panels copy `{"panel", "projection", "record"}`; acceptance test 1's round-trip is defined per record kind: FlatBuffers tables re-parsed with `flatbuffers::Parser` and compared, JSON Schema records validated against `ovtproj.schema.json`, record-less panels (Legend, Display capabilities, Diagnostics Log tab) parse as JSON and are listed in the PR body.
+
+
 ## 1.0.0-rc145 — 2026-12-30
 
 PATCH-level: spec-amendment pass 106 folds the accepted spec-question answer #1947 and #1956 (pinned probe previous-frame rows and probe block without analysis; WI-1.475b) and #1959 (screenshot scenes render on llvmpipe OpenGL on the Linux PR runner) into the specification.
