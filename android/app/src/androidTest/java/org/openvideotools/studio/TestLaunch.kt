@@ -51,8 +51,23 @@ internal object TestLaunch {
             width = view.width
             height = view.height
         }
-        val x = location[0] + width / 2f
-        val y = location[1] + height / 2f
+        tap(instrumentation, activity, location[0] + width / 2f, location[1] + height / 2f)
+    }
+
+    /**
+     * A one-finger tap at ([x], [y]) in screen pixels, into [activity]'s window. First waits until that window has the
+     * input focus, closing Android's 16 KB "App Compatibility" dialog (#1390) on the way: that system window takes
+     * every touch while it shows, and Instrumentation.sendPointerSync, which may only reach the test's own windows,
+     * then fails ("Targeted input event injection ... was not directed at a window owned by uid", Fold round 3 of
+     * WI-A.460).
+     */
+    fun tap(
+        instrumentation: Instrumentation,
+        activity: MainActivity,
+        x: Float,
+        y: Float,
+    ) {
+        KeyInjector(instrumentation).awaitFocus(activity)
         val down = SystemClock.uptimeMillis()
         instrumentation.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
         instrumentation.sendPointerSync(MotionEvent.obtain(down, down + TAP_MS, MotionEvent.ACTION_UP, x, y, 0))

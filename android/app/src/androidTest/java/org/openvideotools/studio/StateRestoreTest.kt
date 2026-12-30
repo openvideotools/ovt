@@ -55,7 +55,7 @@ class StateRestoreTest {
             val elapsed = waitForRestoredState(second!!, recreatedAt)
             assertTrue("restored after $elapsed ms, budget $RESTORE_BUDGET_MS ms", elapsed <= RESTORE_BUDGET_MS)
         } finally {
-            finish(second ?: resumedMainActivity())
+            finish(second ?: onMain { resumedMainActivity() })
         }
     }
 
@@ -86,7 +86,7 @@ class StateRestoreTest {
                 second!!.shellValue("playerActive") == true && second!!.shellValue("playerControlsVisible") == true
             }
         } finally {
-            finish(second ?: resumedMainActivity())
+            finish(second ?: onMain { resumedMainActivity() })
         }
     }
 
@@ -128,7 +128,7 @@ class StateRestoreTest {
             val elapsed = waitForRestoredState(second!!, resumedAt)
             assertTrue("restored after $elapsed ms, budget $RESTORE_BUDGET_MS ms", elapsed <= RESTORE_BUDGET_MS)
         } finally {
-            finish(second ?: resumedMainActivity())
+            finish(second ?: onMain { resumedMainActivity() })
         }
     }
 

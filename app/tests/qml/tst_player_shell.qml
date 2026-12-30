@@ -224,6 +224,14 @@ TestCase {
         tryVerify(function () { return !shell.playerActive })
     }
 
+    // #1567 in the player: the debug handle sits above the bottom bar with a gap, not on the timeline strip's end
+    // (Fold round 3 of WI-A.460).
+    function test_debugHandleClearsTheBottomBar() {
+        const shell = createShell()
+        verify(shell.debugHandleLift >= shell.playerItem.bottomBarHeight + 8,
+               "lift " + shell.debugHandleLift + " dp, bottom bar " + shell.playerItem.bottomBarHeight + " dp")
+    }
+
     // At 1200 dp and wider the three-pane layout applies whatever the setting; the desktop never sees the entry.
     function test_widePanelsAndDesktop() {
         const shell = createShell()

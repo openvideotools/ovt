@@ -200,8 +200,9 @@ Page {
     }
     // #1567: the debug handle of a debuggable build (DebugInfoOverlay) sits this many dp above the bottom inset, clear
     // of the status bar and, in the single-pane layout, of the bottom navigation (the folded Fold's More tab).
-    // MainActivity reads it at READY and follows `debugHandleLiftReported`.
-    readonly property real debugHandleLift: playerActive ? player.bottomBarHeight
+    // In the player it clears the bottom bar (the timeline strip, part b) by 8 dp. MainActivity reads it at READY and
+    // follows `debugHandleLiftReported`.
+    readonly property real debugHandleLift: playerActive ? player.bottomBarHeight + 8
         : (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
     signal debugHandleLiftReported(real lift)
     onDebugHandleLiftChanged: debugHandleLiftReported(debugHandleLift)

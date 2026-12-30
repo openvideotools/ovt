@@ -9,8 +9,6 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.SystemClock
-import android.view.MotionEvent
 import androidx.core.graphics.Insets
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -122,9 +120,7 @@ class WindowInsetsTest {
             instrumentation.runOnMainSync { a.window.decorView.getLocationOnScreen(origin) }
             val px = origin[0] + (x + w / 2) * density
             val py = origin[1] + (y + h / 2) * density
-            val down = SystemClock.uptimeMillis()
-            instrumentation.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, px, py, 0))
-            instrumentation.sendPointerSync(MotionEvent.obtain(down, down + TAP_MS, MotionEvent.ACTION_UP, px, py, 0))
+            TestLaunch.tap(instrumentation, a, px, py)
             waitUntil("the tap on Open started the document picker") { picker.started > 0 }
         } finally {
             instrumentation.removeMonitor(picker)
@@ -278,6 +274,5 @@ class WindowInsetsTest {
         const val TIMEOUT_NS = 10_000_000_000L
         const val SHELL_TIMEOUT_NS = 60_000_000_000L // the first QML load on a cold emulator
         const val POLL_MS = 20L
-        const val TAP_MS = 60L
     }
 }
