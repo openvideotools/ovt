@@ -82,6 +82,10 @@ if(OVT_ENABLE_SANITIZERS AND OVT_SANITIZER STREQUAL "asan-ubsan")
 endif()
 ovt_catch_discover_tests(ovt_tests_render ${render_env})
 
+# WI-1.400b: the library's log lines reach the ovt_set_logger callback through ovt_log_write, never stderr (§10.10). The
+# test calls the internal emitter of src/log/ (exported internal symbols) and needs libplacebo's log header.
+target_sources(ovt_tests_render PRIVATE test_log_sink.cpp)
+
 # WI-1.401: plane upload and pl_frame construction (§10.3.1), in the same binary as the init test. The siting test
 # reads tests/corpora/patterns/siting_checker.expected.json (WI-1.413).
 ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json HEADER_ONLY)
