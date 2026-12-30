@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
@@ -243,6 +244,32 @@ class SafFlowsTest {
         assertTrue(ExportDocument.needsSdrNotice("image/png", hdrContent = true))
         assertFalse(ExportDocument.needsSdrNotice("image/png", hdrContent = false))
         assertFalse(ExportDocument.needsSdrNotice("application/json", hdrContent = true))
+    }
+
+    // WI-A.452c: ContentFds.openWriteFd hands the native export job a descriptor of the picked document, truncated;
+    // what the job writes there is the desktop's ContainerTree JSON (the bytes: app test "a content:// URI is written
+    // through its write descriptor", ExportActions).
+    @Test
+    fun writeDescriptorTruncatesAndWritesTheDocument() {
+        val target =
+            DocumentsContract.createDocument(
+                context.contentResolver,
+                DocumentsContract.buildDocumentUri(authority(), TestDocumentsProvider.ROOT_DOCUMENT_ID),
+                "application/json",
+                "container.json",
+            )!!
+        File(documents, "container.json").writeText("a much longer previous content of the picked document")
+        ContentFds.init(context)
+        val bytes = "{\"root\":1}".toByteArray()
+        repeat(2) {
+            val fd = ContentFds.openWriteFd(target.toString())
+            assertTrue("a write descriptor", fd >= 0)
+            ParcelFileDescriptor.adoptFd(fd).use { pfd ->
+                ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { it.write(bytes) }
+            }
+            assertEquals("{\"root\":1}", File(documents, "container.json").readText())
+        }
+        assertEquals(-1, ContentFds.openWriteFd("content://${authority()}/document/does-not-exist"))
     }
 
     // WI-A.452b acceptance tests 1-3: the bridge between the Kotlin flows and the QML shell. The QML side (the Welcome

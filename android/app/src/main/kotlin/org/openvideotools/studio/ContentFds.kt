@@ -70,4 +70,39 @@ object ContentFds {
         }
         return pfd.detachFd()
     }
+
+    /**
+     * A detached write descriptor of [uri], truncating it (the user may have picked an existing document), or -1 when
+     * it cannot be opened (WI-A.452c, #1322). The mirror of [openReadFd] for File ▸ Export ▸ Container as JSON…: the
+     * app's export job writes the core's bytes to it. Providers need not give a regular file, so the descriptor is not
+     * checked for one. The caller owns (closes) the descriptor.
+     */
+    @JvmStatic
+    @Keep
+    @WorkerThread
+    fun openWriteFd(uri: String): Int {
+        val resolver = context?.contentResolver ?: return -1
+        val parsed = Uri.parse(uri)
+        return try {
+            // "wt" truncates; a provider that does not know the "t" flag rejects it, and then a plain "w" is left.
+            val pfd =
+                try {
+                    resolver.openFileDescriptor(parsed, "wt")
+                } catch (e: FileNotFoundException) {
+                    resolver.openFileDescriptor(parsed, "w")
+                } catch (e: IllegalArgumentException) {
+                    resolver.openFileDescriptor(parsed, "w")
+                }
+            pfd?.detachFd() ?: -1
+        } catch (e: FileNotFoundException) {
+            Log.e(TAG, "OVT: cannot open $uri for writing: ${e.message}")
+            -1
+        } catch (e: SecurityException) {
+            Log.e(TAG, "OVT: no write access to $uri: ${e.message}")
+            -1
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "OVT: provider failed to open $uri for writing: $e")
+            -1
+        }
+    }
 }

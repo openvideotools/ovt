@@ -80,9 +80,27 @@ Page {
     // `documentOnGuiThread` records where the last document handler ran, for SafFlowsTest.
     signal openRequested()
     signal recentOpenRequested(string uri)
-    signal exportRequested()
+    signal exportRequested(string suggestedName)
     property string openedDocument: ""
     property string recentDocuments: ""
+    // WI-A.452c (#1322): the document ACTION_CREATE_DOCUMENT picked for File ▸ Export ▸ Container as JSON…, as JSON
+    // {"uri", "name", "seq"}. The app's export job writes the desktop's ContainerTree JSON to it through a write
+    // descriptor (ContentFds.openWriteFd); the result shows in the status bar note.
+    property string exportTarget: ""
+    onExportTargetChanged: {
+        if (exportTarget === "")
+            return
+        const target = JSON.parse(exportTarget)
+        const started = ExportActions.run("file.export.containerJson", target.uri, "", true)
+        shell.actions.showNote(started ? qsTr("Exporting %1…").arg(target.name) : qsTr("Export of %1 failed").arg(target.name))
+    }
+    Connections {
+        target: ExportActions
+        function onFinished(id, path, ok, message) {
+            if (id === "file.export.containerJson" && path.indexOf("content://") === 0)
+                shell.actions.showNote(ok ? qsTr("Exported container JSON") : qsTr("Container export failed: %1").arg(message))
+        }
+    }
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
@@ -472,7 +490,9 @@ Page {
         uiState.picture = root.pictureController()
         shell.actions.openHandler = function () { root.openRequested() }
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
-        shell.actions.exportHandler = function () { root.exportRequested() }
+        shell.actions.exportHandler = function () {
+            root.exportRequested(ExportActions.defaultFileName("file.export.containerJson", ""))
+        }
         shell.actions.platformRecents = root.recentEntries(recentDocuments)
         Qt.callLater(root.updatePictureSurface)
     }

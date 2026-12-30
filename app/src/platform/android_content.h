@@ -17,6 +17,10 @@ namespace ovt::app {
 // regular file. Android only (ContentFds.openReadFd through JNI; any thread); -1 elsewhere.
 [[nodiscard]] int openContentFd(const QString& uri);
 
+// A write descriptor of the `content://` document `uri` (truncated), owned by the caller, or -1 when it cannot be opened
+// (WI-A.452c: ContentFds.openWriteFd through JNI; any thread). Android only; -1 elsewhere.
+[[nodiscard]] int openContentWriteFd(const QString& uri);
+
 }  // namespace ovt::app
 
 #endif  // OVT_APP_PLATFORM_ANDROID_CONTENT_H
