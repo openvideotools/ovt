@@ -469,7 +469,8 @@ TEST_CASE("ovt dump of a Y4M: the raw decoder, MD5s of the frame payloads, rate 
         b[i] = static_cast<std::uint8_t>(((n * 37U) + (i * 11U) + ((i >> 8U) * 5U)) & (i % 2 == 1 ? 0x03U : 0xFFU));
       }
       f << "FRAME\n";
-      f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));  // NOLINT
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes to an ostream
+      f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
       payloads.push_back(std::move(b));
     }
     REQUIRE(f.good());

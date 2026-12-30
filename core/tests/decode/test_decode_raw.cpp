@@ -495,8 +495,10 @@ TEST_CASE("raw decoder: AT5 stand-in, decoder pictures byte-equal the metrics Fr
         const auto i = static_cast<size_t>(plane);
         Bytes want;
         for (uint32_t y = 0; y < view.plane_h[i]; ++y) {
-          const uint8_t* row = view.data[i] + (static_cast<ptrdiff_t>(y) * view.stride[i]);   // NOLINT(*-arithmetic)
-          want.insert(want.end(), row, row + (size_t{view.plane_w[i]} * view.sample_bytes));  // NOLINT(*-arithmetic)
+          const ptrdiff_t at = static_cast<ptrdiff_t>(y) * view.stride[i];
+          const size_t n = size_t{view.plane_w[i]} * view.sample_bytes;
+          const uint8_t* row = view.data[i] + at;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+          want.insert(want.end(), row, row + n);   // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         }
         CHECK(plane_bytes(*pic, plane) == want);
       }
