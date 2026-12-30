@@ -242,17 +242,31 @@ ovt_set_license(ovt_tests_app_qml "GPL-3.0-or-later")
 qt_finalize_executable(ovt_tests_app_qml)
 ovt_studio_silence_generated(ovt_tests_app_qml)
 _ovt_studio_describe_qt(ovt_tests_app_qml)
-add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
 if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
   add_dependencies(ovt_tests_app_qml ${_ovt_mock_plugins})
   set(_ovt_qml_plugin_env "OVT_PLUGIN_PATH=${OVT_MOCK_PLUGIN_ROOT}/mock")
 endif()
-# TIMEOUT: the whole suite is one binary and needs 42 to 50 s in CI (build-linux-x64 47 s, gui 49.5 s, macOS 42 s on
-# 12-26), and timed out at 60.03 s on #1659 with every case passing, so 60 s leaves no room for runner variance.
-# Splitting the suite per file is the follow-up on #1666: until then 180 s, and the limit goes back down with that
-# split.
-set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 180 ENVIRONMENT
-                                                  "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
+# One CTest entry per tst_*.qml file (#1666), named like the OpenGL lane below: ovt_tests_app_qml:<file>. The files run
+# in parallel under `ctest -j`, a hang fails after 60 s and names its file, and `ctest -R ovt_tests_app_qml` still
+# selects them all. As one process the suite needed 42 to 54 s in CI and 59 s locally (#1691); the slowest file takes
+# about 6 s. A new file joins by itself (the glob is re-checked at build time).
+file(GLOB _ovt_qml_suite_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_*.qml")
+foreach(_ovt_qml_file IN LISTS _ovt_qml_suite_files)
+  get_filename_component(_name "${_ovt_qml_file}" NAME_WE)
+  # Fail, don't vanish: a file with no test function runs zero cases and still exits 0 (Qt Quick Test prints nothing
+  # for a file without a TestCase), so it gets a failing entry of its own instead.
+  file(STRINGS "${_ovt_qml_file}" _ovt_qml_cases REGEX "function test_")
+  if(NOT _ovt_qml_cases)
+    message(WARNING "${_name}.qml has no test_ function: it would run zero cases (#1666)")
+    add_test(NAME "ovt_tests_app_qml:${_name}:no_test_function" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("ovt_tests_app_qml:${_name}:no_test_function" PROPERTIES LABELS "fast;gui")
+  endif()
+  add_test(NAME "ovt_tests_app_qml:${_name}" COMMAND ovt_tests_app_qml -input "${_ovt_qml_file}")
+  set_tests_properties("ovt_tests_app_qml:${_name}" PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT
+                                                               "QT_QPA_PLATFORM=offscreen;${_ovt_qml_plugin_env}")
+endforeach()
+unset(_ovt_qml_suite_files)
+unset(_ovt_qml_cases)
 
 # ---- The pixel tests again under OpenGL (#1875) -----------------------------------------------------------------
 # The suite above runs offscreen, which is Qt's software scene graph. Some drawing works there and not on a GPU: a
