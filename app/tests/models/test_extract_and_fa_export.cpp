@@ -71,8 +71,11 @@ struct Clip {
   }
 
   ~Clip() {
-    session.close();
-    spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s);
+    try {
+      session.close();
+      spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s);
+    } catch (...) {  // a destructor does not throw; the session is closed by its own destructor anyway
+    }
   }
   Clip(const Clip&) = delete;
   Clip& operator=(const Clip&) = delete;
