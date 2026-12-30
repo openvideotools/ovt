@@ -682,9 +682,10 @@ struct Entry::Impl {
     }
   }
 
-  // §6.7.3 I4b (#1539, SPEC-ASSUMPTION(#1539)): an index.fb of an older builder revision goes, and with it frames/ and
-  // planes/, whose FrameInfo carries that index's timing (the analysis lookup also re-checks each record). Nothing
-  // else of the entry changes. Caller holds mu; a no-op on a read-only handle, without an index or at the revision.
+  // §6.7.3 I4b (#1539): an index.fb of an older builder revision goes; frames/ and planes/ stay, because frame
+  // identities do not change (the analysis lookup re-checks each record against the rebuilt index, and §7.5.3 A1
+  // re-resolves what the old index could not fill). Nothing else of the entry changes. Caller holds mu; a no-op on a
+  // read-only handle, without an index or at the revision.
   void drop_stale_index_locked() {
     if (read_only() || !index_file || check_index_revision(meta) == InvalidationReason::None) {
       return;
@@ -692,22 +693,14 @@ struct Entry::Impl {
     index_file.reset();
     index_view = {};
     std::error_code ec;
-    std::uint64_t freed = file_size_or_zero(dir / kIndexFb);
+    const std::uint64_t freed = file_size_or_zero(dir / kIndexFb);
     fs::remove(dir / kIndexFb, ec);
-    for (const char* sub : {"frames", "planes"}) {
-      freed += directory_bytes(dir / sub);
-      fs::remove_all(dir / sub, ec);
-    }
     bytes -= std::min(freed, bytes);
     meta.index_complete = false;
     meta.index_revision.reset();
-    meta.plugins.clear();
-    if (meta.planes_cached.has_value()) {
-      meta.planes_cached = false;
-    }
     dirty = true;
-    OVT_LOG(log::Level::Info, kModule, "entry {} fails {}: deleted index.fb, frames/ and planes/ ({} bytes)", hex_hash,
-            to_string(InvalidationReason::IndexRevision), freed);
+    OVT_LOG(log::Level::Info, kModule, "entry {} fails {}: deleted index.fb ({} bytes); frames/ and planes/ kept",
+            hex_hash, to_string(InvalidationReason::IndexRevision), freed);
   }
 
   void discard(const fs::path& path, InvalidationReason reason) {
@@ -957,7 +950,7 @@ std::optional<std::vector<std::uint8_t>> Entry::get_index_uncounted() const {
   if (!impl_->index_file) {
     return std::nullopt;
   }
-  // SPEC-ASSUMPTION(#1539): I4b, an index built by an older builder is a miss; put_index() replaces it.
+  // §6.7.3 I4b (#1539): an index built by an older builder is a miss; put_index() replaces it.
   if (check_index_revision(impl_->meta) != InvalidationReason::None) {
     OVT_LOG(log::Level::Info, kModule, "entry {} fails {}: index.fb has revision {}, the builder writes {}; rebuilding",
             impl_->hex_hash, to_string(InvalidationReason::IndexRevision), impl_->meta.index_revision.value_or(0),

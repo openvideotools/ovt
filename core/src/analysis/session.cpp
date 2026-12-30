@@ -252,12 +252,9 @@ flatbuffers::uoffset_t rebuild_frame_info(flatbuffers::FlatBufferBuilder& fbb, c
 // fields A6 sets from the index (id, is_rap) or fills from it (pts, which plugins echo from the push, dts, time base,
 // size_bytes, the first unit; the record holds unit indices, not offsets). Not compared: type and shown, which the
 // plugin reports and A6 keeps (a mock plugin leaves them unset, so every hit would miss).
-bool matches_index(const std::vector<uint8_t>& fa_bytes, const ovt::fb::FrameInfo& f) {
-  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());
-  if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
-    return false;
-  }
-  const ovt::fb::FrameInfo* c = ovt::fb::GetFrameAnalysis(fa_bytes.data())->frame();
+// @p fa has been verified by the caller (once per hit, usable_hit).
+bool matches_index(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f) {
+  const ovt::fb::FrameInfo* c = fa.frame();
   if (c == nullptr || c->id() == nullptr || f.id() == nullptr) {
     return false;
   }
@@ -797,8 +794,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   if (options_.cache != nullptr) {
     if (auto hit = options_.cache->lookup(static_cast<uint32_t>(t));
         hit && (hit->stage_mask & stage_mask) == stage_mask &&
-        matches_index(hit->frame_analysis, *index().frames()->Get(static_cast<uint32_t>(t))) &&
-        restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
+        usable_hit(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
       repair_partitions(t, stage_mask, hit->stage_mask, out);
       repair_layer_labels(t, out);
@@ -1255,16 +1251,20 @@ bool Session::restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const {
   return true;
 }
 
-bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {
-  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());
+bool Session::usable_hit(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {
+  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());  // once per hit (reviewer D on #1549)
   if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
     return false;
   }
-  const auto* fa = ovt::fb::GetFrameAnalysis(fa_bytes.data());
-  if (fa->planes() == nullptr || options_.store == nullptr) {
+  const ovt::fb::FrameAnalysis& fa = *ovt::fb::GetFrameAnalysis(fa_bytes.data());
+  return matches_index(fa, *index().frames()->Get(t)) && restore_planes(t, fa, stage_mask);
+}
+
+bool Session::restore_planes(uint32_t t, const ovt::fb::FrameAnalysis& fa, uint32_t stage_mask) const {
+  if (fa.planes() == nullptr || options_.store == nullptr) {
     return true;  // nothing to restore, or nowhere to put it (plane() answers nullptr either way)
   }
-  return std::ranges::all_of(*fa->planes(), [&](const ovt::fb::PlaneRef* p) {
+  return std::ranges::all_of(*fa.planes(), [&](const ovt::fb::PlaneRef* p) {
     return (stage_mask & ovt::model::stage_bit(p->stage())) == 0 || restore_plane(t, *p);
   });
 }

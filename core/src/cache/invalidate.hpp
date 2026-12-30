@@ -48,8 +48,8 @@ namespace ovt::cache {
 [[nodiscard]] InvalidationReason check_plane(const fb::FrameAnalysis& frame, fb::PlaneStage stage, std::uint8_t plane,
                                              std::size_t plane_bytes);
 
-/// I4b: IndexRevision when meta.index_revision is unset or below kIndexRevision. Not an entry failure: the entry
-/// stays, its index.fb, frames/ and planes/ are deleted (Cache::open_entry, Entry::put_index), and Entry::get_index()
+/// I4b: IndexRevision when meta.index_revision is unset or below kIndexRevision. Not an entry failure: the entry,
+/// frames/ and planes/ stay, index.fb is deleted (Cache::open_entry, Entry::put_index), and Entry::get_index()
 /// reports a stale index as a miss so that the caller rebuilds it (#1539).
 [[nodiscard]] InvalidationReason check_index_revision(const Meta& meta) noexcept;
 /// I7: OvtVersion when meta.ovt_version differs from the running OVT_VERSION_FULL. Never acted upon.

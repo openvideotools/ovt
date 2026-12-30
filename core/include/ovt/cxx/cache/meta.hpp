@@ -28,8 +28,8 @@ inline constexpr std::uint32_t kCacheFormat = 3;
 /// `meta.index_revision`: the revision of the StreamIndex builder compiled into this binary. Bump it whenever the
 /// builder's output for the same bytes changes (1: #1539, raw H.264/H.265 time bases from the VUI/VPS clock). An
 /// index.fb written at a lower revision, or with no `index_revision`, is a miss (§6.7.3 I4b): Cache::open_entry() and
-/// Entry::put_index() delete it together with frames/ and planes/ (their FrameInfo carries that index's timing), and
-/// the caller rebuilds the index.
+/// Entry::put_index() delete it, frames/ and planes/ stay (frame identities do not change; the analysis lookup
+/// re-checks each record against the rebuilt index), and the caller rebuilds the index.
 inline constexpr std::uint32_t kIndexRevision = 1;
 
 /// One `schemas.<name>` object: the schema major the writer was built with and the SHA-256 of its .fbs text.

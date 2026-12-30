@@ -460,7 +460,7 @@ void write_summary(JsonWriter& w, const Summary& s) {
     w.key("bitrate_bps");
     w.number(*s.bitrate_bps);
   }
-  // SPEC-ASSUMPTION(#1539): present, and true, only when the rate is assumed; additive to the strict schema.
+  // §12.2.4 (#1539): present, and true, only when the rate is assumed; additive to the strict schema.
   if (s.frame_rate_assumed) {
     w.key("frame_rate_assumed");
     w.boolean(true);
@@ -617,7 +617,7 @@ std::string summary_text(const Summary& s) {
                      si(s.frames == 0 ? 0.0 : static_cast<double>(s.bytes) / static_cast<double>(s.frames), "B"));
   out += fmt::format("temporal layers {}  max temporal_id {}  fields {}  diagnostics {}\n", s.temporal_layers,
                      s.max_temporal_id, s.fields ? "yes" : "no", s.diagnostics);
-  // SPEC-ASSUMPTION(#1539): a stream without timing gets a fourth line naming the assumed rate.
+  // §12.2.4 (#1539): a stream without timing gets a fourth line naming the assumed rate.
   if (s.frame_rate_assumed) {
     out += fmt::format("frame rate {} fps (assumed)", number(model::kAssumedFrameRate.fps()));
     if (s.bitrate_bps) {

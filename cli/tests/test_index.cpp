@@ -271,11 +271,10 @@ TEST_CASE("index cache control: --no-cache, --rebuild and --track", "[cli][index
   CHECK(index_json(s, {"--time", "--track", "0"}).at("timing").at("cache_hit") == false);
 }
 
-// #1539 test (e), §6.7.3 I4b (SPEC-ASSUMPTION(#1539)): a cached index written before the builder revision existed
-// (meta.json without index_revision) is rebuilt; its FrameAnalysis files, which carry the old timing, are deleted with
-// it, and the rebuilt index is stamped with the running revision and served from then on.
-TEST_CASE("index #1539: a cached index without index_revision is rebuilt, the frame files go with it",
-          "[cli][index][fast]") {
+// #1539 test (e), §6.7.3 I4b: a cached index written before the builder revision existed (meta.json without
+// index_revision) is rebuilt; its FrameAnalysis files stay (frame identities do not change), and the rebuilt index is
+// stamped with the running revision and served from then on.
+TEST_CASE("index #1539: a cached index without index_revision is rebuilt, the frame files stay", "[cli][index][fast]") {
   const Scratch s(kAvc, "h264");
   REQUIRE(index(s, {"-f", "json"}).code == 0);
   const auto dirs = entries(s.cache);
@@ -301,7 +300,7 @@ TEST_CASE("index #1539: a cached index without index_revision is rebuilt, the fr
 
   CHECK(index_json(s, {"--time"}).at("timing").at("cache_hit") == false);
   CHECK(read_meta().at("index_revision") == ovt::cache::kIndexRevision);
-  CHECK_FALSE(fs::exists(frame));
+  CHECK(fs::exists(frame));
   CHECK(index_json(s, {"--time"}).at("timing").at("cache_hit") == true);
 }
 

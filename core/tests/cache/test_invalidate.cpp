@@ -396,11 +396,11 @@ TEST_CASE("test_invalidate: last_used is written at most once per minute while o
   CHECK(on_disk.last_used == "2030-01-01T12:01:00Z");
 }
 
-// #1539 test (e), §6.7.3 I4b (SPEC-ASSUMPTION(#1539)): an index.fb written by an older builder (meta.json without
-// index_revision, or below kIndexRevision) is a miss on both accessors. open_entry() deletes it with frames/ and
-// planes/ (their FrameInfo carries the old timing) and keeps the entry; put_index() does the same on the raw accessor
-// and stamps the running revision. A newer revision is served.
-TEST_CASE("test_invalidate: an index of an older builder revision is rebuilt, frames dropped (I4b)", "[cache][fast]") {
+// #1539 test (e), §6.7.3 I4b: an index.fb written by an older builder (meta.json without index_revision, or below
+// kIndexRevision) is a miss on both accessors. open_entry() deletes it and keeps the entry with its frames/ and
+// planes/ (frame identities do not change); put_index() does the same on the raw accessor and stamps the running
+// revision. A newer revision is served.
+TEST_CASE("test_invalidate: an index of an older builder revision is rebuilt, frames kept (I4b)", "[cache][fast]") {
   CHECK(ovt::cache::check_index_revision(Meta{}) == InvalidationReason::IndexRevision);
   Meta current;
   current.index_revision = ovt::cache::kIndexRevision;
@@ -411,18 +411,15 @@ TEST_CASE("test_invalidate: an index of an older builder revision is rebuilt, fr
   const SourceHash h = hash_of(0x4B);
   populate(tmp, h);
   const fs::path dir = entry_dir(tmp, h);
-  const bool absent = GENERATE(true, false);
+  // Only the absent case can be written: with kIndexRevision = 1 there is no lower revision the schema accepts
+  // (minimum 1). A lower written revision is covered by check_index_revision() once the constant moves.
   edit_meta(dir, [&](Meta& m) {
     REQUIRE(m.index_revision == ovt::cache::kIndexRevision);
-    if (absent) {
-      m.index_revision.reset();
-    } else {
-      m.index_revision = ovt::cache::kIndexRevision - 1;
-    }
+    m.index_revision.reset();
   });
   const std::uint64_t before = ovt::cache::directory_bytes(dir);
   const bool raw = GENERATE(true, false);
-  INFO("absent " << absent << ", raw accessor " << raw);
+  INFO("raw accessor " << raw);
   auto cache = Cache::open(tmp.path());
   std::shared_ptr<ovt::cache::Entry> entry;
   if (raw) {  // ovt index: Cache::entry(), get_index() misses, the rebuilt index is put
@@ -436,17 +433,19 @@ TEST_CASE("test_invalidate: an index of an older builder revision is rebuilt, fr
     CHECK(reason == InvalidationReason::IndexRevision);
     CHECK_FALSE(entry->get_index().has_value());
     CHECK_FALSE(fs::exists(dir / "index.fb"));
-    CHECK_FALSE(fs::exists(dir / "frames"));
-    CHECK_FALSE(entry->get_frame(2).has_value());
-    CHECK(entry->meta().plugins.empty());
+    CHECK(fs::exists(dir / "frames"));
+    CHECK(entry->get_frame(2).has_value());
+    CHECK_FALSE(entry->meta().plugins.empty());
     CHECK(entry->meta().index_complete == false);
+    CHECK(entry->bytes() < before);  // only index.fb's bytes left the account
   }
   entry->put_index(make_index(h, 4, ovt::fb::Codec::H265));
   CHECK(entry->get_index().has_value());
   CHECK(entry->meta().index_revision == ovt::cache::kIndexRevision);
-  CHECK_FALSE(fs::exists(dir / "frames"));
-  CHECK(entry->meta().plugins.empty());
-  CHECK(entry->bytes() < before);  // the frames' bytes left the account
+  CHECK(fs::exists(dir / "frames"));
+  CHECK(entry->get_frame(2).has_value());
+  CHECK_FALSE(entry->meta().plugins.empty());
+  CHECK(entry->meta().index_complete == true);
 }
 
 TEST_CASE("test_invalidate: an index of a newer builder revision is served (I4b)", "[cache][fast]") {

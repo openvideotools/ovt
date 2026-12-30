@@ -245,6 +245,9 @@ Meta parse_meta(std::string_view text) {
     if (*revision > std::numeric_limits<std::uint32_t>::max()) {
       bad(top, "'index_revision' exceeds 2^32-1");
     }
+    if (*revision == 0) {
+      bad(top, "'index_revision' is below 1");  // the schema's minimum: an older entry leaves the member out
+    }
     m.index_revision = static_cast<std::uint32_t>(*revision);
   }
   const json& plugins = required(doc, top, "plugins");

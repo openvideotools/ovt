@@ -115,7 +115,8 @@ TEST_CASE("test_cache_meta: parse_meta enforces the schema rules", "[cache][fast
   CHECK(parse_status(with("\"ovt_metrics\"", "\"ovt_other\"")) == OVT_E_CORRUPT);  // required schema missing
   CHECK(parse_status(with("\"frames\": 240", "\"frames\": \"240\"")) == OVT_E_CORRUPT);
   CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": 1")) == OVT_E_CORRUPT);
-  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": 0")) == OVT_OK);
+  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": 0")) ==
+        OVT_E_CORRUPT);  // minimum 1: an older entry leaves the member out
   CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": -1")) ==
         OVT_E_CORRUPT);
   CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": \"1\"")) ==
