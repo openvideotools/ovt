@@ -85,7 +85,8 @@ jobs:
       # Every golden the generator writes, and h26x-index.json as a whole, must be what is committed (#1916, as
       # goldens-av1.yml does; it replaces #1837's syn_pat_* check), so a generator or name-map change cannot leave stale
       # goldens behind (#1908, #1916). The files that differ or are new are printed, with the index rows that differ,
-      # to commit by hand without the artifact.
+      # to commit by hand without the artifact. A new oracle image (or a generator change) can turn this step red ON
+      # PURPOSE until the goldens are regenerated from that image: that is a finding, not a flake; do not rerun it.
       - name: compare the generated goldens and index with the committed ones
         if: always()
         run: python3 -I tools/goldens/compare_h26x.py --committed tests/golden --generated "${RUNNER_TEMP}/out1" --print
