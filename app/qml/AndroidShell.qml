@@ -158,6 +158,7 @@ Page {
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
+          + " first=" + ExportActions.pictureHost.nativeFirstFrame
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
           + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError

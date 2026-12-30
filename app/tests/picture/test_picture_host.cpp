@@ -76,6 +76,7 @@ namespace {
 using ovt::app::PictureFrame;
 using ovt::app::PictureHost;
 using ovt::app::PictureHostStats;
+using ovt::app::hold_texture_copy;
 
 // Creates the application once, on the platform this test needs. nullptr (the caller skips) when Linux has no display.
 // The application is never destroyed: tearing it down in the static destructors at exit, after Qt's own globals,
@@ -413,6 +414,65 @@ TEST_CASE("WI-A.454: only a change of what the stats show asks for a follow-up f
   PictureHostStats encoding = reported;
   encoding.encoding = QStringLiteral("Srgb8");
   CHECK(stats_need_follow_up_frame(reported, encoding));
+}
+
+// #1986 (Reviewer D): the hole over the Android sibling waits until the compositor has shown the first NATIVE frame,
+// not only until its swap returned (the Mini's #1968 v2 runs: the screen stayed black over a correctly drawn frame).
+// While it waits, every frame asks for the next one, so a still picture gets the hole too.
+TEST_CASE(
+    "#1986: the hole is cut only once the first NATIVE frame is shown, and a still picture keeps asking for frames",
+    "[fast][gui]") {
+  PictureHostStats s;
+  s.native = true;
+  CHECK_FALSE(stats_hole_allowed(s));
+  CHECK_FALSE(stats_wait_for_first_frame(s));  // nothing presented: nothing to wait for
+  s.native_presented = 1;                      // the swap returned: the buffer is only queued
+  CHECK_FALSE(stats_hole_allowed(s));
+  CHECK(stats_wait_for_first_frame(s));
+  s.native_presented = 5;
+  CHECK_FALSE(stats_hole_allowed(s));
+  CHECK(stats_wait_for_first_frame(s));
+  PictureHostStats shown = s;
+  shown.native_shown = true;  // the compositor composed with frame 1
+  CHECK(stats_hole_allowed(shown));
+  CHECK_FALSE(stats_wait_for_first_frame(shown));
+  CHECK(stats_need_follow_up_frame(s, shown));  // the item must learn it even when nothing else changes
+  PictureHostStats embedded = shown;
+  embedded.native = false;
+  CHECK_FALSE(stats_hole_allowed(embedded));
+  CHECK_FALSE(stats_wait_for_first_frame(embedded));
+}
+
+// #1986 (Reviewer D): the picture held across an EMBEDDED -> NATIVE switch takes the source's format and size (a QRhi
+// copy needs both to match, and the EMBEDDED texture may be RGBA16F), and is made again when either changes. QRhi's
+// Null backend checks the calls, not the pixels.
+TEST_CASE("#1986: the held EMBEDDED picture copies its source's format and size", "[fast][gui]") {
+  QRhiNullInitParams params;
+  const std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &params));
+  REQUIRE(rhi != nullptr);
+  QRhiCommandBuffer* cb = nullptr;
+  REQUIRE(rhi->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess);
+  std::unique_ptr<QRhiTexture> held;
+  CHECK_FALSE(hold_texture_copy(rhi.get(), cb, nullptr, held));  // nothing drawn yet: nothing held
+  CHECK(held == nullptr);
+
+  const std::unique_ptr<QRhiTexture> half(rhi->newTexture(QRhiTexture::RGBA16F, QSize(64, 36), 1));
+  REQUIRE(half->create());
+  REQUIRE(hold_texture_copy(rhi.get(), cb, half.get(), held));
+  REQUIRE(held != nullptr);
+  CHECK(held->format() == QRhiTexture::RGBA16F);
+  CHECK(held->pixelSize() == QSize(64, 36));
+  const QRhiTexture* first = held.get();
+  REQUIRE(hold_texture_copy(rhi.get(), cb, half.get(), held));
+  CHECK(held.get() == first);  // same format and size: kept
+
+  const std::unique_ptr<QRhiTexture> rgba8(rhi->newTexture(QRhiTexture::RGBA8, QSize(32, 18), 1));
+  REQUIRE(rgba8->create());
+  REQUIRE(hold_texture_copy(rhi.get(), cb, rgba8.get(), held));
+  CHECK(held->format() == QRhiTexture::RGBA8);
+  CHECK(held->pixelSize() == QSize(32, 18));
+  held.reset();
+  CHECK(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
 }
 
 // Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.
