@@ -906,10 +906,19 @@ class MainActivity : AppCompatActivity() {
         shell.write(SHELL_LAYOUT_FOR_TEST, layout)
     }
 
-    /** Test hook (PlayerLayoutTest, WI-A.460b): whether the status and navigation bars are shown now. */
+    /**
+     * Test hook (PlayerLayoutTest, WI-A.460b): whether the status bar and the navigation bar are shown now, in that
+     * order. Each type on its own: `isVisible(systemBars())` is true only when every type in the mask is, and that mask
+     * also holds the caption bar, which a full-screen window does not have (the Fold's round 3 never saw it true).
+     */
     @VisibleForTesting
-    internal fun systemBarsVisibleForTest(): Boolean =
-        ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.systemBars()) ?: true
+    internal fun systemBarsShownForTest(): Pair<Boolean, Boolean> {
+        val insets = ViewCompat.getRootWindowInsets(window.decorView)
+        return Pair(
+            insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true,
+            insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true,
+        )
+    }
 
     private fun setSystemBarIconsDark(darkIcons: Boolean) {
         WindowCompat.getInsetsController(window, window.decorView).apply {

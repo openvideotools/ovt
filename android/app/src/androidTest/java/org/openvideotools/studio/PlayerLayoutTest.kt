@@ -13,13 +13,14 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * The player layout's system bars (chapter 11 §11.5.8 item 1, WI-A.460b acceptance test 3): below 1200 dp, with a file
- * open and the controls hidden, the status and navigation bars are hidden (`WindowInsetsCompat.isVisible(systemBars())`
- * false); a tap on the picture shows the controls and the bars again; the Activity is not recreated by either.
+ * open and the controls hidden, the status and navigation bars are hidden (each type's `WindowInsetsCompat.isVisible`
+ * false, and the root's insets only the display cutout's); a tap on the picture shows the controls and the bars again; the Activity is not recreated by either.
  *
  * The insets change while the bars hide and show, with no configuration change: the top bar must keep clear of the
  * status bar and cutout again once they are back, and a tap in the immersive state must reach the picture (the
@@ -30,6 +31,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PlayerLayoutTest {
+    // The player hides the system bars: keep the one-time full-screen hint out of the way (restored afterwards).
+    @get:Rule
+    val immersiveHint = ImmersiveHintRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
 
@@ -51,7 +56,7 @@ class PlayerLayoutTest {
             assumeTrue("the player layout applies below 1200 dp (window $widthDp dp)", widthDp < TestLaunch.PLAYER_MAX_DP)
             val created = MainActivity.createCount
             waitUntil("no file: the player keeps its top bar and the bars") {
-                a.shellValue("systemBarsMode") == "player" && a.systemBarsVisibleForTest()
+                a.shellValue("systemBarsMode") == "player" && a.systemBarsShownForTest() == Pair(true, true)
             }
 
             val document = JSONObject().put("uri", "file:///nonexistent/player-layout.mp4").put("name", "player-layout.mp4")
@@ -59,18 +64,27 @@ class PlayerLayoutTest {
                 a.writeShellForTest("openedDocument", document.put("seq", 1).toString())
             }
             waitUntil("with a file and the controls hidden the system bars hide") {
-                a.shellValue("systemBarsMode") == "immersive" && !a.systemBarsVisibleForTest()
+                a.shellValue("systemBarsMode") == "immersive" && a.systemBarsShownForTest() == Pair(false, false)
             }
 
             var immersive: MainActivity.ShellGeometry? = null
-            waitUntil("the root has the immersive insets (no status bar)") {
+            // With the bars hidden only the display cutout is left at the top and bottom: the root still keeps
+            // clear of a cutout, which on the emulator's AVD is as tall as its status bar (round 6: top stayed 128 px).
+            var cutout = androidx.core.graphics.Insets.NONE
+            waitUntil(
+                "the root has the immersive insets (no status or navigation bar, only the cutout)",
+                detail = { "(last: window ${immersive?.windowInsets}, root ${immersive?.shellInsets}, cutout $cutout)" },
+            ) {
                 immersive = a.shellGeometryForTest()
-                immersive!!.shellInsets == immersive!!.windowInsets && immersive!!.windowInsets.top < topInsetShown(a)
+                cutout = cutoutInsets(a)
+                immersive!!.shellInsets == immersive!!.windowInsets &&
+                    immersive!!.windowInsets.top == cutout.top &&
+                    immersive!!.windowInsets.bottom == cutout.bottom
             }
 
             TestLaunch.tapCentre(instrumentation, a)
             waitUntil("a tap shows the controls and the system bars") {
-                a.shellValue("systemBarsMode") == "player" && a.systemBarsVisibleForTest()
+                a.shellValue("systemBarsMode") == "player" && a.systemBarsShownForTest() == Pair(true, true)
             }
             var rect = ""
             var shown: MainActivity.ShellGeometry? = null
@@ -83,7 +97,9 @@ class PlayerLayoutTest {
                     rect.split(",")[1].toFloat() >= shown!!.windowInsets.top / density - 0.5f
             }
             assertEquals("no configuration change recreated the Activity", created, MainActivity.createCount)
-            assertEquals("the same Activity (no recreation)", a, resumedMainActivity())
+            var resumed: MainActivity? = null
+            instrumentation.runOnMainSync { resumed = resumedMainActivity() } // the lifecycle monitor is main-thread only
+            assertEquals("the same Activity (no recreation)", a, resumed)
             assertFalse("not destroyed", a.isDestroyed)
         } finally {
             instrumentation.runOnMainSync { a.finish() }
@@ -91,14 +107,14 @@ class PlayerLayoutTest {
         }
     }
 
-    /** The status bar's inset while it shows (px): the window's insets, ignoring whether the bars are hidden. */
-    private fun topInsetShown(activity: MainActivity): Int =
+    /** The display cutout's insets (px) now: what the root keeps clear of while the system bars are hidden. */
+    private fun cutoutInsets(activity: MainActivity): androidx.core.graphics.Insets =
         androidx.core.view.ViewCompat
             .getRootWindowInsets(activity.window.decorView)
-            ?.getInsetsIgnoringVisibility(
+            ?.getInsets(
                 androidx.core.view.WindowInsetsCompat.Type
-                    .systemBars(),
-            )?.top ?: 0
+                    .displayCutout(),
+            ) ?: androidx.core.graphics.Insets.NONE
 
     private fun resumedMainActivity(): MainActivity? =
         ActivityLifecycleMonitorRegistry
@@ -110,6 +126,7 @@ class PlayerLayoutTest {
     private fun waitUntil(
         what: String,
         timeoutNs: Long = TIMEOUT_NS,
+        detail: () -> String = { "" },
         condition: () -> Boolean,
     ) {
         val deadline = System.nanoTime() + timeoutNs
@@ -117,7 +134,7 @@ class PlayerLayoutTest {
             var result: Result<Boolean>? = null
             instrumentation.runOnMainSync { result = runCatching(condition) }
             if (result!!.getOrThrow()) return
-            check(System.nanoTime() < deadline) { "timed out waiting until $what" }
+            check(System.nanoTime() < deadline) { "timed out waiting until $what ${detail()}".trimEnd() }
             Thread.sleep(POLL_MS)
         }
     }
