@@ -38,6 +38,7 @@
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "test_env.hpp"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -472,6 +473,22 @@ TEST_CASE("index: an encrypted selected track exits 4 with CNT-0040 and caches n
   CHECK(clear.err.find("CNT-0040") == std::string::npos);
   std::error_code ec;
   fs::remove_all(dir, ec);
+}
+
+TEST_CASE("index: syn_mp4_cenc_cbcs exits 4 with CNT-0040 and prints nothing (WI-1.224f AT1)",
+          "[cli][index][needs-corpus][fast]") {
+  const fs::path dir = ovt::test::corpus_or_skip("syn_mp4_edit_list_frag_cenc").parent_path();
+  const fs::path path = dir / "syn_mp4_cenc_cbcs.mp4";
+  if (!fs::is_regular_file(path)) {
+    INFO("corpus file missing: syn_mp4_cenc_cbcs.mp4");
+    CHECK_FALSE(ovt::test::require_corpora());
+    SKIP("syn_mp4_cenc_cbcs.mp4 is not in the corpus cache");
+  }
+  const Result r = invoke({"index", path.string(), "--no-cache", "-f", "json"});
+  CAPTURE(r.err);
+  CHECK(r.code == 4);
+  CHECK(r.err.find("CNT-0040") != std::string::npos);
+  CHECK(r.out.empty());
 }
 
 // FR-GEN-009 (chapter 4 line 41), the same-machine half of `test:DeterminismCrossPlatform`: `ovt index

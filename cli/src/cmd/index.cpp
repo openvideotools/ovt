@@ -684,7 +684,11 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
     if (last.data != nullptr && last.size != 0 && v.VerifyBuffer<fb::Diagnostic>(nullptr)) {
       const auto* d = flatbuffers::GetRoot<fb::Diagnostic>(last.data);
       if (d->code() != nullptr && d->code()->str() == "CNT-0040" && d->message() != nullptr) {
-        diags.push_back(make_diag("Error", "CNT-0040", fmt::format("input '{}': {}", path, d->message()->str())));
+        std::string message = d->message()->str();
+        if (message.starts_with("CNT-0040: ")) {
+          message.erase(0, 10);  // the code travels in the diagnostic, not twice
+        }
+        diags.push_back(make_diag("Error", "CNT-0040", fmt::format("input '{}': {}", path, message)));
         return from_status(st);
       }
     }
