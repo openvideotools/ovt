@@ -443,8 +443,8 @@ Bytes file() {
                                       box("schm", full(0, 0, cat({str("cenc"), be(0x10000, 4)}))), box("schi", tenc)}));
   const Bytes encrypted = box("encv", cat({Bytes(78, 0), avcc, sinf}));
   const Bytes clear = box("avc1", cat({Bytes(78, 0), avcc}));
-  return cat({box("ftyp", cat({str("isom"), be(0, 4), str("isom")})),
-              box("moov", cat({trak(1, encrypted), trak(2, clear)}))});
+  return cat(
+      {box("ftyp", cat({str("isom"), be(0, 4), str("isom")})), box("moov", cat({trak(1, encrypted), trak(2, clear)}))});
 }
 }  // namespace enc
 

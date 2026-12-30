@@ -77,8 +77,8 @@ Bytes trak(uint32_t id, const Bytes& entry) {
 Bytes two_track_file() {
   const Bytes encrypted = box("encv", cat({Bytes(78, 0), kAvcc, protection()}));
   const Bytes clear = box("avc1", cat({Bytes(78, 0), kAvcc}));
-  return cat({box("ftyp", cat({str("isom"), be(0, 4), str("isom")})),
-              box("moov", cat({trak(1, encrypted), trak(2, clear)}))});
+  return cat(
+      {box("ftyp", cat({str("isom"), be(0, 4), str("isom")})), box("moov", cat({trak(1, encrypted), trak(2, clear)}))});
 }
 
 std::string last_error_code() {

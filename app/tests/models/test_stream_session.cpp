@@ -171,9 +171,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   void stream_close(ovt_Stream* /*stream*/) override { closed_one("close stream"); }
   void container_close(ovt_Container* /*container*/) override { closed_one("close container"); }
   void file_close(ovt_File* /*file*/) override { closed_one("close file"); }
-  QString last_error() override {
-    return stream_open_status != OVT_OK ? stream_open_error : QString();
-  }
+  QString last_error() override { return stream_open_status != OVT_OK ? stream_open_error : QString(); }
 
  private:
   class Analyzer final : public ovt::app::FrameAnalyzer {
