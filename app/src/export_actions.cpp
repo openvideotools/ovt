@@ -211,8 +211,9 @@ QStringList ExportActions::enabledItems() const {
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QString ExportActions::title(const QString& id) const {
   const std::array<QString, 8> titles{
-      tr("Frame as PNG (SDR/HDR)…"), tr("Plane as PGM/Y4M…"),   tr("Statistics CSV…"),
-      tr("Diagnostics…"),   tr("Metrics CSV/JSON…"),   tr("Syntax as JSON…"),
+      tr("Frame as PNG (SDR/HDR)…"), tr("Plane as PGM/Y4M…"),
+      tr("Statistics CSV…"),         tr("Diagnostics…"),
+      tr("Metrics CSV/JSON…"),       tr("Syntax as JSON…"),
       tr("Container as JSON…"),      tr("Selected Unit bytes…")};  // the order of kItems
   const auto at = kItems.indexOf(id);
   return at >= 0 ? titles.at(static_cast<std::size_t>(at)) : QString();
@@ -468,8 +469,8 @@ std::optional<std::pair<std::uint64_t, std::uint32_t>> diagnostic_span(const Dia
 
 }  // namespace
 
-// SPEC-ASSUMPTION(#1936): the CSV columns are the Diagnostic table's fields (severity, code, message, spec_ref, then the
-// BitSpan's bit_offset and bit_length); the JSON is the DiagnosticList of the model's rows.
+// SPEC-ASSUMPTION(#1936): the CSV columns are the Diagnostic table's fields (severity, code, message, spec_ref, then
+// the BitSpan's bit_offset and bit_length); the JSON is the DiagnosticList of the model's rows.
 QString ExportActions::export_diagnostics(const QString& path, const QString& option) {
   // Every row, in the model's order; the filter proxy of the panel is not applied.
   std::vector<DiagnosticEntry> rows;
