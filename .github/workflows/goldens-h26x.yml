@@ -82,32 +82,13 @@ jobs:
       - name: the two runs are byte-identical
         run: diff -r "${RUNNER_TEMP}/out1" "${RUNNER_TEMP}/out2"
 
-      # #1837: the recipe-73 pattern clips (syn_pat_*) are the committed tests/corpora/patterns files, so their committed
-      # goldens and index rows must be what the generator writes from them. Printed for the 5 ids only, to commit by
-      # hand without the artifact (as goldens-av1.yml does).
-      - name: print the generated syn_pat_* goldens and index rows
+      # Every golden the generator writes, and h26x-index.json as a whole, must be what is committed (#1916, as
+      # goldens-av1.yml does; it replaces #1837's syn_pat_* check), so a generator or name-map change cannot leave stale
+      # goldens behind (#1908, #1916). The files that differ or are new are printed, with the index rows that differ,
+      # to commit by hand without the artifact.
+      - name: compare the generated goldens and index with the committed ones
         if: always()
-        run: |
-          python3 -I - <<'PY' || true
-          import json, os, pathlib
-          out = pathlib.Path(os.environ["RUNNER_TEMP"], "out1")
-          doc = json.loads((out / "h26x-index.json").read_text())
-          print(json.dumps({k: v for k, v in doc["entries"].items() if k.startswith("syn_pat_")}, indent=1, sort_keys=True))
-          PY
-          for f in "${RUNNER_TEMP}"/out1/h265/syn_pat_*.json.gz; do echo "== $(basename "$f")"; base64 -w0 "$f"; echo; done || true
-
-      - name: committed syn_pat_* goldens and index rows are what the generator writes
-        run: |
-          for f in tests/golden/h265/syn_pat_*.json.gz; do cmp "$f" "${RUNNER_TEMP}/out1/h265/$(basename "$f")"; done
-          python3 -I - <<'PY'
-          import json, os, pathlib
-          gen = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "out1", "h26x-index.json").read_text())["entries"]
-          com = json.loads(pathlib.Path("tests/golden/h26x-index.json").read_text())["entries"]
-          ids = sorted(k for k in com if k.startswith("syn_pat_"))
-          bad = [k for k in ids if gen.get(k) != com[k]]
-          if len(ids) != 5 or bad:
-              raise SystemExit(f"h26x-index.json rows differ from the generator: {bad or ids}")
-          PY
+        run: python3 -I tools/goldens/compare_h26x.py --committed tests/golden --generated "${RUNNER_TEMP}/out1" --print
 
       - name: summary
         if: always()
