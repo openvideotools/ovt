@@ -140,38 +140,70 @@ TestCase {
         compare(overlayChildrenShown(shell), 0)
     }
 
-    // AT3: with the controls hidden, a long-press on a block (the picture hands the sample to the player) opens the
-    // sheet on Block for that block; nothing opens as a popup. Where no block is under the finger the player declines
-    // and the picture pins the probe as before.
+    // A file is open and the picture has a 1920 × 1080 frame at 100 %, as tst_touch.qml sets it up.
+    function openPicture(shell) {
+        Project.openFile(Qt.resolvedUrl("tst_info_sheet.qml"))
+        const picture = shell.shellItem.dockWorkspace.panelItem("picture")
+        const input = findChild(picture, "pictureInput")
+        tryVerify(function () { return input.visible })
+        waitForRendering(picture)
+        picture.controller.setPicture(1920, 1080, Qt.rect(0, 0, 0, 0))
+        verify(picture.controller.hasPicture)
+        picture.controller.zoomTo(1)
+        return picture
+    }
+
+    function longPress(item, x, y) {
+        const touch = touchEvent(item)
+        touch.press(0, item, x, y).commit()
+        wait(750)
+        touch.release(0, item, x, y).commit()
+    }
+
+    // AT3: with the controls hidden, a 600 ms touch press on the picture hands the sample under the finger to the
+    // player; on a block the sheet opens on Block for that block and nothing opens as a popup. Where no block is under
+    // the finger the player declines and the picture pins the probe as before.
     function test_longPressOnABlockOpensBlock() {
         const shell = createShell()
         const player = shell.playerItem
-        const picture = shell.shellItem.dockWorkspace.panelItem("picture")
-        tryVerify(function () { return picture.longPressHandler !== null })
+        const picture = openPicture(shell)
+        const input = findChild(picture, "pictureInput")
         verify(!player.controlsShown)
         compare(player.openSheet, "")
         const seen = []
+        let hit = false
         player.blockSelector = function (x, y) {
-            seen.push(x + "," + y)
-            if (x < 0 || x > 99)
+            seen.push([x, y])
+            if (!hit)
                 return false
             Selection.selectBlock(9, -1, "test")
             return true
         }
-        verify(!picture.longPressHandler(500, 10))  // no block there
+        // No block under the finger: the probe is pinned, the sheet stays shut.
+        compare(picture.controller.probe.x, -1)
+        longPress(input, input.width / 2, input.height / 2)
+        tryVerify(function () { return picture.controller.probe.x >= 0 })
+        compare(seen.length, 1)
         compare(player.openSheet, "")
-        verify(picture.longPressHandler(20, 30))
-        compare(player.openSheet, "info")
+        // controller.pick maps the touch point to the luma sample: the centre of a 1920 × 1080 frame at 100 %.
+        fuzzyCompare(seen[0][0], 960, 40)
+        fuzzyCompare(seen[0][1], 540, 40)
+        // A block: the sheet opens on Block for it, and the probe is not touched again.
+        const pinned = picture.controller.probe
+        hit = true
+        longPress(input, input.width / 2, input.height / 2)
+        tryCompare(player, "openSheet", "info")
         tryVerify(function () { return player.sheetItem !== null })
         compare(player.sheetItem.tab, "block")
         compare(Selection.blockId, 9)
-        compare(seen.join(" "), "500,10 20,30")
+        compare(seen.length, 2)
+        compare(picture.controller.probe, pinned)
         compare(overlayChildrenShown(shell), 0)
         // The sheet already open on another tab: a long-press brings Block back, for the same block too.
         mouseClick(findChild(player.sheetItem, "infoTab_stream"))
         compare(player.sheetItem.tab, "stream")
-        verify(picture.longPressHandler(20, 30))
-        compare(player.sheetItem.tab, "block")
+        longPress(input, input.width * 0.2, input.height / 2)
+        tryCompare(player.sheetItem, "tab", "block")
         compare(player.openSheet, "info")
         compare(overlayChildrenShown(shell), 0)
     }

@@ -320,6 +320,20 @@ TEST_CASE("SelectionModel: chain lengths of two owners; one going leaves the oth
   CHECK(f.model.level() == 9);  // none left: stored as given
 }
 
+// A Selection Info model with no analysis for the frame answers 1; it must not cut the other's chain short.
+TEST_CASE("SelectionModel: the longest chain length of the owners counts", "[fast][gui][selection]") {
+  Fixture f;
+  int panel = 0;
+  int sheet = 0;
+  f.model.setChainLength([](std::uint32_t) { return 3; }, &panel);
+  f.model.setChainLength([](std::uint32_t) { return 1; }, &sheet);  // the newer owner, no analysis
+  f.model.setFrame(FrameId{0, -1}, QStringLiteral("picture"));
+  for (const int expected : {0, 1, 2, 0}) {
+    f.model.setBlock(5, -1, QStringLiteral("picture"));
+    CHECK(f.model.level() == expected);
+  }
+}
+
 TEST_CASE("SelectionModel: setBlock cycles the level chain", "[fast][gui][selection]") {
   Fixture f;
   f.model.setChainLength([](std::uint32_t) { return 3; });  // e.g. HEVC CTU, CU, PU

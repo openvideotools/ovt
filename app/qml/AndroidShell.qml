@@ -508,7 +508,9 @@ Page {
         insetRight: root.insetRight
         insetBottom: root.insetBottom
         // The sheets of §11.5.8 item 4, by name: Info (WI-A.461).
-        sheetComponents: ({"info": infoSheetComponent})
+        sheetComponents: ({
+            "info": infoSheetComponent
+        })
     }
     Component {
         id: infoSheetComponent

@@ -182,7 +182,11 @@ void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& 
   }
   State next = s_;
   const bool known = !chain_lengths_.empty();
-  const int chain = std::max(1, known ? chain_lengths_.back().second(block_id) : 1);
+  // Every Selection Info model answers from its own analysis; one without it says 1. The longest chain is the real one.
+  int chain = 1;
+  for (const auto& entry : chain_lengths_) {
+    chain = std::max(chain, entry.second(block_id));
+  }
   if (level >= 0) {
     next.level = known ? std::min(level, chain - 1) : level;
   } else if (block_id == s_.block_id && s_.level >= 0) {
