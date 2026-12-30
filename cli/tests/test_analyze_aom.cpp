@@ -153,13 +153,11 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
 // which the playback path cannot (`ovt_decoder_next()` returns shown pictures only). A stream with an alt-ref has fewer
 // shown than decoded frames; the count assertion holds either way.
 TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
-          "[cli][analyze][dump][fast][third_party][needs-corpus]") {
-  const auto path = ovt::test::corpus_path("syn_av1_hidden_altref_showexisting");
-  if (!path) {
-    REQUIRE_FALSE(ovt::test::require_corpora());
-    SKIP("syn_av1_hidden_altref_showexisting not fetched (tools/fetch_corpora.py)");
-  }
-  const std::string file = path->string();
+          "[cli][analyze][dump][fast][third_party]") {
+  // The in-tree stream of core/tests/data/av1: 60 decoded frames, 48 shown, 12 hidden.
+  const std::string file =
+      (std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/av1/hidden_altref_64x48.ivf").string();
+  REQUIRE(std::filesystem::exists(file));
   const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
   INFO(decoded.err);
   REQUIRE(decoded.code == 0);
@@ -167,7 +165,7 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes 
   const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
   REQUIRE(shown.code == 0);
   const std::size_t m = json::parse(shown.out).at("result").size();
-  WARN("syn_av1_hidden_altref_showexisting: " << n << " decoded frames, " << m << " shown");
+  WARN("hidden_altref_64x48.ivf: " << n << " decoded frames, " << m << " shown");
   REQUIRE(n > m);  // the stream must have hidden frames, or the test proves nothing
 
   const std::filesystem::path out =

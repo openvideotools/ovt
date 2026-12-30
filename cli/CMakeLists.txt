@@ -252,6 +252,7 @@ if(OVT_BUILD_TESTS)
     target_compile_definitions(
       ovt_tests_cli_analyze_aom
       PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
+              "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
               "OVT_AV1_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/av1\""
               "OVT_AOM_INSPECT_NAMES=\"${PROJECT_SOURCE_DIR}/tests/oracles/normalize/aom_inspect_names.json\"")
     add_dependencies(ovt_tests_cli_analyze_aom ovt_plugin_aom)
