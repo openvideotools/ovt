@@ -22,7 +22,8 @@ Item {
     // Called on every use, so that the player's 3 s start again.
     property var poke: function () {}
     readonly property alias chart: chart
-    readonly property var index: StreamSessions.activeIndex
+    // The active file's index; a test may set another.
+    property var index: StreamSessions.activeIndex
 
     implicitHeight: 104
 

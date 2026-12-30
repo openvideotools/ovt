@@ -328,16 +328,72 @@ TestCase {
     // WI-A.460b AT1: a frame chosen on the strip (the Timeline chart's own tap and drag, §11.3.1) becomes the
     // selected frame. AT2: each transport button runs its Navigate action, so it steps exactly as the menu and the
     // keys do (the action's stepping is the Navigate tests'; this file has no stream index to step through).
-    function test_stripAndTransportDriveTheSelection() {
+    // AT1: a tap on the strip at frame 30 selects frame 30. The strip is the §11.3.1 chart over the 300-frame
+    // `testIndex` (tst_main.cpp, a GOP of 60), so the tap goes through the chart's own position-to-frame mapping.
+    function test_stripTapSelectsTheFrame() {
+        testSetup.attachSelection()
+        Selection.clearSelection("test")
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
         const shell = createShell()
         const player = shell.playerItem
-        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
         player.showControls()
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        const transport = findChild(player, "playerTransport")
+        transport.index = testIndex
         const chart = findChild(player, "playerTimeline")
-        chart.frameClicked(30, 30)
+        compare(chart.model, testIndex)
+        waitForRendering(chart)
+        tryVerify(function () { return chart.xOfFrame(30) >= 0 }, 1000, "frame 30 is on the strip")
+        const x = chart.xOfFrame(30)  // the middle of frame 30's bar
+        compare(chart.positionAt(x), 30)
+        mouseClick(chart, x, chart.height / 2)
         compare(Selection.frameDecodeIndex, 30)
+        compare(Selection.origin, "timeline")
         compare(chart.selectedFrame, 30)
+        // A second tap further on moves the selection again.
+        mouseClick(chart, chart.xOfFrame(200), chart.height / 2)
+        compare(Selection.frameDecodeIndex, 200)
+    }
 
+    // AT2: with the real actions over a real opened file (the WI-1.576 screenshot fixture: 1000 frames, a GOP of
+    // 50), the transport's next and previous key frame buttons land where navigate.nextKey and navigate.previousKey
+    // do. FrameNavigator reads StreamSessions' active index, so this case opens a file rather than using testIndex.
+    function test_transportKeyButtonsMoveAsNavigate() {
+        Project.openFile(Qt.resolvedUrl("../data/screenshots/timeline_1000_64x48.264"))
+        const shell = createShell()
+        const player = shell.playerItem
+        tryVerify(function () { return FrameNavigator.available }, 20000, "the file is indexed")
+        StreamSessions.activeIndex.displayOrder = false
+        player.showControls()
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        waitForRendering(player)
+        const actions = shell.shellItem.actions
+        const transport = findChild(player, "playerTransport")
+        compare(transport.actions, actions)
+        const index = StreamSessions.activeIndex
+        const select = function (decode) {
+            Selection.selectFrame(decode, index.displayIndexOf(decode), "test")
+            compare(Selection.frameDecodeIndex, decode)
+        }
+        for (const step of [{ id: "navigate.nextKey", from: 5 }, { id: "navigate.previousKey", from: 75 }]) {
+            select(step.from)
+            actions.trigger(step.id)
+            const expected = Selection.frameDecodeIndex
+            verify(expected !== step.from, step.id + " moves from " + step.from)
+            select(step.from)
+            const button = findChild(player, "playerTransport." + step.id)
+            tryVerify(function () { return button.enabled }, 1000, step.id)
+            mouseClick(button)
+            compare(Selection.frameDecodeIndex, expected, step.id)
+        }
+    }
+
+    // Every other transport button runs its own Navigate action (a stub records the trigger).
+    function test_transportButtonsTriggerTheirActions() {
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        const shell = createShell()
+        const player = shell.playerItem
+        player.showControls()
         tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
         waitForRendering(player)
         const transport = findChild(player, "playerTransport")
