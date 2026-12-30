@@ -6,7 +6,7 @@
 The generated h26x-index.json must equal the committed one, and every golden file it names (plus the EPB golden)
 must be byte-identical to the committed file; a committed golden of a gen_h26x.py kind that no index row names fails
 too. With ``--print`` the files that differ or are new are written to
-stdout as ``== <path>`` and one base64 line, so they can be committed by hand when the artifact cannot be fetched.
+stdout as ``== <path> <size> <sha256>``, base64 lines and ``== end``, so they can be committed by hand when the artifact cannot be fetched.
 
 Exit 0 when everything matches, 1 when anything differs.
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from pathlib import Path
 INDEX = "h26x-index.json"
 EPB = "epb/syn_h264_epb_dense.json"
 # The file suffixes gen_h26x.py writes (GOLDEN_SUFFIX); other goldens in h264/ and h265/ come from other generators.
+CHUNK = 4096  # base64 characters per printed line
 SUFFIXES = ("trace_headers", "gstparse", "jm-trace", "ffmpeg-mvs", "hm-grid")
 
 
@@ -79,8 +81,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rows, indent=1, sort_keys=True))
     if args.print:
         for name in differ + new:
-            print(f"== {name}")
-            print(base64.b64encode((args.generated / name).read_bytes()).decode())
+            data = (args.generated / name).read_bytes()
+            text = base64.b64encode(data).decode()
+            # The Actions log cuts long lines: print the base64 in short lines, with the hash to check the decoded file.
+            print(f"== {name} {len(data)} {hashlib.sha256(data).hexdigest()}")
+            for i in range(0, len(text), CHUNK):
+                print(text[i : i + CHUNK])
+            print("== end")
     for label, items in (
         ("index rows differ", bad_ids),
         ("goldens differ", differ),
