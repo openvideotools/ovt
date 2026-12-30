@@ -24,6 +24,11 @@
 //    frame's record is fetched (a grid-cache hit), its VerifyFrame.diagnostics (VER-0001..0004) are appended to the
 //    emitted record's diagnostics[], and the run exits 8 when any frame mismatched. The VerifyReport itself is
 //    `ovt verify`'s output (WI-4.543), not this command's.
+//  - --planes <stages> (WI-2.521c, #1289): the planes of the named stages go to --planes-dir (default
+//    `<output>.planes/`) as tightly packed `{decode_index:06}_{stage}_{plane}.raw` files with a JSON sidecar, and the
+//    emitted record's planes[] blob ids become those file names. The range callback may not call back into the handle,
+//    so a run with --planes is driven frame by frame through ovt_analysis_frame, like --verify-with (SPEC-ASSUMPTION
+//    comment at analyse_framewise).
 // Spec rc126 (#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
 // go for yuview/aom-inspect/text and the Info lines CLI-0013/CLI-0014 (ruling 7999777031).
 
@@ -59,6 +64,7 @@
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
+#include "output/planes_dir.h"
 #include "output/text_writer.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
@@ -89,9 +95,6 @@ struct ContainerClose {
 };
 struct StreamClose {
   void operator()(ovt_Stream* s) const noexcept { ovt_stream_close(s); }
-};
-struct AnalysisClose {
-  void operator()(ovt_Analysis* a) const noexcept { ovt_analysis_close(a); }
 };
 struct VerifyClose {
   void operator()(ovt_Verify* v) const noexcept { ovt_verify_close(v); }
@@ -184,7 +187,7 @@ struct Filter {
   bool no_symbols = false;
   bool no_ext = false;
   // Verify mode (WI-2.521d): the verify handle decodes the reconstruction, so the record read afterwards is a
-  // grid-cache hit that still lists those planes; the CLI asked for no plane stage (--planes is WI-2.521c).
+  // grid-cache hit that still lists those planes; the record keeps planes only when --planes asked for them.
   bool no_planes = false;
 
   [[nodiscard]] bool active() const noexcept {
@@ -282,6 +285,8 @@ struct Plan {
   bool validate = false;             // --validate
   bool stored = false;               // --validate on a stored input (nothing is decoded)
   ovt::model::YuviewOptions yuview;  // --yuview-types, --yuview-poc-column; the writer's defaults otherwise
+  PlaneStages planes;                // --planes: the stages to export, empty = none
+  std::string planes_dir;            // --planes-dir or "<output>.planes"
 };
 
 // #1401 point 2: a stored input has no StreamIndex and decodes nothing, so the selectors and --plugin are CLI-0006.
@@ -292,6 +297,9 @@ std::optional<UsageIssue> check_stored(const AnalyzeArgs& a) {
        {a.app->get_option("--frames")->count() > 0, "--frames"},
        {a.all, "--all"},
        {!a.plugin.empty(), "--plugin"}}};
+  if (a.planes != "none" || !a.planes_dir.empty()) {
+    return exclusive(a.planes != "none" ? "--planes" : "--planes-dir", "a stored input");
+  }
   for (const auto& [on, flag] : flags) {
     if (on) {
       return exclusive(flag, "a stored input");
@@ -309,6 +317,34 @@ std::optional<UsageIssue> plan_yuview(const AnalyzeArgs& a, const Globals& g, Pl
     return usage("CLI-0001", fmt::format("option '--yuview-types': unknown statistics type '{}'", *bad));
   }
   p.yuview.poc_column_is_poc = a.yuview_poc_column == "poc";
+  return std::nullopt;
+}
+
+// --planes <stages> and --planes-dir (WI-2.521c): a comma list of dump's stage names or `none`; without -o and without
+// --planes-dir there is nowhere to put them (CLI-0006).
+std::optional<UsageIssue> plan_planes(const AnalyzeArgs& a, const Globals& g, Plan& p) {
+  std::size_t pos = 0;
+  while (pos <= a.planes.size()) {
+    const std::size_t comma = std::min(a.planes.find(',', pos), a.planes.size());
+    const std::string_view name = std::string_view(a.planes).substr(pos, comma - pos);
+    if (name != "none" && !add_plane_stage(p.planes, name)) {
+      return usage("CLI-0001", fmt::format("option '--planes': unknown plane stage '{}'", name));
+    }
+    if (name == "none" && a.planes.size() != 4) {
+      return usage("CLI-0001", "option '--planes': 'none' cannot be combined with a stage");
+    }
+    pos = comma + 1;
+  }
+  if (p.planes.empty()) {
+    if (!a.planes_dir.empty()) {
+      return usage("CLI-0006", "option --planes-dir needs --planes");
+    }
+    return std::nullopt;
+  }
+  if (a.planes_dir.empty() && g.output == "-") {
+    return usage("CLI-0006", "option --planes needs -o or --planes-dir");
+  }
+  p.planes_dir = a.planes_dir.empty() ? g.output + ".planes" : a.planes_dir;
   return std::nullopt;
 }
 
@@ -382,7 +418,10 @@ std::optional<UsageIssue> make_plan(const AnalyzeArgs& a, const Globals& g, Plan
   p.filter.no_mvs = a.no_mvs;
   p.filter.no_symbols = a.no_symbols;
   p.filter.no_ext = a.no_ext;
-  p.filter.no_planes = !a.verify_with.empty();
+  if (auto bad = p.stored ? std::nullopt : plan_planes(a, g, p)) {
+    return bad;
+  }
+  p.filter.no_planes = !a.verify_with.empty() && p.planes.empty();
   return std::nullopt;
 }
 
@@ -844,10 +883,78 @@ std::optional<Verdict> read_verdict(const ovt_Buffer& report) {
   return v;
 }
 
-// --verify-with (WI-2.521d): the selected frames in ascending decode order (GOP-local on both handles), each verified
-// before its record is fetched; the §12.2.8 streaming and --order rules are those of analyse().
-LoopResult analyse_verified(ovt_Analysis* an, ovt_Verify* verify, ovt_Job* job, const Plan& plan, const Selection& sel,
-                            Sink& sink, const std::uint8_t* expected_hash, Violations& violations) {
+// The frame-by-frame drive of --verify-with (WI-2.521d) and --planes (WI-2.521c): the selected frames in ascending
+// decode order (GOP-local on every handle), each verified (when `verify` is set) before its record is fetched, its
+// planes written (when `planes` is set) before the record is delivered; the §12.2.8 streaming and --order rules are
+// those of analyse().
+// SPEC-ASSUMPTION(#1935): --planes cannot ride ovt_analysis_range: its callback may not call back into the handle and
+// the planes of only the last 4 frames of a range stay resident afterwards, so a long run would lose them. The
+// ovt_analysis_frame drive keeps the warm decoder (§7.5.3) and reads each frame's planes while they are resident.
+struct Framewise {
+  ovt_Verify* verify = nullptr;  // --verify-with, or null
+  PlanesDir* planes = nullptr;   // --planes, or null
+};
+
+// One frame of the framewise drive: verified first when `fw.verify` is set, then analysed. False with `out` filled
+// when the verdict is unreadable or a library call failed.
+bool fetch_framewise(ovt_Analysis* an, const Framewise& fw, ovt_Job* job, std::int32_t d, std::uint32_t mask,
+                     Verdict& verdict, BufferFree& fa, LoopResult& out) {
+  BufferFree report;
+  ovt_status st = fw.verify != nullptr ? ovt_verify_frame(fw.verify, d, job, &report.b) : OVT_OK;
+  if (st == OVT_OK && fw.verify != nullptr) {
+    std::optional<Verdict> read = read_verdict(report.b);
+    if (!read) {  // fail closed: an unreadable verdict is an internal error, not a match
+      out.code = ExitCode::Error;
+      log_message(
+          OVT_LOG_ERROR, "cli",
+          fmt::format("ovt analyze --verify-with: no verdict for decode index {} (unreadable VerifyReport)", d));
+      return false;
+    }
+    verdict = std::move(*read);
+  }
+  if (st == OVT_OK) {
+    st = ovt_analysis_frame(an, d, mask, job, &fa.b);
+  }
+  if (st != OVT_OK) {
+    out.code = from_status(st);
+    if (auto diag = last_error()) {
+      out.diagnostics.push_back(std::move(*diag));
+    }
+    return false;
+  }
+  return true;
+}
+
+// The planes of one fetched record to --planes-dir (when set), then the record to the sink. False with `out` filled
+// when the planes cannot be written or --validate failed on the record.
+bool deliver_framewise(Run& r, ovt_Analysis* an, const Framewise& fw, std::int32_t d, const BufferFree& fa,
+                       Verdict& verdict, LoopResult& out) {
+  try {
+    std::span<const std::uint8_t> record(fa.b.data, fa.b.size);
+    std::optional<Bytes> with_files;
+    if (fw.planes != nullptr) {
+      std::string why;
+      with_files = fw.planes->export_frame(an, record, d, r.sel->display_of[static_cast<std::size_t>(d)], why);
+      if (!with_files) {
+        const bool read_failed = fw.planes->read_status() != OVT_OK;
+        out.code = read_failed ? from_status(fw.planes->read_status()) : ExitCode::Io;
+        out.diagnostics.push_back(make_diag("Error", read_failed ? "CLI-0009" : "CLI-0004", why));
+        return false;
+      }
+      record = *with_files;
+    }
+    deliver(r, d, record, std::move(verdict.diagnostics));
+  } catch (const std::exception& e) {  // a --validate failure of this record
+    log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", e.what()));
+    out.code = ExitCode::Error;
+    return false;
+  }
+  return true;
+}
+
+LoopResult analyse_framewise(ovt_Analysis* an, const Framewise& fw, ovt_Job* job, const Plan& plan,
+                             const Selection& sel, Sink& sink, const std::uint8_t* expected_hash,
+                             Violations& violations) {
   Run r = start_run(plan, sel, sink, expected_hash, violations);
   LoopResult out;
   std::vector<std::int32_t> order = sel.emit;
@@ -855,38 +962,16 @@ LoopResult analyse_verified(ovt_Analysis* an, ovt_Verify* verify, ovt_Job* job, 
   const auto unique_end = std::ranges::unique(order);
   order.erase(unique_end.begin(), unique_end.end());
   for (const std::int32_t d : order) {
-    BufferFree report;
-    ovt_status st = ovt_verify_frame(verify, d, job, &report.b);
     Verdict verdict;
+    verdict.ok = true;
     BufferFree fa;
-    if (st == OVT_OK) {
-      std::optional<Verdict> read = read_verdict(report.b);
-      if (!read) {  // fail closed: an unreadable verdict is an internal error, not a match
-        drain_held(r);
-        out.code = ExitCode::Error;
-        log_message(
-            OVT_LOG_ERROR, "cli",
-            fmt::format("ovt analyze --verify-with: no verdict for decode index {} (unreadable VerifyReport)", d));
-        return out;
-      }
-      verdict = std::move(*read);
-      st = ovt_analysis_frame(an, d, 0U, job, &fa.b);
-    }
-    if (st != OVT_OK) {
+    if (!fetch_framewise(an, fw, job, d, plan.planes.mask, verdict, fa, out)) {
       drain_held(r);
-      out.code = from_status(st);
-      if (auto diag = last_error()) {
-        out.diagnostics.push_back(std::move(*diag));
-      }
       return out;
     }
     out.mismatch = out.mismatch || !verdict.ok;
-    try {
-      deliver(r, d, std::span<const std::uint8_t>(fa.b.data, fa.b.size), std::move(verdict.diagnostics));
-    } catch (const std::exception& e) {  // a --validate failure of this record
+    if (!deliver_framewise(r, an, fw, d, fa, verdict, out)) {
       drain_held(r);
-      log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", e.what()));
-      out.code = ExitCode::Error;
       return out;
     }
     if (sink.broken()) {
@@ -1172,13 +1257,16 @@ void add_analyze_command(Cli& cli, AnalyzeArgs& args) {
                  {"display_index", "poc"});
   a.add_flag("--validate", args.validate,
              "Check every record against the chapter 06 rules; also on a stored .fa/.fa.zst/fb file or cache entry");
+  a.add_option("--planes", args.planes,
+               "Also export the planes of these stages (comma list as in `dump --stage`, or none) to --planes-dir");
+  a.add_option("--planes-dir", args.planes_dir, "Target directory of --planes (default <output>.planes/)");
   a.add_option("--verify-with", args.verify_with,
                "Decode every emitted frame again with this plugin and compare (verify mode; exit 8 on a mismatch)");
 }
 
 // --verify-with (WI-2.521d): the oracle ovt_Analysis on the named plugin and the ovt_Verify handle over both.
 struct VerifyHandles {
-  std::unique_ptr<ovt_Analysis, AnalysisClose> oracle;  // closed after the verify handle (declared first)
+  std::unique_ptr<ovt_Analysis, AnalysisDeleter> oracle;  // closed after the verify handle (declared first)
   std::unique_ptr<ovt_Verify, VerifyClose> verify;
 };
 
@@ -1225,8 +1313,8 @@ bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* pr
 }
 
 // Opens the analysis handle on --plugin (or the codec's default), or fills `o` with the failure and answers null.
-std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plugin, ovt_Stream* stream,
-                                                          AnalyzeOutcome& o) {
+std::unique_ptr<ovt_Analysis, AnalysisDeleter> open_primary(const std::string& plugin, ovt_Stream* stream,
+                                                            AnalyzeOutcome& o) {
   if (!plugin.empty()) {
     if (auto missing = check_plugin(plugin, static_cast<fb::Codec>(ovt_stream_codec(stream)))) {
       o.code = ExitCode::Plugin;
@@ -1236,7 +1324,7 @@ std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plu
   }
   ovt_Analysis* raw = nullptr;
   const ovt_status ost = ovt_analysis_open(stream, plugin.empty() ? nullptr : plugin.c_str(), &raw);
-  std::unique_ptr<ovt_Analysis, AnalysisClose> an(raw);
+  std::unique_ptr<ovt_Analysis, AnalysisDeleter> an(raw);
   if (ost != OVT_OK) {
     o.code = ost == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(ost);
     if (auto d = last_error()) {
@@ -1296,7 +1384,7 @@ AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE*
 
   apply_plugin_search_path(g);
   static_cast<void>(ovt_plugins_scan());
-  const std::unique_ptr<ovt_Analysis, AnalysisClose> an = open_primary(args.plugin, in.stream.get(), o);
+  const std::unique_ptr<ovt_Analysis, AnalysisDeleter> an = open_primary(args.plugin, in.stream.get(), o);
   if (an == nullptr) {
     return o;
   }
@@ -1317,9 +1405,16 @@ AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE*
   }
   Violations viol;
   viol.report = !carries_diagnostics(g.format);
+  std::optional<PlanesDir> planes_dir;
+  Framewise framewise{vh.verify.get(), nullptr};
+  if (!plan.planes.empty()) {
+    planes_dir.emplace(plan.planes_dir, plan.planes);
+    framewise.planes = &*planes_dir;
+  }
   const auto drive = [&](Sink& sink) {
-    LoopResult res = vh.verify ? analyse_verified(an.get(), vh.verify.get(), in.job.get(), plan, sel, sink, hash, viol)
-                               : analyse(an.get(), in.job.get(), plan, sel, sink, hash, viol);
+    LoopResult res = framewise.verify != nullptr || framewise.planes != nullptr
+                         ? analyse_framewise(an.get(), framewise, in.job.get(), plan, sel, sink, hash, viol)
+                         : analyse(an.get(), in.job.get(), plan, sel, sink, hash, viol);
     std::ranges::move(viol.run, std::back_inserter(res.diagnostics));
     res.code = final_code(res, viol);
     return res;
