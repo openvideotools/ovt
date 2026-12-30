@@ -320,6 +320,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     // WI-A.454: an external window (Android) is taken from its handover for the whole frame, and given back at its end
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
     const ExternalFrame external(state_.target.handover, this);
+    const bool was_native = native_;
     if (goes_to_android_window(external.frame)) {
       hold_embedded_picture(cb);  // #1986: in Qt's context, before the retarget frees the surface's texture
     }
@@ -358,6 +359,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
     cb->beginPass(renderTarget(), clear, {1.0F, 0}, updates);
+    bool drew = false;
     if (src != nullptr && pipeline_ != nullptr && update_bindings(src)) {
       const QSize size = renderTarget()->pixelSize();
       cb->setGraphicsPipeline(pipeline_.get());
@@ -367,8 +369,15 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       cb->setVertexInput(0, 1, &input);
       cb->draw(4);
       ++stats_.frames_rendered;
+      drew = true;
     }
     cb->endPass();
+    if (was_native && !native_) {
+      // #1986, the way back: QML drops the hole in the frame the host withdraws NATIVE, which is this one, so the
+      // picture must be drawn here (the EMBEDDED texture is re-made from the frame the item holds, uploads included).
+      ++stats_.native_leaves;
+      stats_.native_leaves_drawn += drew ? 1 : 0;
+    }
     if (!state_.render_error_for_test.isEmpty()) {
       stats_.error = state_.render_error_for_test;
     }
@@ -693,8 +702,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     }
     // Bounded here too: a window whose first frame the render library never reports counts as shown at last.
     stats_.native_first = stats_.native_presented > 0 ? native_first_frame_state() : QStringLiteral("none");
-    if (stats_.native_presented >= kFirstFramePollLimit && (stats_.native_first == QLatin1String("pending") ||
-                                                            stats_.native_first == QLatin1String("none"))) {
+    if (stats_.native_presented >= kFirstFramePollLimit &&
+        (stats_.native_first == QLatin1String("pending") || stats_.native_first == QLatin1String("none"))) {
       stats_.native_first = QStringLiteral("assumed-host-limit");  // the render library never reported frame 1
     }
     stats_.native_shown = stats_.native_presented > 0 && stats_.native_first != QLatin1String("pending") &&
@@ -1892,9 +1901,10 @@ bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::
 
 bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered) {
   return rendered.native != reported.native || (rendered.native_presented > 0) != (reported.native_presented > 0) ||
-         rendered.native_shown != reported.native_shown || rendered.native_failed != reported.native_failed ||
-         rendered.error != reported.error || rendered.encoding != reported.encoding ||
-         rendered.no_picture != reported.no_picture || rendered.unavailable_passes != reported.unavailable_passes ||
+         rendered.native_shown != reported.native_shown || rendered.native_leaves != reported.native_leaves ||
+         rendered.native_failed != reported.native_failed || rendered.error != reported.error ||
+         rendered.encoding != reported.encoding || rendered.no_picture != reported.no_picture ||
+         rendered.unavailable_passes != reported.unavailable_passes ||
          rendered.measurements_available != reported.measurements_available;
 }
 
@@ -1918,15 +1928,15 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
       stats.measurements_error = QStringLiteral("forced by the test");
     }
   }
-  const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
-                       stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
-                       stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
-                       (stats.native_presented > 0) != (stats_.native_presented > 0) ||
-                       stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
-                       stats.encoding != stats_.encoding ||
-                       stats.unavailable_passes != stats_.unavailable_passes ||
-                       stats.measurements_available != stats_.measurements_available ||
-                       stats.fallback_warning != stats_.fallback_warning;
+  const bool changed =
+      stats.interop != stats_.interop || stats.error != stats_.error || stats.no_picture != stats_.no_picture ||
+      stats.surface_resizes != stats_.surface_resizes || stats.frames_rendered != stats_.frames_rendered ||
+      stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
+      stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
+      stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
+      stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
+      stats.measurements_available != stats_.measurements_available ||
+      stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
     // On the GUI thread: the host hides its child window and stays EMBEDDED until the request changes (or the item
     // moves to another window; on the desktop also when the probed hdr_capable changes; §10.4.3 and the RND-0002 row).

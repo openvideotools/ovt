@@ -158,7 +158,7 @@ Page {
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
-          + " first=" + ExportActions.pictureHost.nativeFirstFrame
+          + " first=" + ExportActions.pictureHost.nativeFirstFrame + " leaves=" + ExportActions.pictureHost.nativeLeaves
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
           + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError
@@ -299,9 +299,36 @@ Page {
         }
     }
 
+    // #1986 (SiblingSurfaceTest, Reviewer D): how far the open popups reach over the main Picture area, "top,bottom" as
+    // fractions of its height (clamped to 0..1), "" when none is open: the way-back check samples a row outside them.
+    // Full-window items (a modal dimmer) don't count. Kept up to date only while a dialog is open.
+    property string popupRowsForTest: ""
+    function popupRows() {
+        const panel = picturePanel()
+        const overlay = root.Overlay.overlay
+        if (!panel || !overlay || panel.pictureArea.height <= 0)
+            return ""
+        const area = panel.pictureArea
+        let top = 2
+        let bottom = -1
+        for (let i = 0; i < overlay.children.length; ++i) {
+            const c = overlay.children[i]
+            if (!c.visible || (c.width >= overlay.width && c.height >= overlay.height))
+                continue
+            const p = c.mapToItem(area, 0, 0)
+            top = Math.min(top, p.y / area.height)
+            bottom = Math.max(bottom, (p.y + c.height) / area.height)
+        }
+        return bottom < top ? "" : [Math.max(0, top), Math.min(1, bottom)].map(v => v.toFixed(3)).join(",")
+    }
+
     Connections {
         target: root.Window.window
-        function onAfterAnimating() { root.updatePictureSurface() }
+        function onAfterAnimating() {
+            root.updatePictureSurface()
+            if (root.dialogOpen || root.popupRowsForTest !== "")
+                root.popupRowsForTest = root.dialogOpen ? root.popupRows() : ""
+        }
     }
     onHeightChanged: Qt.callLater(root.updatePictureSurface)
     onInsetsKnownChanged: Qt.callLater(root.updatePictureSurface) // zero insets schedule no frame (#1713)

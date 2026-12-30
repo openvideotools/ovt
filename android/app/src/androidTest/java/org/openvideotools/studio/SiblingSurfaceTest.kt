@@ -161,19 +161,26 @@ class SiblingSurfaceTest {
             forceHdrDisplay(main)
             keys.awaitFocus(main)
             requireHdrOutput(main, on = false)
+            val keyboardMapRows = keyboardMapRows(main)
             requireNoBlackStart(main, "Ctrl+H") {
                 keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
             }
+            // The sibling's rect while NATIVE: a withdrawn sibling is GONE, its own size no longer to be trusted.
+            val area = siblingArea(main)
+            val popupRow = rowClearOf(keyboardMapRows, area)
             for (start in 1..POPUP_STARTS) {
-                requireNoBlackLeave(main, "popup opens $start") {
+                requireNoBlackLeave(main, "popup opens $start", popupRow, area) {
                     keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
                 }
                 waitUntil("the Keyboard map is open ($start)") { main.shellValueNow("dialogOpen") == true }
                 SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the dialog
                 requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
             }
+            // The way back with no dialog over the picture: HDR output off (the middle row, as the starts).
+            requireNoBlackLeave(main, "Ctrl+H off", MIDDLE_ROW, area) {
+                keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            }
             Log.i(TAG, "OVT: SiblingSurfaceTest no-black PASS ${state(main)}")
-            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
         }
@@ -482,7 +489,7 @@ class SiblingSurfaceTest {
         what: String,
         start: () -> Unit,
     ) {
-        watchForBlack(main, what, "nativeActive turned true", start) {
+        watchForBlack(main, what, "nativeActive turned true", start, MIDDLE_ROW) {
             main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
         }
         requireFirstFrameKnown(main, what)
@@ -496,12 +503,94 @@ class SiblingSurfaceTest {
     private fun requireNoBlackLeave(
         main: MainActivity,
         what: String,
+        row: Double,
+        area: IntArray,
         start: () -> Unit,
     ) {
-        watchForBlack(main, what, "EMBEDDED again", start) {
+        val leavesBefore = leaves(main)
+        watchForBlack(main, what, "EMBEDDED again", start, row, area) {
             !SiblingWindow.nativeRendererHoldsWindow() &&
                 !main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
         }
+        // Reviewer D: what the item drew in the frame that left NATIVE, from the renderer itself (PictureHost's
+        // nativeLeaves): the hole goes in that frame, so it must have drawn the picture, not its bare background.
+        var after = leaves(main)
+        waitUntil("the leave is reported ($what)", detail = { state(main) }) {
+            after = leaves(main)
+            after.second > leavesBefore.second
+        }
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what: leaves ${after.first}/${after.second} drawn (row $row)")
+        if (after.second != leavesBefore.second + 1 || after.first != after.second) {
+            throw AssertionError(
+                "$what: the frame that left NATIVE drew ${after.first - leavesBefore.first} of " +
+                    "${after.second - leavesBefore.second} (#1986, the way back) ${state(main)}",
+            )
+        }
+    }
+
+    /** PictureHost's "<drawn>/<leaves>" from pictureStateForTest's leaves=. */
+    private fun leaves(main: MainActivity): Pair<Int, Int> {
+        val text =
+            Regex("leaves=(\\d+)/(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())
+                ?: throw AssertionError("pictureStateForTest has no leaves= ${state(main)}")
+        return text.groupValues[1].toInt() to text.groupValues[2].toInt()
+    }
+
+    /**
+     * Reviewer D: the Keyboard map covers the middle of the picture, the row the starts sample. Opens it once while
+     * EMBEDDED and reads how far it reaches over the Picture area (AndroidShell's popupRowsForTest: "top,bottom" as
+     * fractions of the area's height, "" when it isn't over it).
+     */
+    private fun keyboardMapRows(main: MainActivity): String {
+        keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
+        waitUntil("the Keyboard map is open (scouting)") { main.shellValueNow("dialogOpen") == true }
+        SystemClock.sleep(SETTLE_MS) // its enter transition
+        val rows = main.shellValueNow("popupRowsForTest").toString()
+        keys.type(KeyEvent.KEYCODE_ESCAPE)
+        waitUntil("the Keyboard map is closed (scouting)") { main.shellValueNow("dialogOpen") == false }
+        return rows
+    }
+
+    /**
+     * A row of the picture (a fraction of its shown height) at least [ROW_MARGIN] of the area clear of the popup's
+     * [rows]: near the top or near the bottom, whichever is farther from it.
+     */
+    private fun rowClearOf(
+        rows: String,
+        area: IntArray,
+    ): Double {
+        val (top, bottom) = if (rows.contains(",")) rows.split(",").map { it.toDouble() } else listOf(2.0, -1.0)
+        val row =
+            listOf(EDGE_ROW, 1 - EDGE_ROW)
+                .filter { row ->
+                    val at = areaFraction(area, row)
+                    at < top - ROW_MARGIN || at > bottom + ROW_MARGIN
+                }.maxByOrNull { row ->
+                    val at = areaFraction(area, row)
+                    minOf(kotlin.math.abs(at - top), kotlin.math.abs(at - bottom))
+                }
+                ?: throw AssertionError("the Keyboard map (rows $rows of the Picture area) leaves no picture row clear")
+        Log.i(TAG, "OVT: SiblingSurfaceTest Keyboard map over Picture area rows $rows: popup leaves sample row $row")
+        return row
+    }
+
+    /** The sibling's on-screen rect, "left, top, width, height" in pixels. */
+    private fun siblingArea(main: MainActivity): IntArray =
+        onMain {
+            val at = IntArray(2)
+            main.hdrSurfaceView.getLocationOnScreen(at)
+            intArrayOf(at[0], at[1], main.hdrSurfaceView.width, main.hdrSurfaceView.height)
+        }
+
+    /** A row of the shown picture (a fraction of its height) as a fraction of the sibling's (Picture area's) height. */
+    private fun areaFraction(
+        area: IntArray,
+        row: Double,
+    ): Double {
+        val width = area[2]
+        val height = area[3]
+        val shownHeight = minOf(width.toDouble(), height * CLIP_ASPECT) / CLIP_ASPECT
+        return ((height - shownHeight) / 2 + shownHeight * row) / height
     }
 
     /**
@@ -513,6 +602,8 @@ class SiblingSurfaceTest {
         what: String,
         settledName: String,
         start: () -> Unit,
+        row: Double = MIDDLE_ROW,
+        area: IntArray? = null,
         settled: () -> Boolean,
     ) {
         start()
@@ -527,7 +618,7 @@ class SiblingSurfaceTest {
             val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
             ++shots
             if (settledAt == 0L) ++before
-            val luma = patchesIn(main, shot).map { (r, g, b) -> (r + g + b) / 3 }
+            val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
             if (luma.max() < BLACK_LUMA) {
                 save(shot, "black-${++blackShots}")
                 throw AssertionError(
@@ -540,7 +631,8 @@ class SiblingSurfaceTest {
         }
         Log.i(
             TAG,
-            "OVT: SiblingSurfaceTest $what: $shots captures (screencap), $before before $settledName, none black",
+            "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
+                "none black",
         )
     }
 
@@ -609,17 +701,14 @@ class SiblingSurfaceTest {
     private fun patchesIn(
         main: MainActivity,
         shot: Bitmap,
+        row: Double = MIDDLE_ROW,
+        fixedArea: IntArray? = null,
     ): List<Triple<Int, Int, Int>> {
-        val area =
-            onMain {
-                val at = IntArray(2)
-                main.hdrSurfaceView.getLocationOnScreen(at)
-                intArrayOf(at[0], at[1], main.hdrSurfaceView.width, main.hdrSurfaceView.height)
-            }
+        val area = fixedArea ?: siblingArea(main)
         val (left, top, width, height) = area.toList()
         val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
         val x0 = left + (width - shown) / 2
-        val y = (top + height / 2).coerceIn(0, shot.height - 1)
+        val y = (top + height * areaFraction(area, row)).toInt().coerceIn(0, shot.height - 1)
         return (0 until 6).map { i ->
             val x = (x0 + shown * (2 * i + 1) / 12).toInt().coerceIn(0, shot.width - 1)
             val p = shot.getPixel(x, y)
@@ -728,6 +817,9 @@ class SiblingSurfaceTest {
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
+        const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
+        const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
+        const val ROW_MARGIN = 0.03 // of the Picture area's height, between the sampled row and the popup
         const val OLD_CODE = 400 // 10-bit limited PQ levels, far apart on every tone mapping
         const val NEW_CODE = 640
         const val LEVEL_GAP = 40

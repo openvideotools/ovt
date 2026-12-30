@@ -78,6 +78,10 @@ struct PictureHostStats {
   bool native_shown = false;
   // #1986: frame 1's state behind native_shown ("shown", "pending", "assumed-<why>"; "" while EMBEDDED).
   QString native_first;
+  // #1986, the way back: frames that left NATIVE for EMBEDDED, and those of them that drew the picture in that same
+  // frame (the hole goes as the host withdraws NATIVE, so a leave that draws nothing shows the item's background).
+  int native_leaves = 0;
+  int native_leaves_drawn = 0;
   int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
   int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
   int frames_rendered = 0;             // render() calls that drew the surface's texture
@@ -229,6 +233,8 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
   // #1986: how the first NATIVE frame on an Android window counts as shown (pictureStateForTest's first=).
   Q_PROPERTY(QString nativeFirstFrame READ native_first_frame NOTIFY statsChanged)
+  // #1986: "<drawn>/<leaves>", the NATIVE → EMBEDDED frames that drew the picture (pictureStateForTest's leaves=).
+  Q_PROPERTY(QString nativeLeaves READ native_leaves NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -421,6 +427,9 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] QString native_first_frame() const { return stats_.native_first; }
+  [[nodiscard]] QString native_leaves() const {
+    return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
+  }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
   void set_native_host(NativeSurfaceHost* host);
   // WI-A.454 (D's M1), #1986: NATIVE, at least one frame presented without an error since the retarget, and the first

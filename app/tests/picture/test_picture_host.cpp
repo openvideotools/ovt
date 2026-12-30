@@ -73,10 +73,10 @@
 
 namespace {
 
+using ovt::app::hold_texture_copy;
 using ovt::app::PictureFrame;
 using ovt::app::PictureHost;
 using ovt::app::PictureHostStats;
-using ovt::app::hold_texture_copy;
 
 // Creates the application once, on the platform this test needs. nullptr (the caller skips) when Linux has no display.
 // The application is never destroyed: tearing it down in the static destructors at exit, after Qt's own globals,
@@ -441,6 +441,9 @@ TEST_CASE(
   embedded.native = false;
   CHECK_FALSE(stats_hole_allowed(embedded));
   CHECK_FALSE(stats_wait_for_first_frame(embedded));
+  PictureHostStats left = embedded;  // #1986, the way back: the device test reads leaves= from the next report
+  ++left.native_leaves;
+  CHECK(stats_need_follow_up_frame(embedded, left));
 }
 
 // #1986 (Reviewer D): the picture held across an EMBEDDED -> NATIVE switch takes the source's format and size (a QRhi
