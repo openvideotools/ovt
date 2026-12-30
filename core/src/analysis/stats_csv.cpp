@@ -552,7 +552,7 @@ void ToolsetAggregator::add(const fb::FrameAnalysis& frame) {
     u.blocks += ft.blocks[t];
     u.area_cells += ft.area[t];
     // A frame counts when it uses the tool in some block: a frame-level tool on a frame without a grid adds nothing.
-    u.frames += ft.blocks[t] != 0 ? 1 : 0;
+    u.frames += ft.blocks[t] != 0 ? 1U : 0U;
   }
 }
 
