@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -47,7 +48,20 @@ def test_a_changed_golden_a_new_golden_and_a_changed_row_fail_and_are_printed(
     assert "1 goldens differ: h265/a.trace_headers.json.gz" in err
     assert "1 goldens are new: h265/a.hm-grid.json.gz" in err
     lines = out.splitlines()
-    assert lines[lines.index("== h265/a.hm-grid.json.gz") + 1] == base64.b64encode(b"z").decode()
+    head = f"== h265/a.hm-grid.json.gz 1 {hashlib.sha256(b'z').hexdigest()}"
+    assert lines[lines.index(head) + 1 : lines.index(head) + 3] == [base64.b64encode(b"z").decode(), "== end"]
+
+
+def test_a_long_golden_is_printed_in_short_lines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = bytes(range(256)) * 64
+    com = tree(tmp_path / "c", {"a": ROW}, {"h265/a.trace_headers.json.gz": b"x"})
+    gen = tree(tmp_path / "g", {"a": ROW}, {"h265/a.trace_headers.json.gz": data})
+    assert cmp.main(["--committed", str(com), "--generated", str(gen), "--print"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    start = lines.index(f"== h265/a.trace_headers.json.gz {len(data)} {hashlib.sha256(data).hexdigest()}") + 1
+    body = lines[start : lines.index("== end", start)]
+    assert len(body) > 1 and all(len(line) <= cmp.CHUNK for line in body)
+    assert base64.b64decode("".join(body)) == data
 
 
 def test_a_row_only_in_the_committed_index_fails(tmp_path: Path) -> None:
