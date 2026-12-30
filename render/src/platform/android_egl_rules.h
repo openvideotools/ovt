@@ -301,6 +301,28 @@ bool gl_native_available();
 using GlNativeFactory = std::function<std::unique_ptr<GlNativeOutput>(const DisplayTarget&)>;
 OVT_RENDER_API void set_gl_native_factory_for_test(GlNativeFactory factory);
 
+// #1968 (Reviewer D): a readback of what each NATIVE GL frame drew, so that a device test can tell a picture drawn
+// wrong from one the compositor showed wrong. While points are set, every NATIVE render into a GlNativeOutput reads
+// these window pixels (device pixels, origin top left) back before the swap as RGBA8, keeps the frame's line for
+// native_readback_for_test() and logs it (logcat tag OVT, "OVT: NATIVE readback ..."). An empty list turns it off and
+// clears the line. On Android only the debug-only OvtNativeTest reaches it.
+struct ReadbackPoint {
+  int x = 0;
+  int y = 0;
+};
+OVT_RENDER_API void native_readback_points_for_test(std::vector<ReadbackPoint> points);
+// The points while on (empty when off); cheap when off.
+std::vector<ReadbackPoint> native_readback_points();
+bool native_readback_on();
+void set_native_readback(std::string line);
+// "frame=<n> picture=<0|1> size=<w>x<h> <x>,<y>=<r>,<g>,<b> ..." of the last frame read back ("<x>,<y>=out" for a
+// point outside the window); "" before the first frame or when off. <n> counts the frames read back on the current
+// window surface (a retarget to a window starts again at 1), so frame=1 is the first NATIVE frame there.
+OVT_RENDER_API std::string native_readback_for_test();
+// The line of the last frame=1, kept beside the last line (Reviewer D: the first NATIVE frame is always judged); ""
+// before one or when off.
+OVT_RENDER_API std::string native_first_readback_for_test();
+
 }  // namespace ovt::render::detail
 
 #endif  // OVT_RENDER_SRC_PLATFORM_ANDROID_EGL_RULES_H

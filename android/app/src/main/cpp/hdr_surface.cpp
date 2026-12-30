@@ -224,6 +224,9 @@ void hdr_reset_for_test() noexcept {
   hdr_force_half_planes_for_test(false);
   hdr_allow_sdr_native_for_test(false);
   hdr_fail_for_test(0, false);
+#if OVT_HDR_SURFACE_NATIVE
+  ovt::render::detail::native_readback_points_for_test({});  // #1968
+#endif
   State& s = state();
   const std::lock_guard lock(s.mutex);
   s.force_types = false;

@@ -1153,6 +1153,7 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/sibling-*.png
             build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt

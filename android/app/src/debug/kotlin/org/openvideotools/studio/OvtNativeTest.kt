@@ -64,6 +64,22 @@ object OvtNativeTest {
     external fun sdrNativeAllowedForTest(): Boolean
 
     /**
+     * #1968 (Reviewer D): while [xy] holds points (x, y pairs in window pixels from the top left), libovt-render reads
+     * every NATIVE frame back at them before the swap, so that a test can tell a picture drawn wrong from one the
+     * compositor showed wrong. Null or empty turns it off; [resetHdr] clears it.
+     */
+    @JvmStatic
+    external fun nativeReadbackPointsForTest(xy: IntArray?)
+
+    /** The last NATIVE frame read back: "frame=<n> picture=<0|1> size=<w>x<h> <x>,<y>=<r>,<g>,<b> ...", or "". */
+    @JvmStatic
+    external fun nativeReadbackForTest(): String?
+
+    /** The line of the last frame=1 (the first NATIVE frame on a window), kept beside the last line; "" before one. */
+    @JvmStatic
+    external fun nativeFirstReadbackForTest(): String?
+
+    /**
      * WI-A.411's device record (#1736): `hdr_time_upload_for_test()`, `frames` uploads of a 4K 10-bit 4:2:0 picture
      * through a VideoSurface of the hook's own, EMBEDDED on a GLES context of its own (WI-A.454 part b2: the sibling
      * has no VideoSurface any more), with the R16F fallback forced when [forceHalf]. Call on the main thread.
