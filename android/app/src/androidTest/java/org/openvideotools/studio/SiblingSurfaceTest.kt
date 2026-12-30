@@ -193,6 +193,9 @@ class SiblingSurfaceTest {
      * #1986 (Reviewer D): while a NATIVE start waits for frame 1 to be shown, the item draws the EMBEDDED picture it
      * held. A picture change in that wait (a seek) may show the old picture for a few frames, but the hole must then
      * show the new one. Uniform synthetic 10-bit PQ pictures of two levels, on a Y4M stream (no decoder replaces them).
+     * Both levels are judged against reference captures of each one shown NATIVE through the same path (the Fold's
+     * capture of its Pq10 sibling is far brighter than the SDR picture: the Mini's run, 251-254 vs 158), never
+     * against EMBEDDED values, and neither reference may clip.
      */
     @Test
     fun aPictureChangeWhileNativeStartsIsWhatTheHoleShows() {
@@ -201,19 +204,33 @@ class SiblingSurfaceTest {
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             val main = activity!!
-            openWithTestPicture(main, "levels.y4m", bits = 10, code = NEW_CODE)
+            openWithTestPicture(main, "levels.y4m", bits = 10, code = OLD_CODE)
             forceHdrDisplay(main)
             keys.awaitFocus(main)
-            SystemClock.sleep(SETTLE_MS)
-            val newLuma = centreLuma(main) // EMBEDDED
-            onMain { main.showTestPictureForTest(10, OLD_CODE) }
-            SystemClock.sleep(SETTLE_MS)
-            val oldLuma = centreLuma(main)
-            if (abs(newLuma - oldLuma) < LEVEL_GAP) {
-                throw AssertionError("the two levels are too close on screen: old $oldLuma new $newLuma ${state(main)}")
-            }
-
             requireHdrOutput(main, on = false)
+
+            // References: each level shown NATIVE, settled (the same capture path as the check below).
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            awaitNative(main, "(references)")
+            val oldLuma = nativeReference(main, OLD_CODE)
+            val newLuma = nativeReference(main, NEW_CODE)
+            Log.i(TAG, "OVT: SiblingSurfaceTest picture change: NATIVE references old $oldLuma new $newLuma")
+            if (maxOf(oldLuma, newLuma) >= CLIP_LUMA) {
+                throw AssertionError(
+                    "a NATIVE reference clips (old $oldLuma new $newLuma, limit $CLIP_LUMA): a stale picture could " +
+                        "hide there; pick lower test levels ${state(main)}",
+                )
+            }
+            if (abs(newLuma - oldLuma) < LEVEL_GAP) {
+                throw AssertionError("the two levels are too close NATIVE: old $oldLuma new $newLuma ${state(main)}")
+            }
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // EMBEDDED again
+            waitUntil("the claim is dropped (references)", detail = { state(main) }) {
+                onMain { !SiblingWindow.claimed }
+            }
+            onMain { main.showTestPictureForTest(10, OLD_CODE) }
+            SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the old picture: the one the start holds
+
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
             waitUntil("PictureHost claims the sibling's window", detail = { state(main) }) {
                 onMain { SiblingWindow.claimed }
@@ -223,14 +240,7 @@ class SiblingSurfaceTest {
             // The Mini's 0008 run, 1 of 5: the hole showed the old level 500 ms after nativeActive. Told apart here:
             // the renderer must present the new picture (a stale NATIVE frame otherwise), then the display must show
             // it within PICTURE_SHOWN_MS of that, sampled with no redraws (an early sample otherwise, timed).
-            var generations = ""
-            waitUntil("the renderer presents the new picture NATIVE", detail = { "$generations ${state(main)}" }) {
-                val picture = main.shellValueNow("pictureStateForTest").toString()
-                val current = Regex(" picture=(\\d+)").find(picture)?.groupValues?.get(1)
-                val drawn = Regex("nativePicture=(\\d+)").find(picture)?.groupValues?.get(1)
-                generations = "picture=$current nativePicture=$drawn"
-                current != null && current == drawn
-            }
+            val generations = awaitNativePictureCurrent(main, "the new picture")
             val presentedAt = SystemClock.uptimeMillis()
             var luma = centreLuma(main)
             var captures = 1
@@ -246,8 +256,8 @@ class SiblingSurfaceTest {
             )
             if (!showsNew(luma, newLuma, oldLuma)) {
                 throw AssertionError(
-                    "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma), " +
-                        "${after}ms after the renderer presented it ($generations) ${state(main)}",
+                    "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma, both NATIVE " +
+                        "references), ${after}ms after the renderer presented it ($generations) ${state(main)}",
                 )
             }
             requireFirstFrameKnown(main, "picture change")
@@ -256,6 +266,36 @@ class SiblingSurfaceTest {
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
         }
+    }
+
+    /**
+     * Shows a uniform 10-bit [code] picture while NATIVE, waits until the renderer presented it, and returns the
+     * median centre luma of [REFERENCE_CAPTURES] captures after [SETTLE_MS].
+     */
+    private fun nativeReference(
+        main: MainActivity,
+        code: Int,
+    ): Int {
+        onMain { main.showTestPictureForTest(10, code) }
+        awaitNativePictureCurrent(main, "the reference $code")
+        SystemClock.sleep(SETTLE_MS)
+        return List(REFERENCE_CAPTURES) { centreLuma(main) }.sorted()[REFERENCE_CAPTURES / 2]
+    }
+
+    /** Waits until the last NATIVE present drew the picture shown (picture= equals nativePicture=); returns both. */
+    private fun awaitNativePictureCurrent(
+        main: MainActivity,
+        what: String,
+    ): String {
+        var generations = ""
+        waitUntil("the renderer presents $what NATIVE", detail = { "$generations ${state(main)}" }) {
+            val picture = main.shellValueNow("pictureStateForTest").toString()
+            val current = Regex(" picture=(\\d+)").find(picture)?.groupValues?.get(1)
+            val drawn = Regex("nativePicture=(\\d+)").find(picture)?.groupValues?.get(1)
+            generations = "picture=$current nativePicture=$drawn"
+            current != null && current != "0" && current == drawn
+        }
+        return generations
     }
 
     // AT2: in NATIVE HDR mode a rotation keeps Selection.frame and the zoom, and the sibling re-attaches: PictureHost
@@ -943,8 +983,10 @@ class SiblingSurfaceTest {
         const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
         const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
         const val ROW_MARGIN = 0.03 // of the Picture area's height, between the sampled row and the popup
-        const val OLD_CODE = 400 // 10-bit limited PQ levels, far apart on every tone mapping
-        const val NEW_CODE = 640
+        const val OLD_CODE = 300 // 10-bit limited PQ levels (about 10 and 140 cd/m²), apart and below a capture's clip
+        const val NEW_CODE = 520
+        const val CLIP_LUMA = 250 // a NATIVE reference at or above it may be clipped
+        const val REFERENCE_CAPTURES = 3
         const val LEVEL_GAP = 40
         const val PICTURE_SHOWN_MS = 1_000L // from the renderer's present of the new picture to the display (#1986)
         const val LEVEL_TOLERANCE = 16 // EMBEDDED and NATIVE draw the same level within this (#1968's rows: ±1)
