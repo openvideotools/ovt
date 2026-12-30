@@ -316,22 +316,29 @@ void compare_with_ffmpeg(std::string_view id) {
   }
 }
 
-// The `jctvc` Main / Main 10 fast subset: every stream with an HM grid golden (tests/golden/h265/<id>.hm-grid.json.gz,
-// which is what test_de265_map.cpp compares) and AMP_A (hm-cutree golden), less SLIST_A_Sony_5 (#254) and
-// MVCLIP_A_qualcomm_3 (nightly).
-constexpr std::array<std::string_view, 31> kStreams = {
+// The `jctvc` Main / Main 10 fast subset: every stream with an HM grid golden (tests/golden/h265/<id>.hm-grid.json.gz),
+// the list test_de265_map.cpp compares, less SLIST_A_Sony_5 (#254) and MVCLIP_A_qualcomm_3 (nightly). The ten from
+// AMP_D to TSKIP_A got their grid goldens in #1916 (#1997).
+constexpr std::array<std::string_view, 41> kStreams = {
     "jctvc_AMP_A_Samsung_7",
+    "jctvc_AMP_D_Hisilicon_3",
     "jctvc_CAINIT_A_SHARP_4",
     "jctvc_CONFWIN_A_Sony_1",
+    "jctvc_DBLK_A_SONY_3",
+    "jctvc_DSLICE_A_HHI_5",
+    "jctvc_ENTP_A_QUALCOMM_1",
     "jctvc_EXT_A_ericsson_4",
     "jctvc_FILLER_A_Sony_1",
     "jctvc_HRD_A_Fujitsu_3",
+    "jctvc_INITQP_B_Main10_Sony_1",
+    "jctvc_LTRPSPS_A_Qualcomm_1",
     "jctvc_MAXBINS_A_TI_5",
     "jctvc_MERGE_B_TI_3",
     "jctvc_MVEDGE_A_qualcomm_3",
     "jctvc_NUT_A_ericsson_5",
     "jctvc_NoOutPrior_A_Qualcomm_1",
     "jctvc_OPFLAG_A_Qualcomm_1",
+    "jctvc_PICSIZE_A_Bossen_1",
     "jctvc_PMERGE_A_TI_3",
     "jctvc_POC_A_Bossen_3",
     "jctvc_PPS_A_qualcomm_7",
@@ -344,8 +351,11 @@ constexpr std::array<std::string_view, 31> kStreams = {
     "jctvc_RPS_E_qualcomm_5",
     "jctvc_RPS_F_docomo_2",
     "jctvc_SAO_A_MediaTek_4",
+    "jctvc_SDH_A_Orange_4",
     "jctvc_STRUCT_B_Samsung_7",
+    "jctvc_TILES_B_Cisco_1",
     "jctvc_TSCL_A_VIDYO_5",
+    "jctvc_TSKIP_A_MS_3",
     "jctvc_VPSID_A_VIDYO_2",
     "jctvc_WPP_A_ericsson_MAIN10_2",
     "jctvc_WPP_A_ericsson_MAIN_2",
