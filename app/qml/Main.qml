@@ -125,6 +125,8 @@ ApplicationWindow {
         id: statusBar
 
         actions: shell.actions
+        cursorText: shell.pictureCursor
+        zoomText: shell.pictureZoom
     }
 
     // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).

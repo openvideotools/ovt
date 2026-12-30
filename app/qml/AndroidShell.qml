@@ -449,6 +449,8 @@ Page {
 
     footer: StatusBar {
         actions: shell.actions
+        cursorText: shell.pictureCursor
+        zoomText: shell.pictureZoom
         leftPadding: padding + root.insetLeft
         rightPadding: padding + root.insetRight
         bottomPadding: padding + root.insetBottom
