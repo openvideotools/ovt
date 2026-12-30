@@ -29,9 +29,7 @@ EPB = "epb/syn_h264_epb_dense.json"
 CHUNK = 4096  # base64 characters per printed line
 SUFFIXES = ("trace_headers", "gstparse", "jm-trace", "ffmpeg-mvs", "hm-grid")
 # Ids whose generated row and goldens are known not to be committed yet, each with the issue that commits them.
-EXPECTED = {
-    "syn_h264_lazy_10100": "#1954: committed once its manifest entry has files and a sha256",
-}
+EXPECTED: dict[str, str] = {}
 
 
 def golden_files(index: dict, ids: set[str] | None = None) -> list[str]:
