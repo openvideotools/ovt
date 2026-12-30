@@ -20,6 +20,9 @@ Item {
 
     // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
     property string pictureReadout: ""
+    // The pinned probe's previous-frame values and difference (WI-1.475), for the same row.
+    property string pictureProbePrevious: ""
+    property string pictureProbeDelta: ""
     // The Picture panel's cursor read-out and zoom, for the status bar (§11.2.4, WI-1.474).
     property string pictureCursor: ""
     property string pictureZoom: ""
@@ -207,6 +210,8 @@ Item {
             shellActions: actions
             compactHeader: shell.shortWindow
             onReadoutChanged: shell.pictureReadout = readout
+            onProbePreviousChanged: shell.pictureProbePrevious = probePrevious
+            onProbeDeltaChanged: shell.pictureProbeDelta = probeDelta
             onCursorTextChanged: shell.pictureCursor = cursorText
             onZoomTextChanged: shell.pictureZoom = zoomText
         }
@@ -286,6 +291,8 @@ Item {
 
         SelectionInfoPanel {
             sampleText: shell.pictureReadout
+            previousText: shell.pictureProbePrevious
+            deltaText: shell.pictureProbeDelta
         }
     }
 

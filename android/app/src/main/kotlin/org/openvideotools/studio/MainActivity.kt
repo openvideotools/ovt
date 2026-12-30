@@ -26,6 +26,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
@@ -72,6 +73,8 @@ class MainActivity : AppCompatActivity() {
 
     /** dp from the bottom inset to the debug handle: the shell's `debugHandleLift` once READY (#1567). */
     private var debugHandleLiftDp = STATUS_BAR_DP.toDouble()
+    private var shellDark = false
+    private var systemBarsMode = SYSTEM_BARS_PANELS
 
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
@@ -657,8 +660,12 @@ class MainActivity : AppCompatActivity() {
                 bindUiState()
                 bindFiles()
                 pushNightMode(resources.configuration)
+                // The test layout first: the reads below then start after its write on the Qt thread (round 7 of
+                // WI-A.460 on the emulator).
+                applyLayoutForTest()
                 followShellTheme()
                 followDebugHandleLift()
+                followSystemBars()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -795,25 +802,56 @@ class MainActivity : AppCompatActivity() {
      * (OvtStyle.window): dark icons there, light icons in the dark theme. The root's `darkTheme` is read once at READY
      * and followed through `darkThemeReported`.
      */
-    private fun followShellTheme() {
-        qtView.connectSignalListener(
-            SHELL_DARK_THEME_SIGNAL,
-            Boolean::class.javaObjectType,
-            QtSignalListener<Boolean> { _, dark -> runOnUiThread { onShellTheme(dark) } },
-        )
-        shell.read(SHELL_DARK_THEME_PROPERTY) { value -> runOnUiThread { onShellTheme(value as? Boolean) } }
-    }
+    private fun followShellTheme() =
+        followShellValue(SHELL_DARK_THEME_PROPERTY, SHELL_DARK_THEME_SIGNAL, Boolean::class.javaObjectType, { it as? Boolean }) {
+            onShellTheme(it)
+        }
 
     private fun followDebugHandleLift() {
         if (overlay == null) return // a release build has no debug overlay
-        qtView.connectSignalListener(
+        followShellValue(
+            SHELL_DEBUG_HANDLE_LIFT_PROPERTY,
             SHELL_DEBUG_HANDLE_LIFT_SIGNAL,
             Double::class.javaObjectType,
-            QtSignalListener<Double> { _, lift -> runOnUiThread { onDebugHandleLift(lift) } },
-        )
-        shell.read(SHELL_DEBUG_HANDLE_LIFT_PROPERTY) { value ->
-            runOnUiThread { onDebugHandleLift((value as? Number)?.toDouble()) }
+            { (it as? Number)?.toDouble() },
+        ) { onDebugHandleLift(it) }
+    }
+
+    /** UI thread: the generation of the newest read that [followShellValue] started, per property. */
+    private val shellFollowGenerations = HashMap<String, Int>()
+
+    /**
+     * Follows `root.<property>` through its change [signal] and hands each value to [apply] on the UI thread, the
+     * last state winning. A read and a signal come back on different paths, so they can arrive out of order: on the
+     * emulator the READY read of the bar mode, started before the test layout's write, answered "player" after the
+     * switch to panels had been signalled, so the window kept the player's bars and light icons over the panel layout
+     * (round 7 of WI-A.460). Now every signal starts a fresh read, and only the newest read's answer is applied.
+     */
+    private fun <T : Any> followShellValue(
+        property: String,
+        signal: String,
+        type: Class<T>,
+        convert: (Any?) -> T?,
+        apply: (T?) -> Unit,
+    ) {
+        fun readNow() {
+            val generation = (shellFollowGenerations[property] ?: 0) + 1
+            shellFollowGenerations[property] = generation
+            shell.read(property) { value ->
+                runOnUiThread { if (shellFollowGenerations[property] == generation) apply(convert(value)) }
+            }
         }
+        qtView.connectSignalListener(
+            signal,
+            type,
+            QtSignalListener<T> { _, value ->
+                runOnUiThread {
+                    apply(value)
+                    readNow()
+                }
+            },
+        )
+        readNow()
     }
 
     private fun onDebugHandleLift(lift: Double?) {
@@ -824,7 +862,63 @@ class MainActivity : AppCompatActivity() {
 
     private fun onShellTheme(dark: Boolean?) {
         if (isDestroyed || dark == null) return
-        setSystemBarIconsDark(!dark)
+        shellDark = dark
+        setSystemBarIconsDark(!dark && systemBarsMode == SYSTEM_BARS_PANELS)
+    }
+
+    /**
+     * §11.5.8 item 1 (WI-A.460b): in the player layout the system bars hide while the player's controls do, and come
+     * back for a swipe from the edge or with the controls. The root reports "panels", "player" (controls shown) or
+     * "immersive" (`systemBarsModeReported`). The window keeps its size, so no configuration change follows; only the
+     * insets do (applyInsets). Over the player's black picture and dark scrims the icons are light in either theme.
+     */
+    private fun followSystemBars() =
+        followShellValue(SHELL_SYSTEM_BARS_PROPERTY, SHELL_SYSTEM_BARS_SIGNAL, String::class.java, { it as? String }) {
+            onSystemBarsMode(it)
+        }
+
+    private fun onSystemBarsMode(mode: String?) {
+        if (isDestroyed || mode == null || mode == systemBarsMode) return
+        systemBarsMode = mode
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (mode == SYSTEM_BARS_IMMERSIVE) {
+                hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        setSystemBarIconsDark(!shellDark && mode == SYSTEM_BARS_PANELS)
+        Log.i(TAG, "OVT: system bars $mode")
+    }
+
+    /**
+     * Instrumented runs choose the layout (§11.5.2 panels, §11.5.8 player, WI-A.460) with the launch intent's
+     * [EXTRA_LAYOUT_FOR_TEST], which only a debuggable build reads: androidTest's TestLaunch sets it, "panels" for the
+     * tests written for the panel layout, "player" for those of the player. The intent survives recreation, so a
+     * recreated Activity keeps its layout. Without it the user's setting applies (`android.layout`, player by default).
+     * The setting itself is not touched.
+     */
+    private fun applyLayoutForTest() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val layout = intent?.getStringExtra(EXTRA_LAYOUT_FOR_TEST) ?: return
+        Log.i(TAG, "OVT: layout for test $layout")
+        shell.write(SHELL_LAYOUT_FOR_TEST, layout)
+    }
+
+    /**
+     * Test hook (PlayerLayoutTest, WI-A.460b): whether the status bar and the navigation bar are shown now, in that
+     * order. Each type on its own: `isVisible(systemBars())` is true only when every type in the mask is, and that mask
+     * also holds the caption bar, which a full-screen window does not have (the Fold's round 3 never saw it true).
+     * WI-A.460b acceptance test 3 asks for exactly this (§11.5.8, spec pass 107).
+     */
+    @VisibleForTesting
+    internal fun systemBarsShownForTest(): Pair<Boolean, Boolean> {
+        val insets = ViewCompat.getRootWindowInsets(window.decorView)
+        return Pair(
+            insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true,
+            insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true,
+        )
     }
 
     private fun setSystemBarIconsDark(darkIcons: Boolean) {
@@ -1650,6 +1744,16 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_SYSTEM_NIGHT_PROPERTY = "systemNight"
         const val SHELL_DEBUG_HANDLE_LIFT_PROPERTY = "debugHandleLift"
         const val SHELL_DEBUG_HANDLE_LIFT_SIGNAL = "debugHandleLiftReported"
+
+        /** AndroidShell.qml's layout override for instrumented runs, and the launch extra that sets it (WI-A.460). */
+        const val SHELL_LAYOUT_FOR_TEST = "layoutForTest"
+        const val EXTRA_LAYOUT_FOR_TEST = "org.openvideotools.studio.LAYOUT_FOR_TEST"
+
+        /** AndroidShell.qml's system bar mode (§11.5.8 item 1, WI-A.460b) and its values. */
+        const val SHELL_SYSTEM_BARS_PROPERTY = "systemBarsMode"
+        const val SHELL_SYSTEM_BARS_SIGNAL = "systemBarsModeReported"
+        const val SYSTEM_BARS_PANELS = "panels"
+        const val SYSTEM_BARS_IMMERSIVE = "immersive"
         const val SHELL_THEME_FOR_TEST = "themeForTest"
         const val SHELL_TEST_PICTURE_FOR_TEST = "testPictureForTest"
 

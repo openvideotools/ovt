@@ -99,6 +99,9 @@ class StreamCoreApi {
   // ovt_stream_extract: the units re-framed as `to_format` ("annexb", "obu", "ivf"), as `ovt extract` writes them.
   virtual ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
                              std::vector<std::uint8_t>& out);
+  // ovt_stream_min_cvs_units: the UIntList FlatBuffer of the unit indices of the smallest decodable sequence that
+  // contains the frame `decode_index` (WI-2.492, the Extract dialog's "minimum CVS").
+  virtual ovt_status min_cvs_units(ovt_Stream* stream, int decode_index, bool with_sei, std::vector<std::uint8_t>& out);
   // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
   virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
   // The Stream Info panel's container facts (WI-1.461): format name, ftyp brands, track count. The default has none.

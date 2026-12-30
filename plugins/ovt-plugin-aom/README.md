@@ -15,16 +15,18 @@ The AV1 analysis plugin (`libovt_plugin_aom`): libaom's inspection API behind th
 - **Status:** frame-level `FrameAnalysis` (WI-2.155); the cell grid, the superblock partition tree rebuilt from
   the per-MI block sizes (`src/partition_reconstruct.cpp`), luma TXBs, motion vectors, the eight AV1 reference
   slots, tiles and `Av1FilterParams` (WI-2.156, `src/map_mi.cpp`); the `Reconstruction` planes of shown frames
-  (WI-2.158, `src/planes.cpp`); symbol accounting (WI-2.157, `src/map_accounting.cpp`); the extension fields and the
-  pre-deblocking, pre-CDEF and pre-loop-restoration plane stages of every frame (WI-2.159, `src/map_mi_ext.cpp`). The
-  Prediction and Residual stages and the reconstruction of hidden frames follow.
+  (WI-2.158, `src/planes.cpp`) and of hidden frames (WI-2.159b); symbol accounting (WI-2.157,
+  `src/map_accounting.cpp`); the extension fields and the pre-deblocking, pre-CDEF and pre-loop-restoration plane
+  stages of every frame (WI-2.159, `src/map_mi_ext.cpp`). The Prediction and Residual stages follow.
 - **Patches:** `patches/0001-inspection-extend-mi-data.patch` adds the mode-info, motion vector difference, loop
   filter, CDEF and loop restoration fields to libaom's inspection data (and fixes its `tx_type`);
   `patches/0002-inspection-frame-snapshots.patch` copies the frame before each in-loop filter while an inspection
-  callback is set. `third_party/libaom.cmake` applies them (WI-2.154 hook) and records them in
-  `<prefix>/libaom/share/ovt/patches.json`. Everything is under `CONFIG_INSPECTION`, so libaom's default build is
-  unchanged. The plugin reads the extension only when `inspection.h` defines `INSPECTION_EXT_VERSION` and
-  `INSPECTION_FRAME_SNAPSHOTS`; without them it maps the stock fields as before.
+  callback is set; `patches/0003-inspection-hidden-frame-recon.patch` also copies it after the last filter, so a
+  hidden frame (which has no output image) gets a `Reconstruction` too. `third_party/libaom.cmake` applies them
+  (WI-2.154 hook) and records them in `<prefix>/libaom/share/ovt/patches.json`. Everything is under
+  `CONFIG_INSPECTION`, so libaom's default build is unchanged. The plugin reads the extension only when
+  `inspection.h` defines `INSPECTION_EXT_VERSION` and `INSPECTION_FRAME_SNAPSHOTS`, and serves hidden frames' planes
+  only when it defines `INSPECTION_HIDDEN_FRAME_RECON`; without them it maps the stock fields as before.
 - **Accounting:** libaom's `Accounting` records are copied in the inspection callback and aggregated into one
   `SymbolCost` per `(x4, y4, symbol_id)`, with libaom's dictionary as `symbol_names`. Each record is charged to the
   leaf block owning the cell of its accounting context (as libaom recorded it, even when it was read before the next

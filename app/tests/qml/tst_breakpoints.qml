@@ -35,6 +35,18 @@ TestCase {
         }
     }
 
+    // The Android root with its header and footer, for the window-fit case (WI-A.451b): the panel layout is chosen
+    // by the setting, the player layout being the default below 1200 dp (WI-A.460).
+    Component {
+        id: androidShellComponent
+
+        AndroidShell {
+            width: 701
+            height: 841
+            insetsKnown: true
+        }
+    }
+
     function initTestCase() {
         testSetup.attachSelection()
     }
@@ -42,10 +54,12 @@ TestCase {
     function init() {
         Project.closeAll()
         Platform.widthDp = 1300
+        Settings.setValue("android", "layout", "panels")
     }
 
     function cleanup() {
         Platform.widthDp = 1280
+        Settings.setValue("android", "layout", "player")
     }
 
     function createShell() {
@@ -164,6 +178,44 @@ TestCase {
         verify(Math.abs(right.height - (ws.height / 2 - 96 - 2 * ws.handleSize)) <= 1, "tabs " + right.height)
         // Full width: the areas are stacked, not side by side.
         compare(right.width, shell.dockWorkspace.width)
+    }
+
+    // WI-A.451b (#1251): a Pixel Fold in portrait is about 701 x 841 dp. With a file open, the toolbar, the status bar
+    // and every pane of the vertical layout lie inside the window and the Picture is the topmost pane.
+    function inWindow(item, window) {
+        const p = item.mapToItem(window, 0, 0)
+        return item.width > 0 && item.height > 0 && p.x >= -1 && p.y >= -1
+               && p.x + item.width <= window.width + 1 && p.y + item.height <= window.height + 1
+    }
+
+    function test_verticalFitsTheWindow() {
+        Platform.widthDp = 701
+        host.width = 701
+        host.height = 841
+        try {
+            const shell = createTemporaryObject(androidShellComponent, host.contentItem)
+            verify(shell !== null)
+            shell.shellItem.compactEnabled = true
+            Project.openFile(Qt.resolvedUrl("../../../core/tests/data/container_stream/h264.mp4"))
+            tryVerify(function () { return StreamSessions.activeIndex !== null }, 20000, "h264.mp4 indexed")
+            const center = findChild(shell, "dockGroup_center")
+            const bottom = findChild(shell, "dockArea_bottom")
+            const right = findChild(shell, "dockArea_right")
+            tryCompare(shell.shellItem, "layoutClass", "vertical")
+            tryVerify(function () { return shown(right) && shown(center) })
+            const content = host.contentItem
+            for (const [name, item] of [["picture", center], ["timeline", bottom], ["tabs", right],
+                                        ["toolbar", shell.header], ["status bar", shell.footer]])
+                tryVerify(function () { return inWindow(item, content) }, 2000,
+                          name + " at " + JSON.stringify(item.mapToItem(content, 0, 0)) + " size " + item.width
+                          + " x " + item.height + " in " + content.width + " x " + content.height)
+            const top = center.mapToItem(content, 0, 0).y
+            verify(top <= bottom.mapToItem(content, 0, 0).y && top <= right.mapToItem(content, 0, 0).y,
+                   "the Picture is the topmost pane")
+        } finally {
+            host.width = 1300
+            host.height = 800
+        }
     }
 
     // Pixel Fold, 2026-12-23: portrait (vertical) and back to landscape (two) left the right area at the full width and

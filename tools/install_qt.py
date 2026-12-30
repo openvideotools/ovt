@@ -44,6 +44,12 @@ MARKER = ".ovt-install-complete"
 # runner allows a cancelled step after SIGINT: aqt runs in its own session, so if this script were killed first, no
 # SIGKILL would reach a worker that is still there (review of #1835).
 GRACE_S = 5.0
+# How long to wait, after the rest of the group has ended, for multiprocessing's resource tracker to unlink the
+# pool's named semaphores and exit. It is never signalled (see kill_group), so this only bounds the wait; the tracker
+# finishes on its own if it is still there.
+TRACKER_GRACE_S = 2.0
+# The command line multiprocessing gives its resource tracker (multiprocessing/resource_tracker.py, Python 3.8-3.13).
+TRACKER_MARK = "from multiprocessing.resource_tracker import main"
 SEMAPHORES_NEEDED = 16  # aqt's spawn pool of 4 creates about 6 named semaphores; leave room
 SEMAPHORES_LOW = 1000  # fewer free than this: warn on every run, long before aqt fails (#1834); probing takes ~50 ms
 
@@ -67,6 +73,37 @@ def group_alive(pgid: int) -> bool:
     return True
 
 
+def group_members(pgid: int) -> list[tuple[int, bool]] | None:
+    """(pid, is the resource tracker) for each member of process group pgid that is not a zombie; None when the
+    process table cannot be read (then kill_group signals the whole group, as before #1951)."""
+    members: list[tuple[int, bool]] = []
+    proc_dir = Path("/proc")
+    if proc_dir.is_dir():
+        for stat in proc_dir.glob("[0-9]*/stat"):
+            try:
+                fields = stat.read_text().rsplit(")", 1)[1].split()
+                if int(fields[2]) != pgid or fields[0] == "Z":
+                    continue
+                cmdline = (stat.parent / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+            except (OSError, IndexError, ValueError):
+                continue
+            members.append((int(stat.parent.name), TRACKER_MARK in cmdline))
+        return members
+    try:  # macOS: -ww so that no command line is cut to a terminal width
+        out = subprocess.run(
+            ["ps", "-A", "-ww", "-o", "pid=,pgid=,stat=,command="], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        if int(parts[1]) == pgid and not parts[2].startswith("Z"):
+            members.append((int(parts[0]), TRACKER_MARK in (parts[3] if len(parts) > 3 else "")))
+    return members
+
+
 def run_aqt(cmd: list[str]) -> int:
     """Run one aqt command and leave none of its processes behind.
 
@@ -81,30 +118,60 @@ def run_aqt(cmd: list[str]) -> int:
         return subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
     proc = subprocess.Popen(cmd, stdout=sys.stderr, start_new_session=True)
 
+    tracker_waited = False
+
+    def reap_aqt() -> None:
+        if proc.returncode is None:
+            try:  # reap aqt itself (Popen.poll may be blocked by the interrupted wait), so it is no zombie
+                if os.waitpid(proc.pid, os.WNOHANG)[0] == proc.pid:
+                    proc.returncode = -signal.SIGTERM
+            except ChildProcessError:
+                proc.returncode = -signal.SIGTERM
+
+    def signal_all_but_the_tracker(sig: int) -> bool:
+        """Send sig to every member of aqt's group except multiprocessing's resource tracker. False when none is
+        left. Without a readable process table, the whole group gets it."""
+        members = group_members(proc.pid)
+        if members is None:
+            try:
+                os.killpg(proc.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                return False
+            return True
+        others = [pid for pid, tracker in members if not tracker]
+        for pid in others:
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+        return bool(others)
+
     def kill_group() -> None:
         # SIGTERM first, SIGKILL only for what is left after GRACE_S. multiprocessing's resource tracker, in the same
-        # group, ignores SIGTERM and unlinks the pool's named semaphores once aqt and its workers are gone; killed
-        # with them, it leaked about 6 per install. macOS keeps a leaked semaphore until a reboot and allows 10 000
-        # in all: on 2026-12-28 the Mini's ran out, and every aqt install there failed with ENOSPC in SemLock (#1834).
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            return  # the group is already gone
+        # group, unlinks the pool's named semaphores once aqt and its workers are gone; killed with them, it leaked
+        # about 6 per install. macOS keeps a leaked semaphore until a reboot and allows 10 000 in all: on 2026-12-28
+        # the Mini's ran out, and every aqt install there failed with ENOSPC in SemLock (#1834). The tracker ignores
+        # SIGTERM only once it has started up, so a signal sent to the whole group during its first moments, or the
+        # SIGKILL after GRACE_S, still killed it (#1951): it is never signalled, and it exits by itself once every
+        # process that could register a semaphore has ended.
+        nonlocal tracker_waited
         deadline = time.monotonic() + GRACE_S
-        while time.monotonic() < deadline:
-            if proc.returncode is None:
-                try:  # reap aqt itself (Popen.poll may be blocked by the interrupted wait), so it is no zombie
-                    if os.waitpid(proc.pid, os.WNOHANG)[0] == proc.pid:
-                        proc.returncode = -signal.SIGTERM
-                except ChildProcessError:
-                    proc.returncode = -signal.SIGTERM
-            if not group_alive(proc.pid):
-                return
+        sig = signal.SIGTERM
+        while signal_all_but_the_tracker(sig):
+            reap_aqt()
+            if time.monotonic() >= deadline:
+                if sig == signal.SIGKILL:
+                    break
+                sig = signal.SIGKILL
+                continue
             time.sleep(0.05)
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        reap_aqt()
+        if tracker_waited:
+            return
+        tracker_waited = True
+        deadline = time.monotonic() + TRACKER_GRACE_S
+        while group_alive(proc.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
 
     def on_signal(signum: int, _frame: object) -> None:
         kill_group()

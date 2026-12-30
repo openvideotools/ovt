@@ -19,6 +19,7 @@
 #include <memory>
 
 class QRhi;
+class QOpenGLContext;
 
 #if defined(__ANDROID__)
 #include "gl_share.h"
@@ -40,8 +41,18 @@ class AndroidGlInterop {
   // OVT_RENDER_GL_FINISH=1). Call after the SurfaceGlScope of the render has ended.
   void wait(QRhi* rhi, void* gl_sync) const;
 
+  // Issue #1968: a SurfaceGlScope's end puts Qt's context back through Qt (QOpenGLContext::makeCurrent on the surface
+  // Qt last used), not through eglMakeCurrent with the handles saved at its start. Once Android destroys the Qt
+  // window's surface (an Activity going away while the renderer tears down), Qt knows and refuses with its own
+  // "no EGLSurface" warning; the saved handle would be bound again and fail with EGL_BAD_SURFACE. When Qt refuses,
+  // nothing stays current. A previous context that is not Qt's goes back the plain way (returns false).
+  // GlShareContext::RestoreFn; `arg` is the AndroidGlInterop.
+  static bool restore_qt_binding(void* arg, EGLContext previous);
+
  private:
   android_shell::GlShareContext share_;
+  QOpenGLContext* qt_context_ = nullptr;  // Qt Quick's, owned by the window's QRhi, which outlives the renderer
+  EGLContext qt_egl_context_ = EGL_NO_CONTEXT;
 };
 
 // Issue #1784: turns GL_PRIMITIVE_RESTART_FIXED_INDEX off on Qt's context (`rhi`, GLES backend only). QRhi's GLES
@@ -67,7 +78,7 @@ void install_strip_fix_for_windows();
 class SurfaceGlScope {
  public:
   explicit SurfaceGlScope(const std::unique_ptr<AndroidGlInterop>& gl)
-      : scope_(gl != nullptr ? gl->share() : nullptr) {}
+      : scope_(gl != nullptr ? gl->share() : nullptr, &AndroidGlInterop::restore_qt_binding, gl.get()) {}
 
  private:
   android_shell::GlShareContext::Scope scope_;

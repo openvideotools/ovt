@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -100,6 +101,7 @@ struct HostState {
   int flicker_period_ms = 500;
   QPoint probe{-1, -1};
   QRect selection_rect;
+  QPoint luminance_at{-1, -1};    // PictureHost::luminanceAt()'s sample (WI-1.474b)
   QString render_error_for_test;  // PictureHost::setRenderErrorForTest()
   OverlaySnapshot overlay;  // WI-2.481b: the mode's OverlayConfig and the frame's FrameAnalysis (revision 0 = none)
   NativeTargetDesc target;  // the NativeSurfaceHost's target (WI-1.463); EMBEDDED without a host
@@ -300,8 +302,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (host->window() != nullptr) {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
+    state_.luminance_at = host->luminance_wanted_;
     host->report_stats(stats_);
     reported_ = stats_;
+    host->report_luminance(picked_);
+    reported_pick_ = picked_;
     host_ = host;
     for (PngExportRequest& r : host->take_png_exports()) {
       todo_exports_.push_back(std::move(r));
@@ -336,6 +341,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
       src = render_surface(updates);
     }
+    pick_luminance();  // before the exports, which may leave another picture in slot A
     run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
@@ -355,15 +361,45 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (!state_.render_error_for_test.isEmpty()) {
       stats_.error = state_.render_error_for_test;
     }
-    if (stats_need_follow_up_frame(reported_, stats_)) {
+    if (stats_need_follow_up_frame(reported_, stats_) || picked_ != reported_pick_) {
       // WI-A.454: the item learns what this frame changed only in the next synchronize(), and a still picture brings
-      // none (the Mini's run 3: NATIVE presented, nativeActive stayed false, the hole was never cut).
+      // none (the Mini's run 3: NATIVE presented, nativeActive stayed false, the hole was never cut). The same for a
+      // new pick of the cursor read-out's sample (WI-1.474b).
       reported_ = stats_;  // one request per change
+      reported_pick_ = picked_;
       PictureHost::request_frame(host_);
     }
   }
 
  private:
+  // WI-1.474b: VideoSurface::pick() at the centre of the sample PictureHost::luminanceAt() asked for, in the view this
+  // frame rendered: the device pixel under the cursor when the read-out shows the hovered sample.
+  void pick_luminance() {
+    const QPoint at = state_.luminance_at;
+    if (surface_ == nullptr || state_.frame == nullptr || at.x() < 0 || at.y() < 0 ||
+        uploaded_generation_ != state_.frame->picture.generation) {
+      picked_ = LuminancePick{};
+      return;
+    }
+    if (picked_.sample == at && picked_.generation == state_.frame->picture.generation && picked_.nits >= 0.0) {
+      return;  // already picked: the value belongs to the sample of this picture, whatever the view
+    }
+    // §10.2.3 forward transform, device = (image - pan) * zoom + viewport / 2, of the sample's centre. Its device pixel
+    // lies inside the sample's snapped footprint at zoom >= 1 (the snapping moves an edge by at most half a pixel);
+    // below 1 it is the device pixel the sample is drawn into.
+    const QSize size = native_ ? native_size_ : surface_size_;
+    const ViewState view = view_for(state_, size.width(), size.height());
+    const double dx = ((at.x() + 0.5 - view.pan_x) * view.zoom) + (size.width() / 2.0);
+    const double dy = ((at.y() + 0.5 - view.pan_y) * view.zoom) + (size.height() / 2.0);
+    ovt::render::Pick pick;
+    {
+      const SurfaceGlScope scope(gl_);  // pick() may download a new probe window
+      pick = surface_->pick(static_cast<int>(std::floor(dx)), static_cast<int>(std::floor(dy)));
+    }
+    picked_ =
+        LuminancePick{at, state_.frame->picture.generation, pick.hit ? static_cast<double>(pick.nits_luminance) : -1.0};
+  }
+
   // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png of the picture each request was made for (#1662; kinds
   // HdrPng16 and SdrPng8 render slot A alone, with no overlays and no compare view, §10.8, so only slot A matters and
   // the view is the last render's, view_or_null == nullptr). The results are queued to the item at once: update() here
@@ -1054,6 +1090,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       native_fallback_error_;  // why the last NATIVE start went back to EMBEDDED, until a NATIVE start or no request
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
+  LuminancePick picked_;                        // WI-1.474b: the last pick_luminance()
+  LuminancePick reported_pick_;                 // as synchronize() last reported it
   std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
   QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
@@ -1296,6 +1334,7 @@ void PictureHost::set_overlay_source(QObject* source) {
 void PictureHost::beginPictureSource() {
   ++picture_epoch_;
   epoch_reason_ = 0;
+  previous_.reset();  // WI-1.475: the picture before the next one must be of the same file
   if (!awaiting_source_picture_) {
     awaiting_source_picture_ = true;
     Q_EMIT pictureChanged();  // exportBlocker
@@ -1317,7 +1356,20 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
     ++picture_epoch_;  // whatever is shown next comes from a source opened later
     epoch_reason_ = 0;
   }
+  // WI-1.475: the first picture of a new file has no previous one; the picture still shown is the old file's.
+  const bool first_of_source = awaiting_source_picture_;
   awaiting_source_picture_ = false;  // a picture of the current source, or none
+  // WI-1.475: keep the picture that goes off screen while a probe is pinned. The same frame again (a re-decode of the
+  // frame shown) keeps the previous picture it already had.
+  if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr && !first_of_source) {
+    const ovt::fb::FrameId& old_id = source_->picture.id;
+    const ovt::fb::FrameId& new_id = frame->picture.id;
+    if (old_id.decode_index() != new_id.decode_index() || old_id.display_index() != new_id.display_index()) {
+      previous_ = source_;
+    }
+  } else {
+    previous_.reset();
+  }
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
@@ -1506,12 +1558,15 @@ QRect PictureHost::crop() const {
   return {c.x(), c.y(), c.w(), c.h()};  // ovt.fb.Rect fields are int
 }
 
-QVariantList PictureHost::codeValues(int x, int y) const {
+namespace {
+
+// The [Y, U, V] code values of `frame` at luma sample (x, y); empty outside the picture.
+QVariantList code_values_of(const PictureFrame* frame, int x, int y) {
   QVariantList codes;
-  if (frame_ == nullptr || x < 0 || y < 0) {
+  if (frame == nullptr || x < 0 || y < 0) {
     return codes;
   }
-  const ovt::render::Picture& pic = frame_->picture;
+  const ovt::render::Picture& pic = frame->picture;
   if (static_cast<std::uint32_t>(x) >= pic.coded_width || static_cast<std::uint32_t>(y) >= pic.coded_height) {
     return codes;
   }
@@ -1536,6 +1591,23 @@ QVariantList PictureHost::codeValues(int x, int y) const {
     codes.append(static_cast<int>(v));
   }
   return codes;
+}
+
+}  // namespace
+
+QVariantList PictureHost::codeValues(int x, int y) const {
+  return code_values_of(frame_.get(), x, y);
+}
+
+QVariantList PictureHost::previousCodeValues(int x, int y, bool displayOrder) const {
+  if (previous_ == nullptr || source_ == nullptr) {
+    return {};
+  }
+  const ovt::fb::FrameId& prev = previous_->picture.id;
+  const ovt::fb::FrameId& cur = source_->picture.id;
+  const bool adjacent = displayOrder ? prev.display_index() >= 0 && prev.display_index() == cur.display_index() - 1
+                                     : prev.decode_index() >= 0 && prev.decode_index() == cur.decode_index() - 1;
+  return adjacent ? code_values_of(previous_.get(), x, y) : QVariantList{};
 }
 
 void PictureHost::set_zoom(double zoom) {
@@ -1745,6 +1817,27 @@ bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureH
          rendered.encoding != reported.encoding || rendered.no_picture != reported.no_picture ||
          rendered.unavailable_passes != reported.unavailable_passes ||
          rendered.measurements_available != reported.measurements_available;
+}
+
+double PictureHost::luminanceAt(int x, int y) {
+  if (frame_ == nullptr || x < 0 || y < 0) {
+    return -1.0;
+  }
+  const QPoint at(x, y);
+  if (at != luminance_wanted_) {
+    luminance_wanted_ = at;
+    update();  // the renderer picks it after the next frame
+  }
+  return luminance_.sample == at && luminance_.generation == frame_->picture.generation ? luminance_.nits : -1.0;
+}
+
+void PictureHost::report_luminance(const LuminancePick& picked) {
+  if (picked == luminance_) {
+    return;
+  }
+  luminance_ = picked;
+  // By name, as statsChanged: on the GUI thread once synchronize() returns.
+  QMetaObject::invokeMethod(this, "luminanceChanged", Qt::QueuedConnection);
 }
 
 void PictureHost::report_stats(const PictureHostStats& reported) {

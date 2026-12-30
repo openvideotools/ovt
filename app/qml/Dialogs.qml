@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The dialogs of WI-1.466 (Go to, Preferences, Keyboard map), the Export dialog (File ▸ Export, WI-2.488), the file
-// chooser and the File menu's project actions with their prompts (WI-1.454c/d), and the actions that open them.
+// The dialogs of WI-1.466 (Go to, Preferences, Keyboard map), the Export dialog (File ▸ Export, WI-2.488), the Extract
+// dialog (File ▸ Extract…, WI-2.492), the file chooser and the File menu's project actions with their prompts
+// (WI-1.454c/d), and the actions that open them.
 // Declared once in Main.qml; the shortcut layer is blocked while one is open.
 
 import QtQuick
@@ -17,7 +18,8 @@ QtObject {
     // The shell's window (the file chooser's parent window).
     property var window: null
     readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened
-                                     || exportDialog.opened || fileChooser.visible || aboutDialog.opened
+                                     || exportDialog.opened || extractDialog.opened
+                                     || fileChooser.visible || aboutDialog.opened
                                      || closeConfirmDialog.opened || recoveryDialog.opened
 
     // WI-1.454d as ruled on #1275 (spec pass 85). The chooser shows in this shell's window (Qt 6.8 shows a
@@ -100,6 +102,8 @@ QtObject {
                 dialogs.closeActiveFile()
             else if (id === "file.closeAll")
                 dialogs.closeAllFiles()
+            else if (id === "file.extract")
+                extractDialog.openDialog()
             else if (id.indexOf("file.export.") === 0)
                 exportDialog.openFor(id)  // an Export ▸ item, or the Export menu key (Ctrl+E)
         }
@@ -177,6 +181,12 @@ QtObject {
 
     property ExportDialog exportDialog: ExportDialog {
         id: exportDialog
+
+        parent: dialogs.overlayParent
+    }
+
+    property ExtractDialog extractDialog: ExtractDialog {
+        id: extractDialog
 
         parent: dialogs.overlayParent
     }
