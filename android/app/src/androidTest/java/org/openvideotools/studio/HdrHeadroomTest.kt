@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 /**
  * WI-A.404 acceptance tests (chapter 10 §10.4.3). Record: docs/acceptance/wi/WI-A.404.md.
  *
- * AT1: on API 35+, when the picture comes to fill the window (the §11.5.8 player layout, SPEC-ASSUMPTION(#1998)),
+ * AT1: on API 35+, when the picture comes to fill the window (the §11.5.8 player layout, #1998),
  * HdrSurfaceView calls `setDesiredHdrHeadroom(8.0f)`, and 2.0 again in the panel layout. The call is made on SDR
  * displays too (#1998), so the emulator runs it. The value is the one HdrSurfaceView last gave the platform
  * ([HdrSurfaceView.desiredHeadroomApplied]); SurfaceView has no getter for it.

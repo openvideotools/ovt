@@ -51,9 +51,9 @@ class DisplayCaps private constructor(
 
         /**
          * The headroom asked of the compositor on API 35+ (§10.4.3, WI-A.404 step 3): [HEADROOM_FULL_WINDOW] while the
-         * picture fills the window, [HEADROOM_MIXED] otherwise. SPEC-ASSUMPTION(#1998): "full-screen picture mode" is
-         * the §11.5.8 player layout with its controls shown or hidden (the picture fills the window either way, and a
-         * switch with the controls every few seconds would pump the brightness); the panel layout is the mixed one.
+         * picture fills the window, [HEADROOM_MIXED] otherwise. Per §10.4.3 (#1998) that is the §11.5.8 player layout
+         * with its controls shown or hidden (a switch with the controls every few seconds would pump the brightness);
+         * the panel layout is the mixed one. Both are ceilings: the content-derived request (#2000) is WI-A.404b.
          */
         fun desiredHeadroom(pictureFillsWindow: Boolean): Float = if (pictureFillsWindow) HEADROOM_FULL_WINDOW else HEADROOM_MIXED
 
