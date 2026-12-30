@@ -5,8 +5,8 @@
 // ADR-009). WI-2.521a: the frame selectors, --order, --plugin, --fields and the --no-* switches, streamed
 // fb/json/csv/mv-csv output and the text summary. WI-2.521b: --format yuview/aom-inspect and --validate (also on a
 // stored input). WI-2.521d: --verify-with <id>, the oracle plugin's analysis handle and the ovt_verify_* handle of
-// ovt/analysis.h, whose VER-* Diagnostics join the emitted records (exit 8 on any mismatch). --planes is WI-2.521c;
-// until it lands its flag is an unknown option.
+// ovt/analysis.h, whose VER-* Diagnostics join the emitted records (exit 8 on any mismatch). WI-2.521c: --planes
+// <stages> and --planes-dir (output/planes_dir.h).
 
 #ifndef OVT_CLI_CMD_ANALYZE_H
 #define OVT_CLI_CMD_ANALYZE_H
@@ -14,6 +14,7 @@
 #include <CLI/CLI.hpp>
 
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "cmd/cache.h"  // UsageIssue
 #include "exit_codes.h"
 #include "output/envelope.h"
+#include "ovt/analysis.h"
 
 namespace ovt::cli {
 class Cli;
@@ -50,7 +52,9 @@ struct AnalyzeArgs {
   std::vector<std::string> yuview_types;  // --yuview-types <list>, comma lists, repeatable; empty = all types
   std::string yuview_poc_column;          // --yuview-poc-column display_index|poc; empty = not given
   bool validate = false;                  // --validate
-  std::string verify_with;  // --verify-with <id>: the oracle plugin of chapter 07 §7.6.4 verify mode (WI-2.521d)
+  std::string verify_with;      // --verify-with <id>: the oracle plugin of chapter 07 §7.6.4 verify mode (WI-2.521d)
+  std::string planes = "none";  // --planes <stages>: comma list of PlaneStage names, or none (WI-2.521c)
+  std::string planes_dir;       // --planes-dir <dir>; empty = <output>.planes/
 };
 
 // Adds `analyze` to cli.app().
@@ -63,6 +67,15 @@ struct AnalyzeOutcome {
   std::optional<UsageIssue> usage;
   bool write_failed = false;
 };
+
+struct AnalysisDeleter {
+  void operator()(ovt_Analysis* a) const noexcept { ovt_analysis_close(a); }
+};
+
+// Opens the analysis handle on --plugin (or the codec's default), or fills `o` with the failure (exit 6 for a plugin
+// that is not loaded or serves another codec, CLI-0008) and answers null. Shared with `ovt dump` (WI-2.521c).
+[[nodiscard]] std::unique_ptr<ovt_Analysis, AnalysisDeleter> open_primary(const std::string& plugin, ovt_Stream* stream,
+                                                                          AnalyzeOutcome& o);
 
 // Runs the parsed subcommand, writing its result to `out`.
 [[nodiscard]] AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE* out);
