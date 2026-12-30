@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc144 (2026-12-30) |
+| **Version** | 1.0-rc145 (2026-12-30) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -198,3 +198,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc142 (2026-12-30) | Spec-amendment pass 103: Spec-question ruling #1925 (§7.5.3 A1: a cache hit re-resolves unresolved reference slots from `ref_state`), §14.10.1 one CTest entry per QML file (`ovt_tests_app_qml:<file>`, #1666), and the stale #1599 marker sentence dropped from §7; see CHANGELOG.md |
 | 1.0-rc143 (2026-12-30) | Spec-amendment pass 104: Android player layout (owner decision 2026-12-30: new §11.5.8, FR-AND-008 and its mirror, §11.5.2 player paragraph and #1692 note, §11.5.5 items 2–3, §11.5.7, §11.2.5 Android group and `settings.schema.json`, WI-A.460–A.464 blocks and rows, milestone MA.4) and spec-question ruling #1859 (WI-A.410b codec pack built only on the owner's machine or the Mini, never in CI; AT1 manual record, AT3 Gradle guards); see CHANGELOG.md |
 | 1.0-rc144 (2026-12-30) | Spec-amendment pass 105: Spec-question ruling #1930 (`ovt_stream_open` accepts `y4m`/`raw` containers with codec Unknown; §7.6.3 step 0, §12.3.8 comment lines, WI-1.132 Produces/Interface/AT5, the `ovt compare` PSNR line moved to WI-3.530); #1932 (`libovt-render` has no stderr fallback; §10.10 and WI-1.400b); #1931 (status bar formats, new WI-1.474b); #1936 (WI-2.492 split a/b, Diagnostics CSV columns); #1935 (`ovt analyze --planes` drives `ovt_analysis_frame` frame by frame); #1946 (`ovt dump --order decode` stops at a hidden frame without planes; new WI-2.159b); see CHANGELOG.md |
+| 1.0-rc145 (2026-12-30) | Spec-amendment pass 106: Spec-question ruling #1947 (pinned probe: the Previous/Δ rows compare with frame n−1 in the current order; WI-1.475 shows them after a forward single step, new WI-1.475b decodes n−1 on demand; FR-PLN-004 lists both); #1956 (the probe block shows without analysis data or a selected block, in WI-1.475b's scope); #1959 (screenshot scenes on llvmpipe OpenGL under xvfb on the Linux PR runner); see CHANGELOG.md |
