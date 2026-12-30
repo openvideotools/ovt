@@ -791,8 +791,8 @@
 **FR-AND-007** (Phase A/1) — The activity MUST declare `android:resizeableActivity="true"`, MUST handle `configChanges` for `screenSize|smallestScreenSize|screenLayout|orientation|density|keyboard|keyboardHidden|navigation|uiMode` without recreation, and MUST preserve the open file, current frame, zoom, pan, overlay mode and panel layout across resize, rotation and free-form window changes on ChromeOS and Android desktop mode.
 - Acceptance: Given the app in a free-form window on the Chromebook at frame 40 with 4× zoom, when the tester resizes the window from 1200×800 to 700×1000 and rotates the tablet, then the current frame is still 40, zoom still 4×, and `adb logcat` shows no `onCreate` after the initial one (`hw-test:ResizePreservesState`).
 
-**FR-AND-008** (Phase A/1) — The layout MUST adapt by width class exactly as chapter 11 §11.5 defines: ≥ 1200 dp shows the full three-pane skeleton (FR-GUI-001); 840–1199 dp shows the two-pane layout (picture + right tabbed area, compact timeline, left drawer); 600–839 dp shows the picture region with the tabbed panel area below the picture; < 600 dp (phones, unsupported) a single pane with bottom navigation that MUST not crash; the timeline MUST remain visible in every class.
-- Acceptance: Given the app on the Pixel Tablet, when the window is resized across the 1199/1200 dp, 839/840 dp and 599/600 dp boundaries using split-screen, then the layout changes to the specified class each time (`ui-test:AndroidWidthClasses` with the Qt Quick Test harness at the three widths).
+**FR-AND-008** (Phase A/1) — The layout MUST adapt by width class exactly as chapter 11 §11.5 defines: ≥ 1200 dp shows the full three-pane skeleton (FR-GUI-001); 840–1199 dp shows the two-pane layout (picture + right tabbed area, compact timeline, left drawer); 600–839 dp shows the picture region with the tabbed panel area below the picture; < 600 dp (phones, unsupported) a single pane with bottom navigation that MUST not crash; the timeline MUST remain visible in every class of the panel layout. Below 1200 dp the default is the player layout of chapter 11 §11.5.8 (chosen by window width, so it also serves a folded Fold and small windows; phones stay unsupported but MUST not crash), in which the timeline strip MUST be visible whenever the player controls are, and the panel layout MUST stay selectable (setting `android.layout`) without losing the open file, frame, zoom or selection.
+- Acceptance: Given the app on the Pixel Tablet, when the window is resized across the 1199/1200 dp, 839/840 dp and 599/600 dp boundaries using split-screen, then the layout changes to the specified class each time (`ui-test:AndroidWidthClasses` with the Qt Quick Test harness at the three widths). Given an 841 × 701 dp window with a file open in the player layout, when the picture is tapped, then the timeline strip and transport show; when More ▸ Panel layout is chosen, then the two-pane layout shows the same frame and zoom (WI-A.460).
 
 **FR-AND-009** (Phase A/1) — Mouse and trackpad input MUST behave as on desktop: hover MUST show tooltips and hover highlights (`MotionEvent.ACTION_HOVER_MOVE`), the secondary button and ChromeOS two-finger tap MUST open the Details/context menu (`MotionEvent.BUTTON_SECONDARY`, `View.OnContextClickListener`), the wheel MUST zoom about the cursor, and `Ctrl`-wheel MUST zoom the timeline.
 - Acceptance: Given a Bluetooth mouse on the Pixel Tablet, when the tester hovers a syntax node, then the FR-SYN-017 tooltip appears within 700 ms; when right-clicking a block, then the Details panel opens (`hw-test:AndroidMouse`).
@@ -1308,16 +1308,16 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-105 | 4 | nice | WI-4.545 |
 | API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
-| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b |
+| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b, WI-A.464 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
 | AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
 | AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
-| AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455 |
-| AND | FR-AND-008 | A/1 | must | WI-A.451 |
+| AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455, WI-A.460b |
+| AND | FR-AND-008 | A/1 | must | WI-A.451, WI-A.460, WI-A.460b |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d, WI-A.461 |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451, WI-A.451b |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577, WI-A.410, WI-A.410b |

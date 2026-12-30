@@ -2,6 +2,17 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc143 — 2026-12-30
+
+PATCH-level: spec-amendment pass 104 adds the Android video-first player layout that the owner approved on 2026-12-30 (chapter 11 §11.5.8 with WI-A.460–A.464 in a new milestone MA.4, FR-AND-008 amended, the `android` settings group) and folds the accepted spec-question answer #1859 (the H.264/H.265 codec pack is built only on the owner's machine or the Mac Mini, never in CI) into the specification.
+
+- `04-requirements.md` FR-AND-008 and its mirror in `11-gui.md` (owner decision 2026-12-30): the timeline stays visible in every class of the panel layout; below 1200 dp the default is the player layout of §11.5.8, in which the timeline strip is visible whenever the player controls are, and the panel layout stays selectable (`android.layout`) without losing file, frame, zoom or selection; one acceptance line added. §4.17 claims: FR-AND-002 + WI-A.464, FR-AND-007 + WI-A.460b, FR-AND-008 + WI-A.460, WI-A.460b, FR-AND-011 + WI-A.461.
+- `11-gui.md`: §11.5.2 player-layout paragraph after the width table and the #1692 short-window note scoped to the panel layout; §11.5.5 item 2 (plain Items that are not children of `Overlay.overlay` may draw over the picture rect in NATIVE mode, SDR Qt pixels blended by the hardware composer, no blur; Pixel Fold proof 2026-12-28) and item 3 (the player's sheets are not drawers; the remaining SDR switches in the player layout); §11.5.7 saved player state; §11.2.5 Android group (`android.layout`, `android.player_cards`, `android.player_pins`); new §11.5.8 Player layout (surfaces and immersive bars, states and the 3 s auto-hide, placement in the letterbox or on scrims, sheets Info/Layers/More with sizes, Back order, 48 dp targets, keyboard and mouse, theme); §11.10 blocks WI-A.460, WI-A.460b (part b, §16.2.6), WI-A.461, WI-A.462, WI-A.463, WI-A.464 (`needs-hardware:android-hdr`, the Pixel Fold).
+- `16-roadmap-and-work-items.md`: new milestone MA.4 (track A, after MA.1, runs with M2.3), six §16.4 rows, counts A 48 → 54 and total 539 → 545, §16.5.3 `android-hdr` row + WI-A.464.
+- `schemas/settings.schema.json`: new top-level `android` group (`layout` enum `player`|`panels` default `player`; `player_cards` and `player_pins` arrays of `frame`/`bitrate`/`issues`/`probe` (a repeated name is read once; no `uniqueItems`, the app validator checks only its subset), defaults `["frame", "issues"]` and `[]`); the other groups are unchanged.
+- `13-platforms-build-ci.md` WI-A.410b (accepted `spec-question` #1859 with Reviewer C's addition; owner 2026-12-25 and 2026-12-30): the codec pack is built only on the owner's machine or the Mac Mini with `-Povt.codecPackFoss=true` into the debug-only sibling APK, CI never builds, stores or uploads it; Produces and Steps follow; acceptance test 1 becomes a manual record (`docs/acceptance/wi/WI-A.410b.md`), acceptance test 3 becomes the Gradle release/bundle guard (release variants disabled while the switch is on) plus the app native-library check CI runs; the pack's build has no CI coverage (accepted consequence).
+
+
 ## 1.0.0-rc142 — 2026-12-30
 
 PATCH-level: spec-amendment pass 103 folds the accepted spec-question answer #1925 (A1 re-resolves unresolved reference slots on a cache hit) into the specification, records the per-file Qt Quick CTest entries of PR #1919 in §14.10.1 and drops a stale marker sentence (#1599).
