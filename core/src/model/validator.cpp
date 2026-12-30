@@ -1448,7 +1448,6 @@ std::string blob_id_problem(const Ctx& c, std::string_view id, const fb::PlaneRe
   const auto* f = c.fa().frame();
   // A show_existing_frame record carries the planes of the frame it shows, under that frame's blob ids (chapter 07
   // §7.5.3 A0, as its partitions do, #1840): there decode-index is frame.show_existing_of.
-  // SPEC-ASSUMPTION(#1965): V-023 does not name this case yet.
   if (f != nullptr && f->id() != nullptr && decode != std::to_string(f->id()->decode_index()) &&
       (f->show_existing_of() < 0 || decode != std::to_string(f->show_existing_of()))) {
     return "decode-index differs from frame.id.decode_index";

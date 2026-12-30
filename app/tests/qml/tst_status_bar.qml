@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // WI-1.474 (chapter 11 §11.2.4 status bar; FR-PLN-002, FR-HDR-004; `ui-test:StatusBar`): the bar shows the frame
-// summary of the selected frame, the cursor read-out the Picture panel hands over, the HDR/DV label with the tone map
-// and display peak, the live zoom and the process's RSS. The Picture panel no longer carries a read-out strip.
+// summary of the selected frame, the cursor read-out the Picture panel hands over (with WI-1.474b's nit value), the
+// HDR/DV label with the tone map and display peak, the live zoom and the process's RSS. The Picture panel no longer
+// carries a read-out strip.
 
 import QtQuick
 import QtQuick.Controls
@@ -115,6 +116,31 @@ TestCase {
         compare(cursor.text, "x " + at.x + " y " + at.y + " · Y 723 U 512 V 512")
         panel.controller.leave()
         tryVerify(function () { return !cursor.visible })
+    }
+
+    // WI-1.474b: the read-out ends with `· <n> nit`, the luminance reader's value rounded; no tail while it is < 0.
+    function test_cursorReadoutEndsWithTheNitValue() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        panel.cursorTextChanged.connect(function () { bar.cursorText = panel.cursorText })
+        Project.openFile(clip)
+        panel.controller.setPicture(1920, 1080, Qt.rect(0, 0, 0, 0))
+        panel.controller.zoomTo(1)
+        panel.controller.sampleReader = function (x, y) { return [723, 512, 512] }
+        let nits = 1000.4
+        panel.controller.luminanceReader = function (x, y) { return nits }
+        panel.controller.hoverAt(panel.controller.viewportWidth / 2, panel.controller.viewportHeight / 2)
+        const at = panel.controller.hover
+        verify(at.x >= 0)
+        const cursor = label("statusCursor")
+        tryVerify(function () { return cursor.visible })
+        compare(cursor.text, "x " + at.x + " y " + at.y + " · Y 723 U 512 V 512 · 1000 nit")
+        OverlayModes.hex = true
+        compare(cursor.text, "x " + at.x + " y " + at.y + " · Y 0x2D3 U 0x200 V 0x200 · 1000 nit")
+        OverlayModes.hex = false
+        nits = -1
+        panel.controller.refreshReadout()
+        compare(cursor.text, "x " + at.x + " y " + at.y + " · Y 723 U 512 V 512")
     }
 
     function test_zoomIsTheHandedOverText() {

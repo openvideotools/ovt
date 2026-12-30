@@ -300,6 +300,13 @@ if(OVT_XVFB_RUN)
       list(APPEND _ovt_qml_gl_files "${_ovt_qml_file}")
     endif()
   endforeach()
+  # Tests that need a renderer that draws, so they skip offscreen and run only here (not named tst_*): WI-1.474b AT1
+  # (the cursor read-out's nit value from VideoSurface::pick()). They need the PictureHost item; on CI they join even
+  # without it, where their SKIP fails them (below) rather than letting them vanish.
+  set(_ovt_qml_gl_renderer_files "${CMAKE_CURRENT_SOURCE_DIR}/qml/gl_status_bar_nits.qml")
+  if(OVT_STUDIO_PICTURE_HOST OR DEFINED ENV{CI})
+    list(APPEND _ovt_qml_gl_files ${_ovt_qml_gl_renderer_files})
+  endif()
   list(LENGTH _ovt_qml_gl_files _ovt_qml_gl_count)
   if(_ovt_qml_gl_count LESS 2)
     # Fail, don't vanish: only gl_backend_check.qml was found, so the grab search above broke (#1875).
@@ -319,7 +326,12 @@ if(OVT_XVFB_RUN)
         LABELS "fast;gui;gl" TIMEOUT 120 ENVIRONMENT
         "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1;${_ovt_qml_plugin_env}"
     )
+    if(_ovt_qml_file IN_LIST _ovt_qml_gl_renderer_files)
+      # Fail, don't vanish: a skipped acceptance test here (no PictureHost, no decoder) is a failure.
+      set_tests_properties("ovt_tests_app_qml_gl:${_name}" PROPERTIES FAIL_REGULAR_EXPRESSION "SKIP +:")
+    endif()
   endforeach()
+  unset(_ovt_qml_gl_renderer_files)
 endif()
 unset(_ovt_qml_gl_not_pixel_tests)
 
@@ -541,13 +553,22 @@ if(Python3_Interpreter_FOUND)
                                                                  "[1-9][0-9]* skipped")
     # WI-1.576 part c: the screenshot scenes of §14.10.2, rendered by the harness and compared with the Linux
     # references by `imgdiff.py --mode ui`. Qt's software scene graph draws no custom geometry (the Timeline bars), so
-    # they render through the RHI under xvfb. SPEC-ASSUMPTION(#1959): on OpenGL with Mesa llvmpipe, as the OpenGL QML
-    # lane above, not on lavapipe Vulkan as §14.10.2 says: on the gui runner Qt's Vulkan instance has no window
-    # surface (vkCreateXcbSurfaceKHR missing), so every scene hung. Only this pinned Linux runner compares: the label
-    # is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
+    # they render through Qt Quick on OpenGL with Mesa llvmpipe under xvfb (§14.10.2, #1959), as the OpenGL QML lane
+    # above. Two Linux CI jobs compare them: gui and build-linux-x64 (its release test preset runs every label). The
+    # label is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
     # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
+    # The chrome scenes use the stub renderer. WI-1.576 part e: planes_y_u_v shows a decoded picture, so it runs with
+    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one.
     if(OVT_XVFB_RUN)
-      foreach(_ovt_scene IN ITEMS syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+      set(_ovt_scenes syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+      if(OVT_BUILD_RENDER)
+        list(APPEND _ovt_scenes planes_y_u_v)
+      endif()
+      foreach(_ovt_scene IN LISTS _ovt_scenes)
+        set(_ovt_scene_env "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1")
+        if(NOT _ovt_scene STREQUAL "planes_y_u_v")
+          list(PREPEND _ovt_scene_env "OVT_RENDER_STUB=1")
+        endif()
         foreach(_ovt_theme IN ITEMS light dark)
           add_test(
             NAME gui_screenshot_${_ovt_scene}_${_ovt_theme}
@@ -556,19 +577,13 @@ if(Python3_Interpreter_FOUND)
               "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/compare_scene.py" --harness
               "$<TARGET_FILE:ovt_studio_screenshots>" --scene ${_ovt_scene} --theme ${_ovt_theme} --references
               "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
-          set_tests_properties(
-            gui_screenshot_${_ovt_scene}_${_ovt_theme}
-            PROPERTIES
-              LABELS
-              "gui;screenshot"
-              TIMEOUT
-              120
-              ENVIRONMENT
-              "OVT_RENDER_STUB=1;QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1"
-          )
+          set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme}
+                               PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT "${_ovt_scene_env}")
         endforeach()
       endforeach()
+      unset(_ovt_scenes)
       unset(_ovt_scene)
+      unset(_ovt_scene_env)
       unset(_ovt_theme)
     else()
       _ovt_screenshots_missing("xvfb-run not found")

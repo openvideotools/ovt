@@ -116,8 +116,9 @@ struct FrameRec {
   // ---- S9 inputs (not serialised) ----
   uint32_t sequence = 0;         // H.26x: ordinal of the coded video sequence the picture belongs to
   int32_t second_field_of = -1;  // H.264: decode index of the first field of the complementary pair
-  // ---- §7.4.4 private per-frame references (not serialised) ----
-  std::array<ArenaRange, 2> ref_lists;  // H.264: RefPicList0 / RefPicList1 of the first slice (RefArena::slots)
+  // ---- §7.4.4 per-frame reference lists (serialised as FrameInfo.ref_state, §7.5 A6; #1599) ----
+  std::array<ArenaRange, 2> ref_lists;  // H.264 / H.265: RefPicList0 / RefPicList1 of the first slice (RefArena::slots)
+  uint8_t num_pic_total_curr = 0;       // H.265: NumPicTotalCurr of the first slice segment (7.4.7.2)
 };
 
 /// The memory of the index under construction: uninitialised blocks, so that only the pages the builder has
