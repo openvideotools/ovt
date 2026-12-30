@@ -440,6 +440,7 @@ function(ovt_studio_add_qml_module target)
       # gl_share.h, and the NDK's EGL and GLES 3.0 for the shared context and its fence (WI-A.403).
       target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp")
       target_link_libraries(${target} PRIVATE EGL GLESv3)
+      target_link_libraries(${target} PRIVATE log) # gl_share.cpp's warning (#1968)
       # NativeSurfaceHost's external backend: the HDR sibling's ANativeWindow (WI-A.454).
       target_sources(${target} PRIVATE "${app_dir}/src/platform/android_native_host.h"
                                        "${app_dir}/src/platform/android_native_host.cpp")

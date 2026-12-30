@@ -7,6 +7,9 @@
 
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 
 #include <array>
 #include <cstdio>
@@ -16,6 +19,14 @@
 namespace ovt::android_shell {
 
 namespace {
+
+void log_warning(const std::string& line) {
+#if defined(__ANDROID__)
+  __android_log_write(ANDROID_LOG_WARN, "OVT", line.c_str());
+#else
+  (void)std::fprintf(stderr, "OVT: %s\n", line.c_str());
+#endif
+}
 
 std::string egl_error(const char* what) {
   std::array<char, 16> code{};
@@ -124,7 +135,8 @@ void GlShareContext::destroy() {
   surface_ = EGL_NO_SURFACE;
 }
 
-GlShareContext::Scope::Scope(const GlShareContext* share) {
+GlShareContext::Scope::Scope(const GlShareContext* share, RestoreFn restore, void* restore_arg)
+    : restore_(restore), restore_arg_(restore_arg) {
   if (share == nullptr || !share->valid()) {
     return;
   }
@@ -139,8 +151,14 @@ GlShareContext::Scope::~Scope() {
   if (!active_) {
     return;
   }
+  if (context_ != EGL_NO_CONTEXT && restore_ != nullptr && restore_(restore_arg_, context_)) {
+    return;
+  }
   if (context_ != EGL_NO_CONTEXT) {
-    eglMakeCurrent(display_, draw_, read_, context_);
+    if (eglMakeCurrent(display_, draw_, read_, context_) != EGL_TRUE) {
+      // #1968: names the call that raised the error libEGL just logged.
+      log_warning(egl_error("GlShareContext::Scope: eglMakeCurrent of the previous binding"));
+    }
   } else {
     eglMakeCurrent(eglGetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
