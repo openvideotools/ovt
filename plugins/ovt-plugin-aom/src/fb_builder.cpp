@@ -65,7 +65,8 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build_frame_analysis(const Frame
   }
   const auto diags_v = fbb->CreateVector(diags);
 
-  // Hidden frames have no output image, so no planes without the snapshot patch (the host adds ANA-0001).
+  // Hidden frames have no output image: their Reconstruction is patch 0003's snapshot, and without that patch they
+  // have no planes (the host adds ANA-0001).
   std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>> planes;
   add_plane_refs(*fbb, f.decode_index, f.recon, plane_stage_mask, &planes, blobs);
   // Extension patch 0002: the frame before each in-loop filter, hidden frames included (WI-2.159).
