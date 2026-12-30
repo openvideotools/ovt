@@ -14,3 +14,24 @@ Status: AT2 and the feed, host and QML halves of AT1 and AT3 are automated; the 
 
 While the decode runs the rows show the muted line "Previous frame: decoding…"; without a previous frame (the first
 frame, or a failed decode) "Previous frame: not available". The decode is one extra seek per move while pinned.
+
+## Decode order (order toggle on Dec), probe on (1260, 780)
+
+In decode order the previous frame is decode index − 1, which with B-frames is another frame than display index − 1.
+Display → decode from the Mini's `ovt frames` (2026-12-30): 8→6, 9→10, 10→11, 11→9, 12→14, 13→13, 48→50, 49→49,
+50→51, 51→48. Y/U/V at (1260, 780) per display frame are in the Mini's result file
+(`/mnt/project-files/wi-1.475b-mini-result-20261230T113254-86a9.md`). Expected rows (shown frame: Previous = decode
+index − 1, Δ = shown − previous), computed from that table:
+
+| Shown (display / decode) | Previous (display / decode) | Previous Y U V | Δ Y U V |
+| --- | --- | --- | --- |
+| 10 / 11 | 9 / 10 | 141 169 62 | −65 +13 +11 |
+| 9 / 10 | 11 / 9 | 139 177 69 | +2 −8 −7 |
+| 12 / 14 | 13 / 13 | 147 165 60 | −37 +37 +29 |
+| 49 / 49 | 51 / 48 | 133 176 63 | +13 +11 +2 |
+| 50 / 51 | 48 / 50 | 68 176 71 | +19 +5 −2 |
+
+Still to dump on the Mini (`ovt frames … --format csv` for the display index of each decode index, then
+`ovt dump --frames <list> --pixel 1260,780`): decode 8 (previous of display 11, which is decode 9: the key Dec case at
+frame 11), decode 12 (previous of display 13), decode 5 (previous of display 8) and decode 47 (previous of display 51).
+Their display indices are not in the table above.
