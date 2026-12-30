@@ -149,9 +149,9 @@ class SelectionModel : public QObject {
   // The StreamIndex lookups of the open stream (nullptr = none open; derivations then only store what they are given).
   void setIndex(std::shared_ptr<const SelectionIndex> index);
   // The chain length of a block, given by the Selection Info model(s) that exist. Each owner has one entry, so that a
-  // second model (the player's Info sheet, WI-A.461, next to the Selection Info panel's) neither replaces the first nor,
-  // when it goes, takes the first one's away; an empty function removes the owner's entry. The longest answer counts: a
-  // model without an analysis for the frame answers 1.
+  // second model (the player's Info sheet, WI-A.461, next to the Selection Info panel's) neither replaces the first
+  // nor, when it goes, takes the first one's away; an empty function removes the owner's entry. The longest answer
+  // counts: a model without an analysis for the frame answers 1.
   void setChainLength(ChainLength chain_length, const void* owner = nullptr);
 
   // ---- API of §11.4.1 -------------------------------------------------------------------------------------------
