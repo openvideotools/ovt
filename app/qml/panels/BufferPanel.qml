@@ -236,16 +236,9 @@ Item {
         }
     }
 
-    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the HRD trace's parameters and verdict, with the point under the cursor.
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `HrdTrace` record (the HRD parameters and verdict) with the
+    // `HrdPoint` under the cursor as its only `frame` entry.
     function copyJson() {
-        if (hrd.state !== "ready")
-            return false
-        return CopyAsJson.copyProjection(panelId, {
-            "sched_sel_idx": hrd.schedSelIdx, "nal_hrd": hrd.nalHrd, "point_count": hrd.pointCount,
-            "cpb_size_bits": hrd.cpbSizeBits, "bit_rate_bps": hrd.bitRateBps, "cbr": hrd.cbr,
-            "low_delay": hrd.lowDelay, "underflow_count": hrd.underflowCount, "overflow_count": hrd.overflowCount,
-            "duration_seconds": hrd.durationSeconds, "events": hrd.events,
-            "cursor": {"point": hrd.cursorPoint, "fullness_bits": hrd.cursorFullnessBits,
-                       "percent": hrd.cursorPercent}})
+        return hrd.state === "ready" && CopyAsJson.copyRecord(panelId, hrd.recordJson())
     }
 }

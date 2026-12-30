@@ -114,6 +114,8 @@ Item {
                     Layout.fillHeight: true
                     clip: true
                     model: panel.diagnostics
+                    keyNavigationEnabled: true
+                    activeFocusOnTab: true
                     delegate: ItemDelegate {
                         id: errorRow
 
@@ -130,7 +132,10 @@ Item {
                         height: 24
                         text: [["Info", "Warning", "Error", "Fatal"][severity], code, message, location]
                                   .filter(s => s.length > 0).join(" · ")
-                        onClicked: errors.currentIndex = index
+                        onClicked: {
+                            errors.currentIndex = index
+                            errors.forceActiveFocus()
+                        }
                         onDoubleClicked: panel.diagnostics.activate(index)
                         contentItem: RowLayout {
                             spacing: OvtStyle.spacing
@@ -213,8 +218,18 @@ Item {
                     clip: true
                     model: panel.log
                     onCountChanged: if (follow.checked) positionViewAtEnd()
+                    keyNavigationEnabled: true
+                    activeFocusOnTab: true
                     delegate: Label {
                         required text
+                        required property int index
+
+                        TapHandler {
+                            onTapped: {
+                                logView.currentIndex = parent.index
+                                logView.forceActiveFocus()
+                            }
+                        }
 
                         width: ListView.view.width
                         font.family: "monospace"
@@ -299,11 +314,13 @@ Item {
         }
     }
 
-    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the focused row of the list (the one last clicked, else the first) of
-    // the tab that shows; the Log tab copies the log row's own fields.
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the current row (clicked or reached with the keys, else the first) of
+    // the tab that shows. An Errors row is a `Diagnostic` table; a Log row has no schema, so it is copied as a
+    // projection only ({"panel", "projection": {"log_row": {...}}}).
     function copyJson() {
         if (tabs.currentIndex === 0)
-            return CopyAsJson.copyRow(panelId, diagnostics, Math.max(0, errors.currentIndex))
-        return CopyAsJson.copyRow(panelId, log, 0)
+            return CopyAsJson.copyRecord(panelId, diagnostics.rowJson(Math.max(0, errors.currentIndex)))
+        const row = CopyAsJson.rowJson(log, Math.max(0, logView.currentIndex))
+        return row !== "" && CopyAsJson.copyProjection(panelId, {"log_row": JSON.parse(row)})
     }
 }

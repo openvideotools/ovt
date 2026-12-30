@@ -132,7 +132,13 @@ Item {
     // Returns whether something reached the clipboard.
     function copyFocusedAsJson() {
         const item = focusedPanelItem()
-        return item !== null && typeof item.copyJson === "function" && item.copyJson() === true
+        CopyAsJson.clearError()
+        if (item !== null && typeof item.copyJson === "function" && item.copyJson() === true)
+            return true
+        // No silent drop: a panel with nothing to copy, a placeholder, or a record that is not valid JSON says so.
+        if (actions !== null)
+            actions.note(CopyAsJson.lastError !== "" ? CopyAsJson.lastError : qsTr("This panel has no JSON record to copy."))
+        return false
     }
 
     function focusPanel(id) {

@@ -24,6 +24,8 @@
 #include <QString>
 #include <QVariantMap>
 
+#include <flatbuffers/flatbuffers.h>
+
 namespace flatbuffers {
 struct TypeTable;
 }  // namespace flatbuffers
@@ -33,6 +35,15 @@ namespace ovt::app {
 // The JSON text of a FlatBuffers table through its type table (pretty, quoted names, as `syntax_subtree_json`); empty
 // for a null table.
 [[nodiscard]] QString fb_table_json(const void* table, const flatbuffers::TypeTable* type);
+
+// The same for a table built through the object API (a record a model assembles, e.g. a Diagnostic from a row).
+template <class Table>
+[[nodiscard]] QString fb_native_json(const typename Table::NativeTableType& native,
+                                     const flatbuffers::TypeTable* type) {
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(Table::Pack(fbb, &native));
+  return fb_table_json(flatbuffers::GetRoot<Table>(fbb.GetBufferPointer()), type);
+}
 
 // True when `text` is one JSON object or array.
 [[nodiscard]] bool is_json_record(const QString& text);
@@ -54,6 +65,8 @@ class CopyAsJson : public QObject {
   // The last text copied and the panel it came from (tests and the status line read them).
   Q_PROPERTY(QString lastJson READ last_json NOTIFY copied)
   Q_PROPERTY(QString lastPanel READ last_panel NOTIFY copied)
+  // Why the last copy put nothing on the clipboard ("" after a copy that worked or clearError()).
+  Q_PROPERTY(QString lastError READ last_error NOTIFY errorChanged)
 
  public:
   explicit CopyAsJson(QObject* parent = nullptr);
@@ -69,15 +82,19 @@ class CopyAsJson : public QObject {
 
   [[nodiscard]] QString last_json() const { return last_json_; }
   [[nodiscard]] QString last_panel() const { return last_panel_; }
+  [[nodiscard]] QString last_error() const { return last_error_; }
+  Q_INVOKABLE void clearError();
 
  Q_SIGNALS:
   void copied(const QString& panel, const QString& json);
+  void errorChanged();
 
  private:
   bool publish(const QString& panel, const QString& json);
 
   QString last_json_;
   QString last_panel_;
+  QString last_error_;
 };
 
 }  // namespace ovt::app

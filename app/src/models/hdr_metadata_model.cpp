@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "copy_as_json.h"
 #include "ovt/color.h"
 #include "ovt_container_generated.h"
 #include "stream_session.h"
@@ -152,6 +153,7 @@ bool HdrMetadataModel::setHdrMetadata(const QByteArray& flatbuffer) {
     return false;
   }
   const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(data);
+  const QByteArray kept = flatbuffer;
   HdrInput in;
   in.kind = static_cast<int>(root->kind());
   if (const auto* color = root->color()) {
@@ -185,7 +187,17 @@ bool HdrMetadataModel::setHdrMetadata(const QByteArray& flatbuffer) {
     }
   }
   setInput(std::move(in));
+  hdr_bytes_ = kept;
   return true;
+}
+
+QString HdrMetadataModel::metadataJson() const {
+  if (hdr_bytes_.isEmpty()) {
+    return {};
+  }
+  const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(
+      reinterpret_cast<const std::uint8_t*>(hdr_bytes_.constData()));  // NOLINT(*-reinterpret-cast)
+  return fb_table_json(root, fb::HdrMetadataTypeTable());
 }
 
 bool HdrMetadataModel::setFromJson(const QVariantMap& json) {
@@ -257,6 +269,7 @@ void HdrMetadataModel::setStreamColor(const ovt_ColorDescription& color) {
 }
 
 void HdrMetadataModel::setInput(HdrInput input) {
+  hdr_bytes_.clear();  // setHdrMetadata() puts its table back after this
   beginResetModel();
   input_ = std::move(input);
   has_ = true;
@@ -317,6 +330,7 @@ QString HdrMetadataModel::empty_text() const {
 }
 
 void HdrMetadataModel::clear() {
+  hdr_bytes_.clear();
   beginResetModel();
   input_ = HdrInput{};
   has_ = false;

@@ -14,8 +14,6 @@
 #include <QStandardItemModel>
 #include <QString>
 
-#include <flatbuffers/reflection_generated.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -23,16 +21,21 @@
 #include <vector>
 
 #include "copy_as_json.h"
-#include "fb_reflection.h"
+#include "fb_round_trip.h"
+#include "models/diagnostics_model.h"
+#include "models/hdr_metadata_model.h"
 #include "models/stream_index_adapter.h"
 #include "models/stream_index_model.h"
+#include "models/syntax_tree_model.h"
 #include "models/unit_list_model.h"
+#include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "qt_test_app.h"
 
 namespace {
 
 using namespace ovt::app;  // NOLINT(google-build-using-namespace): test file
+using ovt::app::testing::parse_back;
 
 std::vector<std::uint8_t> build_index() {
   ovt::fb::StreamIndexT index;
@@ -75,19 +78,6 @@ QJsonObject parse_object(const QString& text) {
   return doc.object();
 }
 
-// Every key of `record` is a field of the schema table `table` (the record round-trips through its schema: nothing
-// the model prints is missing from the .bfbs, nothing is invented).
-void check_keys_in_schema(const QJsonObject& record, const char* table) {
-  const reflection::Schema* schema = ovt::app::fbr::model_schema();
-  REQUIRE(schema != nullptr);
-  const reflection::Object* object = schema->objects()->LookupByKey(table);
-  REQUIRE(object != nullptr);
-  for (auto it = record.begin(); it != record.end(); ++it) {
-    INFO(table << "." << it.key().toStdString());
-    CHECK(object->fields()->LookupByKey(it.key().toUtf8().constData()) != nullptr);
-  }
-}
-
 }  // namespace
 
 TEST_CASE("a unit and a frame of the StreamIndex copy as JSON of their schema tables", "[app][copyjson][fast]") {
@@ -99,11 +89,17 @@ TEST_CASE("a unit and a frame of the StreamIndex copy as JSON of their schema ta
   const QJsonObject unit = parse_object(model.unitJson(1));
   CHECK(unit.value(QStringLiteral("type_name")).toString() == QStringLiteral("SLICE_IDR"));
   CHECK(unit.value(QStringLiteral("index")).toInt() == 1);
-  check_keys_in_schema(unit, "ovt.fb.Unit");
 
   const QJsonObject frame = parse_object(model.frameJson(0));
   CHECK(frame.value(QStringLiteral("is_rap")).toBool());
-  check_keys_in_schema(frame, "ovt.fb.FrameInfo");
+
+  // The JSON parses back through the schema into the table that was copied.
+  const auto& index = model.handle()->index();
+  const auto unit_back = parse_back<ovt::fb::Unit>(model.unitJson(1), ovt::model::SchemaId::Model, "ovt.fb.Unit");
+  CHECK(*unit_back == *std::unique_ptr<ovt::fb::UnitT>(index.units()->Get(1)->UnPack()));
+  const auto frame_back =
+      parse_back<ovt::fb::FrameInfo>(model.frameJson(0), ovt::model::SchemaId::Model, "ovt.fb.FrameInfo");
+  CHECK(*frame_back == *std::unique_ptr<ovt::fb::FrameInfoT>(index.frames()->Get(0)->UnPack()));
 
   CHECK(model.unitJson(3).isEmpty());
   CHECK(model.unitJson(-1).isEmpty());
@@ -118,7 +114,8 @@ TEST_CASE("the unit list copies the row's Unit record, in the row order of the v
   units.toggleSort(UnitListModel::ColNumber);  // descending: row 0 shows unit 2
   const QJsonObject row0 = parse_object(units.rowJson(0));
   CHECK(row0.value(QStringLiteral("index")).toInt() == 2);
-  check_keys_in_schema(row0, "ovt.fb.Unit");
+  const auto back = parse_back<ovt::fb::Unit>(units.rowJson(0), ovt::model::SchemaId::Model, "ovt.fb.Unit");
+  CHECK(back->index == 2);
   CHECK(units.rowJson(3).isEmpty());
 }
 
@@ -173,4 +170,65 @@ TEST_CASE("row_json turns a model row into an object of its roles and columns", 
   CHECK(row_json(&model, 2).isEmpty());
   CHECK(row_json(&model, -1).isEmpty());
   CHECK(row_json(nullptr, 0).isEmpty());
+}
+
+TEST_CASE("a syntax subtree copies as a SyntaxNode that round-trips", "[app][copyjson][fast]") {
+  ovt::fb::SyntaxNodeT root;
+  root.name = "slice_header";
+  root.span = std::make_unique<ovt::fb::BitSpan>(8, 40);
+  auto child = std::make_unique<ovt::fb::SyntaxNodeT>();
+  child->name = "first_mb_in_slice";
+  child->span = std::make_unique<ovt::fb::BitSpan>(8, 1);
+  root.children.push_back(std::move(child));
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::SyntaxNode::Pack(fbb, &root));
+  const auto* node = flatbuffers::GetRoot<ovt::fb::SyntaxNode>(fbb.GetBufferPointer());
+  const auto back =
+      parse_back<ovt::fb::SyntaxNode>(syntax_subtree_json(*node), ovt::model::SchemaId::Model, "ovt.fb.SyntaxNode");
+  CHECK(*back == root);
+}
+
+TEST_CASE("a Diagnostics row copies as a Diagnostic table that round-trips", "[app][copyjson][fast]") {
+  ovt::app::testing::qt_app();
+  DiagnosticsModel diagnostics;
+  DiagnosticEntry entry;
+  entry.severity = DiagSeverity::Error;
+  entry.code = QStringLiteral("SYN-H265-0007");
+  entry.message = QStringLiteral("a \"quoted\" message");
+  entry.spec_ref = QStringLiteral("H.265 7.4.3.2");
+  diagnostics.setSource(QStringLiteral("test"), {entry});
+  auto* filtered = qobject_cast<DiagnosticsFilterModel*>(diagnostics.filtered());
+  REQUIRE(filtered != nullptr);
+  const auto back =
+      parse_back<ovt::fb::Diagnostic>(filtered->rowJson(0), ovt::model::SchemaId::Model, "ovt.fb.Diagnostic");
+  CHECK(back->severity == ovt::fb::Severity::Error);
+  CHECK(back->code == "SYN-H265-0007");
+  CHECK(back->message == "a \"quoted\" message");
+  CHECK(back->spec_ref == "H.265 7.4.3.2");
+  CHECK(filtered->rowJson(1).isEmpty());
+}
+
+TEST_CASE("the HDR panel copies the HdrMetadata table the core returned, and it round-trips", "[app][copyjson][fast]") {
+  ovt::app::testing::qt_app();
+  ovt::fb::HdrMetadataT table;
+  table.track_id = 1;
+  table.kind = ovt::fb::HdrKind::DolbyVision;
+  table.dv_profile = 5;
+  table.dv_rpu_present = true;
+  auto signal = std::make_unique<ovt::fb::HdrSignalT>();
+  signal->source = "dvcC";
+  signal->present = true;
+  table.signals.push_back(std::move(signal));
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::HdrMetadata::Pack(fbb, &table));
+
+  HdrMetadataModel model;
+  CHECK(model.metadataJson().isEmpty());
+  REQUIRE(model.setHdrMetadata(QByteArray(reinterpret_cast<const char*>(fbb.GetBufferPointer()),  // NOLINT(*-cast)
+                                          static_cast<qsizetype>(fbb.GetSize()))));
+  const auto back =
+      parse_back<ovt::fb::HdrMetadata>(model.metadataJson(), ovt::model::SchemaId::Container, "ovt.fb.HdrMetadata");
+  CHECK(*back == table);
+  model.clear();
+  CHECK(model.metadataJson().isEmpty());
 }

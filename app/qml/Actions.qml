@@ -247,6 +247,12 @@ QtObject {
         return f.role !== undefined && f.role !== "" && f.role !== "single" ? f.name + " · " + f.role : f.name
     }
 
+    // Shows `text` in the status bar for a moment (the status note of a disabled item).
+    function note(text) {
+        statusNote = text
+        statusNoteTimer.restart()
+    }
+
     function trigger(id) {
         if (!isEnabled(id)) {
             const reason = disabledReason(id)

@@ -180,6 +180,9 @@ class DiagnosticsFilterModel : public QSortFilterProxyModel {
 
   Q_INVOKABLE bool activate(int row);
   [[nodiscard]] Q_INVOKABLE QString rowText(int row) const;
+  // The row as a `Diagnostic` table (severity, code, message, spec_ref) in JSON; the location is dropped, as in the
+  // DiagnosticList exports (#1936). Empty for a row out of range ("Copy as JSON", WI-2.488c).
+  [[nodiscard]] Q_INVOKABLE QString rowJson(int row) const;
   [[nodiscard]] Q_INVOKABLE QString allText() const;
 
  Q_SIGNALS:

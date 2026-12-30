@@ -103,6 +103,8 @@ Item {
             clip: true
             model: Bookmarks.bookmarks
             Accessible.name: "Bookmarks"
+            keyNavigationEnabled: true
+            activeFocusOnTab: true
 
             delegate: ItemDelegate {
                 id: row
@@ -120,6 +122,7 @@ Item {
                 objectName: "bookmarkRow"
                 onClicked: {
                     bookmarkList.currentIndex = index
+                    bookmarkList.forceActiveFocus()
                     Bookmarks.goToBookmark(id)
                 }
                 onDoubleClicked: nameEdit.visible = true
@@ -198,9 +201,13 @@ Item {
             clip: true
             model: Bookmarks.comments
             Accessible.name: "Comments"
+            keyNavigationEnabled: true
+            activeFocusOnTab: true
 
             delegate: ItemDelegate {
                 id: crow
+
+                required property int index
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 implicitWidth: OvtStyle.hitWidth(this)
@@ -213,7 +220,11 @@ Item {
                 width: commentList.width
                 height: 28
                 objectName: "commentRow"
-                onClicked: Bookmarks.goToComment(id)
+                onClicked: {
+                    commentList.currentIndex = index
+                    commentList.forceActiveFocus()
+                    Bookmarks.goToComment(id)
+                }
                 ContextMenuArea {
                     onRequested: (x, y) => cmenu.popup()
                 }
@@ -318,11 +329,12 @@ Item {
         }
     }
 
-    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the focused bookmark (the one last clicked, else the first), else the
-    // first comment.
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the row of the list that has the focus (the current row: clicked or
+    // reached with the keys, else the first) as the project file stores it (ovtproj.schema.json); the bookmark list
+    // unless the comment list has the focus or there are no bookmarks.
     function copyJson() {
-        if (bookmarkList.count > 0)
-            return CopyAsJson.copyRow(panelId, Bookmarks.bookmarks, Math.max(0, bookmarkList.currentIndex))
-        return CopyAsJson.copyRow(panelId, Bookmarks.comments, 0)
+        const comments = commentList.activeFocus || bookmarkList.count === 0
+        const list = comments ? commentList : bookmarkList
+        return CopyAsJson.copyRecord(panelId, Bookmarks.itemJson(!comments, Math.max(0, list.currentIndex)))
     }
 }

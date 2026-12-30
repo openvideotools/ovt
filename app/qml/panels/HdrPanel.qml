@@ -431,18 +431,8 @@ Item {
         }
     }
 
-    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the Metadata table (item, value, provenance, warning) with the declared
-    // levels and the mastering display volume from the box and from the SEI.
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `HdrMetadata` table the core returned for the file.
     function copyJson() {
-        if (!HdrMetadataModel.hasMetadata)
-            return false
-        const rows = []
-        for (let i = 0; i < HdrMetadataModel.rowCount(); ++i)
-            rows.push(HdrMetadataModel.row(i))
-        return CopyAsJson.copyProjection(panelId, {
-            "kind": HdrMetadataModel.kindText, "status": HdrMetadataModel.statusLabel,
-            "max_cll": HdrMetadataModel.declaredMaxCll, "max_fall": HdrMetadataModel.declaredMaxFall,
-            "mdcv_from_box": HdrMetadataModel.mdcvFromBox, "mdcv_from_sei": HdrMetadataModel.mdcvFromSei,
-            "rows": rows})
+        return CopyAsJson.copyRecord(panelId, HdrMetadataModel.metadataJson())
     }
 }

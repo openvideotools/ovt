@@ -83,10 +83,21 @@ bool copy_json_to_clipboard(const QString& json) {
 
 CopyAsJson::CopyAsJson(QObject* parent) : QObject(parent) {}
 
+void CopyAsJson::clearError() {
+  if (!last_error_.isEmpty()) {
+    last_error_.clear();
+    Q_EMIT errorChanged();
+  }
+}
+
 bool CopyAsJson::publish(const QString& panel, const QString& json) {
   if (!copy_json_to_clipboard(json)) {
+    last_error_ = json.isEmpty() ? tr("There is nothing to copy as JSON here.")
+                                 : tr("The record is not valid JSON (a NaN or infinite number?); nothing was copied.");
+    Q_EMIT errorChanged();
     return false;
   }
+  clearError();
   last_json_ = json;
   last_panel_ = panel;
   Q_EMIT copied(panel, json);

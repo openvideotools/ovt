@@ -117,8 +117,42 @@ TestCase {
         Selection.selectUnit(1, "test")
         const unit = JSON.parse(copyFrom(window, "units"))
         compare(unit.index, 1)
+        // A bookmark copies as the object the project file stores (ovtproj.schema.json).
         const bookmark = JSON.parse(copyFrom(window, "bookmarks"))
-        compare(bookmark.decodeIndex, 1)
+        compare(bookmark.decode_index, 1)
+        compare(bookmark.id, "b1")
+        // A box is the BoxNode table, a Diagnostics row the Diagnostic table.
+        const box = JSON.parse(copyFrom(window, "container"))
+        verify(box.fourcc !== undefined && box.file_span !== undefined)
+        DiagnosticsModel.addGui(2, "GUI-9999", "a message")
+        const row = JSON.parse(copyFrom(window, "diagnostics"))
+        verify(row.code !== undefined && row.message !== undefined)
+        DiagnosticsModel.clear()
+    }
+
+    // The current row is the one clicked or reached with the keys, not only the last clicked.
+    function test_the_current_row_follows_the_keys() {
+        const window = openedWindow()
+        Selection.selectFrame(4, 4, "test")
+        verify(Bookmarks.addBookmark() !== "")
+        compare(Bookmarks.bookmarkCount, 2)
+        const panel = find(window.contentItem, "dockWorkspace").panelItem("bookmarks")
+        const list = find(panel, "bookmarkList")
+        list.currentIndex = 1  // what the arrow keys do
+        const second = JSON.parse(copyFrom(window, "bookmarks"))
+        compare(second.decode_index, 4)
+    }
+
+    // No silent drop: a panel with nothing to copy says so in the status note.
+    function test_a_failed_copy_says_so() {
+        const window = openedWindow()
+        const actions = window.menuBar.actions
+        actions.statusNote = ""
+        const workspace = find(window.contentItem, "dockWorkspace")
+        DockModel.openPanel("metrics")
+        workspace.focusPanel("metrics")
+        actions.trigger("edit.copyJson")
+        verify(actions.statusNote.length > 0)
     }
 
     // A panel with nothing to show copies nothing and leaves the clipboard as it was.

@@ -161,6 +161,9 @@ class HdrMetadataModel : public QAbstractListModel {
 
   // {item, value, provenance, warning, code} of `row`, for tests and Copy.
   [[nodiscard]] Q_INVOKABLE QVariantMap row(int row) const;
+  // The `HdrMetadata` table the core returned, as JSON ("Copy as JSON", WI-2.488c); empty when the table on show did
+  // not come from the core (the stream's own colour description, a hand-fed test table) or there is none.
+  [[nodiscard]] Q_INVOKABLE QString metadataJson() const;
   // The ⚠ row of the core diagnostic `code`, or -1.
   [[nodiscard]] Q_INVOKABLE int findCode(const QString& code) const;
 
@@ -194,6 +197,7 @@ class HdrMetadataModel : public QAbstractListModel {
   [[nodiscard]] const HdrSignalInfo* first_present(std::initializer_list<const char*> sources) const;
 
   HdrInput input_;
+  QByteArray hdr_bytes_;  // the HdrMetadata table behind input_ (empty when input_ did not come from one)
   bool has_ = false;
   std::vector<HdrRow> rows_;
   QPointer<QObject> sessions_;

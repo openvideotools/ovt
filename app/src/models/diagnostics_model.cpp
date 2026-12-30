@@ -3,6 +3,9 @@
 
 #include "models/diagnostics_model.h"
 
+#include "copy_as_json.h"
+#include "ovt_model_generated.h"
+
 #include <QModelIndex>
 #include <QObject>
 #include <QStringList>
@@ -270,6 +273,19 @@ QString DiagnosticsFilterModel::allText() const {
     lines << rowText(row);
   }
   return lines.join(QLatin1Char('\n'));
+}
+
+QString DiagnosticsFilterModel::rowJson(int row) const {
+  if (row < 0 || row >= rowCount()) {
+    return {};
+  }
+  const DiagnosticEntry& e = source_->entry(mapToSource(index(row, 0)).row());
+  fb::DiagnosticT d;
+  d.severity = static_cast<fb::Severity>(static_cast<int>(e.severity));
+  d.code = e.code.toStdString();
+  d.message = e.message.toStdString();
+  d.spec_ref = e.spec_ref.toStdString();
+  return fb_native_json<fb::Diagnostic>(d, fb::DiagnosticTypeTable());
 }
 
 }  // namespace ovt::app
