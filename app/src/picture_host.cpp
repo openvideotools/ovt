@@ -331,6 +331,12 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (!native_) {
       drop_held_picture();  // EMBEDDED (or the retarget failed): the surface's own texture again
     }
+    if (!state_.target.native && native_) {
+      // #1986 (Reviewer D): QML's hole follows the host's target_.native, and synchronize() copied this frame's target
+      // from that same field, so a withdrawn target leaves NATIVE in this render (frame_target() keeps native only
+      // while the target is). A surface that stayed NATIVE here would leave the item empty with the hole off.
+      ++stats_.hole_off_while_native;
+    }
     if (state_.target.handover == nullptr && handover_in_use_ != nullptr && !native_) {
       handover_in_use_->release_renderer(handover_take_);  // the host went EMBEDDED, the surface has left the window
       handover_take_ = 0;
@@ -1934,7 +1940,8 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
       stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
       stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
       stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
-      stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
+      stats.hole_off_while_native != stats_.hole_off_while_native || stats.encoding != stats_.encoding ||
+      stats.unavailable_passes != stats_.unavailable_passes ||
       stats.measurements_available != stats_.measurements_available ||
       stats.fallback_warning != stats_.fallback_warning;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {

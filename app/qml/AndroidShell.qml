@@ -159,6 +159,7 @@ Page {
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
           + " first=" + ExportActions.pictureHost.nativeFirstFrame + " leaves=" + ExportActions.pictureHost.nativeLeaves
+          + " hole_off_while_native=" + ExportActions.pictureHost.holeOffWhileNative
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
           + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError

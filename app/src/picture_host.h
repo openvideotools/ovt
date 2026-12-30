@@ -82,6 +82,9 @@ struct PictureHostStats {
   // frame (the hole goes as the host withdraws NATIVE, so a leave that draws nothing shows the item's background).
   int native_leaves = 0;
   int native_leaves_drawn = 0;
+  // #1986 (Reviewer D): frames rendered while the host's target was no longer NATIVE (so QML had the hole off) but the
+  // surface still presented NATIVE after apply_target(): the item would draw nothing there. Must stay 0.
+  int hole_off_while_native = 0;
   int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
   int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
   int frames_rendered = 0;             // render() calls that drew the surface's texture
@@ -235,6 +238,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString nativeFirstFrame READ native_first_frame NOTIFY statsChanged)
   // #1986: "<drawn>/<leaves>", the NATIVE → EMBEDDED frames that drew the picture (pictureStateForTest's leaves=).
   Q_PROPERTY(QString nativeLeaves READ native_leaves NOTIFY statsChanged)
+  // #1986: frames with the hole off while the surface still presented NATIVE (pictureStateForTest's
+  // hole_off_while_native=; must stay 0).
+  Q_PROPERTY(int holeOffWhileNative READ hole_off_while_native NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -427,6 +433,7 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] QString native_first_frame() const { return stats_.native_first; }
+  [[nodiscard]] int hole_off_while_native() const noexcept { return stats_.hole_off_while_native; }
   [[nodiscard]] QString native_leaves() const {
     return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
   }

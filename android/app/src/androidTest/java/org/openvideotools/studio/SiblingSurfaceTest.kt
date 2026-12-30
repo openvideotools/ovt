@@ -520,6 +520,17 @@ class SiblingSurfaceTest {
             after.second > leavesBefore.second
         }
         Log.i(TAG, "OVT: SiblingSurfaceTest $what: leaves ${after.first}/${after.second} drawn (row $row)")
+        val holeOff =
+            Regex("hole_off_while_native=(\\d+)")
+                .find(main.shellValueNow("pictureStateForTest").toString())
+                ?.groupValues
+                ?.get(1)
+        if (holeOff != "0") {
+            throw AssertionError(
+                "$what: hole_off_while_native=$holeOff, frames with the hole off while the surface was still " +
+                    "NATIVE (#1986, Reviewer D) ${state(main)}",
+            )
+        }
         if (after.second != leavesBefore.second + 1 || after.first != after.second) {
             throw AssertionError(
                 "$what: the frame that left NATIVE drew ${after.first - leavesBefore.first} of " +
