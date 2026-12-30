@@ -715,10 +715,13 @@ TestCase {
     // and its status strip used the whole Picture area, and the frame's rect came out -73 px high. On a short window the
     // compact bar is now a rail beside the workspace, a Picture alone in its group has no tab header, its header keeps
     // one row, and the strip gives way until the frame itself has 96 dp. Nothing goes out of reach.
-    // 411 dp is the phone: the frame gets its 96 dp and the strip what is left. At 360 dp there is less room than that:
-    // the strip stops at its 48 dp floor and the frame still gets the rest.
+    // 411 dp is the phone: the frame gets its 96 dp and the strip what is left. At 330 dp there is less room than that:
+    // the strip stops at its 48 dp floor and the frame still gets the rest. (The Picture's read-out strip left the panel
+    // in WI-1.474, so its chrome is about 21 dp lower: 360 dp now gives the frame its 96 dp too, and the floor binds
+    // from 330 dp.)
     function test_phoneLandscapeShowsTheFrame_data() {
-        return [{"tag": "914x411", "height": 411, "full": true}, {"tag": "914x360", "height": 360, "full": false}]
+        return [{"tag": "914x411", "height": 411, "full": true}, {"tag": "914x360", "height": 360, "full": true},
+                {"tag": "914x330", "height": 330, "full": false}]
     }
 
     function test_phoneLandscapeShowsTheFrame(data) {

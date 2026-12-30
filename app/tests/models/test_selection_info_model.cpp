@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QLocale>
 #include <QObject>
 #include <QTemporaryDir>
 #include <QVariantMap>
@@ -203,7 +204,18 @@ TEST_CASE("SelectionInfo: a selected CU lists every HevcCu schema field with nam
         QStringLiteral("0 (PART_2Nx2N)"));
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("27"));
+  // The status bar's one-line summary (WI-1.474): kind, id, size, origin, prediction and bits, always decimal.
+  REQUIRE(cu->rect() != nullptr);
+  const QString summary_prefix = QStringLiteral("CU 1 %1×%2 @ (%3,%4) · %5 · bits ")
+                                     .arg(cu->rect()->w())
+                                     .arg(cu->rect()->h())
+                                     .arg(cu->rect()->x())
+                                     .arg(cu->rect()->y())
+                                     .arg(QString::fromUtf8(ovt::fb::EnumNamePredKind(cu->pred())));
+  CHECK(f.model.summary() ==
+        summary_prefix + QLocale(QLocale::English).toString(static_cast<qulonglong>(cu->bits_x8() / 8U)));
   f.model.setHex(true);
+  CHECK(f.model.summary().startsWith(summary_prefix));
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("0x1B"));
 }

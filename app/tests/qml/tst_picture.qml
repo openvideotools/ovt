@@ -287,10 +287,16 @@ TestCase {
         mouseMove(input, 100, 100)
         const p = c.hover
         verify(p.x >= 0)
-        const text = findByName(panel, "pictureReadout").text
-        verify(text.indexOf("x " + p.x + ", y " + p.y) === 0, text)
+        // The read-out is in the status bar now (WI-1.474, tst_status_bar.qml); the panel hands it over.
+        compare(findByName(panel, "pictureReadout"), null)
+        const text = panel.cursorText
+        compare(text.indexOf("x " + p.x + " y " + p.y), 0)
         verify(text.indexOf("Y " + (p.x % 256) + " U 128 V 64") > 0, text)
-        verify(text.indexOf("100 %") > 0, text)
+        compare(panel.zoomText, "100 %")
+        OverlayModes.hex = true  // the H / D toggle (FR-PLN-002)
+        verify(panel.cursorText.indexOf("Y 0x" + (p.x % 256).toString(16).toUpperCase() + " U 0x80 V 0x40") > 0, panel.cursorText)
+        OverlayModes.hex = false
+        verify(panel.cursorText.indexOf("Y " + (p.x % 256) + " U 128 V 64") > 0, panel.cursorText)
     }
     // ---- Compare controls (WI-2.486) ------------------------------------------------------------------------------
 
@@ -373,16 +379,16 @@ TestCase {
 
     // #1179: the status text of Dual view sat in the header between the lock row and the overlay combos and had no
     // width left at 1080p, so `dualStatus.text` was right while nothing showed. Check what is on screen: the label is
-    // visible, has width, is not elided, and sits in the status strip to the right of the probe readout.
+    // visible, has width, is not elided, and sits in the status strip.
     function test_dualStatusShowsInTheStatusStripAt1920() {
         const panel = createTemporaryObject(widePanelComponent, testCase)
         verify(panel !== null)
         Project.openFile(Qt.resolvedUrl("tst_picture.qml"))
         compare(Project.fileCount, 1)
         const strip = findByName(panel, "pictureStatusStrip")
-        const readout = findByName(panel, "pictureReadout")
         const status = findByName(panel, "dualStatus")
-        verify(strip !== null && readout !== null && status !== null)
+        verify(strip !== null && status !== null)
+        verify(!strip.visible)  // Dual view is off: no strip
         verify(!status.visible)  // Dual view is off
         panel.dual.active = true
         tryVerify(function () { return status.visible })
@@ -393,8 +399,7 @@ TestCase {
         verify(status.paintedWidth > 0)
         verify(!status.truncated)
         const statusX = status.mapToItem(strip, 0, 0).x
-        const readoutRight = readout.mapToItem(strip, 0, 0).x + readout.width
-        verify(statusX >= readoutRight)
+        verify(statusX >= 0)
         verify(statusX + status.width <= strip.width)
     }
 

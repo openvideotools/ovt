@@ -202,7 +202,7 @@
   "bit_offset": 50,
   "file_bit": 2,
   "file_byte": 10,
-  "name": "gaps_in_frame_num_allowed_flag",
+  "name": "gaps_in_frame_num_value_allowed_flag",
   "unit": 0,
   "value": 0
  },

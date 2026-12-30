@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
@@ -24,6 +25,12 @@
 #include "platform/shell_bridge.h"
 #include "popup_rule.h"
 
+#if defined(Q_OS_MACOS)
+#include <mach/mach.h>
+#elif defined(Q_OS_LINUX) || defined(Q_OS_ANDROID)
+#include <unistd.h>
+#endif
+
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
 
@@ -37,6 +44,9 @@
 namespace ovt::app {
 
 namespace {
+
+// Set by setResidentBytesOverride; negative = read the process (the default).
+qint64 g_resident_bytes_override = -1;
 
 QSGRendererInterface::GraphicsApi g_selected = QSGRendererInterface::Unknown;
 
@@ -186,6 +196,51 @@ bool Platform::isMacOS() {
 #else
   return false;
 #endif
+}
+
+void Platform::setResidentBytesOverride(qint64 bytes) {
+  g_resident_bytes_override = bytes;
+}
+
+qint64 Platform::residentBytes() {
+  if (g_resident_bytes_override >= 0) {
+    return g_resident_bytes_override;
+  }
+#if defined(Q_OS_MACOS)
+  mach_task_basic_info info{};
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the Mach API takes the struct as an integer array.
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
+    return 0;
+  }
+  return static_cast<qint64>(info.resident_size);
+#elif defined(Q_OS_LINUX) || defined(Q_OS_ANDROID)
+  // /proc/self/statm: "size resident shared ..." in pages.
+  QFile statm(QStringLiteral("/proc/self/statm"));
+  if (!statm.open(QIODevice::ReadOnly)) {
+    return 0;
+  }
+  const QList<QByteArray> fields = statm.readAll().simplified().split(' ');
+  if (fields.size() < 2) {
+    return 0;
+  }
+  bool ok = false;
+  const qint64 pages = fields.at(1).toLongLong(&ok);
+  const long page_size = sysconf(_SC_PAGESIZE);
+  return ok && page_size > 0 ? pages * page_size : 0;
+#else
+  return 0;
+#endif
+}
+
+QString Platform::rssText(qint64 bytes) {
+  if (bytes <= 0) {
+    return {};
+  }
+  constexpr double kMiB = 1024.0 * 1024.0;
+  const double mib = static_cast<double>(bytes) / kMiB;
+  return mib >= 1024.0 ? QStringLiteral("RSS %1 GB").arg(mib / 1024.0, 0, 'f', 1)
+                       : QStringLiteral("RSS %1 MB").arg(mib, 0, 'f', 0);
 }
 
 bool Platform::isLinux() {

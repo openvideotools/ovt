@@ -3,7 +3,11 @@
 
 #include "models/stream_index_model.h"
 
+#include <QLocale>
+#include <QString>
+
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace ovt::app {
@@ -70,6 +74,23 @@ std::vector<SeriesColumn> StreamIndexModel::columns(const SeriesRef& series, std
 
 int StreamIndexModel::decodeIndexAt(int position) const {
   return position < 0 ? -1 : table_.decode_index_at(static_cast<std::size_t>(position));
+}
+
+QString StreamIndexModel::frameSummary(int decode_index) const {
+  if (decode_index < 0 || decode_index >= frame_count()) {
+    return {};
+  }
+  static constexpr std::array<const char*, 8> kTypes{"I", "P", "B", "Key", "Inter", "IntraOnly", "Switch", "?"};
+  const auto type = std::min<std::size_t>(static_cast<std::size_t>(table_.type(decode_index)), kTypes.size() - 1);
+  const int display = table_.display_index_of(decode_index);
+  return QStringLiteral("%1 / #%2 dec · %3 · %4 B · QP %5 · T%6 · POC %7")
+      .arg(display >= 0 ? QStringLiteral("#%1 disp").arg(display) : QStringLiteral("hidden"))
+      .arg(decode_index)
+      .arg(QString::fromLatin1(kTypes.at(type)))
+      .arg(QLocale(QLocale::English).toString(static_cast<qulonglong>(table_.size_bytes(decode_index))))
+      .arg(table_.qp_base(decode_index))
+      .arg(table_.temporal_id(decode_index))
+      .arg(table_.poc(decode_index));
 }
 
 int StreamIndexModel::displayIndexOf(int decode_index) const {
