@@ -46,7 +46,7 @@ ovt_add_aom_plugin(ovt_plugin_aom "${PROJECT_BINARY_DIR}/plugins/lib")
 if(OVT_BUILD_TESTS)
   # WI-2.159b acceptance test 2: the same plugin built as if libaom lacked patch 0003 (OVT_AOM_NO_HIDDEN_RECON, so no
   # Reconstruction for hidden frames), in a directory of its own so that a host loading it finds one "aom" plugin.
-  # Never installed (cmake/OvtInstall.cmake names ovt_plugin_aom only). SPEC-ASSUMPTION(#1965).
+  # Never installed (cmake/OvtInstall.cmake names ovt_plugin_aom only).
   ovt_add_aom_plugin(ovt_plugin_aom_no0003 "${PROJECT_BINARY_DIR}/plugins/lib-aom-no0003")
   target_compile_definitions(ovt_plugin_aom_no0003 PRIVATE OVT_AOM_NO_HIDDEN_RECON=1)
   add_subdirectory(tests)
