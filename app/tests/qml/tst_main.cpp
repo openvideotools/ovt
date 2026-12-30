@@ -132,10 +132,10 @@ class GeneratedByteSource final : public ovt::app::ByteSource {
 class Setup : public QObject {
   Q_OBJECT
 
- public:
+ public Q_SLOTS:
+  // Ends the waiting jobs of startWaitingJob(), so that none outlives the run.
   ~Setup() override { job_stop_->store(true); }
 
- public Q_SLOTS:
   void qmlEngineAvailable(QQmlEngine* engine) {
     using namespace ovt::app;
     using namespace ovt::app::testing;
