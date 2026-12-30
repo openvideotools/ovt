@@ -294,45 +294,85 @@ Page {
                           && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
-        if (geometry.endsWith(",0") && pictureGeometry.endsWith(",1")) {
-            // #1986, the way back: the sibling stays until Qt's frames without the hole are swapped (see below).
+        const active = Qt.application.state === Qt.ApplicationActive
+        if (geometry.endsWith(",0") && pictureGeometry.endsWith(",1") && active) {
+            // #1986, the way back: only the hide waits (see below); the rect still follows at once (Reviewer D).
             if (pendingHide === "") {
-                hideFrames = 0
+                hideSwapsAtStart = Platform.framesSwapped
                 hideFallback.restart()
             }
             pendingHide = geometry
+            reportPictureGeometry(geometry.slice(0, geometry.lastIndexOf(",")) + ",1")
             if (root.Window.window)
                 root.Window.window.update() // a still window brings no other frame
             return
         }
+        if (pendingHide !== "" && geometry.endsWith(",1")) {
+            // A show during a pending hide: the sibling never went away, and NATIVE starts again through the first-
+            // frame gate (the renderer left NATIVE when the popup opened; its next start resets native_shown).
+            ++cancelledHidesForTest
+            console.info("OVT: sibling hide cancelled, shown again after " + (Platform.framesSwapped - hideSwapsAtStart)
+                         + " swap(s)")
+        }
         pendingHide = ""
         hideFallback.stop()
-        emitPictureGeometry(geometry)
+        reportPictureGeometry(geometry)
     }
 
     // #1986, the way back (the mirror of the start's first-frame wait): a popup turns the hole off in Qt's next frame,
     // but Qt draws into its TextureView on the render thread, frames later on a slow GPU, while the sibling's GONE goes
     // out with the Android UI thread's next frame. Hidden first, the sibling left the hole over nothing: black on the
-    // display for 2-3 frames (the Mini's host grabs). So a hide is reported only kHideAfterFrames frames later, by
-    // which time the frame with the hole off has been swapped: frame N's sync carries the hole off, and frame N+2's
-    // afterAnimating comes after frame N+1's sync, which waits for frame N's render and swap (also in Qt's threaded
-    // render loop; frameSwapped itself comes on the render thread, no place for QML). At most hideFallback's interval
-    // later on a window that renders no frames.
-    readonly property int kHideAfterFrames: 3
+    // display for 2-3 frames (the Mini's host grabs). So a hide is reported only once kHideAfterSwaps frames have been
+    // swapped since it was decided (Platform.framesSwapped, frameSwapped counted on the GUI thread): the frame whose
+    // sync turned the hole off (N; the swap of N-1 may still come first), then 4 more (Reviewer D: one more than triple
+    // buffering holds), so 1 + 1 + 4. Only the visibility waits. A window that swaps no frames hides after
+    // hideFallback's interval (logged). Pausing (Qt no longer Active) hides at once (§11.5.5 item 6).
+    readonly property int kHideAfterSwaps: 6
     property string pendingHide: ""
-    property int hideFrames: 0
-    function countHideFrame() {
-        if (pendingHide !== "" && ++hideFrames >= kHideAfterFrames)
-            emitPictureGeometry(pendingHide)
+    property int hideSwapsAtStart: 0
+    // Device-test counters (SiblingSurfaceTest): hides cancelled by a show, and hides the fallback reported.
+    property int cancelledHidesForTest: 0
+    property int fallbackHidesForTest: 0
+    Connections {
+        target: Platform
+        function onFramesSwappedChanged() {
+            if (root.pendingHide === "")
+                return
+            if (Platform.framesSwapped - root.hideSwapsAtStart >= root.kHideAfterSwaps)
+                root.flushPendingHide()
+            else if (root.Window.window)
+                root.Window.window.update()
+        }
     }
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state !== Qt.ApplicationActive)
+                root.flushPendingHide() // onPause: at once (§11.5.5 item 6)
+        }
+    }
+    Component.onDestruction: flushPendingHide()
     Timer {
         id: hideFallback
-        interval: 1000 // the Mini's emulator draws a frame in 100-300 ms: three of them must fit
-        onTriggered: if (root.pendingHide !== "") root.emitPictureGeometry(root.pendingHide)
+        interval: 3000 // six frames on the Mini's emulator take up to about 1.8 s
+        onTriggered: {
+            if (root.pendingHide === "")
+                return
+            ++root.fallbackHidesForTest
+            console.warn("OVT: sibling hidden by the fallback after " + interval + " ms, "
+                         + (Platform.framesSwapped - root.hideSwapsAtStart) + " swap(s) (#1986)")
+            root.flushPendingHide()
+        }
     }
-    function emitPictureGeometry(geometry) {
+    function flushPendingHide() {
+        if (pendingHide === "")
+            return
+        const geometry = pendingHide
         pendingHide = ""
         hideFallback.stop()
+        reportPictureGeometry(geometry)
+    }
+    function reportPictureGeometry(geometry) {
         if (geometry !== pictureGeometry) {
             pictureGeometry = geometry
             root.pictureSurfaceChanged(geometry)
@@ -365,7 +405,7 @@ Page {
     Connections {
         target: root.Window.window
         function onAfterAnimating() {
-            root.countHideFrame()
+            Platform.countFrameSwaps(root.Window.window) // once per window
             root.updatePictureSurface()
             if (root.dialogOpen || root.popupRowsForTest !== "")
                 root.popupRowsForTest = root.dialogOpen ? root.popupRows() : ""

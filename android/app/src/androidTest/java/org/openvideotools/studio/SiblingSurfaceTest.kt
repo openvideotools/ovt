@@ -176,11 +176,16 @@ class SiblingSurfaceTest {
                 SystemClock.sleep(SETTLE_MS) // EMBEDDED draws the picture again under the dialog
                 requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
             }
+            requireCleanQuickPopup(main)
             // The way back with no dialog over the picture: HDR output off (the middle row, as the starts).
             requireNoBlackLeave(main, "Ctrl+H off", MIDDLE_ROW, area) {
                 keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
             }
-            Log.i(TAG, "OVT: SiblingSurfaceTest no-black PASS ${state(main)}")
+            Log.i(
+                TAG,
+                "OVT: SiblingSurfaceTest no-black PASS fallback hides ${main.shellValueNow("fallbackHidesForTest")} " +
+                    state(main),
+            )
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
         }
@@ -539,6 +544,33 @@ class SiblingSurfaceTest {
         }
     }
 
+    /**
+     * #1986 (Reviewer D): a popup opened and closed at once, within the sibling's hide delay (AndroidShell reports a
+     * hide six swapped frames late). The show cancels the hide, and NATIVE must start again through the first-frame
+     * gate: no black capture, and frame 1 known as shown, never the old buffer taken as current. On a fast device the
+     * two keys may land after the hide went out; the log says which (cancelled hides before and after).
+     */
+    private fun requireCleanQuickPopup(main: MainActivity) {
+        val cancelled = main.shellValueNow("cancelledHidesForTest")
+        val leavesBefore = leaves(main).second
+        val startAt = SystemClock.uptimeMillis()
+        watchForBlack(main, "popup opened and closed at once", "NATIVE again", start = {
+            keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
+            keys.type(KeyEvent.KEYCODE_ESCAPE)
+        }) {
+            val picture = main.shellValueNow("pictureStateForTest").toString()
+            main.shellValueNow("dialogOpen") == false &&
+                picture.contains("nativeActive=true") &&
+                (leaves(main).second > leavesBefore || SystemClock.uptimeMillis() > startAt + QUICK_POPUP_LEAVE_MS)
+        }
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest quick popup: cancelled hides $cancelled -> " +
+                "${main.shellValueNow("cancelledHidesForTest")}, leaves $leavesBefore -> ${leaves(main).second}",
+        )
+        requireFirstFrameKnown(main, "popup opened and closed at once")
+    }
+
     /** PictureHost's "<drawn>/<leaves>" from pictureStateForTest's leaves=. */
     private fun leaves(main: MainActivity): Pair<Int, Int> {
         val text =
@@ -828,6 +860,7 @@ class SiblingSurfaceTest {
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
+        const val QUICK_POPUP_LEAVE_MS = 2_000L // a quick popup that never withdrew NATIVE: settled without a leave
         const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
         const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
         const val ROW_MARGIN = 0.03 // of the Picture area's height, between the sampled row and the popup
