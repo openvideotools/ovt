@@ -300,6 +300,13 @@ if(OVT_XVFB_RUN)
       list(APPEND _ovt_qml_gl_files "${_ovt_qml_file}")
     endif()
   endforeach()
+  # Tests that need a renderer that draws, so they skip offscreen and run only here (not named tst_*): WI-1.474b AT1
+  # (the cursor read-out's nit value from VideoSurface::pick()). They need the PictureHost item; on CI they join even
+  # without it, where their SKIP fails them (below) rather than letting them vanish.
+  set(_ovt_qml_gl_renderer_files "${CMAKE_CURRENT_SOURCE_DIR}/qml/gl_status_bar_nits.qml")
+  if(OVT_STUDIO_PICTURE_HOST OR DEFINED ENV{CI})
+    list(APPEND _ovt_qml_gl_files ${_ovt_qml_gl_renderer_files})
+  endif()
   list(LENGTH _ovt_qml_gl_files _ovt_qml_gl_count)
   if(_ovt_qml_gl_count LESS 2)
     # Fail, don't vanish: only gl_backend_check.qml was found, so the grab search above broke (#1875).
@@ -319,7 +326,12 @@ if(OVT_XVFB_RUN)
         LABELS "fast;gui;gl" TIMEOUT 120 ENVIRONMENT
         "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1;${_ovt_qml_plugin_env}"
     )
+    if(_ovt_qml_file IN_LIST _ovt_qml_gl_renderer_files)
+      # Fail, don't vanish: a skipped acceptance test here (no PictureHost, no decoder) is a failure.
+      set_tests_properties("ovt_tests_app_qml_gl:${_name}" PROPERTIES FAIL_REGULAR_EXPRESSION "SKIP +:")
+    endif()
   endforeach()
+  unset(_ovt_qml_gl_renderer_files)
 endif()
 unset(_ovt_qml_gl_not_pixel_tests)
 
