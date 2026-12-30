@@ -110,6 +110,8 @@ int main(int argc, char* argv[]) {
   if (config_dir.isValid() && !qEnvironmentVariableIsSet("OVT_CONFIG_DIR")) {
     qputenv("OVT_CONFIG_DIR", config_dir.path().toLocal8Bit());
   }
+  // The status bar's RSS (WI-1.474) differs from run to run: a fixed value keeps the shots byte-identical (§0.7.5).
+  qputenv("OVT_TEST_RSS_BYTES", "1288490189");
   QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
   const QGuiApplication app(argc, argv);
 

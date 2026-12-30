@@ -196,6 +196,10 @@ bool Platform::isMacOS() {
 }
 
 qint64 Platform::residentBytes() {
+  // A test fixes the value: the screenshot harness needs byte-identical shots (OVT_TEST_RSS_BYTES).
+  if (qEnvironmentVariableIsSet("OVT_TEST_RSS_BYTES")) {
+    return qEnvironmentVariable("OVT_TEST_RSS_BYTES").toLongLong();
+  }
 #if defined(Q_OS_MACOS)
   mach_task_basic_info info{};
   mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
