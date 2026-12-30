@@ -10,7 +10,7 @@
 // panel's Export CSV calls, WI-2.524a) of the same frames; the panel side runs in
 // app/tests/models/test_stats_csv_identity.cpp against this binary. Acceptance test 2: "--by type --toolset".
 //
-// SPEC-ASSUMPTION(#1300): the json shape of `range` and `groups`, csv with --by, exit 4 without a plugin and 6 for
+// §12.2.20 (#1300): the json shape of `range` and `groups`, csv with --by, exit 4 without a plugin and 6 for
 // an unknown --plugin.
 
 #include <flatbuffers/flatbuffers.h>

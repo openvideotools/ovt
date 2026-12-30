@@ -11,7 +11,7 @@
 // `toolset,<tool>,<blocks>,<area_pct>` rows. text prints the same rows as a table. json is
 // `{range, frames, histograms:{<name>:{bins, counts, area_pct}}, toolset:{<tool>:{blocks, frames, area_pct}},
 // groups:[...]}`.
-// SPEC-ASSUMPTION(#1300): `range` = {order, first, last}; with `--by` other than `all` a `groups` array of
+// §12.2.20 (#1300): `range` = {order, first, last}; with `--by` other than `all` a `groups` array of
 // {key, frames, histograms, toolset} in key order (frame: its index in --order, type: FrameType enum order with the
 // name as key, tid: numeric); csv and text with such a `--by` are CLI-0006; no plugin for the codec is exit 4.
 
@@ -457,7 +457,7 @@ StatsOutcome run_stats(const StatsArgs& args, const Globals& g, std::FILE* out) 
   const ovt_status open_st =
       ovt_analysis_open(in.stream.get(), args.plugin.empty() ? nullptr : args.plugin.c_str(), &an);
   const std::unique_ptr<ovt_Analysis, AnalysisClose> analysis(an);
-  // SPEC-ASSUMPTION(#1300) point 5: an unknown or wrong-codec --plugin is exit 6, as in `ovt analyze`; no plugin for
+  // §12.2.20 (#1300 point 5): an unknown or wrong-codec --plugin is exit 6, as in `ovt analyze`; no plugin for
   // the codec is OVT_E_UNSUPPORTED, exit 4 (§12.1.3), with the library's DEC-PLUGIN-0001.
   if (open_st == OVT_E_INVALID_ARG && !args.plugin.empty()) {
     o.code = ExitCode::Plugin;

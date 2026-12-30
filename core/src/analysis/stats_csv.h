@@ -131,7 +131,7 @@ void write_stats_csv(std::ostream& out, const StatsAggregator& stats);
 [[nodiscard]] std::string stats_csv(const StatsAggregator& stats);
 
 // The coding tools of `ovt stats --toolset` (#1288 point 7), in output order.
-// SPEC-ASSUMPTION(#1300): which codecs have each tool, the field it is read from, and "reported" = the codec has the
+// §12.2.20 (#1300): which codecs have each tool, the field it is read from, and "reported" = the codec has the
 // tool and some analysed frame carries that field.
 enum class Tool : std::uint8_t {
   IntraBC,
