@@ -352,6 +352,21 @@ QImage append_picture_strip(ovt::app::testipc::CommandDispatch* dispatch, QQuick
   return out;
 }
 
+// A picture scene shows a decoded picture (§14.10.2): libplacebo renders it, which is deterministic only with
+// dithering off, so the renderer stub is refused and HdrView.dither is cleared.
+bool prepare_picture_scene(QQmlApplicationEngine* engine, const QString& name) {
+  if (qgetenv("OVT_RENDER_STUB") == QByteArrayLiteral("1")) {
+    report(QStringLiteral("scene %1 shows a decoded picture: run it without OVT_RENDER_STUB=1").arg(name));
+    return false;
+  }
+  QObject* hdr_view = engine->singletonInstance<QObject*>(qmlTypeId("OvtStudio", 1, 0, "HdrView"));
+  if (hdr_view == nullptr || !hdr_view->setProperty("dither", false)) {
+    report(QStringLiteral("cannot turn dithering off (HdrView.dither)"));
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -436,18 +451,8 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
   settings->setTheme(theme);
-  if (scene->picture) {
-    // §14.10.2: the picture area is rendered by libplacebo and is deterministic with dithering off.
-    if (qgetenv("OVT_RENDER_STUB") == QByteArrayLiteral("1")) {
-      report(QStringLiteral("scene %1 shows a decoded picture: run it without OVT_RENDER_STUB=1")
-                 .arg(parser.value(scene_option)));
-      return kExitFailure;
-    }
-    QObject* hdr_view = engine.singletonInstance<QObject*>(qmlTypeId("OvtStudio", 1, 0, "HdrView"));
-    if (hdr_view == nullptr || !hdr_view->setProperty("dither", false)) {
-      report(QStringLiteral("cannot turn dithering off (HdrView.dither)"));
-      return kExitFailure;
-    }
+  if (scene->picture && !prepare_picture_scene(&engine, parser.value(scene_option))) {
+    return kExitFailure;
   }
   window->setMinimumSize({0, 0});
   window->resize(kWindowWidth, kWindowHeight);
