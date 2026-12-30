@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc142 — 2026-12-30
+
+PATCH-level: spec-amendment pass 103 folds the accepted spec-question answer #1925 (A1 re-resolves unresolved reference slots on a cache hit) into the specification, records the per-file Qt Quick CTest entries of PR #1919 in §14.10.1 and drops a stale marker sentence (#1599).
+
+- `07-bitstream-and-decoders.md` §7.5.3 A1 (accepted `spec-question` #1925, Fable proposal): on a cache hit the unresolved `L0[i]`/`L1[i]` reference slots (`frame.decode_index < 0`, or `display_index < 0` with a decode index) are re-resolved from the index's `FrameInfo.ref_state` through the A6 `rewrite_refs` path, next to the partition (#1823) and layer-label (#1841) fills; a resolved slot is never touched; idempotent, so no `cache_format` change and no index-revision bump; records cached before the #1599 index landed become right on their next hit.
+- `14-testing.md` §14.10.1: the Qt Quick suite is one CTest entry per file, `ovt_tests_app_qml:<file>` (labels `fast;gui`, 60 s timeout, `CONFIGURE_DEPENDS` glob, failing `:no_test_function` entry for a file without a `test_` function, `ctest -R ovt_tests_app_qml` still selects all), as PR #1919 built it (#1666).
+- `07-bitstream-and-decoders.md` `ref_state` paragraph: the sentence "The code carries `SPEC-ASSUMPTION(#1599)` until this text lands" is dropped; the text landed and the code carries plain pointers (#1599).
+
+
 ## 1.0.0-rc141 — 2026-12-29
 
 PATCH-level: spec-amendment pass 102 folds the accepted spec-question answers #1300 (`ovt stats` output details and exit codes) and #1674 (tests never touch the user cache: the hidden `default` test preset sets `OVT_CACHE_DIR`) into the specification.
