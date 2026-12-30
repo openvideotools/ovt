@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -187,6 +188,36 @@ class ScriptedDecoder final : public FrameDecoder {
   std::atomic<int> fail_at_{-1};
 };
 
+// A decoder that makes a caller wait, as CoreFrameDecoder does while another feed's decode is in progress: it waits for
+// `open()` in short slices and gives up when the request is abandoned (#1576).
+class WaitingDecoder final : public FrameDecoder {
+ public:
+  ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override {
+    return decode_wanted(display_index, out, error, [] { return false; });
+  }
+  ovt_status decode_wanted(int display_index, std::shared_ptr<PictureFrame>& out, QString& /*error*/,
+                           const std::function<bool()>& abandoned) override {
+    ++calls_;
+    while (!open_.load()) {
+      if (abandoned()) {
+        ++gave_up_;
+        return OVT_E_CANCELLED;
+      }
+      std::this_thread::sleep_for(2ms);
+    }
+    out = scripted_frame(display_index);
+    return OVT_OK;
+  }
+  void open() { open_ = true; }
+  [[nodiscard]] int calls() const { return calls_; }
+  [[nodiscard]] int gave_up() const { return gave_up_; }
+
+ private:
+  std::atomic<bool> open_{false};
+  std::atomic<int> calls_{0};
+  std::atomic<int> gave_up_{0};
+};
+
 // The feed with a sink that keeps every picture handed over (nullptr included).
 struct FeedFixture {
   JobsModel jobs{2};  // two workers: a second job in flight would run at once
@@ -338,6 +369,24 @@ TEST_CASE("WI-1.468 AT2: 30 rapid steps keep one decode job in flight and show t
     REQUIRE(fx.settle());
     CHECK(fx.feed.shownDisplayIndex() == i);
   }
+  CHECK(fx.feed.maxInFlight() == 1);
+}
+
+TEST_CASE("A request that waits for a busy decoder gives up once a newer request replaces it (#1576)",
+          "[fast][gui][picture]") {
+  FeedFixture fx;
+  WaitingDecoder decoder;  // busy: every decode waits
+  fx.feed.setSource(&decoder, QStringLiteral("clip#1"));
+  REQUIRE(spin_until([&] { return decoder.calls() == 1; }, 5s));  // the first request waits
+  fx.feed.request(1, 1);                                          // replaces it: its job gives up, no picture, no error
+  REQUIRE(spin_until([&] { return decoder.gave_up() == 1 && decoder.calls() == 2; }, 5s));
+  CHECK(fx.feed.error().isEmpty());
+  CHECK(fx.shown.empty());  // the outdated request produced nothing
+  decoder.open();
+  REQUIRE(fx.settle());
+  CHECK(fx.feed.error().isEmpty());
+  CHECK(fx.feed.shownDisplayIndex() == 1);
+  CHECK(decoder.gave_up() == 1);
   CHECK(fx.feed.maxInFlight() == 1);
 }
 
