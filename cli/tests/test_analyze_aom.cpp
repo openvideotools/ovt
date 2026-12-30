@@ -154,10 +154,10 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
 // shown than decoded frames; the count assertion holds either way.
 TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
           "[cli][analyze][dump][fast][third_party][needs-corpus]") {
-  const auto path = ovt::test::corpus_path("aom_av1_1_b8_01_size_16x16");
+  const auto path = ovt::test::corpus_path("syn_av1_hidden_altref_showexisting");
   if (!path) {
     REQUIRE_FALSE(ovt::test::require_corpora());
-    SKIP("aom_av1_1_b8_01_size_16x16 not fetched (tools/fetch_corpora.py)");
+    SKIP("syn_av1_hidden_altref_showexisting not fetched (tools/fetch_corpora.py)");
   }
   const std::string file = path->string();
   const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
@@ -167,7 +167,7 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes 
   const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
   REQUIRE(shown.code == 0);
   const std::size_t m = json::parse(shown.out).at("result").size();
-  WARN("aom_av1_1_b8_01_size_16x16: " << n << " decoded frames, " << m << " shown");
+  WARN("syn_av1_hidden_altref_showexisting: " << n << " decoded frames, " << m << " shown");
   REQUIRE(n > m);  // the stream must have hidden frames, or the test proves nothing
 
   const std::filesystem::path out =

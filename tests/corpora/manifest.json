@@ -18552,6 +18552,9 @@
         "altref",
         "order_hint"
       ],
+      "tags": [
+        "fast"
+      ],
       "sha256": "a49b89402254a6a58599375710af910b24596049642352a7a0dbb1b45b573a29",
       "size_bytes": 452728,
       "files": {
