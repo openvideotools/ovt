@@ -147,6 +147,13 @@ Page {
     property string hdrOutputRequestForTest: ""
     onHdrOutputRequestForTestChanged: HdrView.hdrOutput = hdrOutputRequestForTest.startsWith("true:")
     // HdrSurfaceTest: one more frame of the main Picture panel's still picture each time it changes.
+    // WindowResizeTest (WI-A.460 AT4): the main Picture panel's zoom set without a gesture, "<zoom>:<sequence>" (0 =
+    // fit), so that each write applies.
+    property string zoomRequestForTest: ""
+    onZoomRequestForTestChanged: {
+        if (ExportActions.pictureHost !== null && zoomRequestForTest.indexOf(":") > 0)
+            ExportActions.pictureHost.zoom = parseFloat(zoomRequestForTest.split(":")[0])
+    }
     property int redrawForTest: 0
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
