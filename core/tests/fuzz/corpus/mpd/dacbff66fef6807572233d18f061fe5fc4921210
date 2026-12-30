@@ -1,0 +1,9 @@
+<?xml " encoding="UTF-8"?>
+<!--en -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-py of any
+     thirëd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:40'1" xmlns:cenc="urn:mpeg:cenc:2013" typÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁe="static"
+     mediaPresentationDuration="PT0M0555555555555555555ûûûûûûûûûûûûûûûûûûÿûûûûû·ûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûû5555555555555555555555555555555555555555555555555555555555555555555555555S" minBufferTime="PT2S" profpe="video/mp8" segmentAlignment="true" frameaRte="30">
+  Rep              initialization="$RepresentationID$seg-$Number%05d$.m4s"/>
+     
+</MPD>

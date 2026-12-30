@@ -1,0 +1,18 @@
+<?xml oding="UTF-8"?>
+<!-- SPDX-FileCop with r =  of any
+     third-party manifest. -->
+<MPD xmlns="2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ "  <AdaptationSet id="1" contentType="video" mimeType="v4" segnme="nttrue" frameRate="30">
+  È   <ContentProtection schemeIdUri="urn:mpeg:daâsh:mp4protection:2011" value="cenc"
+                         cenc:defah="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initia4lization="a/$RepresentationID$/init.mp4"
+                         media="a/$Representatio$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

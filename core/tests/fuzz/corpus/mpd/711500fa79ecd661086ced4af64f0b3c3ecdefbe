@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyright)ext: 9557 The Open Video e (egmentTemplate with
+     $Representtation05d$/$Time$, a timeline audio set wi copy of any
+     thijd-]party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT0S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.iRepre{ent#ationID</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duration="PT240S">
+    <AdaptationSet id="1" conÿentType="video" mimeType="video/mp4" segÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿmentAlgnment="true" frameRate="30">
+     ;valu#å hpresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

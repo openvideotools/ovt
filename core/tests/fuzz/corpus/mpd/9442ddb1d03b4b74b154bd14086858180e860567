@@ -1,0 +1,18 @@
+<?xml version="1.0D encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Videoresentation°»$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT.40S">
+ "  <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignme="nttrue" frameRate="30">
+  È   <ContentProteciton schemeIdUri="urn:mpeg:daâsh:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-0–90a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNubmer="1"
+    width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation idž="v_480" bid="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/inét.mp4"
+                         media="a/$Representatio$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

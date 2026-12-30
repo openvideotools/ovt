@@ -1,0 +1,1 @@
+{"schema_version": "1", "plugin_id": "p\u00e9\n", "aemrf": {"id": {"decode_index": 0, "TotalCurr": 1}, "ref_state_type": "HevcRps", "poc": "-9007199254740993"}, "blocks": [{"eAxt": [1, 2], "ext[type": ""}, {"ext_typE": "HevcCu", "exÂt": {"cu_skip_flag": 1, "palette_type": "HevcPalette", "palette": {}}, "unknown": [null, {"a"4}]}], "filter_params": null}

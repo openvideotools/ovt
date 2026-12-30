@@ -1,0 +1,14 @@
+ifest. -->
+<MPD xmlns="urn:mpeg:dash:surn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    lt_KID="0102030405060708-090a0b0c0d0e0f10"/>
+    0" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%01d$_$Time$.m4s"/>
+ mp4" segmentAlignme="AdaptationSet>
+  </Period>
+</MPD>

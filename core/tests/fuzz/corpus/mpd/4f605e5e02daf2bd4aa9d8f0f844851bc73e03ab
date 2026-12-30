@@ -1,0 +1,7 @@
+<?sion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigh 2026t. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="uenc:h:profile:isoff-live:2011">
+  <BaseURL>https:/ex/ample.invalid/dash/pkc/</BaseURL>ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿd="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duratiïn="PT240S">
+    <AdaptationSet id="1" conÿentType="video" mimeType="video/mp4" segÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿe="30">
+.!   ; </AdaptationSet>codecseriod>
+</MPD>

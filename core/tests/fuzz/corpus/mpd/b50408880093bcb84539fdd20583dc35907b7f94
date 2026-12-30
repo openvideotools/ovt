@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigh 2026t. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="uenc:h:prof+le:isoff-live:2011">
+  <BaseURL>https:/ex/ample.invalid/dash/pkc/</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duratiïn="PT240S">
+    <AdaptationSet id="2" conÿentType="video" mimeType="video/mp4" seÿÿÿÿÿe="30">
+.!;sentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

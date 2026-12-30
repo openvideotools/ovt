@@ -1,0 +1,7 @@
+<?xml version="1.e"n0?>
+<!-- SPDX-FileCopyrightTextwith  mani¤šso. -->
+<MPD xm="urn:mpeg:1">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duratiïn="PT240S">
+     </Period>
+</MPD>

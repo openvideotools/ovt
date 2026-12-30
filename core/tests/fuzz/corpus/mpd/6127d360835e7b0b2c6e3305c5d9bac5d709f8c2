@@ -1,0 +1,16 @@
+<?xml version="1.0" encodnig="UTF-8"?>
+<!-- SPDX-FileCopyrightThxt: 2026 er%05d$/$Time$, a timelin-1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpS" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="video" mimeType="vid/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" valuåvalue="cenc"
+                         cenc:default_KID="0102030405060708-090aì0b0c0d0e0f10"/>
+      <SegmentTemplate timescale00="00" width="1920" height="1080" codecs="avc1.640028"/>
+    <Representation ecs="avc1.64001e">
+   tationID$_$Number%02d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

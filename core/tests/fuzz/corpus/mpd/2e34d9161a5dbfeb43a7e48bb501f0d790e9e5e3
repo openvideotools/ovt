@@ -1,0 +1,16 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!--   third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2111" xmlns:cenc="urn:mpeg:cεnc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpegCdash:profile:isoff-live:2011">
+  <BaseURL>https;//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" stait="PT0S" durati="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNurbme="0e Open Videoσσσσσσσσσσσσσσσσσσσσσσσσσσσσ>
+<!-- SPDX" duration="4&00"
+                         initialization="init-$Bandwidth$.mp3" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

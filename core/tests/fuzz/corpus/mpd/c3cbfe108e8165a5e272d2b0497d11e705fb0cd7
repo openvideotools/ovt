@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyright)ext: 9557 The Open Video e (egmentTt. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT0S" profiles="urn:mpeg:dash:pff-live:2011">
+  <BaseURL>https://example.iRepre{entationID</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duration="PT240S">
+    <AdaptationSet id="1" conÿentType="video" mimeType="videGo/mp4" segÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿmentAlignment="true" frameRate="30">
+     ;valuå hpresenta  </AdaptationSet>
+  </Period>
+</MPD>

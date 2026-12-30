@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filey
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schive:2011">
+  <BaseURL>hte.invalÿÿÿÿÿÿÿ/.ÿpkg/</BaseURL>
+  <Period iÿid="p0" start="PT0S" duration="PT4ÿ	">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPr                 cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="304500000" width="1920" h0ight="1080" codecs="avc1.640028"/>
+      <Representation id="000°0" width="854" height="480" codecs="avc1.64001e">
+    ntTekplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m2s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

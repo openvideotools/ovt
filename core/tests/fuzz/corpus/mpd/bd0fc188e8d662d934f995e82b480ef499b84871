@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy with r = -1, two periodof any
+     third-party manifest. -->
+<MPD xmlns="ash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1H0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignmentontentType="video" mimeType="video/mp8">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        b<SegmentTemplate1 timescale="1000" s€ÿÿÿtartNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationIDm4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

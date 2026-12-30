@@ -1,0 +1,8 @@
+<?xml version="1.0" encnding="UTF-8"?> The Open Video Todentifier: CC1-->
+<MPD xmlns="h:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0Sg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invaliÿÿÿsh/pkg/</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duration="PT240S">
+   ptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,8 @@
+ifest. -->
+<MPD xmlns="urn:mpeg:dash:surn:mpeg:dash:profile:isoff-live:20FFash/pkg/</BaseURL>
+  rofile:isoff-live:2012">
+  <BaseURL>htFFFFFFFFFFFFFFash/pkg/</BaseURL>
+  <Period id="p0" st="true" frameRate="29">KID="tH$.mp4" media="$Representmp4" segmentAligntatoinSet>
+  </Period><Period id="p0" st="true" frameRate="29">KID="tH$.mp4" media="$Representmp4" segmentAligntatoinSet>
+  </Period>
+</MPD>

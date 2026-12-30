@@ -1,0 +1,13 @@
+<?xÿÿÿÿÿÿÿÿml version="1.0" encoding="UTF-8"?>
+<!-- d-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="u13" type="statisoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT50S">
+    <AdaptationSet id="1" content="mp4a0.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initializat="0" duration="4000"
+                         —nitialization="init-$Band$Representatio4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

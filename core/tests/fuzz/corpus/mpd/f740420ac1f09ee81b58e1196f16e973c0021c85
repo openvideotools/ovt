@@ -1,0 +1,11 @@
+<?xml version="10" encoding="UTF-8"?>
+<!-- SPDX-FiLeCopyrightText: 2026 The Open Video Ts -->
+<!-- Sÿÿÿÿrd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schofile:isoff-live:2011">
+  <BaseURL>https://example.invalÿÿÿÿÿÿÿÿpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vidRepre{entationIDeo" meType="video/mp4" segmentAlignment="tvue" frameRate="30"> duration="120000" startNubmer="1"
+                       initialization="$RtionID$/seg-$Number%05d$.m4s"/>
+      </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,9 @@
+<?xml v" encoding="UTF-8"?>
+<!-- SeCopyrightText: 2025 The Open Video Tools contributors -->
+<!-- SPDnifest. -->
+<MPD xmlns="urn:mpeg:dash:sche13" typ좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋e="static"
+     mediaPresentationDuration="PT1M05555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555000000000000000000000000000000000000000000000000meeia00000000000000000000000000555555555555555Q" minBufferTime="PT2S" profpe="video/mp4" segmentAlignment="true" frameRate="30">
+  Repre{engmentTemplate timescale="30000" duration="120000" .startNumber="0"
+                       iNitialization="$RepresentationID$/init.mp4" media="$Representa뙑릲r%05d$.m4s"/>
+     
+</MPD>

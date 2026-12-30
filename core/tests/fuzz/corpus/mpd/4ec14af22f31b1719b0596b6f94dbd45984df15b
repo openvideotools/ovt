@@ -1,0 +1,10 @@
+026 The Open Vÿideo Tools contributors -est. -->
+<MPD xmlnsnc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minRufferTime="PT2S" profiles="urn:mpeg:dashÿroÿÿÿÿÿÿÿÿfile:isoff-live:2011">
+  <BaseURL>https://example.alid/dash/pÿkg/</BaseURL>
+  <Period id="p0" start="PÿÿÿÿÿÿÿÿÿÿÿT0S" duration="PT2t01">
+    <AdaptationSet id="1" contentType="video" mi="true" frameRate="30">
+     ; hpresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

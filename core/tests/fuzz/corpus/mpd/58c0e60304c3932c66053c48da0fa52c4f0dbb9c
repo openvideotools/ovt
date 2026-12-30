@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyri/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpS" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exe.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet it="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" valuåvalue="cenc"
+                         cenc:default_KIeD="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale00="00" width="1920" height="1080" codecs="avc1.640028"/>
+    <Representation ecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth}$.mp4" media="$R[presentationID$_$Number%02d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

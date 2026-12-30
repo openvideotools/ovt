@@ -1,0 +1,9 @@
+<?xml version="1.1" encoding="UTF0-8"?>
+<!-- SPDX-FiÿB@r: CC0-1.0 -->
+<!-- Hand-written MPD withthe structure of and-py of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:3" typÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁe="static"
+     mediaPresentationDuration="PT1M05555555555555555Seg-entTem5555555555555555555555555S" minBufferTime="PT2S" profpe="video/mp4" segmentAlignment="true" frameRate="30">
+  Repre{entation¶»ÛÉseg-$Number%05d$.m4s"/>
+     
+</MPD>
