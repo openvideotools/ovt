@@ -5,8 +5,11 @@
 
 The generated h26x-index.json must equal the committed one, and every golden file it names (plus the EPB golden)
 must be byte-identical to the committed file; a committed golden of a gen_h26x.py kind that no index row names fails
-too. With ``--print`` the files that differ or are new are written to
-stdout as ``== <path> <size> <sha256>``, base64 lines and ``== end``, so they can be committed by hand when the artifact cannot be fetched.
+too. With ``--manifest`` only the ids tagged ``fast`` are compared (rows and ``skipped_entries``): goldens-h26x.yml
+fetches only those, so the generator never writes the others. An id in ``EXPECTED`` may differ (its row and the goldens
+only it names), and must: once it matches, remove it. With ``--print`` the files that differ or are new are written to
+stdout as ``== <path> <size> <sha256>``, base64 lines and ``== end``, so they can be committed by hand when the artifact
+cannot be fetched.
 
 Exit 0 when everything matches, 1 when anything differs.
 """
@@ -25,11 +28,29 @@ EPB = "epb/syn_h264_epb_dense.json"
 # The file suffixes gen_h26x.py writes (GOLDEN_SUFFIX); other goldens in h264/ and h265/ come from other generators.
 CHUNK = 4096  # base64 characters per printed line
 SUFFIXES = ("trace_headers", "gstparse", "jm-trace", "ffmpeg-mvs", "hm-grid")
+# Ids whose generated row and goldens are known not to be committed yet, each with the issue that commits them.
+EXPECTED = {
+    "syn_h264_lazy_10100": "#1954: committed once its manifest entry has files and a sha256",
+}
 
 
-def golden_files(index: dict) -> list[str]:
-    files = {g["file"] for e in index.get("entries", {}).values() for g in e.get("goldens", {}).values()}
+def golden_files(index: dict, ids: set[str] | None = None) -> list[str]:
+    files = {
+        g["file"]
+        for i, e in index.get("entries", {}).items()
+        if ids is None or i in ids
+        for g in e.get("goldens", {}).values()
+    }
     return sorted(files)
+
+
+def fast_ids(manifest: Path) -> set[str]:
+    entries = json.loads(manifest.read_text(encoding="utf-8"))["entries"]
+    return {e["id"] for e in entries if "fast" in e.get("tags", [])}
+
+
+def scoped(table: dict, scope: set[str] | None) -> dict:
+    return {k: v for k, v in table.items() if scope is None or k in scope}
 
 
 def orphans(committed: Path, index: dict) -> list[str]:
@@ -44,33 +65,44 @@ def orphans(committed: Path, index: dict) -> list[str]:
     return sorted(found - named)
 
 
-def compare(committed: Path, generated: Path) -> tuple[list[str], list[str], list[str]]:
-    """(index ids that differ, golden files that differ, golden files that are new)."""
+def compare(
+    committed: Path, generated: Path, scope: set[str] | None = None
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """(index ids that differ, golden files that differ, golden files that are new, EXPECTED ids that now match).
+
+    Only ids in ``scope`` count (all when it is None); differences of an ``EXPECTED`` id are left out.
+    """
     gen = json.loads((generated / INDEX).read_text(encoding="utf-8"))
     com = json.loads((committed / INDEX).read_text(encoding="utf-8"))
-    ids = sorted(set(gen.get("entries", {})) | set(com.get("entries", {})))
-    bad_ids = [i for i in ids if gen.get("entries", {}).get(i) != com.get("entries", {}).get(i)]
-    if gen.get("skipped_entries") != com.get("skipped_entries"):
+    gen_rows, com_rows = scoped(gen.get("entries", {}), scope), scoped(com.get("entries", {}), scope)
+    ids = sorted(set(gen_rows) | set(com_rows))
+    differing = {i for i in ids if gen_rows.get(i) != com_rows.get(i)}
+    bad_ids = sorted(differing - set(EXPECTED))
+    if scoped(gen.get("skipped_entries", {}), scope) != scoped(com.get("skipped_entries", {}), scope):
         bad_ids.append("(skipped_entries)")
+    expected_only = set(golden_files(gen, set(EXPECTED))) - set(golden_files(gen, set(gen_rows) - set(EXPECTED)))
     differ: list[str] = []
     new: list[str] = []
-    names = golden_files(gen) + ([EPB] if (generated / EPB).is_file() else [])
-    for name in names:
+    names = golden_files(gen, set(gen_rows)) + ([EPB] if (generated / EPB).is_file() else [])
+    for name in sorted(set(names) - expected_only):
         c = committed / name
         if not c.is_file():
             new.append(name)
         elif c.read_bytes() != (generated / name).read_bytes():
             differ.append(name)
-    return bad_ids, differ, new
+    stale = sorted(i for i in EXPECTED if i in gen_rows and i not in differing)
+    return bad_ids, differ, new, stale
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--committed", type=Path, required=True, help="tests/golden")
     ap.add_argument("--generated", type=Path, required=True, help="the --out directory of gen_h26x.py")
+    ap.add_argument("--manifest", type=Path, help="tests/corpora/manifest.json: compare only the ids tagged fast")
     ap.add_argument("--print", action="store_true", help="print the rows and files that differ or are new")
     args = ap.parse_args(argv)
-    bad_ids, differ, new = compare(args.committed, args.generated)
+    scope = fast_ids(args.manifest) if args.manifest else None
+    bad_ids, differ, new, stale = compare(args.committed, args.generated, scope)
     unnamed = orphans(args.committed, json.loads((args.committed / INDEX).read_text(encoding="utf-8")))
     if args.print and bad_ids:
         gen = json.loads((args.generated / INDEX).read_text(encoding="utf-8"))
@@ -93,10 +125,13 @@ def main(argv: list[str] | None = None) -> int:
         ("goldens differ", differ),
         ("goldens are new", new),
         ("committed goldens no index row names", unnamed),
+        ("EXPECTED ids now match the generator (remove them from EXPECTED)", stale),
     ):
         if items:
             print(f"{len(items)} {label}: {' '.join(items)}", file=sys.stderr)
-    return 1 if bad_ids or differ or new or unnamed else 0
+    for corpus_id, why in sorted(EXPECTED.items()):
+        print(f"expected difference: {corpus_id} ({why})", file=sys.stderr)
+    return 1 if bad_ids or differ or new or unnamed or stale else 0
 
 
 if __name__ == "__main__":

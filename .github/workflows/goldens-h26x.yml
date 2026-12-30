@@ -89,7 +89,9 @@ jobs:
       # PURPOSE until the goldens are regenerated from that image: that is a finding, not a flake; do not rerun it.
       - name: compare the generated goldens and index with the committed ones
         if: always()
-        run: python3 -I tools/goldens/compare_h26x.py --committed tests/golden --generated "${RUNNER_TEMP}/out1" --print
+        run: |
+          python3 -I tools/goldens/compare_h26x.py --committed tests/golden --generated "${RUNNER_TEMP}/out1" \
+            --manifest tests/corpora/manifest.json --print
 
       - name: summary
         if: always()

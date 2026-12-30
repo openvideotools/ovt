@@ -68,7 +68,7 @@ def test_a_row_only_in_the_committed_index_fails(tmp_path: Path) -> None:
     files = {"h265/a.trace_headers.json.gz": b"x"}
     com = tree(tmp_path / "c", {"a": ROW, "b": ROW}, files)
     gen = tree(tmp_path / "g", {"a": ROW}, files)
-    assert cmp.compare(com, gen) == (["b"], [], [])
+    assert cmp.compare(com, gen) == (["b"], [], [], [])
 
 
 def test_a_committed_golden_no_row_names_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -84,3 +84,73 @@ def test_a_committed_golden_no_row_names_fails(tmp_path: Path, capsys: pytest.Ca
 def test_the_committed_tree_has_no_unnamed_golden() -> None:
     golden = Path(__file__).resolve().parents[2] / "tests" / "golden"
     assert cmp.orphans(golden, json.loads((golden / cmp.INDEX).read_text(encoding="utf-8"))) == []
+
+
+def manifest(path: Path, tags: dict[str, list[str]]) -> Path:
+    path.write_text(json.dumps({"entries": [{"id": i, "tags": t} for i, t in tags.items()]}), encoding="utf-8")
+    return path
+
+
+def test_ids_not_tagged_fast_are_left_out(tmp_path: Path) -> None:
+    files = {"h265/a.trace_headers.json.gz": b"x"}
+    com = tree(tmp_path / "c", {"a": ROW, "slow1": ROW}, files)
+    gen = tree(tmp_path / "g", {"a": ROW}, files)
+    doc = json.loads((com / cmp.INDEX).read_text(encoding="utf-8"))
+    doc["skipped_entries"] = {"slow2": "not generated in the goldens runner"}
+    (com / cmp.INDEX).write_text(json.dumps(doc), encoding="utf-8")
+    m = manifest(tmp_path / "m.json", {"a": ["fast"], "slow1": ["slow"], "slow2": ["slow"]})
+    assert cmp.main(["--committed", str(com), "--generated", str(gen), "--manifest", str(m)]) == 0
+    assert cmp.main(["--committed", str(com), "--generated", str(gen)]) == 1
+
+
+def test_a_fast_skipped_entry_that_differs_still_fails(tmp_path: Path) -> None:
+    files = {"h265/a.trace_headers.json.gz": b"x"}
+    com = tree(tmp_path / "c", {"a": ROW}, files)
+    gen = tree(tmp_path / "g", {"a": ROW}, files)
+    doc = json.loads((gen / cmp.INDEX).read_text(encoding="utf-8"))
+    doc["skipped_entries"] = {"a2": "new reason"}
+    (gen / cmp.INDEX).write_text(json.dumps(doc), encoding="utf-8")
+    m = manifest(tmp_path / "m.json", {"a": ["fast"], "a2": ["fast"]})
+    assert cmp.compare(com, gen, cmp.fast_ids(m)) == (["(skipped_entries)"], [], [], [])
+
+
+def test_the_epb_golden_is_compared_and_printed_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = {"goldens": {"trace_headers": {"file": cmp.EPB}}, "skipped": {}}
+    com = tree(tmp_path / "c", {"e": row}, {cmp.EPB: b"{}"})
+    gen = tree(tmp_path / "g", {"e": row}, {cmp.EPB: b"[]"})
+    assert cmp.main(["--committed", str(com), "--generated", str(gen), "--print"]) == 1
+    out, err = capsys.readouterr()
+    assert f"1 goldens differ: {cmp.EPB}" in err
+    assert sum(line.startswith(f"== {cmp.EPB} ") for line in out.splitlines()) == 1
+
+
+def test_an_expected_id_may_differ_but_nothing_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cmp, "EXPECTED", {"lazy": "#0: not committed yet"})
+    lazy = {"goldens": {"trace_headers": {"file": "h264/lazy.trace_headers.json.gz"}}, "skipped": {}}
+    com = tree(tmp_path / "c", {"a": ROW}, {"h265/a.trace_headers.json.gz": b"x"})
+    gen = tree(
+        tmp_path / "g",
+        {"a": ROW, "lazy": lazy},
+        {"h265/a.trace_headers.json.gz": b"x", "h264/lazy.trace_headers.json.gz": b"l"},
+    )
+    assert cmp.compare(com, gen) == ([], [], [], [])
+    (gen / "h265/a.trace_headers.json.gz").write_bytes(b"y")
+    assert cmp.compare(com, gen) == ([], ["h265/a.trace_headers.json.gz"], [], [])
+
+
+def test_an_expected_id_that_matches_fails_so_it_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cmp, "EXPECTED", {"a": "#0: not committed yet"})
+    files = {"h265/a.trace_headers.json.gz": b"x"}
+    com = tree(tmp_path / "c", {"a": ROW}, files)
+    gen = tree(tmp_path / "g", {"a": ROW}, files)
+    assert cmp.main(["--committed", str(com), "--generated", str(gen)]) == 1
+    assert "1 EXPECTED ids now match the generator (remove them from EXPECTED): a" in capsys.readouterr().err
+
+
+def test_the_expected_ids_are_fast_manifest_ids_without_a_committed_row() -> None:
+    root = Path(__file__).resolve().parents[2]
+    fast = cmp.fast_ids(root / "tests" / "corpora" / "manifest.json")
+    rows = json.loads((root / "tests" / "golden" / cmp.INDEX).read_text(encoding="utf-8"))["entries"]
+    assert all(i in fast and i not in rows for i in cmp.EXPECTED)
