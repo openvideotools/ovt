@@ -117,12 +117,14 @@ TestCase {
         player.showControls()
         verify(player.letterbox)  // (701 - 841 / (16 / 9)) / 2 = 114 dp bands
         verify(!findChild(player, "playerTopScrim").visible)
+        verify(!findChild(player, "playerBottomScrim").visible)
 
         const wide = createShell({"width": 797, "height": 411})
         wide.playerItem.pictureAspect = 16 / 9
         wide.playerItem.showControls()
         verify(!wide.playerItem.letterbox)
         tryVerify(function () { return findChild(wide.playerItem, "playerTopScrim").visible })
+        tryVerify(function () { return findChild(wide.playerItem, "playerBottomScrim").visible })
     }
 
     // A file is open (any file: the Project lists it whatever its contents), so the controls start hidden and a tap
@@ -136,6 +138,7 @@ TestCase {
         tapAt(player, player.width / 2, player.height / 2)
         tryVerify(function () { return player.controlsShown })
         tryVerify(function () { return shown(findChild(player, "playerTopBar")) })
+        verify(shown(findChild(player, "playerBottomBar")))
         compare(findChild(player, "playerFileName").text, "tst_player_shell.qml")
         // A tap on the bar is the bar's: the controls stay.
         tapAt(findChild(player, "playerTopBar"), 4, 4)
@@ -279,5 +282,139 @@ TestCase {
         const sheet = findChild(player, "playerSheet")
         compare(sheet.width, 411)
         compare(sheet.y + sheet.height, player.height)
+    }
+
+    // WI-A.460b, §11.5.8 item 1: the system bars hide while the player's controls do.
+    function test_systemBarsMode() {
+        const shell = createShell()
+        const player = shell.playerItem
+        compare(shell.systemBarsMode, "player")  // no file: the top bar stays
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        tryCompare(shell, "systemBarsMode", "immersive")
+        tapAt(player, player.width / 2, player.height / 2)
+        tryCompare(shell, "systemBarsMode", "player")
+        Settings.setValue("android", "layout", "panels")
+        tryCompare(shell, "systemBarsMode", "panels")
+    }
+
+    // WI-A.460b: the transport runs the Navigate actions; every control keeps a 48 dp target (§11.5.4).
+    function test_transport() {
+        const shell = createShell()
+        const player = shell.playerItem
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        player.showControls()
+        const actions = shell.shellItem.actions
+        for (const id of ["navigate.previousKey", "navigate.previous", "navigate.playPause", "navigate.next",
+                          "navigate.nextKey"]) {
+            const button = findChild(player, "playerTransport." + id)
+            verify(button !== null, id)
+            verify(button.width >= 48 && button.height >= 48, id)
+            compare(button.enabled, actions.isEnabled(id), id)
+        }
+        const chart = findChild(player, "playerTimeline")
+        verify(chart !== null)
+        verify(chart.height >= 36)
+        compare(chart.selectedFrame, Selection.frameDecodeIndex)
+        // The overlay chip opens the Layers sheet once there is one.
+        const chip = findChild(player, "playerOverlayChip")
+        verify(!chip.enabled)
+        player.sheetComponents = {"layers": testSheet}
+        verify(chip.enabled)
+        tryVerify(function () { return shown(findChild(player, "playerBottomBar")) })
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        mouseClick(chip)
+        compare(player.openSheet, "layers")
+        compare(overlayChildrenShown(shell), 0)
+        for (const name of ["playerOpen", "playerLayers", "playerPanelLayout", "playerOverlayChip"]) {
+            const item = findChild(player, name)
+            verify(item.width >= 48 && item.height >= 48, name)
+        }
+    }
+
+    // WI-A.460b AT1: a frame chosen on the strip (the Timeline chart's own tap and drag, §11.3.1) becomes the
+    // selected frame. AT2: each transport button runs its Navigate action, so it steps exactly as the menu and the
+    // keys do (the action's stepping is the Navigate tests'; this file has no stream index to step through).
+    // AT1: a tap on the strip at frame 30 selects frame 30. The strip is the §11.3.1 chart over the 300-frame
+    // `testIndex` (tst_main.cpp, a GOP of 60), so the tap goes through the chart's own position-to-frame mapping.
+    function test_stripTapSelectsTheFrame() {
+        testSetup.attachSelection()
+        Selection.clearSelection("test")
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        const shell = createShell()
+        const player = shell.playerItem
+        player.showControls()
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        const transport = findChild(player, "playerTransport")
+        transport.index = testIndex
+        const chart = findChild(player, "playerTimeline")
+        compare(chart.model, testIndex)
+        waitForRendering(chart)
+        tryVerify(function () { return chart.xOfFrame(30) >= 0 }, 1000, "frame 30 is on the strip")
+        const x = chart.xOfFrame(30)  // the middle of frame 30's bar
+        compare(chart.positionAt(x), 30)
+        mouseClick(chart, x, chart.height / 2)
+        compare(Selection.frameDecodeIndex, 30)
+        compare(Selection.origin, "timeline")
+        compare(chart.selectedFrame, 30)
+        // A second tap further on moves the selection again.
+        mouseClick(chart, chart.xOfFrame(200), chart.height / 2)
+        compare(Selection.frameDecodeIndex, 200)
+    }
+
+    // AT2: with the real actions over a real opened file (the WI-1.576 screenshot fixture: 1000 frames, a GOP of
+    // 50), the transport's next and previous key frame buttons land where navigate.nextKey and navigate.previousKey
+    // do. FrameNavigator reads StreamSessions' active index, so this case opens a file rather than using testIndex.
+    function test_transportKeyButtonsMoveAsNavigate() {
+        Project.openFile(Qt.resolvedUrl("../data/screenshots/timeline_1000_64x48.264"))
+        const shell = createShell()
+        const player = shell.playerItem
+        tryVerify(function () { return FrameNavigator.available }, 20000, "the file is indexed")
+        StreamSessions.activeIndex.displayOrder = false
+        player.showControls()
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        waitForRendering(player)
+        const actions = shell.shellItem.actions
+        const transport = findChild(player, "playerTransport")
+        compare(transport.actions, actions)
+        const index = StreamSessions.activeIndex
+        const select = function (decode) {
+            Selection.selectFrame(decode, index.displayIndexOf(decode), "test")
+            compare(Selection.frameDecodeIndex, decode)
+        }
+        for (const step of [{ id: "navigate.nextKey", from: 5 }, { id: "navigate.previousKey", from: 75 }]) {
+            select(step.from)
+            actions.trigger(step.id)
+            const expected = Selection.frameDecodeIndex
+            verify(expected !== step.from, step.id + " moves from " + step.from)
+            select(step.from)
+            const button = findChild(player, "playerTransport." + step.id)
+            tryVerify(function () { return button.enabled }, 1000, step.id)
+            mouseClick(button)
+            compare(Selection.frameDecodeIndex, expected, step.id)
+        }
+    }
+
+    // Every other transport button runs its own Navigate action (a stub records the trigger).
+    function test_transportButtonsTriggerTheirActions() {
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        const shell = createShell()
+        const player = shell.playerItem
+        player.showControls()
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        waitForRendering(player)
+        const transport = findChild(player, "playerTransport")
+        const triggered = []
+        transport.actions = {
+            "isEnabled": function (id) { return true },
+            "trigger": function (id) { triggered.push(id) }
+        }
+        for (const id of ["navigate.nextKey", "navigate.previousKey", "navigate.next", "navigate.previous",
+                          "navigate.playPause"]) {
+            const button = findChild(player, "playerTransport." + id)
+            tryVerify(function () { return button.enabled }, 1000, id)
+            mouseClick(button)
+            compare(triggered[triggered.length - 1], id)
+        }
+        compare(triggered.length, 5)
     }
 }

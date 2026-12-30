@@ -30,8 +30,6 @@
 // as the Reconstruction of hidden frames (shown frames keep their output image, zero-copy, which equals it).
 // OVT_AOM_NO_HIDDEN_RECON builds the plugin as if the patch were absent: the test build of WI-2.159b acceptance test 2,
 // which must still meet the chapter 12 §12.2.6 stop of `ovt dump --order decode` at a hidden frame.
-// SPEC-ASSUMPTION(#1965): §7.6.1 says the snapshot is used for every frame, and acceptance test 2 wants a plugin built
-// without the patch; both as read here.
 #if defined(OVT_AOM_SNAPSHOTS) && defined(INSPECTION_HIDDEN_FRAME_RECON) && !defined(OVT_AOM_NO_HIDDEN_RECON)
 #define OVT_AOM_HIDDEN_RECON 1
 #endif

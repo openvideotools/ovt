@@ -40,6 +40,8 @@ Item {
     // The sheet open now ("" for none) and the sheets there are, by name (Info, Layers, More: WI-A.461 to WI-A.463).
     property string openSheet: ""
     property var sheetComponents: ({})
+    // The tab the Info sheet opens on ("" for its default, Frame); a long-press on a block opens it on "block" (WI-A.461).
+    property string sheetTab: ""
     readonly property Item sheetItem: sheetLoader.item
     readonly property Item openButton: topBar.openButton
 
@@ -83,6 +85,7 @@ Item {
     function openSheetNamed(name) {
         if (sheetComponents[name] === undefined)
             return
+        sheetTab = ""
         openSheet = openSheet === name ? "" : name
         if (openSheet.length > 0)
             player.sheetOpened(name)
@@ -92,7 +95,31 @@ Item {
         if (openSheet.length === 0)
             return false
         openSheet = ""
+        sheetTab = ""
         return true
+    }
+
+    // §11.5.8 item 4 Info: a long-press (FR-AND-011) on the picture selects the block under the finger and opens the
+    // Info sheet on its Block tab. The Picture panel calls it with the luma sample; false (no sheet, no analysis, or
+    // no block there) leaves the long-press to pin the probe.
+    // SPEC-ASSUMPTION(#1981): the Picture panel has no block hit test, so the player asks SelectionInfoModel.
+    property var blockSelector: (x, y) => blockPicker.selectBlockAt(x, y)
+    function blockLongPress(x, y) {
+        if (!active || sheetComponents["info"] === undefined || !blockSelector(x, y))
+            return false
+        sheetTab = ""  // a change, so that an open sheet moves to its Block tab at once
+        sheetTab = "block"
+        if (openSheet !== "info") {
+            openSheet = "info"
+            player.sheetOpened("info")
+        }
+        return true
+    }
+    SelectionInfoModel {
+        id: blockPicker
+
+        store: AnalysisHost.store
+        selection: Selection
     }
 
     // Takes the Picture panel from its dock group, or gives it back.
@@ -105,6 +132,7 @@ Item {
         item.visible = true
         item.bare = true
         item.welcomeTopMargin = Qt.binding(() => topBar.height)
+        item.longPressHandler = player.blockLongPress
         heldPicture = item
         console.log("OVT: player layout on")
     }
@@ -112,6 +140,7 @@ Item {
         if (heldPicture !== null) {
             heldPicture.bare = false
             heldPicture.welcomeTopMargin = 0
+            heldPicture.longPressHandler = null
             heldPicture = null
         }
         openSheet = ""
@@ -217,14 +246,14 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 150 } }
     }
 
-    // ---- Bottom controls: the timeline strip and the transport, WI-A.460b; the band is kept free for them ------------
+    // ---- Bottom controls: the timeline strip and the transport (PlayerTransport.qml) ---------------------------------
     Item {
         id: bottomBar
 
         objectName: "playerBottomBar"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: player.bottomBarHeight + player.insetBottom
-        opacity: 0  // WI-A.460b fills it
+        opacity: player.controlsVisible && player.hasFile ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         readonly property bool overPicture: !player.letterbox
@@ -241,6 +270,16 @@ Item {
         MouseArea {
             anchors.fill: parent
             onPressed: player.poke()
+        }
+        PlayerTransport {
+            id: transport
+
+            objectName: "playerTransport"
+            anchors { fill: parent; bottomMargin: player.insetBottom + 4; leftMargin: player.insetLeft
+                      rightMargin: player.insetRight }
+            actions: player.actions
+            openLayers: player.sheetComponents["layers"] !== undefined ? () => player.openSheetNamed("layers") : null
+            poke: player.poke
         }
     }
 
