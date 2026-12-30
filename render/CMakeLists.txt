@@ -108,6 +108,8 @@ target_sources(ovt_render PRIVATE src/overlay/pass_lines.cpp)
 target_sources(ovt_render PRIVATE src/overlay/overlay_cache.cpp)
 # WI-2.435: id buffer, readback and probe windows (§10.5.7) and the probe's CPU colour math (§10.6.3).
 target_sources(ovt_render PRIVATE src/overlay/idbuffer.cpp src/color/cpu_convert.cpp)
+# WI-A.407: the probe's code values through a renderable copy where the plane texture cannot be read back (GLES).
+target_sources(ovt_render PRIVATE src/gl/probe_readback.cpp)
 # WI-2.436: deblocking edges (cell pass 7, src/shaders/deblock.glsl) and the selection / probe / rectangle marks (§10.5.6).
 target_sources(ovt_render PRIVATE src/overlay/pass_misc.cpp)
 # WI-2.433: block label strings (§10.5.5) and overlay pass 11 (block labels, sample-value text of R-ZOOM-3) from the

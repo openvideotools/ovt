@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Id buffer, asynchronous readback and probe sample windows (chapter 10 §10.5.7; WI-2.435 steps 1-4 and 6).
+// Id buffer, asynchronous readback and probe sample windows (chapter 10 §10.5.7; WI-2.435 steps 1-4 and 6; the
+// GLES windows of WI-A.407).
 
 #include "overlay/idbuffer.h"
 
@@ -16,6 +17,8 @@
 #include <vector>
 
 #include <libplacebo/gpu.h>
+
+#include "gl/probe_readback.h"
 
 namespace ovt::render::detail {
 namespace {
@@ -242,11 +245,12 @@ bool IdBuffer::wait(uint64_t timeout_ns) {
 
 bool SampleWindows::fetch(pl_gpu gpu, const FrameSlot& slot, int ix, int iy) {
   have_ = false;
+  last_plane_bytes_ = 0;
   for (size_t p = 0; p < planes_.size(); ++p) {
     Window& win = planes_.at(p);
     win = Window{};
     pl_tex tex = slot.tex.at(p);
-    if (tex == nullptr || !tex->params.host_readable) {  // not readable on GLES (frame_upload.cpp)
+    if (tex == nullptr) {
       continue;
     }
     // Chroma planes: 4:2:0 halves both axes, 4:2:2 the width; the sample covering (ix, iy) is co-sited per siting.
@@ -259,38 +263,33 @@ bool SampleWindows::fetch(pl_gpu gpu, const FrameSlot& slot, int ix, int iy) {
     win.h = std::min(kSize, th);
     win.x0 = std::clamp((ix >> sx) - (kSize / 2), 0, tw - win.w);
     win.y0 = std::clamp((iy >> sy) - (kSize / 2), 0, th - win.h);
+    if (needs_code_copy(tex, force_copy_)) {
+      // GLES (#1089): R8/R16/R16F plane textures cannot be read back there, and R16F holds code / 65535 rather than
+      // the code. The window goes through a renderable RGBA8 copy instead (WI-A.407, gl/probe_readback.h).
+      if (!copy_.read(gpu, tex, win.x0, win.y0, win.w, win.h, win.samples)) {
+        win = Window{};
+        return false;
+      }
+      last_plane_bytes_ = std::max(last_plane_bytes_, copy_.last_download_bytes());
+      continue;
+    }
     const size_t texel = tex->params.format->texel_size;
     pl_tex scratch = nullptr;
     const Staged st = stage_rect(gpu, tex, {win.x0, win.y0, 0, win.x0 + win.w, win.y0 + win.h, 1}, scratch);
     const int dw = st.rc.x1 - st.rc.x0;
     const int dh = st.rc.y1 - st.rc.y0;
     const size_t bytes = static_cast<size_t>(dw) * static_cast<size_t>(dh) * texel;
-    // Vulkan: through an explicit host-readable buffer, as the scope readback: libplacebo's pointer download path
-    // crashes on MoltenVK with an imported device. GL: straight into host memory, as its GLES backend creates no
-    // pl_buf (Spec rc126 (#1530)).
     std::vector<uint8_t> raw(bytes);
     struct pl_tex_transfer_params tp = {};
     tp.tex = st.tex;
     tp.rc = st.rc;
     tp.row_pitch = static_cast<size_t>(dw) * texel;
-    pl_buf buf = nullptr;
-    bool ok = false;
-    if (gpu->glsl.vulkan) {
-      struct pl_buf_params bp = {};
-      bp.size = bytes;
-      bp.host_readable = true;
-      buf = pl_buf_create(gpu, &bp);
-      tp.buf = buf;
-      ok = buf != nullptr && pl_tex_download(gpu, &tp) && pl_buf_read(gpu, buf, 0, raw.data(), bytes);
-    } else {
-      tp.ptr = raw.data();
-      ok = pl_tex_download(gpu, &tp);
-    }
-    pl_buf_destroy(gpu, &buf);
+    const bool ok = download_texels(gpu, tp, bytes, raw.data());
     pl_tex_destroy(gpu, &scratch);
     if (!ok) {
       return false;
     }
+    last_plane_bytes_ = std::max(last_plane_bytes_, bytes);
     // Keep the window's own texels; the origin fallback downloaded more.
     const int ox = win.x0 - st.x0;
     const int oy = win.y0 - st.y0;
