@@ -65,7 +65,7 @@ struct Result {
   std::string err;
 };
 
-Result analyze_frame0(const std::filesystem::path& file) {
+Result run_ovt(const std::vector<std::string>& args) {
   std::FILE* out = std::tmpfile();
   std::FILE* err = std::tmpfile();
   REQUIRE((out != nullptr && err != nullptr));
@@ -74,9 +74,8 @@ Result analyze_frame0(const std::filesystem::path& file) {
   ctx.err = err;
   ctx.completions = ovt::cli::embedded_completions();
   ctx.getenv = ovt::cli::testing::isolated_getenv;
-  const std::vector<std::string> argv = {
-      "--plugin-dir", OVT_AOM_PLUGIN_DIR, "--no-cache", "analyze", file.string(), "--frame", "0", "--plugin", "aom",
-      "-f",           "aom-inspect"};
+  std::vector<std::string> argv = {"--plugin-dir", OVT_AOM_PLUGIN_DIR, "--no-cache"};
+  argv.insert(argv.end(), args.begin(), args.end());
   Result r;
   r.code = ovt::cli::run(argv, ctx);
   r.out = slurp(out);
@@ -84,6 +83,10 @@ Result analyze_frame0(const std::filesystem::path& file) {
   static_cast<void>(std::fclose(out));
   static_cast<void>(std::fclose(err));
   return r;
+}
+
+Result analyze_frame0(const std::filesystem::path& file) {
+  return run_ovt({"analyze", file.string(), "--frame", "0", "--plugin", "aom", "-f", "aom-inspect"});
 }
 
 // One per-MI layer of our output flattened row-major, one field per element of a cell, times `scale`: the block-grid
@@ -142,4 +145,42 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
   if (streams == 0) {
     SKIP("no AV1 corpus file of this test fetched (tools/fetch_corpora.py)");
   }
+}
+
+// WI-2.521c AT1, second half: `dump --order decode` writes one picture per decode index (hidden frames included),
+// which the playback path cannot (`ovt_decoder_next()` returns shown pictures only). A stream with an alt-ref has fewer
+// shown than decoded frames; the count assertion holds either way.
+TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom writes one picture per decode index",
+          "[cli][analyze][dump][fast][third_party][needs-corpus]") {
+  const auto path = ovt::test::corpus_path("aom_av1_1_b8_01_size_16x16");
+  if (!path) {
+    REQUIRE_FALSE(ovt::test::require_corpora());
+    SKIP("aom_av1_1_b8_01_size_16x16 not fetched (tools/fetch_corpora.py)");
+  }
+  const std::string file = path->string();
+  const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
+  INFO(decoded.err);
+  REQUIRE(decoded.code == 0);
+  const std::size_t n = json::parse(decoded.out).at("result").size();
+  const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
+  REQUIRE(shown.code == 0);
+  const std::size_t m = json::parse(shown.out).at("result").size();
+  REQUIRE(n >= m);
+  INFO(n << " decoded frames, " << m << " shown");
+
+  const std::filesystem::path out = std::filesystem::temp_directory_path() / "ovt_aom_decode_order.yuv";
+  const Result dump = run_ovt({"dump", file, "--order", "decode", "--stage", "recon", "--plugin", "aom", "--container",
+                               "yuv", "--frames", "all", "-o", out.string(), "-f", "json"});
+  INFO(dump.err << dump.out);
+  REQUIRE(dump.code == 0);
+  const json manifest = json::parse(dump.out).at("result");
+  CHECK(manifest.at("order") == "decode");
+  CHECK(manifest.at("decoder_id") == "aom");
+  CHECK(manifest.at("outputs").at(0).at("frames_written") == n);
+  const auto& o = manifest.at("outputs").at(0);
+  const std::size_t frame_bytes = o.at("width").get<std::size_t>() * o.at("height").get<std::size_t>() * 3 / 2 *
+                                  (o.at("bit_depth").get<int>() > 8 ? 2 : 1);
+  CHECK(std::filesystem::file_size(out) == frame_bytes * n);
+  std::error_code ec;
+  std::filesystem::remove(out, ec);
 }

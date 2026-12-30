@@ -57,6 +57,7 @@ add_library(
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
   src/output/framemd5.cpp
+  src/output/planes_dir.cpp
   src/output/png_writer.cpp
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
@@ -270,6 +271,19 @@ if(OVT_BUILD_TESTS)
                    ovt_plugin_mock_hevc_planes)
   ovt_set_license(ovt_tests_cli_analyze_verify "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_analyze_verify)
+
+  # WI-2.521c: `ovt analyze --planes` and `ovt dump --stage` / `--order decode` over the plane-emitting mock plugin
+  # (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_dump_stages tests/test_dump_stages.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_dump_stages PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                          ${nlohmann_json_TARGET})
+  target_compile_definitions(
+    ovt_tests_cli_dump_stages
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_dump_stages ovt_plugin_mock_planes)
+  ovt_set_license(ovt_tests_cli_dump_stages "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_dump_stages)
 
   # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)

@@ -114,6 +114,7 @@ ovt_tests_cli_doctor = "GPL-3.0-or-later"   # WI-4.544: `ovt doctor` tests, same
 ovt_tests_cli_analyze = "GPL-3.0-or-later"  # WI-2.521a: `ovt analyze` tests, same place as ovt_tests_cli
 ovt_tests_cli_analyze_aom = "GPL-3.0-or-later"  # WI-2.521b AT1: `ovt analyze` with ovt-plugin-aom, same place
 ovt_tests_cli_analyze_verify = "GPL-3.0-or-later"  # WI-2.521d: `ovt analyze --verify-with` tests, same place
+ovt_tests_cli_dump_stages = "GPL-3.0-or-later"  # WI-2.521c: `ovt analyze --planes` and `ovt dump --stage` tests, same place
 ovt_tests_cli_stats = "GPL-3.0-or-later"    # WI-2.524b: `ovt stats` tests, same place as ovt_tests_cli
 ovt_asan_canary = "LGPL-2.1-or-later"    # cmake/OvtTesting.cmake, top-level directory
 
