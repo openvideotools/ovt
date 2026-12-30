@@ -109,6 +109,7 @@ class HdrSurfaceView
             val headroom = DisplayCaps.desiredHeadroom(pictureFillsWindow)
             if (headroom == desiredHeadroomApplied) return
             setDesiredHdrHeadroom(headroom)
+            // SPEC-ASSUMPTION(#2022): the window asks too; §10.4.3 names only the SurfaceView.
             (context as? Activity)?.window?.setDesiredHdrHeadroom(headroom)
             desiredHeadroomApplied = headroom
             Log.i(TAG, "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow)")
