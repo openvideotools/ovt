@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.opengl.EGL14
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -51,6 +52,7 @@ class SiblingSurfaceTest {
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
+    private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
 
     @Before
     fun setUp() {
@@ -515,10 +517,11 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * #1986 (Reviewer D): how frame 1 counted as shown (pictureStateForTest's first=). "shown" is the composition time;
-     * "assumed-no-timestamps" (no EGL_ANDROID_get_frame_timestamps) and "assumed-invalid" (the compositor cannot tell)
-     * are accepted and logged. A frame id missing or a composition time that never came, although the extension is
-     * there, fails: that fallback would hide the race again.
+     * #1986 (Reviewer D): how frame 1 counted as shown (pictureStateForTest's first=). Where the EGL display lists
+     * EGL_ANDROID_get_frame_timestamps, only "shown" (its composition time) passes: any fallback there means our own
+     * timestamp setup failed, the race this check must catch. "assumed-invalid" (the compositor cannot tell) is
+     * accepted but counted in the log; if it shows up in normal runs, the wait is too long. Without the extension,
+     * "assumed-no-timestamps" (the 4-present fallback) passes.
      */
     private fun requireFirstFrameKnown(
         main: MainActivity,
@@ -530,10 +533,28 @@ class SiblingSurfaceTest {
                 .toString()
                 .substringAfter(" first=", "")
                 .substringBefore(' ')
-        Log.i(TAG, "OVT: SiblingSurfaceTest $what: first frame $first")
-        if (first !in ACCEPTED_FIRST_FRAME) {
-            throw AssertionError("$what: frame 1 counted as shown by '$first', not by the compositor ${state(main)}")
+        val ext = eglListsFrameTimestamps()
+        if (first == "assumed-invalid") ++invalidFirstFrames
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what: first=$first ext=$ext assumed-invalid so far $invalidFirstFrames")
+        val accepted = if (ext) setOf("shown", "assumed-invalid") else setOf("assumed-no-timestamps")
+        if (first !in accepted) {
+            throw AssertionError(
+                "$what: frame 1 counted as shown by '$first' with EGL_ANDROID_get_frame_timestamps " +
+                    "${if (ext) "listed" else "not listed"} ${state(main)}",
+            )
         }
+    }
+
+    /** Whether the default EGL display lists EGL_ANDROID_get_frame_timestamps (the app's process, its EGL). */
+    private fun eglListsFrameTimestamps(): Boolean {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1)) {
+            throw AssertionError("no EGL display to read the extensions from")
+        }
+        // No eglTerminate: the display is the process's, shared with Qt and the renderer.
+        val extensions = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS).orEmpty().split(' ')
+        return "EGL_ANDROID_get_frame_timestamps" in extensions
     }
 
     /** The luma at the centre of the sibling's on-screen rectangle, through `screencap`. */
@@ -683,7 +704,6 @@ class SiblingSurfaceTest {
         const val NEW_CODE = 640
         const val LEVEL_GAP = 40
         const val LEVEL_TOLERANCE = 16 // EMBEDDED and NATIVE draw the same level within this (#1968's rows: ±1)
-        val ACCEPTED_FIRST_FRAME = setOf("shown", "assumed-no-timestamps", "assumed-invalid")
         const val BLACK_LUMA = 8 // the six patches' darkest is 1 cd/m², well above it on every tone mapping
     }
 }
