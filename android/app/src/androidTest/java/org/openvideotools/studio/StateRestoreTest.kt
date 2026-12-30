@@ -16,6 +16,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -33,6 +35,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class StateRestoreTest {
+    // The player hides the system bars: keep the one-time full-screen hint out of the way (restored afterwards).
+    @get:Rule
+    val immersiveHint = ImmersiveHintRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
 
@@ -54,8 +60,44 @@ class StateRestoreTest {
             val elapsed = waitForRestoredState(second!!, recreatedAt)
             assertTrue("restored after $elapsed ms, budget $RESTORE_BUDGET_MS ms", elapsed <= RESTORE_BUDGET_MS)
         } finally {
-            finish(second ?: resumedMainActivity())
+            finish(second ?: onMain { resumedMainActivity() })
         }
+    }
+
+    // WI-A.460 (§11.5.7, §11.5.8): in the player layout the controls' state survives a recreation, and the recreated
+    // Activity is in the player again (the launch intent keeps the layout).
+    @Test
+    fun recreationKeepsThePlayerState() {
+        var second: MainActivity? = null
+        try {
+            val first = launchMainActivity(TestLaunch.PLAYER)
+            val widthDp = first.resources.configuration.screenWidthDp
+            assumeTrue("the player layout applies below 1200 dp (window $widthDp dp)", widthDp < TestLaunch.PLAYER_MAX_DP)
+            showState(first)
+            waitUntil("the player layout") { first.shellValue("playerActive") == true }
+            waitUntil("with a file the player's controls are hidden") { first.shellValue("playerControlsVisible") == false }
+            TestLaunch.tapCentre(instrumentation, first)
+            waitUntil("a tap shows the controls, and the saved state has them") {
+                first.shellValue("playerControlsVisible") == true && playerControlsSaved(first.savedUiState)
+            }
+
+            onMain { first.recreate() }
+            waitUntil("a new MainActivity is resumed", SHELL_TIMEOUT_NS) {
+                second = resumedMainActivity()
+                second != null && second !== first
+            }
+            waitForRestoredState(second!!, SystemClock.uptimeMillis())
+            waitUntil("the recreated Activity is in the player with the controls shown") {
+                second!!.shellValue("playerActive") == true && second!!.shellValue("playerControlsVisible") == true
+            }
+        } finally {
+            finish(second ?: onMain { resumedMainActivity() })
+        }
+    }
+
+    private fun playerControlsSaved(json: String?): Boolean {
+        if (json.isNullOrEmpty()) return false
+        return JSONObject(json).optJSONObject("panel_state")?.optBoolean("playerControls") == true
     }
 
     // Acceptance test 1: with "Don't keep activities" on, going to the launcher destroys the Activity; coming back
@@ -83,7 +125,7 @@ class StateRestoreTest {
             ) { first.isDestroyed }
 
             val resumedAt = SystemClock.uptimeMillis()
-            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(TestLaunch.mainActivity(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitUntil("a new MainActivity is resumed") {
                 second = resumedMainActivity()
                 second != null && second !== first
@@ -91,14 +133,15 @@ class StateRestoreTest {
             val elapsed = waitForRestoredState(second!!, resumedAt)
             assertTrue("restored after $elapsed ms, budget $RESTORE_BUDGET_MS ms", elapsed <= RESTORE_BUDGET_MS)
         } finally {
-            finish(second ?: resumedMainActivity())
+            finish(second ?: onMain { resumedMainActivity() })
         }
     }
 
-    /** Starts MainActivity in a fresh task and returns it once it is resumed. */
-    private fun launchMainActivity(): MainActivity {
+    /** Starts MainActivity in a fresh task, in [layout], and returns it once it is resumed. */
+    private fun launchMainActivity(layout: String = TestLaunch.PANELS): MainActivity {
         context.startActivity(
-            Intent(context, MainActivity::class.java)
+            TestLaunch
+                .mainActivity(context, layout)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         var launched: MainActivity? = null

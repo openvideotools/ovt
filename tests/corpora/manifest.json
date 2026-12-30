@@ -21266,14 +21266,17 @@
       "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
       "licence_spdx": "CC0-1.0",
       "redistributable": true,
-      "unverified": true,
       "features": [
         "lazy",
         "gui"
       ],
       "tags": [
         "fast"
-      ]
+      ],
+      "sha256": "4f3bb6efe989006bc02b3496b5ec4cb157b51f5ef2321bbf7e2ca91c825f27b1",
+      "files": {
+        "syn_h264_lazy_10100.264": "4f3bb6efe989006bc02b3496b5ec4cb157b51f5ef2321bbf7e2ca91c825f27b1"
+      }
     },
     {
       "id": "syn_mp4_sv3d_equi",

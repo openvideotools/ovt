@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace ovt::app {
 
@@ -512,6 +514,7 @@ void PictureController::set_sample_reader(const QJSValue& reader) {
 }
 
 void PictureController::on_selection_changed(int mask) {
+  update_probe_delta();  // WI-1.475: the order (display / decode) decides which picture is "the previous"
   const auto bits = static_cast<unsigned>(mask);
   if ((bits & SelectionModel::ChangeProbe) != 0U) {
     Q_EMIT probeChanged();
@@ -527,7 +530,118 @@ void PictureController::on_selection_changed(int mask) {
   }
 }
 
+QString PictureController::zoom_text() const {
+  return percent(zoom_);
+}
+
+void PictureController::set_hex_values(bool hex) {
+  if (hex_values_ != hex) {
+    hex_values_ = hex;
+    update_readout();
+    Q_EMIT readoutChanged();
+  }
+}
+
+// The " · Y 44 U 128 V 200" tail of the read-out at luma sample `at`: decimal, or hex while H is on; empty without a
+// sample reader or a sample.
+QString PictureController::sample_codes(QPoint at) {
+  QString codes;
+  if (at.x() < 0 || !sample_reader_.isCallable()) {
+    return codes;
+  }
+  const QJSValue values = sample_reader_.call(QJSValueList{at.x(), at.y()});
+  // Any array-like with a length, not only an Array: a list a Q_INVOKABLE returns can reach JavaScript as a sequence
+  // wrapper.
+  const int n = values.isObject() ? values.property(QStringLiteral("length")).toInt() : 0;
+  static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
+  for (int i = 0; i < std::min(n, 3); ++i) {
+    const QJSValue c = values.property(static_cast<quint32>(i));
+    if (c.isNumber() && c.toInt() >= 0) {
+      const QString value =
+          hex_values_ ? QStringLiteral("0x") + QString::number(c.toInt(), 16).toUpper() : QString::number(c.toInt());
+      codes += (i == 0 ? QStringLiteral(" · ") : QStringLiteral(" ")) +
+               QLatin1String(kComponents.at(static_cast<std::size_t>(i))) + QLatin1Char(' ') + value;
+    }
+  }
+  return codes;
+}
+
+void PictureController::set_luminance_reader(const QJSValue& reader) {
+  luminance_reader_ = reader;
+  Q_EMIT hoverChanged();
+  update_readout();
+}
+
+// The " · 1000 nit" end of the read-out at luma sample `at` (§11.2.4, WI-1.474b): the `nits_luminance` of
+// VideoSurface::pick() at the sample, rounded to a whole nit; empty without a sample or while the luminance reader
+// does not know it (nits_luminance < 0).
+QString PictureController::nit_tail(QPoint at) {
+  if (at.x() < 0 || !luminance_reader_.isCallable()) {
+    return {};
+  }
+  const QJSValue nits = luminance_reader_.call(QJSValueList{at.x(), at.y()});
+  if (!nits.isNumber() || !(nits.toNumber() >= 0.0)) {  // also NaN
+    return {};
+  }
+  return QStringLiteral(" · %1 nit").arg(std::llround(nits.toNumber()));
+}
+
+void PictureController::set_previous_sample_reader(const QJSValue& reader) {
+  previous_sample_reader_ = reader;
+  update_probe_delta();
+}
+
+namespace {
+
+// The [Y, U, V] code values `reader` returns at luma sample `at`, as many as it has (at most 3); empty without a
+// callable reader, a sample, or when a value is unknown (negative).
+std::vector<int> read_codes(const QJSValue& reader, QPoint at) {
+  std::vector<int> codes;
+  if (at.x() < 0 || !reader.isCallable()) {
+    return codes;
+  }
+  const QJSValue values = reader.call(QJSValueList{at.x(), at.y()});
+  // Any array-like with a length, as in sample_codes() (#1969).
+  const int n = values.isObject() ? values.property(QStringLiteral("length")).toInt() : 0;
+  for (int i = 0; i < std::min(n, 3); ++i) {
+    const QJSValue c = values.property(static_cast<quint32>(i));
+    if (!c.isNumber() || c.toInt() < 0) {
+      break;
+    }
+    codes.push_back(c.toInt());
+  }
+  return codes;
+}
+
+}  // namespace
+
+// WI-1.475: the pinned probe's previous-frame values and the signed difference (current - previous) per component,
+// FR-PLN-004. Empty when no probe is pinned, no previous frame is kept, or the two frames differ in component count.
+void PictureController::update_probe_delta() {
+  QString previous;
+  QString delta;
+  const QPoint at = probe();
+  const std::vector<int> prev = read_codes(previous_sample_reader_, at);
+  const std::vector<int> cur = read_codes(sample_reader_, at);
+  if (!prev.empty() && prev.size() == cur.size()) {
+    static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
+    for (std::size_t i = 0; i < prev.size(); ++i) {
+      const QString name = QLatin1String(kComponents.at(i)) + QLatin1Char(' ');
+      const QString sep = i == 0 ? QString() : QStringLiteral(" ");
+      previous += sep + name + QString::number(prev[i]);
+      const int d = cur[i] - prev[i];
+      delta += sep + name + (d > 0 ? QStringLiteral("+") : QString()) + QString::number(d);
+    }
+  }
+  if (previous != probe_previous_ || delta != probe_delta_) {
+    probe_previous_ = previous;
+    probe_delta_ = delta;
+    Q_EMIT probeDeltaChanged();
+  }
+}
+
 void PictureController::update_readout() {
+  update_probe_delta();
   // Hover read-out; the pinned probe's when the pointer is off the picture (the full Pick is in Selection Info).
   QPoint at = hover_;
   QString prefix;
@@ -535,30 +649,19 @@ void PictureController::update_readout() {
     at = probe();
     prefix = QStringLiteral("Probe ");
   }
+  const QString codes = sample_codes(at) + nit_tail(at);
+  const QString cursor = at.x() >= 0 ? prefix + QStringLiteral("x %1 y %2").arg(at.x()).arg(at.y()) + codes : QString();
   QString text;
   if (at.x() >= 0) {
-    text = prefix + QStringLiteral("x %1, y %2").arg(at.x()).arg(at.y());
-    if (sample_reader_.isCallable()) {
-      const QJSValue codes = sample_reader_.call(QJSValueList{at.x(), at.y()});
-      const int n = codes.isArray() ? codes.property(QStringLiteral("length")).toInt() : 0;
-      static constexpr std::array<const char*, 3> kComponents = {"Y", "U", "V"};
-      for (int i = 0; i < std::min(n, 3); ++i) {
-        const QJSValue c = codes.property(static_cast<quint32>(i));
-        if (c.isNumber() && c.toInt() >= 0) {
-          text += (i == 0 ? QStringLiteral(" · ") : QStringLiteral(" ")) +
-                  QLatin1String(kComponents.at(static_cast<std::size_t>(i))) + QLatin1Char(' ') +
-                  QString::number(c.toInt());
-        }
-      }
-    }
-    text += QStringLiteral(" · ");
+    text = prefix + QStringLiteral("x %1, y %2").arg(at.x()).arg(at.y()) + codes + QStringLiteral(" · ");
   }
   if (has_picture()) {
     text += (fit_ ? QStringLiteral("Fit ") + percent(zoom_) : percent(zoom_)) + QStringLiteral(" · ") +
             QLatin1String(kPlaneNames.at(static_cast<std::size_t>(plane_mode_)));
   }
-  if (text != readout_) {
+  if (text != readout_ || cursor != cursor_text_) {
     readout_ = text;
+    cursor_text_ = cursor;
     Q_EMIT readoutChanged();
   }
 }

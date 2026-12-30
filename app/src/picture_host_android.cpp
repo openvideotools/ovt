@@ -14,6 +14,7 @@
 #include <QObject>
 #include <QOpenGLContext>
 #include <QQuickWindow>
+#include <QSurface>
 #include <QVariant>
 #include <QtGlobal>
 
@@ -44,6 +45,8 @@ std::unique_ptr<AndroidGlInterop> AndroidGlInterop::create(QRhi* rhi, QString& r
     return nullptr;
   }
   auto interop = std::make_unique<AndroidGlInterop>();
+  interop->qt_context_ = qt_context;
+  interop->qt_egl_context_ = egl->nativeContext();
   std::string why;
   if (!interop->share_.create(egl->config(), why)) {
     reason = QString::fromStdString(why);
@@ -61,6 +64,23 @@ void AndroidGlInterop::wait(QRhi* rhi, void* gl_sync) const {
     rhi->makeThreadLocalNativeContextCurrent();
   }
   android_shell::GlShareContext::wait_on_current(gl_sync);
+}
+
+bool AndroidGlInterop::restore_qt_binding(void* arg, EGLContext previous) {
+  const auto* self = static_cast<const AndroidGlInterop*>(arg);
+  if (self == nullptr || self->qt_context_ == nullptr || previous != self->qt_egl_context_) {
+    return false;
+  }
+  QSurface* surface = self->qt_context_->surface();
+  if (surface == nullptr) {
+    return false;  // Qt's context was current without a surface: the saved handles say so too
+  }
+  if (!self->qt_context_->makeCurrent(surface)) {
+    // Qt logged why (on Android: "makeCurrent(): no EGLSurface, likely Surface destroyed by Android."). Leave nothing
+    // of the shared context current, as Qt itself would have found it.
+    eglMakeCurrent(eglGetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  }
+  return true;
 }
 
 void keep_strips_whole(QRhi* rhi) {

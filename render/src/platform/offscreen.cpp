@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -23,6 +22,8 @@
 #include <libplacebo/gpu.h>
 #include <libplacebo/vulkan.h>
 
+#include "log/render_log.h"
+#include "ovt/log.h"
 #include "surface/vk_no_timestamps.h"  // the host's device is loaded through it too
 
 // GlTexture needs libplacebo's OpenGL backend (built on Android only, chapter 13 §13.3) and GLES 3.0 for the fence.
@@ -571,8 +572,8 @@ void OffscreenGpu::wait_hold_sem() {
   wait.pValues = &hold_signalled_;
   constexpr uint64_t kTimeoutNs = 1'000'000'000;  // the GPU work is already done (pl_gpu_finish); this is a backstop
   if (wait_semaphores(vk_->device, &wait, kTimeoutNs) != VK_SUCCESS) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    (void)std::fprintf(stderr, "[render] offscreen: the hold semaphore did not reach its last value before destroy\n");
+    write_line("render", "offscreen: the hold semaphore did not reach its last value before destroy",
+               OVT_LOG_WARN);  // through ovt_log_write (§10.10, WI-1.400b)
   }
 }
 

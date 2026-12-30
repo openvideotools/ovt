@@ -162,14 +162,12 @@ TEST_CASE("aom plugin AT1: one FrameAnalysis per frame of av1-1-b8-01-size-66x66
   for (const Result& r : run.results) {
     CHECK(r.coded_w == 66);
     CHECK(r.coded_h == 66);
-    if (!r.shown) {
-      CHECK(r.plane_w.empty());
-      continue;
-    }
+    // Hidden frames too: their Reconstruction is the snapshot of libaom patch 0003 (WI-2.159b), a tight copy.
     REQUIRE(r.plane_w.size() == 3);
     CHECK(r.plane_w == std::vector<uint32_t>{66, 33, 33});
     CHECK(r.plane_h == std::vector<uint32_t>{66, 33, 33});
-    // 66 x 66 and 33 x 33 8-bit samples in place in libaom's frame buffer: stride_bytes apart (WI-2.158).
+    // 66 x 66 and 33 x 33 8-bit samples, stride_bytes apart: in place in libaom's frame buffer for a shown frame
+    // (WI-2.158), in the snapshot copy for a hidden one.
     for (size_t p = 0; p < 3; ++p) {
       CHECK(r.stride[p] >= r.plane_w[p]);
       CHECK(r.blob_size[p] == size_t{r.stride[p]} * (r.plane_h[p] - 1) + r.plane_w[p]);
@@ -185,7 +183,8 @@ TEST_CASE("aom plugin: hidden frames and show_existing in av1-1-b8-05-mv", "[fas
   size_t hidden = 0;
   for (const Result& r : run.results) {
     hidden += r.shown ? 0 : 1;
-    CHECK(r.plane_w.size() == (r.shown ? 3U : 0U));  // hidden frames have no output image
+    // Hidden frames have no output image; their Reconstruction comes from libaom patch 0003 (WI-2.159b).
+    CHECK(r.plane_w.size() == 3U);
   }
   CHECK(hidden > 0);
 }

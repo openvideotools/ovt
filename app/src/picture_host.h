@@ -89,6 +89,15 @@ struct PictureHostStats {
 // Counters that change every frame (frames rendered, NATIVE frames, resizes) do not count, so it never loops.
 [[nodiscard]] bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered);
 
+// WI-1.474b: the renderer's VideoSurface::pick() of one luma sample of one picture, for the cursor read-out's nit
+// value.
+struct LuminancePick {
+  QPoint sample{-1, -1};         // the sample asked for (PictureHost::luminanceAt); (-1, -1) = none
+  std::uint64_t generation = 0;  // ovt::render::Picture::generation of the picture picked
+  double nits = -1.0;            // Pick::nits_luminance; -1 when unavailable
+  bool operator==(const LuminancePick&) const = default;
+};
+
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
 // frame and reported back with `ok` and `error` through a queued pngExported().
 // Shared by the GUI thread (cancelPngExport) and the render thread (the write): under `mutex`, the renderer writes only
@@ -266,7 +275,12 @@ class PictureHost : public QQuickRhiItem {
   void set_dither(bool on) { set_view(dither_, on); }
 
   [[nodiscard]] QPoint probe() const noexcept { return probe_; }
-  void set_probe(QPoint p) { set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1)); }
+  void set_probe(QPoint p) {
+    set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1));
+    if (probe_.x() < 0) {
+      previous_.reset();  // WI-1.475: the previous picture is kept only while a probe is pinned
+    }
+  }
   [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
   void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
 
@@ -312,6 +326,12 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that
+  // picture is the one right before this one in the current order (`displayOrder`: display index − 1, else decode
+  // index − 1); [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is
+  // unpinned, the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there
+  // is none.
+  Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y, bool displayOrder) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
@@ -335,6 +355,12 @@ class PictureHost : public QQuickRhiItem {
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
   Q_INVOKABLE [[nodiscard]] QString exportPlane(int plane, const QString& format, const QString& path) const;
+  // WI-1.474b (§11.2.4 cursor read-out): the `nits_luminance` that VideoSurface::pick() returns at luma sample (x, y)
+  // of the shown picture, or -1 while it is unknown (no renderer or picture, the sample is not drawn, a colour system
+  // the probe does not convert, or the renderer has not picked that sample of this picture yet). The surface lives on
+  // the render thread, so this asks the renderer to pick (x, y) after its next frame and answers from the last pick;
+  // luminanceChanged() follows when a new answer arrives.
+  Q_INVOKABLE double luminanceAt(int x, int y);
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
@@ -394,6 +420,8 @@ class PictureHost : public QQuickRhiItem {
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& reported);
+  // Called by the renderer during synchronize(): its last pick of the sample luminanceAt() asked for (WI-1.474b).
+  void report_luminance(const LuminancePick& picked);
   // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
@@ -413,6 +441,7 @@ class PictureHost : public QQuickRhiItem {
   void overlaySourceChanged();
   void followChanged();
   void pngExported(quint64 id, bool ok, const QString& error);
+  void luminanceChanged();  // WI-1.474b: luminanceAt() may answer differently (queued from the renderer)
   // A NATIVE start went back to EMBEDDED (RND-0002, a render error, or Android's §10.4.3 SDR start). The display's
   // caps may have changed with it: on Android the renderer turns HDR off for the process (RND-0050), which
   // display_probe() then reports, so the Picture panel re-probes DisplayCaps (WI-A.454 part b1).
@@ -468,7 +497,11 @@ class PictureHost : public QQuickRhiItem {
   bool gamut_clip_overlay_ = false;
   bool dither_ = true;
   QPoint probe_{-1, -1};
+  // WI-1.475: the picture shown before source_ (while a probe is pinned).
+  std::shared_ptr<const PictureFrame> previous_;
   QRect selection_rect_;
+  QPoint luminance_wanted_{-1, -1};  // WI-1.474b: the sample the renderer picks after each frame
+  LuminancePick luminance_;          // its last pick, as synchronize() reported it
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture

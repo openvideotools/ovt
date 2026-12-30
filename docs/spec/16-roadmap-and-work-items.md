@@ -94,7 +94,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | **M1.1** | Syntax parsers, container core, skeletons | weeks 1–2 | WI-1.108, WI-1.109, WI-1.110, WI-1.111, WI-1.112, WI-1.113, WI-1.114, WI-1.115, WI-1.116, WI-1.117, WI-1.118, WI-1.119, WI-1.120, WI-1.200, WI-1.201, WI-1.202, WI-1.203, WI-1.204, WI-1.225, WI-1.226, WI-1.227, WI-1.228, WI-1.229, WI-1.231, WI-1.237, WI-1.500, WI-1.501, WI-1.400, WI-1.401, WI-1.402, WI-1.413, WI-1.450, WI-1.466, WI-2.150 (re-phased) |
 | **M1.2** | Index, box decoders, demux, playback decode, surfaces | weeks 3–4 | WI-1.121, WI-1.122, WI-1.123, WI-1.124, WI-1.125, WI-1.125b, WI-1.125c, WI-1.129, WI-1.205, WI-1.206, WI-1.207, WI-1.208, WI-1.209, WI-1.210, WI-1.211, WI-1.212, WI-1.213, WI-1.214, WI-1.215, WI-1.216, WI-1.230, WI-2.169 (re-phased), WI-1.403, WI-1.404, WI-1.406, WI-1.407, WI-1.408, WI-1.411, WI-1.451, WI-1.452, WI-1.453 |
 | **M1.3** | Derived views, CLI subcommands, picture host, panels | weeks 5–6 | WI-1.130, WI-1.217, WI-1.218, WI-1.219, WI-1.220, WI-1.221, WI-1.222, WI-1.223, WI-1.240a, WI-1.240b, WI-1.240c, WI-1.240d, WI-1.224, WI-1.232, WI-1.233, WI-1.234, WI-1.235, WI-2.171 (re-phased), WI-2.172 (re-phased), WI-1.502, WI-1.503, WI-1.504, WI-1.505, WI-1.506, WI-1.507, WI-1.508, WI-1.509, WI-1.516, WI-1.128 (sup.), WI-1.126, WI-1.127 (sup.), WI-1.405, WI-1.409, WI-1.410, WI-1.412, WI-1.415, WI-1.453b, WI-1.454, WI-1.454c, WI-1.454d, WI-1.454e, WI-1.455, WI-1.456, WI-1.457, WI-1.457b, WI-1.457c, WI-1.224d, WI-1.224e, WI-1.224f, WI-1.224g, WI-1.224h, WI-1.458, WI-1.459, WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.460e, WI-1.460f, WI-1.570, WI-1.572, WI-1.573, WI-1.574 |
-| **M1.4** | HDR GUI, goldens, C API, phase-1 gate | weeks 7–8 | WI-1.461, WI-1.462, WI-1.463, WI-1.463b, WI-1.464, WI-1.465, WI-1.467, WI-1.510, WI-1.511, WI-1.513, WI-1.514, WI-1.400b, WI-1.469, WI-1.470, WI-1.471, WI-1.471b, WI-1.472a, WI-1.472b, WI-1.474, WI-1.475, WI-1.476, WI-1.515, WI-1.236, WI-1.238, WI-1.239, WI-1.414 (sup.), WI-1.571, WI-1.571b, WI-1.571c, WI-1.575, WI-1.576 |
+| **M1.4** | HDR GUI, goldens, C API, phase-1 gate | weeks 7–8 | WI-1.461, WI-1.462, WI-1.463, WI-1.463b, WI-1.464, WI-1.465, WI-1.467, WI-1.510, WI-1.511, WI-1.513, WI-1.514, WI-1.400b, WI-1.469, WI-1.470, WI-1.471, WI-1.471b, WI-1.472a, WI-1.472b, WI-1.474, WI-1.475, WI-1.475b, WI-1.476, WI-1.515, WI-1.236, WI-1.238, WI-1.239, WI-1.414 (sup.), WI-1.571, WI-1.571b, WI-1.571c, WI-1.575, WI-1.576 |
 
 ### 16.1.3 Phase 2 — Look inside blocks
 
@@ -122,8 +122,8 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M2.1** | Plugin host, libaom plugin, overlay base | weeks 1–2 | WI-2.151, WI-2.152, WI-2.153, WI-2.154, WI-2.155, WI-2.156, WI-2.157, WI-2.158, WI-2.162, WI-2.163, WI-2.170, WI-2.430, WI-2.431, WI-2.432, WI-2.433, WI-2.520, WI-2.523, WI-2.480, WI-1.461b |
-| **M2.2** | libde265 plugin, overlay passes, analyze CLI, goldens | weeks 3–4 | WI-2.159, WI-2.160, WI-2.161 (sup.), WI-2.164, WI-2.165, WI-2.166, WI-2.167, WI-2.434, WI-2.435, WI-2.436, WI-2.437, WI-2.439, WI-2.521, WI-2.521b, WI-2.521c, WI-2.174 (sup.), WI-2.481, WI-2.481e, WI-2.482, WI-2.173 (sup.), WI-2.580 (sup.), WI-2.581, WI-2.583 |
-| **M2.3** | Block panels, statistics, exports, dual view, phase-2 gate | weeks 5–6 | WI-2.483, WI-2.484, WI-2.485, WI-2.486, WI-2.486b, WI-2.486c, WI-2.486d, WI-2.487, WI-2.488, WI-2.488b, WI-2.488c, WI-2.488d, WI-2.492, WI-2.524, WI-2.524b, WI-2.489, WI-2.522, WI-2.438, WI-2.582, WI-2.584 |
+| **M2.2** | libde265 plugin, overlay passes, analyze CLI, goldens | weeks 3–4 | WI-2.159, WI-2.159b, WI-2.160, WI-2.161 (sup.), WI-2.164, WI-2.165, WI-2.166, WI-2.167, WI-2.434, WI-2.435, WI-2.436, WI-2.437, WI-2.439, WI-2.521, WI-2.521b, WI-2.521c, WI-2.174, WI-1.474b (sup.), WI-2.481, WI-2.481e, WI-2.482, WI-2.173 (sup.), WI-2.580 (sup.), WI-2.581, WI-2.583 |
+| **M2.3** | Block panels, statistics, exports, dual view, phase-2 gate | weeks 5–6 | WI-2.483, WI-2.484, WI-2.485, WI-2.486, WI-2.486b, WI-2.486c, WI-2.486d, WI-2.487, WI-2.488, WI-2.488b, WI-2.488c, WI-2.488d, WI-2.492, WI-2.492b, WI-2.524, WI-2.524b, WI-2.489, WI-2.522, WI-2.438, WI-2.582, WI-2.584 |
 
 ### 16.1.4 Phase 3 — Measure quality
 
@@ -201,8 +201,9 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 |---|---|---|---|
 | **MA.0** | Android shell and HDR hardware spike (track A, runs with M0.3–M0.4) | weeks 3–6 | WI-0.050, WI-0.051, WI-0.052, WI-0.054, WI-0.055, WI-0.034, WI-0.035, WI-0.056, WI-A.402 (sup.) |
 | **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.411, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
-| **MA.2** | Android analysis performance and plugin store (track A, runs with M2.3: it needs the overlay benchmarks of WI-2.438) | weeks 5–6 | WI-2.168, WI-A.405, WI-A.406, WI-A.452c, WI-0.053, WI-A.410, WI-A.410b, WI-0.074 |
+| **MA.2** | Android analysis performance and plugin store (track A, runs with M2.3: it needs the overlay benchmarks of WI-2.438) | weeks 5–6 | WI-2.168, WI-A.405, WI-A.406, WI-A.452c, WI-A.452d, WI-0.053, WI-A.410, WI-A.410b, WI-0.074 |
 | **MA.3** | Android metrics build and parity (track A, runs with M3.3) | weeks 5–6 | WI-3.317, WI-3.594 |
+| **MA.4** | Android player layout: video-first shell, sheets and cards (track A, after MA.1, runs with M2.3; owner decision 2026-12-30) | weeks 1–2 after MA.1 | WI-A.460, WI-A.460b, WI-A.461, WI-A.462, WI-A.463, WI-A.464 |
 
 ---
 
@@ -432,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 183, 2 → 73, 3 → 47, 4 → 96, A → 48 (total 539 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 185, 2 → 75, 3 → 47, 4 → 96, A → 55 (total 550 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -686,7 +687,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.472a | 11 §11.10 | Colour override (part a, §16.2.6, #1369) | M | 1 | M1.4 | WI-1.402, WI-1.403, WI-1.456, WI-1.462, WI-1.463b, WI-1.468 | FR-HDR-001, FR-HDR-005 |
 | WI-1.472b | 11 §11.10 | Picture background (part b, §16.2.6, #1369) | S | 1 | M1.4 | WI-1.403, WI-1.456 | FR-GUI-025 |
 | WI-1.474 | 11 §11.10 | Status bar contents (#1369) | S | 1 | M1.4 | WI-1.450, WI-1.456, WI-1.403, WI-1.462 | FR-PLN-002, FR-HDR-004 |
+| WI-1.474b | 11 §11.10 | Status bar: nit value in the cursor read-out (follow-up to WI-1.474, §16.2.6, #1931) | S | 1 | M2.2 | WI-1.474, WI-2.435 | FR-PLN-002 |
 | WI-1.475 | 11 §11.10 | Pinned probe: previous-frame value and difference (#1369) | M | 1 | M1.4 | WI-1.456, WI-1.468 | FR-PLN-004 |
+| WI-1.475b | 11 §11.10 | Pinned probe: decode frame n−1 on demand; probe block without analysis (follow-up to WI-1.475, §16.2.6, #1947, #1956) | M | 1 | M1.4 | WI-1.475, WI-1.468 | FR-PLN-004 |
 | WI-1.476 | 11 §11.10 | Translations (#1369) | M | 1 | M1.4 | WI-1.450, WI-1.466 | FR-GUI-023 |
 | WI-1.500 | 12 §12.6 | CLI skeleton with CLI11, global options, exit codes, envelope writers | M | 1 | M1.1 | WI-0.000, WI-0.083 | FR-CLI-001, FR-CLI-003, FR-CLI-010, FR-CLI-011, FR-CLI-015, FR-CLI-101, FR-CLI-102, FR-CLI-103, FR-CLI-105, FR-CLI-107, FR-CLI-108, FR-CLI-109, FR-GEN-006, FR-LNX-007, NFR-025, NFR-035 |
 | WI-1.501 | 12 §12.6 | JSON Schema generation from FlatBuffers schemas | S | 1 | M1.1 | WI-1.500 | FR-CLI-002, NFR-027 |
@@ -733,6 +736,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.157 | 7 §7.8 | `ovt-plugin-aom`: accounting → `SymbolCost` and `bits_x8` | M | 2 | M2.1 | WI-2.156 | FR-BLK-008, FR-BLK-015 |
 | WI-2.158 | 7 §7.8 | `ovt-plugin-aom`: planes (reconstruction, prediction, pre-filter) → `PlaneRef` | M | 2 | M2.1 | WI-2.155 | FR-BLK-014 |
 | WI-2.159 | 7 §7.8 | `ovt-plugin-aom`: extension patch `0001-inspection-extend-mi-data` | L | 2 | M2.2 | WI-2.156, WI-2.158 | FR-BLK-006, NFR-026 |
+| WI-2.159b | 7 §7.8 | `ovt-plugin-aom`: patch `0003-inspection-hidden-frame-recon` (reconstruction snapshot of hidden frames; follow-up to WI-2.159, §16.2.6, #1946) | M | 2 | M2.2 | WI-2.159, WI-2.158 | — |
 | WI-2.160 | 7 §7.8 | Upstream the libaom inspection extension | S | 2 | M2.2 | WI-2.159 | — |
 | WI-2.161 | 7 §7.8 | `ovt-plugin-aom` golden tests vs `inspect` JSON (superseded by WI-2.581) | M | 2 | M2.2 | WI-2.157, WI-2.154 | — |
 | WI-2.162 | 7 §7.8 | `third_party/libde265.cmake` and patch 0001 (internals API) (reduced, §16.3) | L | 2 | M2.1 | WI-0.014, WI-0.010 | NFR-026 |
@@ -786,7 +790,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.488b | 11 §11.10 | Plane export: `ovt_picture_export_plane` and Export ▸ Plane as PGM/Y4M (part b of WI-2.488, §16.2.6, #1238) | S | 2 | M2.3 | WI-2.488, WI-2.171c, WI-1.507 | — |
 | WI-2.488c | 11 §11.10 | Copy-as-JSON in every panel (part c of WI-2.488, §16.2.6, #1238) | S | 2 | M2.3 | WI-2.488, WI-0.088 | — |
 | WI-2.488d | 11 §11.10 | Export ▸ Frame as PNG (SDR/HDR) through the PictureHost (part d of WI-2.488, §16.2.6, PR #1248) | S | 2 | M2.3 | WI-2.488, WI-1.412 | — |
-| WI-2.492 | 11 §11.10 | Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238) | M | 2 | M2.3 | WI-2.488, WI-2.521b, WI-1.508b, WI-0.089 | FR-GUI-028 |
+| WI-2.492 | 11 §11.10 | Extract dialog (FR-GUI-028 remainder, #1238; part a, §16.2.6, PR #1937) | M | 2 | M2.3 | WI-2.488, WI-2.521b, WI-1.508b, WI-0.089 | FR-GUI-028 |
+| WI-2.492b | 11 §11.10 | Export ▸ FrameAnalysis and Export ▸ Diagnostics (part b of WI-2.492, §16.2.6, #1936) | M | 2 | M2.3 | WI-2.492, WI-2.521b, WI-1.508b, WI-0.089 | FR-GUI-028 |
 | WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
 | WI-2.489b | 11 §11.10 | Dual view panes: `DualViewPanel.qml`, `SyncLockRow.qml`, `PictureDecodeFeed.fileId`, interaction script (follow-up to WI-2.489, §16.2.6) | S | 2 | M2.3 | WI-2.489, WI-1.468 | FR-GUI-021 |
 | WI-2.491 | 11 §11.10 | Wire `panel_state` persistence: overlay modes and Dual view (#1121) | S | 2 | M2.3 | WI-1.454, WI-2.481, WI-2.489 | — |
@@ -967,6 +972,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.452 | 11 §11.10 | Storage Access Framework open/recent/export (reduced, §16.3) | M | A | MA.1 | WI-A.450, WI-1.454, WI-0.051 | FR-AND-005, FR-AND-006, FR-AND-017 |
 | WI-A.452b | 11 §11.10 | SAF flows bridged into the QML shell (follow-up to WI-A.452, §16.2.6, #724) | S | A | MA.1 | WI-A.452, WI-A.450 | FR-AND-005, FR-AND-006, FR-AND-017 |
 | WI-A.452c | 11 §11.10 | Container as JSON through a SAF write descriptor (follow-up to WI-A.452b, §16.2.6, #1322) | S | A | MA.2 | WI-A.452b, WI-2.488 | FR-AND-017 |
+| WI-A.452d | 11 §11.10 | The other Export items through SAF on Android (follow-up to WI-A.452c, §16.2.6, #1964) | M | A | MA.2 | WI-A.452c | FR-AND-017 |
 | WI-A.453 | 11 §11.10 | Touch, hover, right-click and keyboard parity (part a, §16.2.6, PR #931) | M | A | MA.1 | WI-A.451, WI-1.456 | FR-AND-009, FR-AND-010, FR-AND-011, FR-GUI-024 |
 | WI-A.453b | 11 §11.10 | Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6) | S | A | MA.1 | WI-A.453 | FR-AND-011 |
 | WI-A.453c | 11 §11.10 | Touch shell chrome: menu bar, toolbar and status bar (follow-up to WI-A.453, §16.2.6, #1183) | S | A | MA.1 | WI-A.451, WI-A.453b | FR-AND-011 |
@@ -975,6 +981,12 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.455 | 11 §11.10 | State preservation and lifecycle | S | A | MA.1 | WI-A.450, WI-1.454 | FR-AND-007 |
 | WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606b, WI-0.056 | FR-AND-016, FR-AND-018 |
 | WI-A.457 | 11 §11.10 | Android instrumentation CI (emulator) and perf run (superseded by WI-1.577) | S | A | MA.1 | WI-A.452, WI-A.453, WI-A.454, WI-A.455, WI-1.577 | — |
+| WI-A.460 | 11 §11.10 | Player layout shell: full-window picture, controls toggle and auto-hide, letterbox or scrim placement, `android.layout` (part a, §16.2.6) | M | A | MA.4 | WI-A.454, WI-A.453d | FR-AND-008 |
+| WI-A.460b | 11 §11.10 | Player layout: timeline strip, transport and immersive system bars (part b of WI-A.460, §16.2.6) | M | A | MA.4 | WI-A.460 | FR-AND-007, FR-AND-008 |
+| WI-A.461 | 11 §11.10 | Player Info sheet (Frame, Block, Syntax, Stream; long-press to Block) | M | A | MA.4 | WI-A.460 | FR-AND-011 |
+| WI-A.462 | 11 §11.10 | Player Layers sheet and over-video cards with pins | M | A | MA.4 | WI-A.460 | — |
+| WI-A.463 | 11 §11.10 | Player More sheet (menu actions, Jobs, Panel layout) | S | A | MA.4 | WI-A.460 | — |
+| WI-A.464 | 11 §11.10 | NATIVE HDR under the player chrome: device test and Fold record | S | A | MA.4 | WI-A.461, WI-A.462, WI-A.463 | FR-AND-002 |
 
 ---
 
@@ -1022,7 +1034,7 @@ These WIs have acceptance tests that cannot run on hosted CI. They carry the lab
 | `m1-air-8gb` (M1 MacBook Air, self-hosted runner) | WI-0.037→WI-0.560 (runner registration), WI-0.060, WI-0.061, WI-0.063, WI-1.125 (index budget), WI-1.415, WI-2.438, WI-1.239, WI-2.171 (VideoToolbox), WI-1.406, WI-1.407, WI-3.317, WI-0.012 test 3 |
 | macOS XDR / external HDR monitor | WI-1.406, WI-1.411, WI-1.463, WI-1.462, WI-1.575 (HDR target, nightly), WI-4.455, WI-4.456, WI-4.459, §14.10.5 runs at every phase gate |
 | `pixel-tablet` (Google Pixel Tablet, SDR panel — D12: SDR acceptance only) | WI-0.051 (3 GB file), WI-0.052 (SDR fallback path), WI-0.055 (control device), WI-0.056, WI-A.401b test 2 (SDR fallback; the Dell XPS Googlebook or an SDR-only emulator may run it, #1630), WI-A.404 (SDR branch), WI-A.405, WI-2.168, WI-3.317, WI-1.577, WI-0.560 (Android runner) |
-| `android-hdr` (HDR-capable Android tablet per chapter 14 §14.9.2; the Android HDR acceptance device) | WI-0.052 (dataspace path), WI-A.400, WI-A.401b tests 1 and 3 (PQ output, fault injection; run on the `chromebook-hdr` Lenovo Googlebook 15 until an HDR tablet exists, #1630), WI-A.404 (headroom listener), WI-A.406, WI-4.458, WI-4.459, FR-AND-002/003 acceptance |
+| `android-hdr` (HDR-capable Android tablet per chapter 14 §14.9.2; the Android HDR acceptance device) | WI-0.052 (dataspace path), WI-A.400, WI-A.401b tests 1 and 3 (PQ output, fault injection; run on the `chromebook-hdr` Lenovo Googlebook 15 until an HDR tablet exists, #1630), WI-A.404 (headroom listener), WI-A.406, WI-4.458, WI-4.459, FR-AND-002/003 acceptance, WI-A.464 (player chrome over NATIVE; the Pixel Fold) |
 | `chromebook-hdr` (HDR-capable Chromebook (ARCVM) or Googlebook; the owner's Lenovo Googlebook 15, x86_64, HDR-capable, and Dell XPS Googlebook, arm64, SDR, #1625; both recorded in `docs/hardware.md`, #1630) | WI-0.054, WI-0.055, WI-A.401b tests 1 and 3 (Lenovo) and test 2 (Dell), WI-A.402→WI-0.055, WI-A.451 (free-form), WI-A.453 (mouse/keyboard), WI-4.459, §14.10.5 ChromeOS column. ChromeOS's ARCVM window manager and HDR path are not covered while the project has no Chromebook (`docs/platforms/` says so); whether a Googlebook answers WI-0.055 (b) is that WI's own spec question |
 | Linux HDR (Wayland compositor with `color-management-v1`, HDR monitor) | WI-4.450, WI-4.451, WI-4.459, WI-0.073 (Vulkan CI setup is hosted, the HDR check is not) |
 | Linux discrete GPU (overlay budgets) | WI-2.438, WI-2.584 on `linux-x64-ref` |

@@ -3,7 +3,7 @@
 //
 // The Picture panel (chapter 11 §11.3.2) in EMBEDDED mode (WI-1.456): plane selector and Stage combo in the header,
 // the picture (PictureView.qml: the PictureHost item of WI-1.405, chapter 10 §10.1.2) with the panel's input over
-// it, and the status strip with the probe read-out. With no file open the panel is the Welcome page (§11.3.19).
+// it, and a status strip for Dual view's status (the probe read-out and the zoom are in the status bar, §11.2.4). With no file open the panel is the Welcome page (§11.3.19).
 //
 // PictureController owns the ViewState and turns input into ViewState and Selection changes (gesture table
 // §11.4.4); this file only routes events to it. Compare modes are CompareController's (WI-2.486); overlays (WI-2.481) come later. The
@@ -35,6 +35,12 @@ Rectangle {
     readonly property alias controller: controller
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
+    // The pinned probe's previous-frame values and the signed difference to them (FR-PLN-004; "" when none).
+    readonly property string probePrevious: controller.probePrevious
+    readonly property string probeDelta: controller.probeDelta
+    // The cursor read-out and the zoom for the status bar (§11.2.4, WI-1.474; the strip that showed them is gone).
+    readonly property string cursorText: controller.cursorText
+    readonly property string zoomText: panel.showsPicture ? controller.zoomText : ""
     readonly property alias compare: compare
     readonly property alias dual: dual
     readonly property alias contextMenu: contextMenu
@@ -42,6 +48,10 @@ Rectangle {
     // A short window (AppShell.shortWindow, a phone in landscape, #1616): the header never takes a second row; the
     // compare controls scroll sideways beside the planes instead, so the frame keeps its height.
     property bool compactHeader: false
+    // The Android player layout (§11.5.8, WI-A.460): the panel fills the window with no header and no status strip;
+    // the player's own controls carry what they showed. The Welcome page keeps clear of the player's top bar.
+    property bool bare: false
+    property real welcomeTopMargin: 0
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
@@ -54,10 +64,23 @@ Rectangle {
         objectName: "pictureController"
         selection: Selection
         origin: panel.panelId
+        // The H / D toggle (FR-PLN-002): code values in hex while on.
+        hexValues: OverlayModes.hex
+        // The nit value of the cursor read-out (WI-1.474b): VideoSurface::pick()'s nits_luminance at a luma sample.
+        luminanceReader: function (x, y) { return panel.host ? panel.host.luminanceAt(x, y) : -1 }
         viewportWidth: slotA.width * canvas.dpr
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
+        // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
+        previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
+    }
+
+    // The renderer's pick for the read-out arrives a frame later (WI-1.474b).
+    Connections {
+        target: panel.host
+
+        function onLuminanceChanged() { controller.refreshReadout() }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).
@@ -161,6 +184,7 @@ Rectangle {
 
     WelcomePage {
         anchors.fill: parent
+        anchors.topMargin: panel.welcomeTopMargin
         visible: !panel.showsPicture && !panel.monitor
         actions: panel.shellActions
     }
@@ -179,7 +203,7 @@ Rectangle {
 
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
-        visible: panel.showsPicture
+        visible: panel.showsPicture && !panel.bare
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
@@ -343,7 +367,7 @@ Rectangle {
         objectName: "dualHeader"
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: visible ? OvtStyle.minHitTarget + 4 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         SyncLockRow {
@@ -788,33 +812,26 @@ Rectangle {
         }
     }
 
-    // ---- Status strip: probe read-out, zoom and plane (§11.3.2) ------------------------------------------------------
+    // ---- Status strip: Dual view's status only (§11.3.2) ---------------------------------------------------------------
+    // The probe read-out and the zoom moved to the status bar (WI-1.474); the strip stays for Dual view's status.
     Rectangle {
         id: statusStrip
 
         objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: visible ? readout.implicitHeight + 6 : 0
-        visible: panel.showsPicture
+        height: visible ? dualLabel.implicitHeight + 6 : 0
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
-        Label {
-            id: readout
-
-            objectName: "pictureReadout"
-            anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
-            text: controller.readout
-            color: OvtStyle.textMuted
-            font.pixelSize: OvtStyle.fontSize - 1
-            font.family: "monospace"
-        }
         // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.
         Label {
+            id: dualLabel
+
             objectName: "dualStatus"
-            anchors { left: readout.right; leftMargin: OvtStyle.spacing * 2; right: parent.right
+            anchors { left: parent.left; leftMargin: OvtStyle.spacing; right: parent.right
                       rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
             visible: dual.active
-            horizontalAlignment: Text.AlignRight
+            horizontalAlignment: Text.AlignLeft
             text: dual.statusText
             color: OvtStyle.textMuted
             elide: Text.ElideRight

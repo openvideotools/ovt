@@ -47,6 +47,7 @@ struct DumpArgs {
   std::string bitdepth = "native";
   std::string order = "display";
   bool display_order = false;
+  bool decode_order = false;  // --decode-order = --order decode (WI-2.521c)
   bool crop = true;
   bool md5 = false;
   std::string md5_file;

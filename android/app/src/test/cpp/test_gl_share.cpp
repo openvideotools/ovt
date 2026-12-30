@@ -199,6 +199,101 @@ TEST_CASE("GlShareContext shares with the current context and Scope restores it"
   CHECK(glGetError() == GL_NO_ERROR);
 }
 
+namespace {
+
+// A RestoreFn standing in for Qt's QOpenGLContext::makeCurrent (picture_host_android.cpp): it binds the host's
+// context on the surface it knows of, or, once that surface is gone, refuses and leaves nothing current.
+struct HostRestore {
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLContext context = EGL_NO_CONTEXT;
+  EGLSurface surface = EGL_NO_SURFACE;  // EGL_NO_SURFACE: "destroyed by Android"
+  bool take = true;                     // false: decline, the Scope binds its saved handles
+  int calls = 0;
+  EGLContext seen = EGL_NO_CONTEXT;
+
+  static bool restore(void* arg, EGLContext previous) {
+    auto* self = static_cast<HostRestore*>(arg);
+    ++self->calls;
+    self->seen = previous;
+    if (!self->take) {
+      return false;
+    }
+    if (self->surface == EGL_NO_SURFACE) {
+      eglMakeCurrent(self->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    } else {
+      eglMakeCurrent(self->display, self->surface, self->surface, self->context);
+    }
+    return true;
+  }
+};
+
+}  // namespace
+
+// Issue #1968: a Scope that ends after the previous binding's draw surface was destroyed (Android destroying Qt's
+// window surface while an Activity goes away) must not bind that handle again: with its owner's restore function it
+// ends without an EGL error; with the saved handles alone it is EGL_BAD_SURFACE, the error C2 found.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 macros count as branches
+TEST_CASE("Scope restores through its restore function, also after the saved surface is gone (#1968)",
+          "[android][gl_share][fast]") {
+  const HostContext host;
+  if (!host.ok()) {
+    SKIP("no host GLES 3 context: " << host.why());
+  }
+  GlShareContext share;
+  std::string reason;
+  REQUIRE(share.create(host.config(), reason));
+  const EGLDisplay display = eglGetCurrentDisplay();
+  HostRestore owner{display, host.context(), host.surface()};
+
+  SECTION("the restore function takes it: the owner's binding, once") {
+    {
+      const GlShareContext::Scope scope(&share, &HostRestore::restore, &owner);
+      REQUIRE(scope.active());
+    }
+    CHECK(owner.calls == 1);
+    CHECK(owner.seen == host.context());
+    CHECK(eglGetCurrentContext() == host.context());
+    CHECK(eglGetCurrentSurface(EGL_DRAW) == host.surface());
+  }
+
+  SECTION("the restore function declines: the saved handles") {
+    owner.take = false;
+    {
+      const GlShareContext::Scope scope(&share, &HostRestore::restore, &owner);
+    }
+    CHECK(owner.calls == 1);
+    CHECK(eglGetCurrentContext() == host.context());
+    CHECK(eglGetCurrentSurface(EGL_DRAW) == host.surface());
+  }
+
+  SECTION("the previous draw surface is destroyed inside the Scope") {
+    const std::array<EGLint, 5> attribs = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    for (const bool with_owner : {true, false}) {
+      const EGLSurface dying = eglCreatePbufferSurface(display, host.config(), attribs.data());
+      REQUIRE(dying != EGL_NO_SURFACE);
+      REQUIRE(eglMakeCurrent(display, dying, dying, host.context()) == EGL_TRUE);
+      owner.surface = dying;
+      {
+        const GlShareContext::Scope scope(&share, with_owner ? &HostRestore::restore : nullptr, &owner);
+        REQUIRE(scope.active());
+        eglDestroySurface(display, dying);  // not current any more: gone at once
+        owner.surface = EGL_NO_SURFACE;     // the owner knows (Qt clears its EGLSurface)
+        static_cast<void>(eglGetError());
+      }
+      const EGLint error = eglGetError();
+      if (with_owner) {
+        CHECK(error == EGL_SUCCESS);
+        CHECK(eglGetCurrentContext() == EGL_NO_CONTEXT);  // nothing of the shared context left current
+      } else {
+        // The bug: the saved handle is bound again and refused (EGL_BAD_SURFACE, which the Scope's warning reads and
+        // names), so the shared context stays current.
+        CHECK(eglGetCurrentContext() == share.context());
+      }
+      REQUIRE(eglMakeCurrent(display, host.surface(), host.surface(), host.context()) == EGL_TRUE);
+    }
+  }
+}
+
 // WI-A.403 acceptance test 2, host half: 300 frames drawn on the shared context, each fenced and waited on by the
 // host's context, which reads back exactly the frame the shared context finished (no partially drawn texture).
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 macros count as branches

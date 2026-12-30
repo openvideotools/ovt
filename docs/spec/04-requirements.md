@@ -353,13 +353,13 @@
 **FR-PLN-001** (Phase 1) — The picture region MUST offer plane modes `YUV` (colour-converted), `Y`, `U`, `V` and `Grey` (Y with the content transfer applied), selected by keys `1`–`4` and `5`, where `U`/`V` modes show the chroma plane upsampled to luma resolution with nearest-neighbour sampling and a neutral mid-grey mapping of the achromatic value (`128 << (bit_depth − 8)`).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr` in `ovt-studio`, when the tester presses `3`, then the frame grab's pixel at (0, 0) equals `U[0][0]` mapped to grey and the status bar reads `Plane: U` (`ui-test:PlaneModes`).
 
-**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y=<v> U=<v> V=<v>` (decimal or hex per the `H`/`D` toggle) with the 10/12-bit value, not a scaled 8-bit value.
+**FR-PLN-002** (Phase 1) — Plane views MUST operate on the decoded samples at native bit depth (8, 10 or 12) uploaded as `R8`/`R16` textures (ADR-005), MUST NOT round-trip through an 8-bit RGB conversion, and the GUI MUST show the sample value under the cursor in the status bar as `Y <v> U <v> V <v>` (decimal or hex per the `H`/`D` toggle; chapter 11 §11.2.4, #1931) with the 10/12-bit value, not a scaled 8-bit value.
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr`, when the tester hovers (100, 100) and `ovt dump --frames 1 --pixel 100,100 --format json` runs, then the status bar values equal the CLI's `y`, `u`, `v` (values up to 1023).
 
 **FR-PLN-003** (Phase 1) — When zoom ≥ 24 screen pixels per luma sample, the picture region MUST draw each sample's numeric value inside its square for the current plane (luma for `YUV`/`Y`/`Grey`; chroma at chroma resolution for `U`/`V`), in dec or hex per the `H`/`D` toggle, and MUST use nearest-neighbour magnification (no interpolation) at any zoom > 1×.
 - Acceptance: Given `corpus/syn_h264_gop60_1080p` in `ovt-studio`, when the tester zooms to 32× on (8, 8), then the screenshot shows the digit string for `Y[8][8]` inside the corresponding square and no intermediate colour values exist between adjacent sample squares (`ui-test:SampleValuesAtZoom`).
 
-**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame.
+**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame (frame n−1 in the current order; WI-1.475 after a forward single step, WI-1.475b after any navigation, #1947).
 - Acceptance: Given `corpus/syn_h264_gop60_1080p`, when the tester `Ctrl+click`s at (50, 50) and steps 3 frames with `→`, then the inspector still shows position (50, 50) and `ΔY` equals `Y_t[50][50] − Y_{t−1}[50][50]` per `ovt dump --pixel`.
 
 **FR-PLN-005** (Phase 2) — The picture region MUST display any `PlaneStage` present in the current `FrameAnalysis` (`Reconstruction`, `Prediction`, `Residual`, `PreDeblock`, `PreSaoOrCdef`, `PreLoopRestoration`) with the same plane modes, where `Residual` is shown with a signed-to-unsigned offset of `1 << (bit_depth − 1)` and a user gain of 1–16×.
@@ -791,8 +791,8 @@
 **FR-AND-007** (Phase A/1) — The activity MUST declare `android:resizeableActivity="true"`, MUST handle `configChanges` for `screenSize|smallestScreenSize|screenLayout|orientation|density|keyboard|keyboardHidden|navigation|uiMode` without recreation, and MUST preserve the open file, current frame, zoom, pan, overlay mode and panel layout across resize, rotation and free-form window changes on ChromeOS and Android desktop mode.
 - Acceptance: Given the app in a free-form window on the Chromebook at frame 40 with 4× zoom, when the tester resizes the window from 1200×800 to 700×1000 and rotates the tablet, then the current frame is still 40, zoom still 4×, and `adb logcat` shows no `onCreate` after the initial one (`hw-test:ResizePreservesState`).
 
-**FR-AND-008** (Phase A/1) — The layout MUST adapt by width class exactly as chapter 11 §11.5 defines: ≥ 1200 dp shows the full three-pane skeleton (FR-GUI-001); 840–1199 dp shows the two-pane layout (picture + right tabbed area, compact timeline, left drawer); 600–839 dp shows the picture region with the tabbed panel area below the picture; < 600 dp (phones, unsupported) a single pane with bottom navigation that MUST not crash; the timeline MUST remain visible in every class.
-- Acceptance: Given the app on the Pixel Tablet, when the window is resized across the 1199/1200 dp, 839/840 dp and 599/600 dp boundaries using split-screen, then the layout changes to the specified class each time (`ui-test:AndroidWidthClasses` with the Qt Quick Test harness at the three widths).
+**FR-AND-008** (Phase A/1) — The layout MUST adapt by width class exactly as chapter 11 §11.5 defines: ≥ 1200 dp shows the full three-pane skeleton (FR-GUI-001); 840–1199 dp shows the two-pane layout (picture + right tabbed area, compact timeline, left drawer); 600–839 dp shows the picture region with the tabbed panel area below the picture; < 600 dp (phones, unsupported) a single pane with bottom navigation that MUST not crash; the timeline MUST remain visible in every class of the panel layout. Below 1200 dp the default is the player layout of chapter 11 §11.5.8 (chosen by window width, so it also serves a folded Fold and small windows; phones stay unsupported but MUST not crash), in which the timeline strip MUST be visible whenever the player controls are, and the panel layout MUST stay selectable (setting `android.layout`) without losing the open file, frame, zoom or selection.
+- Acceptance: Given the app on the Pixel Tablet, when the window is resized across the 1199/1200 dp, 839/840 dp and 599/600 dp boundaries using split-screen, then the layout changes to the specified class each time (`ui-test:AndroidWidthClasses` with the Qt Quick Test harness at the three widths). Given an 841 × 701 dp window with a file open in the player layout, when the picture is tapped, then the timeline strip and transport show; when More ▸ Panel layout is chosen, then the two-pane layout shows the same frame and zoom (WI-A.460).
 
 **FR-AND-009** (Phase A/1) — Mouse and trackpad input MUST behave as on desktop: hover MUST show tooltips and hover highlights (`MotionEvent.ACTION_HOVER_MOVE`), the secondary button and ChromeOS two-finger tap MUST open the Details/context menu (`MotionEvent.BUTTON_SECONDARY`, `View.OnContextClickListener`), the wheel MUST zoom about the cursor, and `Ctrl`-wheel MUST zoom the timeline.
 - Acceptance: Given a Bluetooth mouse on the Pixel Tablet, when the tester hovers a syntax node, then the FR-SYN-017 tooltip appears within 700 ms; when right-clicking a block, then the Details panel opens (`hw-test:AndroidMouse`).
@@ -1180,9 +1180,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
-| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-2.435, WI-A.407 |
+| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-1.474b, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
-| PLN | FR-PLN-004 | 1 | must | WI-1.475 |
+| PLN | FR-PLN-004 | 1 | must | WI-1.475, WI-1.475b |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450, WI-1.472b |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.492b, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405, WI-A.408, WI-A.408b, WI-A.408c |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
@@ -1308,22 +1308,22 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-105 | 4 | nice | WI-4.545 |
 | API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
-| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b |
+| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b, WI-A.464 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
 | AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
 | AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
-| AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455 |
-| AND | FR-AND-008 | A/1 | must | WI-A.451 |
+| AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455, WI-A.460b |
+| AND | FR-AND-008 | A/1 | must | WI-A.451, WI-A.460, WI-A.460b |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d, WI-A.461 |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451, WI-A.451b |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577, WI-A.410, WI-A.410b |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456, WI-A.410b |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c, WI-A.452d |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |

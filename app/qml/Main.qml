@@ -95,6 +95,7 @@ ApplicationWindow {
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
         ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488)
+        ExtractActions.bind(StreamSessions, Selection)  // File ▸ Extract… (WI-2.492)
         HdrMetadataModel.bind(StreamSessions)  // the HDR panel's Metadata tab follows the active file (#1262)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
@@ -125,6 +126,8 @@ ApplicationWindow {
         id: statusBar
 
         actions: shell.actions
+        cursorText: shell.pictureCursor
+        zoomText: shell.pictureZoom
     }
 
     // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).

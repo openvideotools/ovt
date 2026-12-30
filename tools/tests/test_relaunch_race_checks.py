@@ -18,6 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "android" / "relaunch_race.sh"
+# ready_lines, frame_lines and activity_counts live here, shared with screen_off_launch.sh (#1861).
+CHECKS = ROOT / "tools" / "android" / "log_checks.sh"
 
 pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("awk") is None,
@@ -26,9 +28,9 @@ pytestmark = pytest.mark.skipif(
 
 
 def _function(name: str) -> str:
-    text = SCRIPT.read_text(encoding="utf-8")
+    text = SCRIPT.read_text(encoding="utf-8") + CHECKS.read_text(encoding="utf-8")
     match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.MULTILINE | re.DOTALL)
-    assert match, f"{name}() not found in {SCRIPT}"
+    assert match, f"{name}() not found in {SCRIPT} or {CHECKS}"
     return match.group(0)
 
 

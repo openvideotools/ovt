@@ -6,7 +6,6 @@ package org.openvideotools.studio
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -131,7 +130,7 @@ class DisplayCapsProbeTest {
         }
 
     private fun withShell(block: (MainActivity) -> Unit) {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity!!.isShellReady }

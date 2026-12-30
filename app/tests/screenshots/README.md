@@ -16,8 +16,8 @@ The window is 1600×1000 at 96 DPI and scale factor 1 (the harness sets `QT_SCAL
 on the `offscreen` platform unless `QT_QPA_PLATFORM` says otherwise. The output is `<out>/<scene>_<theme>.png`, an
 opaque 8-bit RGB PNG, byte-identical between runs. Settings go to a temporary directory, never the user's.
 
-Reference images live in `<platform>/<scene>_<theme>.png` here (Git LFS, §14.10.2) and are added with the scenes
-(WI-1.576). Compare a render with its reference:
+Reference images live in `<platform>/<scene>_<theme>.png` here, as ordinary committed files (no Git LFS, #1117).
+Compare a render with its reference:
 
 ```sh
 python -I tools/imgdiff.py --mode ui app/tests/screenshots/linux/main_window_dark.png /tmp/shots/main_window_dark.png --diff /tmp/diff.png
@@ -26,10 +26,31 @@ python -I tools/imgdiff.py --mode ui app/tests/screenshots/linux/main_window_dar
 Exit 0 = match, 1 = differ (`--diff` writes `a | b | 4× difference` side by side), 2 = input error. The rule is
 SSIM (grey, 7×7) ≥ 0.995 **and** no 8×8 tile with mean |Δ| above 12/255.
 
-**Adding a scene:** add a row to `kScenes` in the harness. A scene that needs a fixture file or scripted state gets
-its own code path there. Chrome scenes run with `OVT_RENDER_STUB=1`; renderer scenes use lavapipe.
+**Scenes with a fixture** (WI-1.576): a row of `kScenes` can carry a panel layout (a `layouts.json` the harness writes
+into its config directory) and a short script of test-IPC requests (chapter 14 §14.10.3: `open`, `click`,
+`select-syntax-node`, `wait-idle`, ...), run in-process through the same dispatch the test IPC uses. The phase-1 scenes
+are `syntax_tree_hex_selected`, `timeline_1000_frames` (fixture made by
+`app/tests/data/screenshots/make_screenshot_fixtures.sh`) and
+`hdr_metadata_panel`; `container_tree_selected` follows with WI-1.576 part d.
 
-**Fonts:** §14.10.2 requires the bundled `app/resources/fonts/Inter-Variable.ttf` (or `OVT_TEST_FONT`). The file is
-not in the tree yet (its licence, SIL OFL 1.1, is a new licence type for `tools/license_policy.toml` and needs the
-owner's decision), so the harness warns and uses Qt's default font. References must not be committed before the font
-is bundled.
+**The CI comparison:** `gui_screenshot_<scene>_<theme>` (labels `gui;screenshot`, not `fast`) runs
+`compare_scene.py`: it renders the scene and compares it with `linux/<scene>_<theme>.png`. It renders through Qt
+Quick on OpenGL under xvfb (Mesa llvmpipe, like the OpenGL QML lane; lavapipe Vulkan has no window surface on the
+`gui` runner, #1959), because Qt's software scene graph draws no custom geometry (the Timeline bars), with
+`OVT_RENDER_STUB=1` for the picture area. Only the pinned Linux `gui` runner compares; macOS and the Mac Mini do not.
+A missing reference fails. The renders and any diffs go to `build/<preset>/screenshots/`, which the `gui` job uploads
+as the `screenshots-linux` artifact. A new or changed reference is taken from that artifact after a person has looked
+at it, never from the test itself. The references depend on the runner's Mesa llvmpipe and on the bundled font, so
+a change of the runner image or of Mesa may need new ones, reviewed the same way. The harness always uses a temporary
+configuration folder of its own (it ignores `OVT_CONFIG_DIR`), so a scene never touches your settings or layouts. To
+render a scene locally the same way:
+
+```sh
+OVT_RENDER_STUB=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl LIBGL_ALWAYS_SOFTWARE=1 \
+  xvfb-run -a -s "-screen 0 1920x1080x24" \
+  build/linux-x64-debug/app/tests/screenshots/ovt_studio_screenshots --scene timeline_1000_frames --theme dark --out /tmp/shots
+```
+
+**Fonts:** §14.10.2 requires the bundled `app/resources/fonts/Inter-Variable.ttf` (Inter 4.1, SIL OFL 1.1, see
+`third_party/VERSIONS.md`), or the file named by `OVT_TEST_FONT`. The shipped app does not load it; only the harness
+does. Without it the harness warns and uses Qt's default font, and the images are not comparable with the references.

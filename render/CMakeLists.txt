@@ -6,6 +6,8 @@
 # libplacebo's Vulkan backend. Later chapter 10 work items add their sources to ovt_render.
 
 add_library(ovt_render SHARED src/color/h273_map.cpp src/surface/video_surface_impl.cpp)
+# WI-1.400b: every log line of the library goes through ovt_log_write (§10.10, chapter 12 §12.3.4).
+target_sources(ovt_render PRIVATE src/log/render_log.cpp)
 # WI-2.430: OverlayBuilder, CPU side (§10.5.1, §10.5.5).
 target_sources(ovt_render PRIVATE src/overlay/builder.cpp src/overlay/heatmap_source.cpp)
 add_library(ovt::render ALIAS ovt_render)

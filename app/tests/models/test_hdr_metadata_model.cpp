@@ -192,6 +192,37 @@ TEST_CASE("SDR content reads SDR (BT.709) and Dolby Vision gets its label", "[fa
   CHECK_FALSE(model.has_metadata());
 }
 
+TEST_CASE("the status bar label names PQ or HLG with the primaries and MaxCLL, or the Dolby label",
+          "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrMetadataModel model;
+  CHECK(model.status_label().isEmpty());  // no file
+  const auto color = [](int primaries, int transfer, int max_cll) {
+    return QVariantMap{{QStringLiteral("primaries"), primaries},
+                       {QStringLiteral("transfer"), transfer},
+                       {QStringLiteral("matrix"), primaries},
+                       {QStringLiteral("max_cll"), max_cll}};
+  };
+  REQUIRE(model.setFromJson(
+      {{QStringLiteral("kind"), QStringLiteral("HDR10")}, {QStringLiteral("color"), color(9, 16, 1000)}}));
+  CHECK(model.status_label() == QStringLiteral("PQ BT.2020 · MaxCLL 1000"));
+  REQUIRE(
+      model.setFromJson({{QStringLiteral("kind"), QStringLiteral("HLG")}, {QStringLiteral("color"), color(9, 18, 0)}}));
+  CHECK(model.status_label() == QStringLiteral("HLG BT.2020"));
+  // The container says BT.709 and the bitstream PQ (CNT-5001): the classification still names the transfer.
+  REQUIRE(model.setFromJson(
+      {{QStringLiteral("kind"), QStringLiteral("HDR10")}, {QStringLiteral("color"), color(1, 1, 0)}}));
+  CHECK(model.status_label() == QStringLiteral("PQ BT.709"));
+  REQUIRE(
+      model.setFromJson({{QStringLiteral("kind"), QStringLiteral("SDR")}, {QStringLiteral("color"), color(1, 1, 0)}}));
+  CHECK(model.status_label().isEmpty());
+  REQUIRE(model.setFromJson({{QStringLiteral("kind"), 5},
+                             {QStringLiteral("dv_profile"), 8},
+                             {QStringLiteral("dv_bl_compat_id"), 1},
+                             {QStringLiteral("dv_level"), 6}}));
+  CHECK(model.status_label() == QStringLiteral("Dolby Vision profile 8.1, level 6"));
+}
+
 TEST_CASE("only CNT-5001 marks the colour rows; an Info CNT-5003 does not", "[fast][gui][hdr]") {
   ovt::app::testing::qt_app();
   HdrMetadataModel model;

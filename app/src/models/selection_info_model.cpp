@@ -320,6 +320,7 @@ void SelectionInfoModel::clear_content() {
   ext_rows_.clear();
   mv_rows_.clear();
   probe_text_.clear();
+  summary_.clear();
 }
 
 void SelectionInfoModel::refresh() {
@@ -480,6 +481,16 @@ void SelectionInfoModel::build_block(const Shown& sh) {
   for (const auto& [name, value] : fields) {
     block_rows_.push_back(row(name, value));
   }
+  // The status bar's one-line form, always decimal: "CU 14 32×32 @ (992,480) · Inter · bits 2,913".
+  const QLocale english(QLocale::English);
+  summary_ = QStringLiteral("%1 %2").arg(level_name_).arg(b.id());
+  if (b.rect() != nullptr) {
+    summary_ +=
+        QStringLiteral(" %1×%2 @ (%3,%4)").arg(b.rect()->w()).arg(b.rect()->h()).arg(b.rect()->x()).arg(b.rect()->y());
+  }
+  summary_ += QStringLiteral(" · %1 · bits %2")
+                  .arg(QString::fromUtf8(fb::EnumNamePredKind(b.pred())),
+                       english.toString(static_cast<qulonglong>(b.bits_x8() / 8U)));
 }
 
 void SelectionInfoModel::build_cells(const Shown& sh) {

@@ -26,6 +26,34 @@ Page {
 
     // The shell, for tests.
     readonly property alias shellItem: shell
+    readonly property alias playerItem: player
+
+    // §11.5.8 (WI-A.460): below 1200 dp the player layout (the picture fills the window, the rest over it) unless the
+    // settings choose the panel layout (§11.2.5 `android.layout`). Read with a fallback: the key is valid before the
+    // schema names it, since settings groups are open objects.
+    readonly property string layoutSetting: String((Settings.revision, Settings.value("android", "layout", "player")))
+    // Instrumented device runs (debuggable builds, MainActivity): "panels" for the tests written for the panel layout,
+    // "player" for PlayerLayoutTest; empty follows the setting.
+    property string layoutForTest: ""
+    readonly property bool playerActive: shell.compactEnabled && shell.layoutClass !== "three"
+                                         && (layoutForTest.length > 0 ? layoutForTest : layoutSetting) !== "panels"
+    onPlayerActiveChanged: Qt.callLater(root.updatePictureSurface)
+    // Whether the player's controls show, for the device tests (HardwareKeysTest, StateRestoreTest).
+    readonly property bool playerControlsVisible: player.controlsVisible
+    // WindowInsetsTest: the player's Open button, "x,y,width,height" in dp in the root, against the insets.
+    readonly property string playerOpenRectForTest: {
+        const b = player.openButton
+        if (!playerActive || b === null || !b.visible)
+            return ""
+        void (width + height + insetTop + insetLeft + insetRight + b.x + b.y + b.width + player.controlsVisible)
+        const p = b.mapToItem(root, 0, 0)
+        return [p.x, p.y, b.width, b.height].map(v => v.toFixed(1)).join(",")
+    }
+    // §11.5.8 item 1 (WI-A.460b): MainActivity hides the system bars while the player's controls are hidden
+    // ("immersive"), shows them with the controls ("player") and in the panel layout ("panels").
+    readonly property string systemBarsMode: !playerActive ? "panels" : player.controlsVisible ? "player" : "immersive"
+    signal systemBarsModeReported(string mode)
+    onSystemBarsModeChanged: systemBarsModeReported(systemBarsMode)
     // The product name of the application, read by MainActivity through QtQuickView.getProperty() (issue #547).
     readonly property string productName: Qt.application.displayName
     // The Activity's Configuration.screenWidthDp, set by MainActivity.onConfigurationChanged through
@@ -124,6 +152,13 @@ Page {
     property string hdrOutputRequestForTest: ""
     onHdrOutputRequestForTestChanged: HdrView.hdrOutput = hdrOutputRequestForTest.startsWith("true:")
     // HdrSurfaceTest: one more frame of the main Picture panel's still picture each time it changes.
+    // WindowResizeTest (WI-A.460 AT4): the main Picture panel's zoom set without a gesture, "<zoom>:<sequence>" (0 =
+    // fit), so that each write applies.
+    property string zoomRequestForTest: ""
+    onZoomRequestForTestChanged: {
+        if (ExportActions.pictureHost !== null && zoomRequestForTest.indexOf(":") > 0)
+            ExportActions.pictureHost.zoom = parseFloat(zoomRequestForTest.split(":")[0])
+    }
     property int redrawForTest: 0
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
@@ -177,8 +212,10 @@ Page {
     }
     // #1567: the debug handle of a debuggable build (DebugInfoOverlay) sits this many dp above the bottom inset, clear
     // of the status bar and, in the single-pane layout, of the bottom navigation (the folded Fold's More tab).
-    // MainActivity reads it at READY and follows `debugHandleLiftReported`.
-    readonly property real debugHandleLift: (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
+    // In the player it clears the bottom bar (the timeline strip, part b) by 8 dp. MainActivity reads it at READY and
+    // follows `debugHandleLiftReported`.
+    readonly property real debugHandleLift: playerActive ? player.bottomBarHeight + 8
+        : (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
     signal debugHandleLiftReported(real lift)
     onDebugHandleLiftChanged: debugHandleLiftReported(debugHandleLift)
 
@@ -186,7 +223,9 @@ Page {
     // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
     // OnBackPressedCallback follows it (`backConsumableReported`) and, while it is enabled, sends each Back here by
     // counting up `backRequests`. With nothing open the callback is off and the system backgrounds the task.
+    // The player's sheets count too (§11.5.8 item 5).
     readonly property bool backConsumable: openOverlayItems() > 0 || shell.dockWorkspace.drawerOpen
+                                           || player.openSheet.length > 0
     signal backConsumableReported(bool consumable)
     onBackConsumableChanged: backConsumableReported(backConsumable)
     property int backRequests: 0
@@ -210,10 +249,15 @@ Page {
         return open
     }
 
-    // Closes the topmost popup, menu or dialog, or else the drawer; false when nothing was open.
+    // Closes the topmost popup, menu or dialog, or else the player's sheet, or else the drawer; false when nothing was
+    // open.
     function handleBack() {
         if (Platform.closeTopmostPopup(root.Overlay.overlay)) {
             console.log("OVT: Back closes the topmost popup")
+            return true
+        }
+        if (player.closeSheet()) {
+            console.log("OVT: Back closes the player sheet")
             return true
         }
         if (shell.dockWorkspace.drawerOpen) {
@@ -329,7 +373,9 @@ Page {
             "focusedPanel": shell.dockWorkspace.focusedPanel,
             "drawerOpen": shell.dockWorkspace.drawerOpen,
             "singleIndex": shell.dockWorkspace.singleIndex,
-            "tabbedPanel": shell.dockWorkspace.tabbedPanel
+            "tabbedPanel": shell.dockWorkspace.tabbedPanel,
+            "playerControls": player.controlsShown,
+            "playerSheet": player.openSheet
         } : ({})
         onPanelStateChanged: Qt.callLater(root.publishState)
         onRestored: {
@@ -345,6 +391,10 @@ Page {
                 ws.tabbedPanel = p.tabbedPanel
             if (typeof p.focusedPanel === "string" && p.focusedPanel.length > 0)
                 ws.focusedPanel = p.focusedPanel
+            if (typeof p.playerControls === "boolean")
+                player.controlsShown = p.playerControls
+            if (typeof p.playerSheet === "string" && player.sheetComponents[p.playerSheet] !== undefined)
+                player.openSheet = p.playerSheet
         }
     }
 
@@ -403,8 +453,9 @@ Page {
     // #1713: MainActivity sets this after the first insets; until then the layout is not final and the HDR sibling
     // stays hidden rather than sit off the picture (24 px on a phone) until the insets arrive.
     property bool insetsKnown: false
-    leftPadding: insetLeft
-    rightPadding: insetRight
+    // The player layout runs under the system bars and keeps its own controls out of them.
+    leftPadding: playerActive ? 0 : insetLeft
+    rightPadding: playerActive ? 0 : insetRight
     // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
     Binding { target: OvtStyle; property: "safeLeft"; value: root.insetLeft }
     Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
@@ -415,6 +466,7 @@ Page {
 
     header: ColumnLayout {
         spacing: 0
+        visible: !root.playerActive
 
         Item {
             objectName: "insetTopSpacer"
@@ -447,8 +499,26 @@ Page {
         anchors.fill: parent
     }
 
-    footer: StatusBar {
+    PlayerShell {
+        id: player
+
+        objectName: "playerShell"
+        anchors.fill: parent
+        z: 1
+        workspace: shell.dockWorkspace
         actions: shell.actions
+        active: root.playerActive
+        insetLeft: root.insetLeft
+        insetTop: root.insetTop
+        insetRight: root.insetRight
+        insetBottom: root.insetBottom
+    }
+
+    footer: StatusBar {
+        visible: !root.playerActive
+        actions: shell.actions
+        cursorText: shell.pictureCursor
+        zoomText: shell.pictureZoom
         leftPadding: padding + root.insetLeft
         rightPadding: padding + root.insetRight
         bottomPadding: padding + root.insetBottom
@@ -472,6 +542,7 @@ Page {
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
         shell.actions.exportHandler = function () { root.exportRequested() }
         shell.actions.platformRecents = root.recentEntries(recentDocuments)
+        shell.actions.playerLayoutAvailable = Qt.binding(() => shell.compactEnabled && shell.layoutClass !== "three")
         Qt.callLater(root.updatePictureSurface)
     }
 }

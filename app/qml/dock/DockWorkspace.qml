@@ -85,6 +85,13 @@ Item {
 
     property var panelItems: ({})
     property var groupItems: []
+    // A panel that another host holds instead of a group (the Android player layout's Picture, §11.5.8, WI-A.460).
+    // The groups leave it alone; when it is released they place it again.
+    property string reservedPanel: ""
+    onReservedPanelChanged: {
+        for (const group of groupItems)
+            group.place()
+    }
 
     function registerGroup(group) {
         groupItems.push(group)
