@@ -105,7 +105,7 @@ QtObject {
         // document it picks takes the desktop's container tree bytes (WI-A.452c, #1322).
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
-        // The other Export items open the desktop Export dialog with a local file chooser, which Android has no
+        // SPEC-ASSUMPTION(#1964): the other Export items open the desktop Export dialog with a local file chooser, which Android has no
         // SAF flow for yet (only Container as JSON, WI-A.452c): they stay disabled there, as they were while
         // ExportActions was not bound in the Android shell.
         if (id.indexOf("file.export.") === 0 && id !== "file.export.menu" && exportHandler)
