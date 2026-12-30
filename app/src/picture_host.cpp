@@ -1949,9 +1949,11 @@ bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::
 bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered) {
   return rendered.native != reported.native || (rendered.native_presented > 0) != (reported.native_presented > 0) ||
          rendered.native_shown != reported.native_shown || rendered.native_leaves != reported.native_leaves ||
-         rendered.native_failed != reported.native_failed || rendered.error != reported.error ||
-         rendered.encoding != reported.encoding || rendered.no_picture != reported.no_picture ||
-         rendered.unavailable_passes != reported.unavailable_passes ||
+         rendered.native_leaves_drawn != reported.native_leaves_drawn ||
+         rendered.hole_off_while_native != reported.hole_off_while_native ||
+         rendered.native_picture != reported.native_picture || rendered.native_failed != reported.native_failed ||
+         rendered.error != reported.error || rendered.encoding != reported.encoding ||
+         rendered.no_picture != reported.no_picture || rendered.unavailable_passes != reported.unavailable_passes ||
          rendered.measurements_available != reported.measurements_available;
 }
 

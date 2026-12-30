@@ -450,6 +450,33 @@ TEST_CASE(
   PictureHostStats left = embedded;  // #1986, the way back: the device test reads leaves= from the next report
   ++left.native_leaves;
   CHECK(stats_need_follow_up_frame(embedded, left));
+  PictureHostStats drawn = left;  // the leave frame drew (leaves=d/n)
+  ++drawn.native_leaves_drawn;
+  CHECK(stats_need_follow_up_frame(left, drawn));
+  PictureHostStats hole = drawn;  // the hole was off over a NATIVE frame
+  ++hole.hole_off_while_native;
+  CHECK(stats_need_follow_up_frame(drawn, hole));
+}
+
+// #1986 (the Mini's Fold rerun of #2002): a new still picture presented NATIVE must reach the item without another
+// frame. Only native_picture changes on that present, and no follow-up frame left nativePicture one behind until
+// something else redrew (picture=2 nativePicture=1).
+TEST_CASE("#1986: a new picture presented NATIVE reaches the item by a follow-up frame", "[fast][gui]") {
+  PictureHostStats reported;
+  reported.native = true;
+  reported.native_presented = 3;
+  reported.native_shown = true;
+  reported.native_picture = 1;
+  PictureHostStats rendered = reported;
+  ++rendered.native_presented;
+  ++rendered.native_frames;
+  ++rendered.frames_rendered;
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));  // the same picture again: no frame loop
+  rendered.native_picture = 2;
+  CHECK(stats_need_follow_up_frame(reported, rendered));
+  reported = rendered;  // the follow-up frame draws picture 2 again: nothing new, so it stops there
+  ++rendered.native_presented;
+  CHECK_FALSE(stats_need_follow_up_frame(reported, rendered));
 }
 
 // #1986 (Reviewer D): the picture held across an EMBEDDED -> NATIVE switch takes the source's format and size (a QRhi

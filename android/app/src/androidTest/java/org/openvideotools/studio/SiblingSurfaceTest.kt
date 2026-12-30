@@ -243,17 +243,26 @@ class SiblingSurfaceTest {
             // it within PICTURE_SHOWN_MS of that, sampled with no redraws (an early sample otherwise, timed).
             val generations = awaitNativePictureCurrent(main, "the new picture")
             val presentedAt = SystemClock.uptimeMillis()
-            var luma = centreLuma(main)
-            var captures = 1
+            // Each capture's start and end after presentedAt: screencap itself takes hundreds of ms on a phone, so
+            // the time to the display is at most the start of the capture that showed the new picture plus its length.
+            val timings = mutableListOf<String>()
+
+            fun timedLuma(): Int {
+                val start = SystemClock.uptimeMillis() - presentedAt
+                val value = centreLuma(main)
+                timings += "$start-${SystemClock.uptimeMillis() - presentedAt}ms:$value"
+                return value
+            }
+            var luma = timedLuma()
             while (!showsNew(luma, newLuma, oldLuma) && SystemClock.uptimeMillis() < presentedAt + PICTURE_SHOWN_MS) {
-                luma = centreLuma(main)
-                ++captures
+                luma = timedLuma()
             }
             val after = SystemClock.uptimeMillis() - presentedAt
             Log.i(
                 TAG,
                 "OVT: SiblingSurfaceTest picture change: old $oldLuma new $newLuma NATIVE shows $luma " +
-                    "($captures capture(s), ${after}ms after the renderer presented it; $generations)",
+                    "(${timings.size} capture(s) ${timings.joinToString(" ")}, ${after}ms after the item learned " +
+                    "the renderer presented it; $generations)",
             )
             if (!showsNew(luma, newLuma, oldLuma)) {
                 throw AssertionError(
@@ -280,7 +289,14 @@ class SiblingSurfaceTest {
         onMain { main.showTestPictureForTest(10, code) }
         awaitNativePictureCurrent(main, "the reference $code")
         SystemClock.sleep(SETTLE_MS)
-        return List(REFERENCE_CAPTURES) { centreLuma(main) }.sorted()[REFERENCE_CAPTURES / 2]
+        val took = mutableListOf<Long>()
+        val lumas =
+            List(REFERENCE_CAPTURES) {
+                val start = SystemClock.uptimeMillis()
+                centreLuma(main).also { took += SystemClock.uptimeMillis() - start }
+            }
+        Log.i(TAG, "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms")
+        return lumas.sorted()[REFERENCE_CAPTURES / 2]
     }
 
     /** Waits until the last NATIVE present drew the picture shown (picture= equals nativePicture=); returns both. */
