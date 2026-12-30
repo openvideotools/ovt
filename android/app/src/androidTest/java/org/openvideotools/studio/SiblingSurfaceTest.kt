@@ -25,6 +25,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
 
 /**
  * WI-A.454 (§11.5.5): the HDR sibling as PictureHost's NATIVE target. Runs on the emulator (SDR) with the display's
@@ -172,6 +173,53 @@ class SiblingSurfaceTest {
                 requireNoBlackStart(main, "popup closed $start") { keys.type(KeyEvent.KEYCODE_ESCAPE) }
             }
             Log.i(TAG, "OVT: SiblingSurfaceTest no-black PASS ${state(main)}")
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
+            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+            onMain { main.forceHdrDisplayForTest(false) }
+        }
+    }
+
+    /**
+     * #1986 (Reviewer D): while a NATIVE start waits for frame 1 to be shown, the item draws the EMBEDDED picture it
+     * held. A picture change in that wait (a seek) may show the old picture for a few frames, but the hole must then
+     * show the new one. Uniform synthetic 10-bit PQ pictures of two levels, on a Y4M stream (no decoder replaces them).
+     */
+    @Test
+    fun aPictureChangeWhileNativeStartsIsWhatTheHoleShows() {
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) } // as AT1: an SDR NATIVE start stays on the window
+        TestLaunch.scenario().use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            openWithTestPicture(main, "levels.y4m", bits = 10, code = NEW_CODE)
+            forceHdrDisplay(main)
+            keys.awaitFocus(main)
+            SystemClock.sleep(SETTLE_MS)
+            val newLuma = centreLuma(main) // EMBEDDED
+            onMain { main.showTestPictureForTest(10, OLD_CODE) }
+            SystemClock.sleep(SETTLE_MS)
+            val oldLuma = centreLuma(main)
+            if (abs(newLuma - oldLuma) < LEVEL_GAP) {
+                throw AssertionError("the two levels are too close on screen: old $oldLuma new $newLuma ${state(main)}")
+            }
+
+            requireHdrOutput(main, on = false)
+            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+            waitUntil("PictureHost claims the sibling's window", detail = { state(main) }) {
+                onMain { SiblingWindow.claimed }
+            }
+            onMain { main.showTestPictureForTest(10, NEW_CODE) } // the seek, while frame 1 is on its way
+            awaitNative(main, "(after the picture change)")
+            SystemClock.sleep(SETTLE_MS)
+            val luma = centreLuma(main)
+            Log.i(TAG, "OVT: SiblingSurfaceTest picture change: old $oldLuma new $newLuma NATIVE shows $luma")
+            if (abs(luma - newLuma) > LEVEL_TOLERANCE || abs(luma - newLuma) >= abs(luma - oldLuma)) {
+                throw AssertionError(
+                    "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma) ${state(main)}",
+                )
+            }
+            requireFirstFrameKnown(main, "picture change")
+
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
@@ -463,6 +511,42 @@ class SiblingSurfaceTest {
             TAG,
             "OVT: SiblingSurfaceTest $what: $shots captures (screencap), $before before nativeActive, none black",
         )
+        requireFirstFrameKnown(main, what)
+    }
+
+    /**
+     * #1986 (Reviewer D): how frame 1 counted as shown (pictureStateForTest's first=). "shown" is the composition time;
+     * "assumed-no-timestamps" (no EGL_ANDROID_get_frame_timestamps) and "assumed-invalid" (the compositor cannot tell)
+     * are accepted and logged. A frame id missing or a composition time that never came, although the extension is
+     * there, fails: that fallback would hide the race again.
+     */
+    private fun requireFirstFrameKnown(
+        main: MainActivity,
+        what: String,
+    ) {
+        val first =
+            main
+                .shellValueNow("pictureStateForTest")
+                .toString()
+                .substringAfter(" first=", "")
+                .substringBefore(' ')
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what: first frame $first")
+        if (first !in ACCEPTED_FIRST_FRAME) {
+            throw AssertionError("$what: frame 1 counted as shown by '$first', not by the compositor ${state(main)}")
+        }
+    }
+
+    /** The luma at the centre of the sibling's on-screen rectangle, through `screencap`. */
+    private fun centreLuma(main: MainActivity): Int {
+        val shot = screencap() ?: throw AssertionError("screencap gave no picture")
+        val (x, y) =
+            onMain {
+                val at = IntArray(2)
+                main.hdrSurfaceView.getLocationOnScreen(at)
+                (at[0] + main.hdrSurfaceView.width / 2) to (at[1] + main.hdrSurfaceView.height / 2)
+            }
+        val p = shot.getPixel(x.coerceIn(0, shot.width - 1), y.coerceIn(0, shot.height - 1))
+        return (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)) / 3
     }
 
     /** The screen through `screencap -p` (SurfaceFlinger's capture, run by the shell). */
@@ -595,6 +679,11 @@ class SiblingSurfaceTest {
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
+        const val OLD_CODE = 400 // 10-bit limited PQ levels, far apart on every tone mapping
+        const val NEW_CODE = 640
+        const val LEVEL_GAP = 40
+        const val LEVEL_TOLERANCE = 16 // EMBEDDED and NATIVE draw the same level within this (#1968's rows: ±1)
+        val ACCEPTED_FIRST_FRAME = setOf("shown", "assumed-no-timestamps", "assumed-invalid")
         const val BLACK_LUMA = 8 // the six patches' darkest is 1 cd/m², well above it on every tone mapping
     }
 }
