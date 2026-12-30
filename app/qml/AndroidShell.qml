@@ -159,10 +159,31 @@ Page {
         if (ExportActions.pictureHost !== null && zoomRequestForTest.indexOf(":") > 0)
             ExportActions.pictureHost.zoom = parseFloat(zoomRequestForTest.split(":")[0])
     }
+    // #1986 (SiblingSurfaceTest): "<open|close>:<sequence>" opens or closes a small popup in the top-left corner, for
+    // the way-back check on a screen where the Keyboard map covers the whole picture. Debuggable builds write it.
+    property string testPopupForTest: ""
+    onTestPopupForTestChanged: testPopupForTest.startsWith("open:") ? testPopup.open() : testPopup.close()
+    readonly property bool testPopupOpenForTest: testPopup.opened
+    Popup {
+        id: testPopup
+        palette: OvtStyle.popupPalette
+        x: 0
+        y: 0
+        width: 8
+        height: 8
+        padding: 0
+        modal: false
+        dim: false
+        closePolicy: Popup.NoAutoClose
+    }
     property int redrawForTest: 0
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
+          + " first=" + ExportActions.pictureHost.nativeFirstFrame + " leaves=" + ExportActions.pictureHost.nativeLeaves
+          + " hole_off_while_native=" + ExportActions.pictureHost.holeOffWhileNative
+          + " picture=" + ExportActions.pictureHost.pictureGenerationForTest
+          + " nativePicture=" + ExportActions.pictureHost.nativePictureGenerationForTest
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
           + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError
@@ -297,15 +318,122 @@ Page {
                           && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
+        const active = Qt.application.state === Qt.ApplicationActive
+        if (geometry.endsWith(",0") && pictureGeometry.endsWith(",1") && active) {
+            // #1986, the way back: only the hide waits (see below); the rect still follows at once (Reviewer D).
+            if (pendingHide === "") {
+                hideSwapsAtStart = Platform.framesSwapped
+                hideFallback.restart()
+            }
+            pendingHide = geometry
+            reportPictureGeometry(geometry.slice(0, geometry.lastIndexOf(",")) + ",1")
+            if (root.Window.window)
+                root.Window.window.update() // a still window brings no other frame
+            return
+        }
+        if (pendingHide !== "" && geometry.endsWith(",1")) {
+            // A show during a pending hide: the sibling never went away, and NATIVE starts again through the first-
+            // frame gate (the renderer left NATIVE when the popup opened; its next start resets native_shown).
+            ++cancelledHidesForTest
+            console.info("OVT: sibling hide cancelled, shown again after " + (Platform.framesSwapped - hideSwapsAtStart)
+                         + " swap(s)")
+        }
+        pendingHide = ""
+        hideFallback.stop()
+        reportPictureGeometry(geometry)
+    }
+
+    // #1986, the way back (the mirror of the start's first-frame wait): a popup turns the hole off in Qt's next frame,
+    // but Qt draws into its TextureView on the render thread, frames later on a slow GPU, while the sibling's GONE goes
+    // out with the Android UI thread's next frame. Hidden first, the sibling left the hole over nothing: black on the
+    // display for 2-3 frames (the Mini's host grabs). So a hide is reported only once kHideAfterSwaps frames have been
+    // swapped since it was decided (Platform.framesSwapped, frameSwapped counted on the GUI thread): the frame whose
+    // sync turned the hole off (N; the swap of N-1 may still come first), then 4 more (Reviewer D: one more than triple
+    // buffering holds), so 1 + 1 + 4. Only the visibility waits. A window that swaps no frames hides after
+    // hideFallback's interval (logged). Pausing (Qt no longer Active) hides at once (§11.5.5 item 6).
+    readonly property int kHideAfterSwaps: 6
+    property string pendingHide: ""
+    property int hideSwapsAtStart: 0
+    // Device-test counters (SiblingSurfaceTest): hides cancelled by a show, and hides the fallback reported.
+    property int cancelledHidesForTest: 0
+    property int fallbackHidesForTest: 0
+    Connections {
+        target: Platform
+        function onFramesSwappedChanged() {
+            if (root.pendingHide === "")
+                return
+            if (Platform.framesSwapped - root.hideSwapsAtStart >= root.kHideAfterSwaps)
+                root.flushPendingHide()
+            else if (root.Window.window)
+                root.Window.window.update()
+        }
+    }
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state !== Qt.ApplicationActive)
+                root.flushPendingHide() // onPause: at once (§11.5.5 item 6)
+        }
+    }
+    Component.onDestruction: flushPendingHide()
+    Timer {
+        id: hideFallback
+        interval: 3000 // six frames on the Mini's emulator take up to about 1.8 s
+        onTriggered: {
+            if (root.pendingHide === "")
+                return
+            ++root.fallbackHidesForTest
+            console.warn("OVT: sibling hidden by the fallback after " + interval + " ms, "
+                         + (Platform.framesSwapped - root.hideSwapsAtStart) + " swap(s) (#1986)")
+            root.flushPendingHide()
+        }
+    }
+    function flushPendingHide() {
+        if (pendingHide === "")
+            return
+        const geometry = pendingHide
+        pendingHide = ""
+        hideFallback.stop()
+        reportPictureGeometry(geometry)
+    }
+    function reportPictureGeometry(geometry) {
         if (geometry !== pictureGeometry) {
             pictureGeometry = geometry
             root.pictureSurfaceChanged(geometry)
         }
     }
 
+    // #1986 (SiblingSurfaceTest, Reviewer D): how far the open popups reach over the main Picture area, "top,bottom" as
+    // fractions of its height (clamped to 0..1), "" when none is open: the way-back check samples a row outside them.
+    // Full-window items (a modal dimmer) don't count. Kept up to date only while a dialog is open.
+    property string popupRowsForTest: ""
+    function popupRows() {
+        const panel = picturePanel()
+        const overlay = root.Overlay.overlay
+        if (!panel || !overlay || panel.pictureArea.height <= 0)
+            return ""
+        const area = panel.pictureArea
+        let top = 2
+        let bottom = -1
+        for (let i = 0; i < overlay.children.length; ++i) {
+            const c = overlay.children[i]
+            if (!c.visible || (c.width >= overlay.width && c.height >= overlay.height))
+                continue
+            const p = c.mapToItem(area, 0, 0)
+            top = Math.min(top, p.y / area.height)
+            bottom = Math.max(bottom, (p.y + c.height) / area.height)
+        }
+        return bottom < top ? "" : [Math.max(0, top), Math.min(1, bottom)].map(v => v.toFixed(3)).join(",")
+    }
+
     Connections {
         target: root.Window.window
-        function onAfterAnimating() { root.updatePictureSurface() }
+        function onAfterAnimating() {
+            Platform.countFrameSwaps(root.Window.window) // once per window
+            root.updatePictureSurface()
+            if (root.dialogOpen || root.popupRowsForTest !== "")
+                root.popupRowsForTest = root.dialogOpen ? root.popupRows() : ""
+        }
     }
     onHeightChanged: Qt.callLater(root.updatePictureSurface)
     onInsetsKnownChanged: Qt.callLater(root.updatePictureSurface) // zero insets schedule no frame (#1713)

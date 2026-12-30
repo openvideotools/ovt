@@ -632,6 +632,19 @@ class MainActivity : AppCompatActivity() {
     private var redrawsForTest = 0
 
     /**
+     * Test hook (SiblingSurfaceTest, #1986): opens or closes AndroidShell's small test popup in the window's top-left
+     * corner. Any popup withdraws NATIVE on Android, and this one covers no picture row. Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun testPopupForTest(open: Boolean) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TEST_POPUP_FOR_TEST, "${if (open) "open" else "close"}:${++testPopupWritesForTest}")
+        }
+    }
+
+    private var testPopupWritesForTest = 0
+
+    /**
      * Test hook (HdrSurfaceTest, WI-A.454 part b, D's P6): the main Picture panel shows the WI-0.052 PQ (or HLG) test
      * pattern as a decoded picture. Debuggable builds only.
      */
@@ -1762,6 +1775,7 @@ class MainActivity : AppCompatActivity() {
 
         /** Root property of AndroidShell.qml: one more Picture frame per change (HdrSurfaceTest). */
         const val SHELL_REDRAW_FOR_TEST = "redrawForTest"
+        const val SHELL_TEST_POPUP_FOR_TEST = "testPopupForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

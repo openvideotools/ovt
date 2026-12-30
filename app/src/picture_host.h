@@ -51,6 +51,10 @@
 #include "picture_overlays.h"
 #include "render_error.h"
 
+class QRhi;
+class QRhiCommandBuffer;
+class QRhiTexture;
+
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
@@ -66,9 +70,23 @@ struct PictureHostStats {
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
-  std::uint64_t native_failed = 0;     // the host target generation whose retarget() to NATIVE failed; 0 = none
-  int native_frames = 0;               // NATIVE renders (presents) since the surface was created
-  int native_presented = 0;            // NATIVE renders without an error since the last retarget to NATIVE
+  std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
+  int native_frames = 0;            // NATIVE renders (presents) since the surface was created
+  int native_presented = 0;         // NATIVE renders without an error since the last retarget to NATIVE
+  // #1986: the compositor has shown the first of those frames (Android: EGL_FIRST_COMPOSITION_START_TIME_ANDROID, else
+  // a second present; elsewhere as soon as one is presented). The hole over the sibling waits for it.
+  bool native_shown = false;
+  // #1986: frame 1's state behind native_shown ("shown", "pending", "assumed-<why>"; "" while EMBEDDED).
+  QString native_first;
+  // #1986, the way back: frames that left NATIVE for EMBEDDED, and those of them that drew the picture in that same
+  // frame (the hole goes as the host withdraws NATIVE, so a leave that draws nothing shows the item's background).
+  int native_leaves = 0;
+  int native_leaves_drawn = 0;
+  // #1986 (Reviewer D): frames rendered while the host's target was no longer NATIVE (so QML had the hole off) but the
+  // surface still presented NATIVE after apply_target(): the item would draw nothing there. Must stay 0.
+  int hole_off_while_native = 0;
+  // #1986: the picture generation the last NATIVE present drew (0: none since the surface was created).
+  std::uint64_t native_picture = 0;
   int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
   int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
   int frames_rendered = 0;             // render() calls that drew the surface's texture
@@ -88,6 +106,22 @@ struct PictureHostStats {
 // over the Android sibling (nativeActive) or the host's EMBEDDED fallback would wait for the next unrelated change.
 // Counters that change every frame (frames rendered, NATIVE frames, resizes) do not count, so it never loops.
 [[nodiscard]] bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered);
+
+// #1986: copies `src` into `held` for the item to draw while an Android NATIVE start waits for its first frame. `held`
+// is made again when its size or format differs from `src` (the EMBEDDED texture may be RGBA8 or RGBA16F). Recorded on
+// `cb` inside its frame and run at once (QRhi::finish), before a retarget frees `src`. False when nothing was copied.
+bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::unique_ptr<QRhiTexture>& held);
+
+// #1986 (WI-A.454's M1, Reviewer D): the hole over the Android sibling only over a frame the compositor has shown. A
+// returned eglSwapBuffers only queues the buffer; Qt's frame with the hole could reach the display first (black).
+[[nodiscard]] inline bool stats_hole_allowed(const PictureHostStats& s) noexcept {
+  return s.native && s.native_presented > 0 && s.native_shown;
+}
+// #1986: presented but not known to be shown yet. The renderer then asks for a frame after every frame, so that a
+// still picture also gets there (bounded: the render library counts frame 1 as shown after kFirstFramePresents).
+[[nodiscard]] inline bool stats_wait_for_first_frame(const PictureHostStats& s) noexcept {
+  return s.native && s.native_presented > 0 && !s.native_shown;
+}
 
 // WI-1.474b: the renderer's VideoSurface::pick() of one luma sample of one picture, for the cursor read-out's nit
 // value.
@@ -211,6 +245,17 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString measurementsMessage READ measurements_message NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
+  // #1986: how the first NATIVE frame on an Android window counts as shown (pictureStateForTest's first=).
+  Q_PROPERTY(QString nativeFirstFrame READ native_first_frame NOTIFY statsChanged)
+  // #1986: "<drawn>/<leaves>", the NATIVE → EMBEDDED frames that drew the picture (pictureStateForTest's leaves=).
+  Q_PROPERTY(QString nativeLeaves READ native_leaves NOTIFY statsChanged)
+  // #1986: frames with the hole off while the surface still presented NATIVE (pictureStateForTest's
+  // hole_off_while_native=; must stay 0).
+  Q_PROPERTY(int holeOffWhileNative READ hole_off_while_native NOTIFY statsChanged)
+  // #1986 (SiblingSurfaceTest): the generation of the picture shown (0 = none) and of the one the last NATIVE present
+  // drew, so that a test can tell a stale NATIVE frame (the renderer drew an old picture) from an early sample.
+  Q_PROPERTY(QString pictureGenerationForTest READ picture_generation_for_test NOTIFY pictureChanged)
+  Q_PROPERTY(QString nativePictureGenerationForTest READ native_picture_generation_for_test NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -408,11 +453,22 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void setRendererCapsForTest(quint32 unavailablePasses, bool measurements);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
+  [[nodiscard]] QString native_first_frame() const { return stats_.native_first; }
+  [[nodiscard]] int hole_off_while_native() const noexcept { return stats_.hole_off_while_native; }
+  // As strings: QML numbers are doubles, and the generations are 64-bit.
+  [[nodiscard]] QString picture_generation_for_test() const {
+    return QString::number(frame_ != nullptr ? frame_->picture.generation : 0);
+  }
+  [[nodiscard]] QString native_picture_generation_for_test() const { return QString::number(stats_.native_picture); }
+  [[nodiscard]] QString native_leaves() const {
+    return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
+  }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
   void set_native_host(NativeSurfaceHost* host);
-  // WI-A.454 (D's M1): NATIVE and at least one frame presented without an error since the retarget, so that the hole
-  // over the Android sibling is never cut over a window nothing was drawn into.
-  [[nodiscard]] bool native_active() const noexcept { return stats_.native && stats_.native_presented > 0; }
+  // WI-A.454 (D's M1), #1986: NATIVE, at least one frame presented without an error since the retarget, and the first
+  // of them shown by the compositor, so that the hole over the Android sibling is never cut over a window that shows
+  // nothing yet.
+  [[nodiscard]] bool native_active() const noexcept { return stats_hole_allowed(stats_); }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
   [[nodiscard]] PictureHost* follow() const { return follow_; }

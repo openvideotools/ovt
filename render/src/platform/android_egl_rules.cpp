@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <mutex>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -165,6 +166,7 @@ GlNativeOutput::GlNativeOutput(std::unique_ptr<EglBackend> backend) : backend_(s
 
 GlNativeOutput::~GlNativeOutput() {
   teardown();
+  set_window_key(nullptr);
 }
 
 bool GlNativeOutput::configure(OutputEncoding encoding, int width, int height, std::string& error) {
@@ -269,6 +271,7 @@ bool GlNativeOutput::build(OutputEncoding encoding, std::string& error) {
     }
     apply_metadata();
     set_non_blocking_present();
+    start_first_frame();
     return true;
   }
   error = "android_egl: no surface after the SRGB rebuild";
@@ -330,6 +333,137 @@ void GlNativeOutput::teardown() {
   bits_ = 0;
   active_ = OutputEncoding::Srgb8;
   sent_.clear();  // a new surface starts without metadata
+  first_ = FirstFrame::None;
+  timestamps_ = false;
+  have_first_id_ = false;
+  presents_ = 0;
+  publish_first_frame();
+}
+
+void GlNativeOutput::start_first_frame() {
+  first_ = FirstFrame::None;
+  have_first_id_ = false;
+  presents_ = 0;
+  timestamps_ = backend_->has_extension("EGL_ANDROID_get_frame_timestamps") && backend_->enable_frame_timestamps();
+  publish_first_frame();
+}
+
+// #1986 (Reviewer D): frame 1 counts as shown once SurfaceFlinger has composed with its buffer; without frame
+// timestamps (or when they never come), once the second present returned. Each later swap asks again, and PictureHost
+// renders follow-up frames while it is Pending, so a still picture gets there too.
+void GlNativeOutput::follow_first_frame(bool have_id, std::uint64_t id) {
+  if (presents_ == 1) {
+    have_first_id_ = have_id;
+    first_id_ = id;
+  }
+  if (first_frame_shown(first_)) {
+    return;
+  }
+  first_ = FirstFrame::Pending;
+  FirstFrame assumed = FirstFrame::AssumedNoTimestamps;
+  if (timestamps_ && have_first_id_) {
+    const std::int64_t t = backend_->composition_start(first_id_);
+    if (t > 0) {
+      first_ = FirstFrame::Shown;
+      backend_->log(EglBackend::Level::Info, kLogTag,
+                    "NATIVE first frame shown: composed after " + std::to_string(presents_) + " present(s)");
+      return;
+    }
+    if (t == EglBackend::kTimestampPending) {
+      if (presents_ < kFirstFramePresents) {
+        return;
+      }
+      first_ = FirstFrame::AssumedTimeout;
+      backend_->log(EglBackend::Level::Warn, kLogTag,
+                    "NATIVE first frame assumed shown: no composition time in " + std::to_string(presents_) +
+                        " presents (first=" + first_frame_name(first_) + ")");
+      return;
+    }
+    assumed = FirstFrame::AssumedInvalid;
+  } else if (timestamps_) {
+    assumed = FirstFrame::AssumedNoFrameId;
+  }
+  if (presents_ >= kFallbackPresents) {
+    first_ = assumed;
+    backend_->log(EglBackend::Level::Warn, kLogTag,
+                  "NATIVE first frame assumed shown after " + std::to_string(presents_) +
+                      " presents (first=" + first_frame_name(first_) + ")");
+  }
+}
+
+namespace {
+// The published first_frame() of every GlNativeOutput with a window key. Two can share a window for a moment (a
+// rebuild makes the new one before the old one goes), so an entry belongs to its output and the newest one counts.
+struct PublishedFirstFrame {
+  const void* key = nullptr;
+  const GlNativeOutput* owner = nullptr;
+  FirstFrame state = FirstFrame::None;
+};
+std::mutex& first_frame_mutex() {
+  static std::mutex m;
+  return m;
+}
+std::vector<PublishedFirstFrame>& first_frames() {
+  static std::vector<PublishedFirstFrame> v;
+  return v;
+}
+}  // namespace
+
+const char* first_frame_name(FirstFrame f) {
+  switch (f) {
+    case FirstFrame::None:
+      return "none";
+    case FirstFrame::Pending:
+      return "pending";
+    case FirstFrame::Shown:
+      return "shown";
+    case FirstFrame::AssumedNoTimestamps:
+      return "assumed-no-timestamps";
+    case FirstFrame::AssumedNoFrameId:
+      return "assumed-no-frame-id";
+    case FirstFrame::AssumedInvalid:
+      return "assumed-invalid";
+    case FirstFrame::AssumedTimeout:
+      return "assumed-timeout";
+  }
+  return "none";
+}
+
+void GlNativeOutput::set_window_key(const void* key) {
+  if (key == window_key_) {
+    return;
+  }
+  const std::scoped_lock lock(first_frame_mutex());
+  std::vector<PublishedFirstFrame>& v = first_frames();
+  v.erase(std::remove_if(v.begin(), v.end(), [this](const PublishedFirstFrame& e) { return e.owner == this; }),
+          v.end());
+  window_key_ = key;
+  if (key != nullptr) {
+    v.push_back({key, this, first_});
+  }
+}
+
+void GlNativeOutput::publish_first_frame() const {
+  if (window_key_ == nullptr) {
+    return;
+  }
+  const std::scoped_lock lock(first_frame_mutex());
+  for (PublishedFirstFrame& e : first_frames()) {
+    if (e.owner == this) {
+      e.state = first_;
+    }
+  }
+}
+
+FirstFrame native_first_frame(const void* window) {
+  const std::scoped_lock lock(first_frame_mutex());
+  const std::vector<PublishedFirstFrame>& v = first_frames();
+  for (const PublishedFirstFrame& e : std::ranges::reverse_view(v)) {  // the newest entry for a reused window
+    if (e.key == window) {
+      return e.state;
+    }
+  }
+  return FirstFrame::None;
 }
 
 bool GlNativeOutput::make_current() {
@@ -343,7 +477,18 @@ void GlNativeOutput::release_current() {
 }
 
 bool GlNativeOutput::swap_buffers() {
-  return has_surface_ && backend_->swap_buffers();
+  if (!has_surface_) {
+    return false;
+  }
+  std::uint64_t id = 0;
+  const bool have_id = timestamps_ && presents_ == 0 && backend_->next_frame_id(id);
+  if (!backend_->swap_buffers()) {
+    return false;
+  }
+  ++presents_;
+  follow_first_frame(have_id, id);
+  publish_first_frame();
+  return true;
 }
 
 HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {
@@ -372,12 +517,18 @@ GlNativeFactory& test_factory() {
 
 std::unique_ptr<GlNativeOutput> make_gl_native_output(const DisplayTarget& target, std::string& why) {
   if (const GlNativeFactory& factory = test_factory()) {
-    return factory(target);
+    std::unique_ptr<GlNativeOutput> out = factory(target);
+    if (out != nullptr) {
+      out->set_window_key(target.native);
+    }
+    return out;
   }
 #if defined(__ANDROID__)
   std::unique_ptr<GlNativeOutput> out = create_android_gl_output(static_cast<ANativeWindow*>(target.native));
   if (out == nullptr) {
     why = "a Kind::AndroidWindow target needs its ANativeWindow* in DisplayTarget.native";
+  } else {
+    out->set_window_key(target.native);
   }
   return out;
 #else

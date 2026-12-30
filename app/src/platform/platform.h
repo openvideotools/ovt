@@ -10,7 +10,9 @@
 
 #include <QtQml/qqmlregistration.h>
 #include <QObject>
+#include <QPointer>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QSGRendererInterface>
 #include <QString>
@@ -44,6 +46,9 @@ class Platform : public QObject {
   Q_PROPERTY(QString keymapPath READ keymapPath CONSTANT)
   Q_PROPERTY(QString rhiBackend READ rhiBackend CONSTANT)
   Q_PROPERTY(bool pictureHostAvailable READ pictureHostAvailable CONSTANT)
+  // #1986: frames the window given to countFrameSwaps() has swapped, counted on the GUI thread. QQuickWindow's
+  // frameSwapped comes on the scene graph's render thread, where QML must not run, so it reaches this counter queued.
+  Q_PROPERTY(int framesSwapped READ framesSwapped NOTIFY framesSwappedChanged)
 
  public:
   Platform();
@@ -104,8 +109,13 @@ class Platform : public QObject {
   // rect overlaps `picture` (both in scene coordinates), so a hover tip never switches the picture's brightness.
   Q_INVOKABLE static bool popupHidesPicture(QQuickItem* overlay, const QRectF& picture);
 
+  // #1986: counts `window`'s swapped frames in framesSwapped from now on (one window; a new one replaces it).
+  Q_INVOKABLE void countFrameSwaps(QQuickWindow* window);
+  [[nodiscard]] int framesSwapped() const noexcept { return frames_swapped_; }
+
  Q_SIGNALS:
   void hasHoverChanged();
+  void framesSwappedChanged();
   void widthDpChanged();
   void windowingModeChanged();
 
@@ -160,6 +170,9 @@ class Platform : public QObject {
   bool has_hover_ = false;
   double width_dp_ = 1280;  // desktop default: the three-pane layout
   QString windowing_mode_;
+  QPointer<QQuickWindow> swap_window_;
+  QMetaObject::Connection swap_connection_;
+  int frames_swapped_ = 0;
 };
 
 }  // namespace ovt::app
