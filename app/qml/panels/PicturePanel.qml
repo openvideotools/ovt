@@ -62,7 +62,7 @@ Rectangle {
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
         // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
-        previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y) : [] }
+        previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).

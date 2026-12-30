@@ -1297,7 +1297,6 @@ void PictureHost::beginPictureSource() {
   ++picture_epoch_;
   epoch_reason_ = 0;
   previous_.reset();  // WI-1.475: the picture before the next one must be of the same file
-  shown_display_ = -1;
   if (!awaiting_source_picture_) {
     awaiting_source_picture_ = true;
     Q_EMIT pictureChanged();  // exportBlocker
@@ -1320,19 +1319,17 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
     epoch_reason_ = 0;
   }
   awaiting_source_picture_ = false;  // a picture of the current source, or none
-  // SPEC-ASSUMPTION(#1947): WI-1.475 keeps the picture that goes off screen while a probe is pinned. The same display index again (a
-  // re-decode of the frame shown) keeps the previous picture it already had.
-  const bool same_frame = incoming_display_ >= 0 && incoming_display_ == shown_display_;
+  // WI-1.475: keep the picture that goes off screen while a probe is pinned. The same frame again (a re-decode of the
+  // frame shown) keeps the previous picture it already had.
   if (probe_.x() >= 0 && source_ != nullptr && frame != nullptr) {
-    if (!same_frame) {
+    const ovt::fb::FrameId& old_id = source_->picture.id;
+    const ovt::fb::FrameId& new_id = frame->picture.id;
+    if (old_id.decode_index() != new_id.decode_index() || old_id.display_index() != new_id.display_index()) {
       previous_ = source_;
-      previous_display_ = shown_display_;
     }
   } else {
     previous_.reset();
   }
-  shown_display_ = frame != nullptr ? incoming_display_ : -1;
-  incoming_display_ = -1;
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
@@ -1562,11 +1559,15 @@ QVariantList PictureHost::codeValues(int x, int y) const {
   return code_values_of(frame_.get(), x, y);
 }
 
-QVariantList PictureHost::previousCodeValues(int x, int y) const {
-  if (previous_ == nullptr || shown_display_ < 0 || previous_display_ < 0 || previous_display_ != shown_display_ - 1) {
+QVariantList PictureHost::previousCodeValues(int x, int y, bool displayOrder) const {
+  if (previous_ == nullptr || source_ == nullptr) {
     return {};
   }
-  return code_values_of(previous_.get(), x, y);
+  const ovt::fb::FrameId& prev = previous_->picture.id;
+  const ovt::fb::FrameId& cur = source_->picture.id;
+  const bool adjacent = displayOrder ? prev.display_index() >= 0 && prev.display_index() == cur.display_index() - 1
+                                     : prev.decode_index() >= 0 && prev.decode_index() == cur.decode_index() - 1;
+  return adjacent ? code_values_of(previous_.get(), x, y) : QVariantList{};
 }
 
 void PictureHost::set_zoom(double zoom) {

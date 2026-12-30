@@ -294,6 +294,15 @@ Item {
                     wrapMode: Text.Wrap
                 }
                 Label {
+                    objectName: "probeHintLabel"
+                    Layout.fillWidth: true
+                    // No previous picture is kept (just pinned, a back-step or a seek): say how to get one.
+                    visible: info.probeText.length > 0 && panel.previousText.length === 0
+                    text: qsTr("Previous frame: step forward (→) to compare")
+                    color: OvtStyle.textMuted
+                    wrapMode: Text.Wrap
+                }
+                Label {
                     objectName: "probeDeltaLabel"
                     Layout.fillWidth: true
                     visible: info.probeText.length > 0 && panel.deltaText.length > 0

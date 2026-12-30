@@ -514,6 +514,7 @@ void PictureController::set_sample_reader(const QJSValue& reader) {
 }
 
 void PictureController::on_selection_changed(int mask) {
+  update_probe_delta();  // WI-1.475: the order (display / decode) decides which picture is "the previous"
   const auto bits = static_cast<unsigned>(mask);
   if ((bits & SelectionModel::ChangeProbe) != 0U) {
     Q_EMIT probeChanged();
