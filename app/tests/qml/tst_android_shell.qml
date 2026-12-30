@@ -503,6 +503,9 @@ TestCase {
         const out = testSetup.scratchPath("h264_container.json")
         shell.exportTarget = JSON.stringify({"uri": out, "name": "h264_container.json", "seq": 2})
         tryVerify(function () { return actions.statusNote.indexOf("Exported") >= 0 }, 10000, "note: " + actions.statusNote)
+        // The status bar shows the note (the Mini saw none 1 s and 7 s after SAVE on the emulator: #1962).
+        compare(findChild(shell, "statusNote").text, actions.statusNote)
+        verify(findChild(shell, "statusNote").visible)
         const text = testSetup.readTextFile(out)
         verify(text.length > 100 && text.charAt(0) === "{", "container JSON: " + text.substring(0, 80))
     }
