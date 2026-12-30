@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc148 — 2026-12-30
+
+PATCH-level: spec-amendment pass 109 folds the accepted spec-question answer #1981 (player-layout long-press on a block opens the Info sheet's Block tab) and #1992 (the Layers sheet's "Off" chip is F11 Plain picture) into the specification.
+
+- `11-gui.md` §11.5.3 Touch line and WI-A.461 Notes (Reviewer D ruling on `spec-question` #1981): in the Android player layout only, a long-press on a block of the analysed frame asks `SelectionInfoModel::selectBlockAt(x, y)` (smallest containing block at the deepest level of its chain; a tie goes to the later block, PU/TU over CU) and opens the Info sheet's Block tab; where no block contains the sample, or no analysis exists, it pins the probe as before; the desktop and the panel layout keep "long-press always pins" and the "Details" item stays disabled.
+- `11-gui.md` §11.5.8 item 4 Layers (Reviewer D ruling on `spec-question` #1992): the "Off" chip is F11 Plain picture (`OverlayModes.mode = 11`, no separate off state), so the sheet has 12 chips; the independent grid and info toggles are not overlay modes and the Off chip does not change them.
+
+
 ## 1.0.0-rc147 — 2026-12-30
 
 PATCH-level: spec-amendment pass 108 folds the accepted spec-question answer #1973 (screenshot composite for `planes_y_u_v`, pointer placement) and #1974 (pinned-probe acceptance tests use a sample that changes between frames) and the #1965 point 4 ruling (V-023 exemption for show_existing records) into the specification.
