@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -198,11 +199,18 @@ TEST_CASE("WI-2.521c AT1: dump --order decode --stage recon --plugin aom stops c
   REQUIRE(std::filesystem::exists(file));
   const Result decoded = run_ovt({"analyze", file, "--all", "--order", "decode", "--plugin", "aom", "-f", "json"});
   REQUIRE(decoded.code == 0);
+  // The default (display) listing holds the shown frames only: the first decode index missing from it is hidden.
+  const Result shown = run_ovt({"analyze", file, "--all", "--plugin", "aom", "-f", "json"});
+  REQUIRE(shown.code == 0);
+  std::set<int> shown_ids;
+  for (const json& rec : json::parse(shown.out).at("result")) {
+    shown_ids.insert(rec.at("frame").at("id").at("decode_index").get<int>());
+  }
   int first_hidden = -1;
   for (const json& rec : json::parse(decoded.out).at("result")) {
-    const json& frame = rec.at("frame");
-    if (!frame.at("shown").get<bool>()) {
-      first_hidden = frame.at("id").at("decode_index").get<int>();
+    const int d = rec.at("frame").at("id").at("decode_index").get<int>();
+    if (!shown_ids.contains(d)) {
+      first_hidden = d;
       break;
     }
   }
