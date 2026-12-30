@@ -217,14 +217,14 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 150 } }
     }
 
-    // ---- Bottom controls: the timeline strip and the transport, WI-A.460b; the band is kept free for them ------------
+    // ---- Bottom controls: the timeline strip and the transport (PlayerTransport.qml) ---------------------------------
     Item {
         id: bottomBar
 
         objectName: "playerBottomBar"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: player.bottomBarHeight + player.insetBottom
-        opacity: 0  // WI-A.460b fills it
+        opacity: player.controlsVisible && player.hasFile ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         readonly property bool overPicture: !player.letterbox
@@ -241,6 +241,16 @@ Item {
         MouseArea {
             anchors.fill: parent
             onPressed: player.poke()
+        }
+        PlayerTransport {
+            id: transport
+
+            objectName: "playerTransport"
+            anchors { fill: parent; bottomMargin: player.insetBottom + 4; leftMargin: player.insetLeft
+                      rightMargin: player.insetRight }
+            actions: player.actions
+            openLayers: player.sheetComponents["layers"] !== undefined ? () => player.openSheetNamed("layers") : null
+            poke: player.poke
         }
     }
 

@@ -117,12 +117,14 @@ TestCase {
         player.showControls()
         verify(player.letterbox)  // (701 - 841 / (16 / 9)) / 2 = 114 dp bands
         verify(!findChild(player, "playerTopScrim").visible)
+        verify(!findChild(player, "playerBottomScrim").visible)
 
         const wide = createShell({"width": 797, "height": 411})
         wide.playerItem.pictureAspect = 16 / 9
         wide.playerItem.showControls()
         verify(!wide.playerItem.letterbox)
         tryVerify(function () { return findChild(wide.playerItem, "playerTopScrim").visible })
+        tryVerify(function () { return findChild(wide.playerItem, "playerBottomScrim").visible })
     }
 
     // A file is open (any file: the Project lists it whatever its contents), so the controls start hidden and a tap
@@ -136,6 +138,7 @@ TestCase {
         tapAt(player, player.width / 2, player.height / 2)
         tryVerify(function () { return player.controlsShown })
         tryVerify(function () { return shown(findChild(player, "playerTopBar")) })
+        verify(shown(findChild(player, "playerBottomBar")))
         compare(findChild(player, "playerFileName").text, "tst_player_shell.qml")
         // A tap on the bar is the bar's: the controls stay.
         tapAt(findChild(player, "playerTopBar"), 4, 4)
@@ -265,5 +268,52 @@ TestCase {
         const sheet = findChild(player, "playerSheet")
         compare(sheet.width, 411)
         compare(sheet.y + sheet.height, player.height)
+    }
+
+    // WI-A.460b, §11.5.8 item 1: the system bars hide while the player's controls do.
+    function test_systemBarsMode() {
+        const shell = createShell()
+        const player = shell.playerItem
+        compare(shell.systemBarsMode, "player")  // no file: the top bar stays
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        tryCompare(shell, "systemBarsMode", "immersive")
+        tapAt(player, player.width / 2, player.height / 2)
+        tryCompare(shell, "systemBarsMode", "player")
+        Settings.setValue("android", "layout", "panels")
+        tryCompare(shell, "systemBarsMode", "panels")
+    }
+
+    // WI-A.460b: the transport runs the Navigate actions; every control keeps a 48 dp target (§11.5.4).
+    function test_transport() {
+        const shell = createShell()
+        const player = shell.playerItem
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        player.showControls()
+        const actions = shell.shellItem.actions
+        for (const id of ["navigate.previousKey", "navigate.previous", "navigate.playPause", "navigate.next",
+                          "navigate.nextKey"]) {
+            const button = findChild(player, "playerTransport." + id)
+            verify(button !== null, id)
+            verify(button.width >= 48 && button.height >= 48, id)
+            compare(button.enabled, actions.isEnabled(id), id)
+        }
+        const chart = findChild(player, "playerTimeline")
+        verify(chart !== null)
+        verify(chart.height >= 36)
+        compare(chart.selectedFrame, Selection.frameDecodeIndex)
+        // The overlay chip opens the Layers sheet once there is one.
+        const chip = findChild(player, "playerOverlayChip")
+        verify(!chip.enabled)
+        player.sheetComponents = {"layers": testSheet}
+        verify(chip.enabled)
+        tryVerify(function () { return shown(findChild(player, "playerBottomBar")) })
+        tryCompare(findChild(player, "playerBottomBar"), "opacity", 1)
+        mouseClick(chip)
+        compare(player.openSheet, "layers")
+        compare(overlayChildrenShown(shell), 0)
+        for (const name of ["playerOpen", "playerLayers", "playerPanelLayout", "playerOverlayChip"]) {
+            const item = findChild(player, name)
+            verify(item.width >= 48 && item.height >= 48, name)
+        }
     }
 }
