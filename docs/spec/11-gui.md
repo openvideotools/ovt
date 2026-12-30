@@ -1607,14 +1607,14 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Notes / pitfalls:** breakpoints use smallest-width dp from `Configuration.screenWidthDp` of the window, not the display.
 
 ### WI-A.451b — Vertical-class layout fits the window (follow-up to WI-A.451, §16.2.6, #1251)
-**Goal:** In the §11.5.2 vertical class (600–839 dp, e.g. a Pixel Fold in portrait at about 701 dp) the Picture, the Timeline strip, the tabbed area, the toolbar and the status bar all lie inside the window; today only the bottom of the Syntax table and the status bar are visible (#1251: `CompactLayout`/`DockWorkspace` give the column an implicit height larger than the window).
+**Goal:** In the §11.5.2 vertical class (600–839 dp, e.g. a Pixel Fold in portrait at about 701 dp) the Picture, the Timeline strip, the tabbed area, the toolbar and the status bar all lie inside the window, guarded by a QML test and a device record (#1251; accepted `spec-question` #2014).
 **Depends on:** WI-A.451, WI-A.453c.
-**Produces:** the layout fix in `app/qml/dock/CompactLayout.qml` (and `DockWorkspace` if needed), a `tst_breakpoints.qml` case at 701×841 dp asserting that every pane and the header/footer intersect the window, a Fold portrait screenshot in `docs/acceptance/wi/WI-A.451.md`.
+**Produces:** a `tst_breakpoints.qml` case (`test_verticalFitsTheWindow`) at 701×841 dp asserting that every pane and the header/footer intersect the window, and the Fold record in `docs/acceptance/wi/WI-A.451.md` (PR #1984, record PR #2012; no layout change).
 **Interface:** §11.5.2 vertical layout (picture on top, Timeline strip, tabbed area; toolbar and status bar visible).
-**Steps:** 1. QML test at 701×841 dp. 2. Fix the column height. 3. Device screenshot.
+**Steps:** 1. QML test at 701×841 dp. 2. ~~Fix the column height~~ (not needed, #2014). 3. Device record.
 **Acceptance tests:** 1. Given a 701×841 dp window with a file open, When the vertical layout is shown, Then every pane, the toolbar and the status bar intersect the window and the Picture is the topmost pane. 2. Given a Pixel Fold in portrait, When the app is rotated from landscape, Then the same holds on the device (record).
 **Size:** S.
-**Notes / pitfalls:** `tst_breakpoints` checked the class and pane order at 700 dp but not that each pane lies inside the window.
+**Notes / pitfalls:** `tst_breakpoints` checked the class and pane order at 700 dp but not that each pane lies inside the window. #1251 was not reproducible after #1692/#1948 (not in a QML test on `main`, not on the QML of the report's build offscreen, not on a Pixel Fold at 701 dp); closed as guarded by the test and the Fold record (#2014).
 
 ### WI-A.452 — Storage Access Framework open/recent/export
 **Goal:** §11.5.6.
