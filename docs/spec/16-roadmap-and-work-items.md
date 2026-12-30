@@ -200,7 +200,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **MA.0** | Android shell and HDR hardware spike (track A, runs with M0.3–M0.4) | weeks 3–6 | WI-0.050, WI-0.051, WI-0.052, WI-0.054, WI-0.055, WI-0.034, WI-0.035, WI-0.056, WI-A.402 (sup.) |
-| **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.411, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
+| **MA.1** | Android GUI shell, HDR surface, instrumentation (track A, runs with M1.3–M1.4) | weeks 5–8 | WI-A.450, WI-A.451, WI-A.451b, WI-A.452, WI-A.453, WI-A.453d, WI-A.455, WI-A.400, WI-A.401, WI-A.401b, WI-A.403, WI-A.411, WI-A.408, WI-A.408b, WI-A.408c, WI-4.458, WI-A.404, WI-A.404b, WI-A.454, WI-A.456, WI-A.457 (sup.), WI-1.577, WI-0.057, WI-0.058, WI-0.059 |
 | **MA.2** | Android analysis performance and plugin store (track A, runs with M2.3: it needs the overlay benchmarks of WI-2.438) | weeks 5–6 | WI-2.168, WI-A.405, WI-A.406, WI-A.452c, WI-A.452d, WI-0.053, WI-A.410, WI-A.410b, WI-0.074 |
 | **MA.3** | Android metrics build and parity (track A, runs with M3.3) | weeks 5–6 | WI-3.317, WI-3.594 |
 | **MA.4** | Android player layout: video-first shell, sheets and cards (track A, after MA.1, runs with M2.3; owner decision 2026-12-30) | weeks 1–2 after MA.1 | WI-A.460, WI-A.460b, WI-A.461, WI-A.462, WI-A.463, WI-A.464 |
@@ -433,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 185, 2 → 75, 3 → 47, 4 → 96, A → 55 (total 550 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 185, 2 → 75, 3 → 47, 4 → 96, A → 56 (total 551 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -958,6 +958,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.402 | 10 §10.11 | ChromeOS HDR hardware spike (superseded by WI-0.055) | M | A | MA.0 | none | — |
 | WI-A.403 | 10 §10.11 | Shared-context GL interop for EMBEDDED mode on Android | M | A | MA.1 | WI-1.404, WI-A.450 | — |
 | WI-A.404 | 10 §10.11 | Kotlin display-capability and headroom plumbing (reduced, §16.3) | S | A | MA.1 | WI-A.400, WI-4.458 | FR-AND-003, FR-AND-012 |
+| WI-A.404b | 10 §10.11 | Content-derived HDR headroom on Android: `min(content_peak / 203, layout cap)` (part b of WI-A.404, §16.2.6, #2000) | S | A | MA.1 | WI-A.404, WI-A.454 | FR-AND-003 |
 | WI-A.405 | 10 §10.11 | Android performance tuning for overlays (GLES) | M | A | MA.2 | WI-2.438, WI-A.403, WI-A.408 | — |
 | WI-A.406 | 10 §10.11 | `AHardwareBuffer` + Vulkan path (optional, gated) | L | A | MA.2 | WI-A.405 | — |
 | WI-A.407 | 10 §10.11 | GLES code-value probe path (Android) (#1089) | S | A | MA.2 | WI-A.403, WI-2.435 | FR-PLN-002 |
