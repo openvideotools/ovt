@@ -640,6 +640,15 @@ std::string MetricJob::resolve_map_dir() const {
 }
 
 void MetricJob::describe_maps(ovt::fb::MetricsResultT& r) const {
+  // §9.9.1: map_blob_id is empty when there is no map. A score names its map before the map exists for a metric that
+  // delivers maps late (cambi, WI-4.307: libvmaf's files are readable only after the flush), so an id whose map never
+  // reached the store (a conversion that failed, a full disk) is cleared here, with its block size, for every metric.
+  for (auto& f : r.frames) {
+    if (f && !f->map_blob_id.empty() && !maps_->contains(f->map_blob_id)) {
+      f->map_blob_id.clear();
+      f->map_block_size = 0;
+    }
+  }
   // FrameScore.map_blob_id names the first selected component's map; the other components' ids differ only in the
   // component field (§9.4.7), so the store, not frames[], lists the maps. The frame of a map is the distorted picture
   // of its pair: FrameScore.frame of the score whose pair index (ref_frame.display_index, or frame.display_index in a
