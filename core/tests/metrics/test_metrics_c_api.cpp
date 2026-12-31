@@ -16,12 +16,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "ovt/abi/metric_v1.h"
 #include "ovt/jobs.h"
 #include "ovt/metrics.h"
 #include "ovt/status.h"
@@ -159,10 +161,12 @@ namespace {
 // A raw yuv420p file of `frames` W×H pictures of pseudo-random samples (seed `seed`, spread `amplitude`).
 class RawInput {
  public:
-  RawInput(uint32_t w, uint32_t h, uint32_t frames, uint32_t seed, uint32_t amplitude) {
+  // 8-bit 4:2:0 frames, or 4:0:0 (one plane) with `gray`.
+  RawInput(uint32_t w, uint32_t h, uint32_t frames, uint32_t seed, uint32_t amplitude, bool gray = false) {
     path_ = std::filesystem::temp_directory_path() /
             ("ovt_metrics_c_api_" + std::to_string(std::random_device{}()) + ".yuv");
-    std::vector<uint8_t> bytes(static_cast<size_t>(w) * h * 3 / 2 * frames);
+    std::vector<uint8_t> bytes(gray ? static_cast<size_t>(w) * h * frames
+                                    : static_cast<size_t>(w) * h * 3 / 2 * frames);
     uint32_t x = seed;
     for (uint8_t& b : bytes) {
       x = (x * 1664525U) + 1013904223U;
@@ -232,8 +236,9 @@ TEST_CASE("ovt_metrics_map returns the 120 x 68 psnr map of a 1080p frame at map
   CHECK(view.header->blocks_h == 68);
   CHECK(view.header->block_size == 16);
   CHECK(view.header->component == 0);
-  CHECK(view.header->value_kind == 0);                                      // PSNR: higher is better
-  CHECK(view.values == reinterpret_cast<const float*>(storage.data + 32));  // NOLINT(*-pointer-arithmetic)
+  CHECK(view.header->value_kind == 0);  // PSNR: higher is better
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the values follow the 32-byte header
+  CHECK(view.values == reinterpret_cast<const float*>(storage.data + 32));
   constexpr size_t kBlocks = size_t{120} * 68;
   CHECK(storage.size == 32 + (kBlocks * sizeof(float)));
   // Every block of a full-picture pair holds a finite PSNR (no edge block is outside the picture at 1920 × 1080 / 16
@@ -255,5 +260,187 @@ TEST_CASE("ovt_metrics_map returns the 120 x 68 psnr map of a 1080p frame at map
   ovt_buffer_free(&u_storage);
   ovt_buffer_free(&storage);
   ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
+}
+
+namespace {
+
+std::vector<uint8_t> read_file(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::vector<uint8_t> view_bytes(const ovt_PlaneView& v) {
+  std::vector<uint8_t> out;
+  const size_t row = size_t{v.width} * v.sample_bytes;
+  for (uint32_t y = 0; y < v.height; ++y) {
+    const uint8_t* begin =
+        v.data + (static_cast<size_t>(y) * v.stride_bytes);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    out.insert(out.end(), begin, begin + row);               // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  }
+  return out;
+}
+
+}  // namespace
+
+// WI-3.316b acceptance test 3 at the C boundary: ovt_metrics_job_planes for frame 10 gives the planes the kernels
+// scored (8-bit 4:2:0 raw in, CodeValue out: the tenth frame of the distorted file, byte for byte), in one buffer.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("ovt_metrics_job_planes returns the normalised planes of frame 10 in one buffer (WI-3.316b AT3)",
+          "[metrics][c_api][planes][fast]") {
+  point_registry_at_example_plugin();
+  constexpr uint32_t kW = 64;
+  constexpr uint32_t kH = 32;
+  constexpr size_t kFrameBytes = size_t{kW} * kH * 3 / 2;
+  const RawInput ref(kW, kH, 12, 7, 40);
+  const RawInput dist(kW, kH, 12, 7, 52);
+  const nlohmann::json spec = {
+      {"reference", ref.path()},
+      {"distorted", dist.path()},
+      {"ref_raw_format", "64x32:yuv420p:25"},
+      {"dist_raw_format", "64x32:yuv420p:25"},
+      {"metrics", {"psnr"}},
+      {"normalize", {{"temporal", {{"mode", "fixed"}}}, {"display_model", {{"preset", "bt1886_100"}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  ovt_PlanePair pair{};
+  ovt_Buffer storage{};
+  // Before the run: refused, nothing allocated.
+  CHECK(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_CODE_VALUE, &pair, &storage) == OVT_E_INVALID_ARG);
+  CHECK(storage.data == nullptr);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+
+  SECTION("CodeValue planes of frame 10") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_CODE_VALUE, &pair, &storage) == OVT_OK);
+    CHECK(pair.struct_size == sizeof(ovt_PlanePair));
+    CHECK(pair.planes == 3);
+    CHECK(storage.size == 2 * kFrameBytes);
+    const std::vector<uint8_t> dist_file = read_file(dist.path());
+    REQUIRE(dist_file.size() == 12 * kFrameBytes);
+    std::vector<uint8_t> got;
+    for (const ovt_PlaneView& v : pair.dist) {
+      CHECK(v.struct_size == sizeof(ovt_PlaneView));
+      CHECK(v.bit_depth == 8);
+      CHECK(v.sample_bytes == 1);
+      CHECK(v.is_signed == 0);
+      CHECK(v.stage == 0);
+      CHECK(v.stride_bytes == v.width);
+      REQUIRE(v.data != nullptr);
+      CHECK(v.data >= storage.data);
+      CHECK(v.data + (size_t{v.stride_bytes} * v.height) <=
+            storage.data + storage.size);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      const std::vector<uint8_t> plane = view_bytes(v);
+      got.insert(got.end(), plane.begin(), plane.end());
+    }
+    CHECK(pair.dist[0].width == kW);
+    CHECK(pair.dist[0].height == kH);
+    CHECK(pair.dist[1].width == kW / 2);
+    CHECK(pair.dist[2].height == kH / 2);
+    CHECK(pair.dist[0].plane == 0);
+    CHECK(pair.dist[2].plane == 2);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the tenth frame of the raw file
+    const std::vector<uint8_t> frame10(dist_file.data() + (10 * kFrameBytes), dist_file.data() + (11 * kFrameBytes));
+    CHECK(got == frame10);
+    // The reference planes are the first half of the storage, the distorted ones follow.
+    CHECK(pair.ref[0].data == storage.data);
+    CHECK(pair.dist[0].data == storage.data + kFrameBytes);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    CHECK(view_bytes(pair.ref[0]) != view_bytes(pair.dist[0]));
+    const std::vector<uint8_t> first(
+        storage.data, storage.data + storage.size);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    ovt_buffer_free(&storage);
+    // Twice: the same bytes (§0.7.5).
+    ovt_PlanePair again{};
+    ovt_Buffer again_storage{};
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_CODE_VALUE, &again, &again_storage) == OVT_OK);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the whole buffer
+    CHECK(std::vector<uint8_t>(again_storage.data, again_storage.data + again_storage.size) == first);
+    ovt_buffer_free(&again_storage);
+  }
+  SECTION("LinearLight: float32 4:4:4 planes, is_signed set") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_LINEAR_LIGHT, &pair, &storage) == OVT_OK);
+    CHECK(pair.planes == 3);
+    CHECK(storage.size == size_t{2} * 3 * kW * kH * 4);
+    for (const ovt_PlaneView& v : pair.dist) {
+      CHECK(v.width == kW);
+      CHECK(v.height == kH);
+      CHECK(v.bit_depth == 32);
+      CHECK(v.sample_bytes == 4);
+      CHECK(v.is_signed == 1);
+      CHECK(v.stride_bytes == kW * 4);
+      CHECK(reinterpret_cast<uintptr_t>(v.data) % 4 == 0);
+    }
+    ovt_buffer_free(&storage);
+  }
+  SECTION("bad arguments") {
+    CHECK(ovt_metrics_job_planes(nullptr, 10, 0, &pair, &storage) == OVT_E_INVALID_ARG);
+    CHECK(ovt_metrics_job_planes(job, 10, 0, nullptr, &storage) == OVT_E_INVALID_ARG);
+    CHECK(ovt_metrics_job_planes(job, 10, 0, &pair, nullptr) == OVT_E_INVALID_ARG);
+    CHECK(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_MODEL_RGB + 1, &pair, &storage) == OVT_E_INVALID_ARG);
+    CHECK(storage.data == nullptr);
+    CHECK(ovt_metrics_job_planes(job, 12, 0, &pair, &storage) == OVT_E_INVALID_ARG);
+    CHECK(storage.data == nullptr);
+    const ovt_Buffer err = ovt_last_error();
+    REQUIRE(err.data != nullptr);
+    CHECK(std::string_view(reinterpret_cast<const char*>(err.data), err.size).find("not a scored pair") !=
+          std::string_view::npos);
+  }
+  ovt_metrics_job_release(job);
+}
+
+// WI-3.316b: a 4:0:0 input has one plane a side; the other two views are NULL (ovt_PlanePair.planes == 1).
+TEST_CASE("ovt_metrics_job_planes of a 4:0:0 input reports one plane a side (WI-3.316b)",
+          "[metrics][c_api][planes][fast]") {
+  point_registry_at_example_plugin();
+  constexpr uint32_t kW = 48;
+  constexpr uint32_t kH = 16;
+  const RawInput ref(kW, kH, 12, 11, 40, /*gray=*/true);
+  const RawInput dist(kW, kH, 12, 11, 52, /*gray=*/true);
+  const nlohmann::json spec = {
+      {"reference", ref.path()},
+      {"distorted", dist.path()},
+      {"ref_raw_format", "48x16:gray:25"},
+      {"dist_raw_format", "48x16:gray:25"},
+      {"metrics", {"psnr"}},
+      {"normalize", {{"temporal", {{"mode", "fixed"}}}, {"display_model", {{"preset", "bt1886_100"}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_PlanePair pair{};
+  ovt_Buffer storage{};
+  SECTION("CodeValue: one 8-bit plane a side") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_CODE_VALUE, &pair, &storage) == OVT_OK);
+    CHECK(pair.planes == 1);
+    CHECK(storage.size == size_t{2} * kW * kH);
+    CHECK(pair.ref[0].data == storage.data);
+    CHECK(pair.dist[0].data ==
+          storage.data + (size_t{kW} * kH));  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    CHECK(pair.dist[0].width == kW);
+    CHECK(pair.dist[0].height == kH);
+    CHECK(pair.dist[0].sample_bytes == 1);
+    const std::vector<uint8_t> dist_file = read_file(dist.path());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the tenth frame of the raw file
+    const std::vector<uint8_t> frame10(dist_file.data() + (10 * size_t{kW} * kH),
+                                       dist_file.data() + (11 * size_t{kW} * kH));
+    CHECK(view_bytes(pair.dist[0]) == frame10);
+    // The absent planes: NULL data, numbered, zero-sized, struct_size set.
+    for (const uint8_t i : {uint8_t{1}, uint8_t{2}}) {
+      CHECK(pair.ref[i].data == nullptr);
+      CHECK(pair.dist[i].data == nullptr);
+      CHECK(pair.ref[i].struct_size == sizeof(ovt_PlaneView));
+      CHECK(pair.dist[i].plane == i);
+      CHECK(pair.dist[i].width == 0);
+      CHECK(pair.dist[i].height == 0);
+    }
+    ovt_buffer_free(&storage);
+  }
+  SECTION("LinearLight: the RGB-like domains are three float32 planes even from 4:0:0 (ovt_MetricPlanes)") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_LINEAR_LIGHT, &pair, &storage) == OVT_OK);
+    CHECK(pair.planes == 3);
+    CHECK(storage.size == size_t{2} * 3 * kW * kH * 4);
+    CHECK(pair.dist[2].sample_bytes == 4);
+    CHECK(pair.dist[2].is_signed == 1);
+    CHECK(pair.dist[2].data != nullptr);
+    ovt_buffer_free(&storage);
+  }
   ovt_metrics_job_release(job);
 }
