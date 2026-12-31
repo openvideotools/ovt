@@ -224,7 +224,11 @@ Result<void> RawFrames::load_raw(const io::RandomAccessFile& file, std::string_v
     }
     return R::error(res.status == OVT_OK ? OVT_E_INVALID_ARG : res.status, std::move(msg));
   }
-  const RawFormat& f = *res.format;
+  return load_format(file, *res.format);
+}
+
+Result<void> RawFrames::load_format(const io::RandomAccessFile& file, const RawFormat& f) {
+  using R = Result<void>;
   pix_ = f.pix;
   raw_base_ = f.header_bytes;
   frame_bytes_ = f.frame_bytes;
@@ -278,6 +282,30 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
     auto out = std::unique_ptr<RawFrames>(new RawFrames());
     out->file_ = &file;
     Result<void> st = is_y4m(file) ? out->load_y4m(file) : out->load_raw(file, explicit_format, overrides);
+    if (st) {
+      st = out->check_layout();
+    }
+    if (!st) {
+      return R::error(st.status(), st.message());
+    }
+    return R::ok(std::move(out));
+  } catch (const io::IoError& e) {
+    return R::error(OVT_E_IO, e.what());
+  } catch (const std::bad_alloc&) {
+    return R::error(OVT_E_NOMEM, "out of memory");
+  }
+}
+
+Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& file, const RawFormat& format) {
+  using R = Result<std::unique_ptr<RawFrames>>;
+  try {
+    auto out = std::unique_ptr<RawFrames>(new RawFrames());
+    out->file_ = &file;
+    RawFormat f = format;
+    if (f.frame_bytes == 0) {
+      f.frame_bytes = frame_bytes(f.pix, f.width, f.height);
+    }
+    Result<void> st = out->load_format(file, f);
     if (st) {
       st = out->check_layout();
     }
