@@ -1085,13 +1085,65 @@ void check_sao(std::string_view id) {
   CHECK(seen[2] > 0);  // edge offset
 }
 
-}  // namespace
+// ASan runs of the whole list came close to ctest's 600 s budget per test (#2024), so the list runs as kParts test
+// cases of at most kPartSize streams, each with its own budget. part(k) cuts kGoldenStreams by index: a stream added to
+// the list lands in a part, and once the parts cannot hold it the static_assert below fails, so none is left out
+// silently.
+constexpr size_t kPartSize = 10;
+constexpr size_t kParts = 5;
+static_assert(kGoldenStreams.size() <= kParts * kPartSize, "kGoldenStreams outgrew the parts: add a part test case");
+static_assert(kGoldenStreams.size() > (kParts - 1) * kPartSize, "the last part is empty: drop a part test case");
 
-TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams",
-          "[fast][third_party][needs-corpus][golden]") {
-  const std::string_view id = GENERATE(from_range(kGoldenStreams));
+std::vector<std::string_view> part(size_t k) {
+  const size_t first = std::min(k * kPartSize, kGoldenStreams.size());
+  const size_t last = std::min(first + kPartSize, kGoldenStreams.size());
+  return {kGoldenStreams.begin() + static_cast<std::ptrdiff_t>(first),
+          kGoldenStreams.begin() + static_cast<std::ptrdiff_t>(last)};
+}
+
+void check_part(size_t k) {
+  const std::vector<std::string_view> ids = part(k);
+  REQUIRE(!ids.empty());
+  const std::string_view id = GENERATE_COPY(from_range(ids));
   INFO(id);
   check_against_hm(id);
+}
+
+}  // namespace
+
+TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams, part 1 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  check_part(0);
+}
+
+TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams, part 2 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  check_part(1);
+}
+
+TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams, part 3 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  check_part(2);
+}
+
+TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams, part 4 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  check_part(3);
+}
+
+TEST_CASE("de265 plugin: h265_mv_vs_hm and the grid vectors on the h265-cu-golden streams, part 5 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  check_part(4);
+}
+
+TEST_CASE("de265 plugin: the h265-cu-golden stream parts together are kGoldenStreams, in order", "[fast]") {
+  std::vector<std::string_view> all;
+  for (size_t k = 0; k < kParts; ++k) {
+    const std::vector<std::string_view> ids = part(k);
+    CHECK(!ids.empty());
+    all.insert(all.end(), ids.begin(), ids.end());
+  }
+  CHECK(all == std::vector<std::string_view>(kGoldenStreams.begin(), kGoldenStreams.end()));
 }
 
 TEST_CASE("de265 plugin: h265_mv_vs_hm on MVCLIP_A_qualcomm_3", "[nightly][third_party][needs-corpus][golden]") {
