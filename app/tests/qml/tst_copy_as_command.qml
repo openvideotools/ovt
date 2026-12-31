@@ -70,7 +70,7 @@ TestCase {
         tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
         Selection.clearSelection("test")  // the Selection singleton keeps the last test's frame: report a change
         Selection.selectDisplayOrder(true, "test")  // the order is set here, not left to the default
-        Selection.selectFrame(1, 1, "test")
+        Selection.selectFrame(1, 3, "test")  // h264.mp4: decode 1 is display 3 (ffprobe pts of the packets)
         return window
     }
 
@@ -89,9 +89,8 @@ TestCase {
     function test_timeline_copies_the_frames_command() {
         const window = openedWindow()
         const text = trigger(window, "timeline", "timelineMoreCopyCommand")
-        // The selection maps decode to display index through the stream: the expected number is read back from it.
-        verify(new RegExp("^ovt frames '.*h264\\.mp4' -t 0 --frames " + Selection.frameDisplayIndex + " --format json$").test(text),
-               text + " | " + CommandBuilder.lastError)
+        // Fixed from the stream, not read back: decode 1 is display 3 (packet pts 0, 1536, 512, 1024 in decode order).
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 3 --format json$/.test(text), text + " | " + CommandBuilder.lastError)
         compare(CommandBuilder.lastPanel, "timeline")
     }
 
@@ -99,23 +98,21 @@ TestCase {
     function test_decode_order_is_written() {
         const window = openedWindow()
         Selection.selectDisplayOrder(false, "test")
-        Selection.selectFrame(2, 3, "test")
+        Selection.selectFrame(2, 1, "test")  // decode 2 is display 1
         const frames = trigger(window, "timeline", "timelineMoreCopyCommand")
         compare(Selection.frameDecodeIndex, 2)
         verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 2 --order decode --format json$/.test(frames), frames)
         Selection.selectDisplayOrder(true, "test")
-        Selection.selectFrame(2, 3, "test")
-        const shown = Selection.frameDisplayIndex
+        Selection.selectFrame(2, 1, "test")  // decode 2 is display 1
         const display = trigger(window, "timeline", "timelineMoreCopyCommand")
-        verify(new RegExp("^ovt frames '.*h264\\.mp4' -t 0 --frames " + shown + " --format json$").test(display), display)
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 1 --format json$/.test(display), display)
     }
 
     function test_picture_copies_the_analyze_command_of_the_overlay_mode() {
         const window = openedWindow()
         OverlayModes.mode = 5  // QP map
         const text = trigger(window, "picture", "pictureMenuCopyCommand")
-        verify(new RegExp("^ovt analyze '.*h264\\.mp4' -t 0 --frame " + Selection.frameDisplayIndex + " --fields qp --format json$").test(text),
-               text + " | " + CommandBuilder.lastError)
+        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame 3 --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
     }
 
     function test_syntax_and_units_copy_the_unit() {
