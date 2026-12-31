@@ -327,7 +327,7 @@ class SiblingSurfaceTest {
         onMain { main.redrawPictureForTest() }
         val shot = screenshot("a464-$s") ?: throw AssertionError("no screenshot with $s")
         requireNativeKept(main, s, expectPq, leavesBefore)
-        if (s !in A464_SHEETS) return
+        if (s !in A464_SHEETS.keys) return
         val verdict = sheetBlend(main, s, clean, shot) ?: return
         judged += s
         if (verdict.isNotEmpty()) throw AssertionError("A464 AT2, $s sheet: $verdict ${state(main)}")
@@ -339,7 +339,7 @@ class SiblingSurfaceTest {
         s: String,
     ) {
         onMain { main.writeShellForTest("playerRequestForTest", "$s:${++playerRequests}") }
-        val sheet = if (s in A464_SHEETS) s else ""
+        val sheet = A464_SHEETS[s] ?: ""
         waitUntil("the player shows $s", detail = { "${main.shellValueNow("playerChromeForTest")} ${state(main)}" }) {
             val chrome = main.shellValueNow("playerChromeForTest").toString()
             chrome.startsWith("sheet=$sheet ") &&
@@ -436,6 +436,8 @@ class SiblingSurfaceTest {
         }
         val uncovered = covered.map { (_, x, _) -> sampleRun(clean, x, y0, y1)!! }
         val verdict = SheetBlend.verdict(uncovered, covered.map { it.third })
+        // Reviewer D: the record needs, for each sheet, a run that judged at least 3 patches with at least 2 unclipped.
+        Log.i(TAG, "OVT: A464 AT2 $s judged ${covered.size} patches, ${uncovered.count { it.luma < SheetBlend.CLIP }} unclipped")
         Log.i(
             TAG,
             "OVT: A464 AT2 $s patches ${covered.map { it.first + 1 }} without the sheet $uncovered, under it " +
@@ -1939,8 +1941,8 @@ class SiblingSurfaceTest {
 
         var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
-        val A464_STATES = listOf("controls", "info", "layers", "more", "cards") // WI-A.464, in AT1's order
-        val A464_SHEETS = setOf("info", "layers", "more")
+        val A464_STATES = listOf("controls", "info", "infofull", "layers", "more", "cards") // WI-A.464, in AT1's order
+        val A464_SHEETS = mapOf("info" to "info", "infofull" to "info", "layers" to "layers", "more" to "more")
         const val SHEET_MARGIN_DP = 24.0 // in from a sheet's edges: its rounded corners and border
         const val RUN_MIN_PX = 16.0
         const val RUN_STEP_PX = 3.0

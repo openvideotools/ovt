@@ -17,13 +17,16 @@ filled from its result before the PR merges.
 
 ## Pixel Fold
 
-_To be filled from the run: commit, unfolded and folded results, the `OVT: A464 AT2` lines (measured covered values,
+_To be filled from the run: commit, unfolded and folded results (AT2 on hardware needs the folded run: each of Info,
+Layers and More judged ≥ 3 patches with ≥ 2 unclipped, Reviewer D; the unfolded side sheets cover only the two
+clipped patches), the `OVT: A464 AT2` lines (measured covered values,
 which Reviewer D asked to keep so a later pass can tighten the ±12), and per state the SurfaceView's `dataspace` and HWC
 `composition` from `dumpsys SurfaceFlinger` during the hold._
 
 ## Emulator
 
-_To be filled from the run (two runs, `allowSdrNativeForTest`)._
+_To be filled from the run (two runs, `allowSdrNativeForTest`) and from the CI emulator's log (the
+`OVT: A464 AT2 <sheet> judged <n> patches, <m> unclipped` lines)._
 
 ## AT3 (owner, by eye)
 

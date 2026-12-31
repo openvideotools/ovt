@@ -178,6 +178,7 @@ Page {
     }
     // WI-A.464 (SiblingSurfaceTest): the player's chrome without touch input, "<state>:<sequence>". The states:
     // "hidden" (no sheet, controls hidden), "controls", "info", "layers", "more" (that sheet open over the controls),
+    // "infofull" (the Info sheet at its full height),
     // "cards" (every card on and pinned, no sheet, controls hidden) and "restore" (the cards and pins settings as they
     // were before the first "cards", then "hidden"). Debug builds only: in a release build the handler returns before it
     // reads the value (Platform.isDebugBuild is the APK's debuggable flag), so nothing a release build does changes it.
@@ -198,10 +199,14 @@ Page {
             Settings.setValue("android", "player_pins", playerCardsBeforeTest.pins)
             playerCardsBeforeTest = null
         }
-        if (what === "info" || what === "layers" || what === "more") {
+        if (what === "info" || what === "infofull" || what === "layers" || what === "more") {
+            const name = what === "infofull" ? "info" : what
             player.showControls()
-            if (player.openSheet !== what)
-                player.openSheetNamed(what)
+            if (player.openSheet !== name)
+                player.openSheetNamed(name)
+            // "infofull": the Info sheet dragged to its full height (a bottom sheet's 274 dp peek may leave the picture).
+            if (player.sheetItem !== null && player.sheetItem.expanded !== undefined)
+                player.sheetItem.expanded = what === "infofull"
         } else {
             player.closeSheet()
             if (what === "controls")
