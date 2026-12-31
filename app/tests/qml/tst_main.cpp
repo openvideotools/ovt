@@ -128,7 +128,8 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
     ext.QpY = 27;
     flatbuffers::FlatBufferBuilder builder;
     builder.Finish(ovt::fb::HevcCu::Pack(builder, &ext));
-    cu->ext.assign(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
+    const std::span<const std::uint8_t> packed(builder.GetBufferPointer(), builder.GetSize());
+    cu->ext.assign(packed.begin(), packed.end());
     fa.blocks.push_back(std::move(cu));
     fa.blocks.push_back(make_block(2, 0, ovt::fb::BlockKind::CU, 32, 0, 32, 32, {}));
     fa.blocks.push_back(make_block(3, 0, ovt::fb::BlockKind::CU, 0, 32, 64, 32, {}));

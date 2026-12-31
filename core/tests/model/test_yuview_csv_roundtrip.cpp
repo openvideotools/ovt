@@ -9,6 +9,7 @@
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -60,7 +61,8 @@ int lint(const fs::path& csv) {
 #ifdef OVT_PYTHON_EXECUTABLE
   const std::string command = std::string("\"") + OVT_PYTHON_EXECUTABLE + "\" -I \"" + OVT_SOURCE_DIR +
                               "/tools/yuview_csv_lint.py\" \"" + csv.string() + "\"";
-  const int status = std::system(command.c_str());  // NOLINT(concurrency-mt-unsafe): the test is single-threaded
+  const int status =
+      std::system(command.c_str());  // NOLINT(concurrency-mt-unsafe,cert-env33-c): fixed command line, single-threaded
   return status == 0 ? 0 : 1;
 #else
   static_cast<void>(csv);
@@ -77,8 +79,8 @@ struct Fixture {
 
 TEST_CASE("yuview_csv round trip: the export of each golden fixture lints clean and imports back",
           "[model][yuview][golden][fast]") {
-  const Fixture fixtures[] = {
-      {"tiny16_hevc.fa", fb::Codec::H265}, {"tiny32_h264.fa", fb::Codec::H264}, {"tiny64_av1.fa", fb::Codec::AV1}};
+  const std::array<Fixture, 3> fixtures{
+      {{"tiny16_hevc.fa", fb::Codec::H265}, {"tiny32_h264.fa", fb::Codec::H264}, {"tiny64_av1.fa", fb::Codec::AV1}}};
   const fs::path dir = fs::temp_directory_path() / "ovt_yuview_roundtrip";
   fs::create_directories(dir);
 
