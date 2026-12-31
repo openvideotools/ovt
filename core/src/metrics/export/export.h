@@ -66,6 +66,14 @@ inline constexpr size_t kMaxOvtmBytes = size_t{1} << 30U;  // 1 GiB
 // is not UTF-8, which the FlatBuffers verifier does not check; §6.8.1).
 [[nodiscard]] Result<std::string> json_document(const VerifiedReport& report, bool pretty);
 
+// The libvmaf-compatible document of §9.5.8 (WI-3.310a; libvmaf 3.x `vmaf --json` layout): `version`, `fps`,
+// `frames[].frameNum` (the distorted display index) with `metrics` keyed by libvmaf's names, `pooled_metrics` with
+// `min`, `max`, `mean` and `harmonic_mean`, and an empty `aggregate_metrics`; numbers `%.6f`, non-finite values
+// null, one line without a trailing newline. Only results whose engine starts with "libvmaf " are written
+// (spec-question #2107 ruling). OVT_E_UNSUPPORTED when the report holds none; OVT_E_CORRUPT when a descriptor id or
+// output name is not UTF-8.
+[[nodiscard]] Result<std::string> vmaf_json_document(const VerifiedReport& report);
+
 }  // namespace ovt::metrics::exporter
 
 #endif  // OVT_SRC_METRICS_EXPORT_EXPORT_H

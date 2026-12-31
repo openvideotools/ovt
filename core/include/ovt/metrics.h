@@ -11,11 +11,11 @@
  * kernel (WI-3.306) work items land. WI-1.511 adds the public-layout structs ovt_MapView, ovt_PlanePair and
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
  * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
- * (WI-4.309); ovt_metrics_push / ovt_metrics_finish (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310);
- * ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531). WI-3.312 added ovt_metrics_export_csv and
- * ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621 ruling 1: in this header, not a header of
- * their own). WI-3.316 added ovt_metrics_map and the layout of ovt_MapBlobHeader; WI-3.316b added
- * ovt_metrics_job_planes and gave ovt_PlanePair its three-plane shape (#2032 ruling 5).
+ * (WI-4.309); ovt_metrics_push / ovt_metrics_finish (WI-3.533); ovt_metrics_bd and ovt_bdrate (WI-3.313,
+ * WI-3.531). WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb, WI-3.312b ovt_metrics_export_json
+ * (#1621 ruling 1: in this header, not a header of their own) and WI-3.310a ovt_metrics_export_vmaf_json (#2107).
+ * WI-3.316 added ovt_metrics_map and the layout of ovt_MapBlobHeader; WI-3.316b added ovt_metrics_job_planes and gave
+ * ovt_PlanePair its three-plane shape (#2032 ruling 5).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -152,6 +152,21 @@ OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_si
  */
 OVT_API ovt_status ovt_metrics_export_json(const void* report_fb, size_t report_size, int pretty,
                                            ovt_Buffer* out) OVT_NOEXCEPT;
+
+/**
+ * The libvmaf-compatible JSON document of chapter 9 §9.5.8 (WI-3.310a): the layout `vmaf --json` writes for
+ * libvmaf 3.x (`version`, `fps`, `frames[].frameNum`, `frames[].metrics.{vmaf, psnr_y, ...}`, `pooled_metrics`
+ * with `min`/`max`/`mean`/`harmonic_mean`, `aggregate_metrics`), numbers as `%.6f`, NaN and the infinities as null,
+ * on one line without a trailing newline. Only the results the libvmaf host produced appear (MetricsResult.engine
+ * starting with "libvmaf "; the models and features of §9.5.3 under libvmaf's key names); OVT's own kernels never
+ * do. `frameNum` is the distorted display index, `fps` the reference frame rate the report recorded (null when
+ * absent). One report describes one distorted stream, so a caller exports once per distorted input. *@p out is
+ * caller-owned, NUL-terminated after `size` bytes, filled only on OVT_OK and released with ovt_buffer_free().
+ * @p report_fb is borrowed for the duration of the call. OVT_E_INVALID_ARG for a NULL argument, OVT_E_CORRUPT when
+ * the bytes are not a MetricsReport, OVT_E_UNSUPPORTED when the report holds no libvmaf result.
+ */
+OVT_API ovt_status ovt_metrics_export_vmaf_json(const void* report_fb, size_t report_size,
+                                                ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Header of a per-frame quality map blob: the 32-byte little-endian `.ovtmap` header of chapter 9 §9.4.7 (WI-3.316).
