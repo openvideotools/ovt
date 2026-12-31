@@ -6,7 +6,7 @@ Status: NOT Done. The emulator job is done. Steps 3b and 4 are WI-1.577b, and th
 | AT | State |
 |---|---|
 | 1. Emulator job, all tests pass, screenshot artefact uploaded | `android-nightly.yml` job `emulator` (SmokeTest + the whole of `instrumented_classes.txt`). Run record: see PR body (first dispatch run). |
-| 2. Pixel Tablet: all tests pass, no BT2020 dataspace line | OWED. No self-hosted runner label exists; owner decision. |
+| 2. Pixel Tablet: all tests pass and the SDR evidence of step 5 holds (#2053): DisplayCaps no HDR type, `hdrCapable` false, no BT2020 line, no RND-0050, no `NATIVE GL:` line | OWED. No self-hosted runner label exists; owner decision. |
 | 3. `android-hdr` device, step 5, `dataspace=BT2020_PQ` | OWED. Same. |
 
 Deviations: ruled in #2053.
