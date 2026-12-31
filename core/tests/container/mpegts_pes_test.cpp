@@ -729,7 +729,7 @@ Bytes hevc_ts(const std::vector<Bytes>& payloads, const std::vector<bool>& sync,
   uint8_t vcc = 0;
   uint8_t acc = 0;
   for (size_t i = 0; i < payloads.size(); ++i) {
-    const auto pts = static_cast<int64_t>(9000 + 3000 * i);
+    const int64_t pts = 9000 + 3000 * static_cast<int64_t>(i);
     const Bytes af = flag_rai && sync.at(i) ? pcr_af(i * 27000, 0x40) : Bytes{};
     packetize(file, kVideoPid, vcc, pes(payloads[i], pts, pts, true), af);
   }
