@@ -9,8 +9,9 @@ import android.view.Display
 /**
  * What the display the Activity is on can show (chapter 13 §13.4.4 item 2, chapter 10 §10.4.3). Stub of WI-0.052:
  * the HDR types and luminance figures that decide the output encoding, passed to native code before the surface is
- * attached, and a one-line diagnostic. WI-A.404 adds the display listener and the layout-dependent headroom;
- * WI-4.458 moves the native side into libovt-render.
+ * attached, and a one-line diagnostic. WI-4.458 moved the native side into libovt-render. The display listener is
+ * MainActivity's DisplayWatcher (WI-0.054) and its `hdrSdrRatio` listener; WI-A.404 adds the layout-dependent headroom
+ * asked of the compositor ([desiredHeadroom], applied by HdrSurfaceView).
  */
 class DisplayCaps private constructor(
     /** `Display.HdrCapabilities.HDR_TYPE_*`; empty on an SDR panel (Pixel Tablet, emulator). */
@@ -41,6 +42,20 @@ class DisplayCaps private constructor(
         const val HDR_TYPE_HDR10 = 2
         const val HDR_TYPE_HLG = 3
         const val HDR_TYPE_HDR10_PLUS = 4
+
+        /** §10.4.3: `setDesiredHdrHeadroom` in a mixed SDR/HDR layout (the panel layout, §11.5.2). */
+        const val HEADROOM_MIXED = 2.0f
+
+        /** §10.4.3: `setDesiredHdrHeadroom` while the picture fills the window (the player layout, §11.5.8). */
+        const val HEADROOM_FULL_WINDOW = 8.0f
+
+        /**
+         * The headroom asked of the compositor on API 35+ (§10.4.3, WI-A.404 step 3): [HEADROOM_FULL_WINDOW] while the
+         * picture fills the window, [HEADROOM_MIXED] otherwise. Per §10.4.3 (#1998) that is the §11.5.8 player layout
+         * with its controls shown or hidden (a switch with the controls every few seconds would pump the brightness);
+         * the panel layout is the mixed one. Both are ceilings: the content-derived request (#2000) is WI-A.404b.
+         */
+        fun desiredHeadroom(pictureFillsWindow: Boolean): Float = if (pictureFillsWindow) HEADROOM_FULL_WINDOW else HEADROOM_MIXED
 
         /**
          * Queries [display]. HDR types come from `Display.Mode.getSupportedHdrTypes()` on API 34+ and from the
