@@ -339,6 +339,13 @@ TEST_CASE("SelectionInfo: the stored click point does not outlive its block or f
   REQUIRE(f.model.clickBlockAt(1068, 490, false));
   f.selection.clearBlock(QStringLiteral("test"));
   CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  // Back / Forward and undo restore a snapshot: block 4 of another frame is not the clicked block 4.
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  auto other = f.selection.snapshot();
+  other.frame = FrameId{6, 6};
+  f.selection.restore(other, QStringLiteral("test"));
+  CHECK(f.selection.block_id() == 4U);
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
 }
 
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {

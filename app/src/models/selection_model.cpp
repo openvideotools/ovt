@@ -133,6 +133,11 @@ void SelectionModel::commit(State next, const QString& origin) {
   if (mask == ChangeNone && !source_changed) {
     return;
   }
+  // The click point belongs to one block of one frame of one source (block ids are per frame): every writer of the
+  // selection, restore() included, ends here, so any change of those voids it. A new level of the same block keeps it.
+  if (source_changed || next.frame != s_.frame || next.block_id != click_block_) {
+    click_block_ = kNoBlock;
+  }
   next.origin = origin;
   s_ = std::move(next);
   // A source change with no other difference still tells the panels to reload; Frame is the closest bit.
@@ -151,7 +156,6 @@ void SelectionModel::restore(const Snapshot& snapshot, const QString& origin) {
 // ---- setters ------------------------------------------------------------------------------------------------------
 
 void SelectionModel::setSource(const QString& file_id, int track_index, const QString& origin) {
-  click_block_ = kNoBlock;
   State next;
   next.file_id = file_id;
   next.track_index = track_index;
@@ -161,10 +165,6 @@ void SelectionModel::setSource(const QString& file_id, int track_index, const QS
 
 void SelectionModel::setFrame(FrameId frame, const QString& origin) {
   State next = s_;
-  const bool frame_known = is_none(frame) || !index_ || index_->resolve_frame(frame).has_value();
-  if (frame_known) {
-    click_block_ = kNoBlock;  // block ids are per frame
-  }
   if (!is_none(frame) && index_) {
     const std::optional<FrameId> resolved = index_->resolve_frame(frame);
     if (!resolved) {
@@ -317,7 +317,6 @@ void SelectionModel::setDisplayOrder(bool display_order, const QString& origin) 
 }
 
 void SelectionModel::clearBlock(const QString& origin) {
-  click_block_ = kNoBlock;
   State next = s_;
   next.block_id = kNoBlock;
   next.level = -1;
@@ -326,7 +325,6 @@ void SelectionModel::clearBlock(const QString& origin) {
 }
 
 void SelectionModel::clear(const QString& origin) {
-  click_block_ = kNoBlock;
   State next;
   next.file_id = s_.file_id;
   next.track_index = s_.track_index;
