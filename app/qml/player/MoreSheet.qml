@@ -4,8 +4,9 @@
 // The player's More sheet (chapter 11 §11.5.8 item 4, WI-A.463): every action of the menu bar's menus as a row, the
 // submenus as sections, plus Jobs and "Panel layout". PlayerShell loads it as a plain Item of the player root
 // (§11.5.5 items 2 and 3): no Popup, Menu, ComboBox or ToolTip in here, because any of them would drop the HDR picture to
-// SDR. The rows are Rectangles with a TapHandler, 48 dp high (§11.5.4). Actions that open a dialog (Preferences, Keyboard
-// map, Go to) close the sheet first; the dialogs are accepted SDR switches (§11.5.5 item 3).
+// SDR. The rows are Rectangles with a TapHandler, 48 dp high (§11.5.4). A tapped row runs its action, then closes the
+// sheet unless it is a toggle. Actions that open a dialog (Preferences, Keyboard map, Go to) leave the sheet closed behind
+// them; the dialogs are accepted SDR switches (§11.5.5 item 3).
 
 import QtQuick
 import QtQuick.Controls

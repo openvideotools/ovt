@@ -33,6 +33,9 @@ Item {
     readonly property alias host: host
     // True in the HDR monitor window (set by PicturePanel when loaded).
     property bool monitor: false
+    // Extra room above and right of the tone-map badge: the Android player's bars (PicturePanel.badgeTopMargin).
+    property real badgeTopMargin: 0
+    property real badgeRightMargin: 0
     readonly property var displayCaps: view.monitor ? HdrMonitor.caps : DisplayCaps
     // Dual view slot B (see the header): set by DualViewPanel before the first frame.
     property bool secondary: false
@@ -475,6 +478,8 @@ Item {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: OvtStyle.spacing
+        anchors.topMargin: OvtStyle.spacing + view.badgeTopMargin
+        anchors.rightMargin: OvtStyle.spacing + view.badgeRightMargin
         transfer: host.pictureTransfer
         encoding: host.outputEncoding
         toneMap: HdrView.toneMap

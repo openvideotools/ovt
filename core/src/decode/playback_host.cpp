@@ -796,6 +796,15 @@ ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
 
 // ---- ovt_Picture reference count ------------------------------------------------------------------------------------
 
+ovt_Picture* new_owned_picture(std::vector<uint8_t> storage, const uint8_t** base) {
+  auto box = std::make_unique<PictureBox>();
+  box->owned = std::move(storage);
+  box->picture.struct_size = sizeof(ovt_Picture);
+  box->picture.opaque = box.get();
+  *base = box->owned.data();
+  return &box.release()->picture;
+}
+
 void picture_ref(ovt_Picture* picture) noexcept {
   if (PictureBox* box = box_of(picture); box != nullptr) {
     box->refs.fetch_add(1, std::memory_order_relaxed);

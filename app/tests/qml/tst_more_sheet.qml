@@ -46,6 +46,7 @@ TestCase {
     }
 
     function cleanup() {
+        testSetup.stopJobWaiting()
         Settings.setValue("android", "layout", "player")
         Platform.widthDp = 1280
     }
@@ -166,6 +167,34 @@ TestCase {
         tryVerify(function () { return !shell.playerActive })
         compare(Settings.value("android", "layout", "player"), "panels")
         compare(shell.playerItem.openSheet, "")
+    }
+
+    // The Cancel button of the job row that is still running (finished rows hide theirs), or null.
+    function runningCancel(sheet) {
+        const jobs = findChild(sheet, "moreJobs")
+        for (let i = 0; i < jobs.count; ++i) {
+            const cancel = findChild(jobs.itemAt(i), "moreJobCancel")
+            if (cancel !== null && cancel.visible)
+                return cancel
+        }
+        return null
+    }
+
+    // A running job shows a Cancel row; a touch tap on it cancels the job (the Jobs popover's Cancel).
+    function test_jobCancelRow() {
+        Project.openFile(Qt.resolvedUrl("tst_more_sheet.qml"))
+        JobsModel.cancelAll()
+        tryVerify(function () { return JobsModel.activeCount === 0 })
+        const shell = createShell()
+        testSetup.startWaitingJob("waiting job")
+        tryVerify(function () { return JobsModel.activeCount === 1 })
+        const sheet = openMore(shell)
+        tryVerify(function () { return runningCancel(sheet) !== null })
+        verify(!findChild(sheet, "moreNoJobs").visible)
+        tap(runningCancel(sheet))
+        tryVerify(function () { return JobsModel.activeCount === 0 })
+        tryVerify(function () { return runningCancel(sheet) === null })
+        compare(overlayChildrenShown(shell), 0)
     }
 
     // Jobs: the section shows "No jobs" when idle; Back (closeSheet) closes the sheet; AT3: Overlay.overlay stays empty.

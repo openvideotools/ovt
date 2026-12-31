@@ -109,6 +109,9 @@ struct Resolution {
 // The reader for a known format. Never null.
 [[nodiscard]] std::unique_ptr<Reader> make_reader(const io::RandomAccessFile& file, const RawFormat& fmt);
 
+// The format a reader of make_reader() was built with; nullptr for any other reader (the decoder's raw path, WI-1.132).
+[[nodiscard]] const RawFormat* format_of(const Reader& reader) noexcept;
+
 }  // namespace ovt::container::raw
 
 #endif  // OVT_CONTAINER_RAWYUV_HPP

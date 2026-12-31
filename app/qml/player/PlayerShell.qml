@@ -135,6 +135,9 @@ Item {
         item.bare = true
         item.welcomeTopMargin = Qt.binding(() => topBar.height)
         item.longPressHandler = player.blockLongPress
+        // The tone-map badge sits below the top bar while it shows, else below the status bar or cutout (#2005).
+        item.badgeTopMargin = Qt.binding(() => controlsVisible ? topBar.height : insetTop)
+        item.badgeRightMargin = Qt.binding(() => insetRight)
         heldPicture = item
         console.log("OVT: player layout on")
     }
@@ -143,6 +146,8 @@ Item {
             heldPicture.bare = false
             heldPicture.welcomeTopMargin = 0
             heldPicture.longPressHandler = null
+            heldPicture.badgeTopMargin = 0
+            heldPicture.badgeRightMargin = 0
             heldPicture = null
         }
         openSheet = ""
