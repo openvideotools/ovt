@@ -336,6 +336,7 @@ TEST_CASE("SelectionInfo: the stored click point does not outlive its block or f
   REQUIRE(f.model.clickBlockAt(1068, 490, false));
   f.selection.setFrame(FrameId{6, 6}, QStringLiteral("test"));  // block ids are per frame
   CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  f.selection.setFrame(FrameId{5, 5}, QStringLiteral("test"));  // back to the analysed frame (frame 6 has none)
   REQUIRE(f.model.clickBlockAt(1068, 490, false));
   f.selection.clearBlock(QStringLiteral("test"));
   CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
