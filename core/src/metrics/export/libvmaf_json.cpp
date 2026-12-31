@@ -61,7 +61,7 @@ struct Column {
 // Model results (score first, a `vmaf` or `bagging` output) go before feature results (#2107 ruling).
 bool is_model(const ovt::fb::MetricsResult& r) {
   const auto* outputs = r.descriptor()->outputs();
-  if (outputs == nullptr || outputs->size() == 0) {
+  if (outputs == nullptr || outputs->empty()) {
     return false;
   }
   const std::string_view first = outputs->Get(0)->string_view();
@@ -172,24 +172,14 @@ double reference_fps(const ovt::fb::MetricsResult& r) {
   return fps != ref->end() && fps->is_number() ? fps->get<double>() : std::numeric_limits<double>::quiet_NaN();
 }
 
-}  // namespace
+// Every scored distorted frame of the selected results by display index → the FrameScore each column's result
+// holds for it (null where that result did not score the frame).
+using FrameRows = std::map<int32_t, std::vector<const ovt::fb::FrameScore*>>;
 
-Result<std::string> vmaf_json_document(const VerifiedReport& report_buffer) {
-  const ovt::fb::MetricsReport& report = report_buffer.root();
-  auto columns = select_columns(report);
-  if (!columns) {
-    return Result<std::string>::error(columns.status(), columns.message());
-  }
-  if (columns.value().empty()) {
-    return Result<std::string>::error(OVT_E_UNSUPPORTED, "vmaf-json: the report has no libvmaf result");
-  }
-  const ovt::fb::MetricsResult& first = *columns.value().front().result;
-
-  // Every scored distorted frame of the selected results, by display index: the FrameScore of each column's result.
-  std::map<int32_t, std::vector<const ovt::fb::FrameScore*>> frames;  // display index → per-column frame (or null)
-  const size_t n_columns = columns.value().size();
-  for (size_t c = 0; c < n_columns; ++c) {
-    const ovt::fb::MetricsResult& r = *columns.value()[c].result;
+FrameRows collect_frames(std::span<const Column> columns) {
+  FrameRows frames;
+  for (size_t c = 0; c < columns.size(); ++c) {
+    const ovt::fb::MetricsResult& r = *columns[c].result;
     if (r.frames() == nullptr) {
       continue;
     }
@@ -199,30 +189,36 @@ Result<std::string> vmaf_json_document(const VerifiedReport& report_buffer) {
       }
       auto& row = frames[f->frame()->display_index()];
       if (row.empty()) {
-        row.assign(n_columns, nullptr);
+        row.assign(columns.size(), nullptr);
       }
       if (row[c] == nullptr) {
         row[c] = f;
       }
     }
   }
+  return frames;
+}
 
-  std::string out;
-  out.reserve(256 + frames.size() * n_columns * 32);
-  out.append(R"({"version":)");
+// `"version":"<libvmaf version>","fps":<%.2f or null>`.
+void append_header(std::string& out, const ovt::fb::MetricsResult& first) {
+  out.append(R"("version":)");
   append_string(out, first.engine()->string_view().substr(kLibvmafEngine.size()));
   out.append(R"(,"fps":)");
-  if (const double fps = reference_fps(first); std::isfinite(fps)) {
-    std::array<char, 64> buf{};
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg): libvmaf writes fps with %.2f
-    const int n = std::snprintf(buf.data(), buf.size(), "%.2f", fps);
-    out.append(buf.data(), n > 0 ? std::min(static_cast<std::size_t>(n), buf.size() - 1) : 0);
-  } else {
+  const double fps = reference_fps(first);
+  if (!std::isfinite(fps)) {
     out.append("null");
+    return;
   }
+  std::array<char, 64> buf{};
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg): libvmaf writes fps with %.2f
+  const int n = std::snprintf(buf.data(), buf.size(), "%.2f", fps);
+  out.append(buf.data(), n > 0 ? std::min(static_cast<std::size_t>(n), buf.size() - 1) : 0);
+}
 
-  out.append(R"(,"frames":[)");
-  std::vector<double> max(n_columns, std::numeric_limits<double>::quiet_NaN());
+// The `frames` array; `max` receives the largest finite value of every column (NaN when there is none).
+void append_frames(std::string& out, std::span<const Column> columns, const FrameRows& frames,
+                   std::vector<double>& max) {
+  out.append(R"("frames":[)");
   bool first_frame = true;
   for (const auto& [display_index, row] : frames) {
     out.append(first_frame ? "" : ",");
@@ -231,26 +227,30 @@ Result<std::string> vmaf_json_document(const VerifiedReport& report_buffer) {
     out.append(std::to_string(display_index));
     out.append(R"(,"metrics":{)");
     bool first_key = true;
-    for (size_t c = 0; c < n_columns; ++c) {
+    for (size_t c = 0; c < columns.size(); ++c) {
       if (row[c] == nullptr) {
         continue;  // this result did not score the frame: the key is omitted
       }
-      const double v = value_of(columns.value()[c], *row[c]);
+      const double v = value_of(columns[c], *row[c]);
       if (std::isfinite(v) && (std::isnan(max[c]) || v > max[c])) {
         max[c] = v;
       }
       out.append(first_key ? "" : ",");
       first_key = false;
-      append_string(out, columns.value()[c].key);
+      append_string(out, columns[c].key);
       out.push_back(':');
       append_number(out, v);
     }
     out.append("}}");
   }
+  out.push_back(']');
+}
 
-  out.append(R"(],"pooled_metrics":{)");
-  for (size_t c = 0; c < n_columns; ++c) {
-    const Column& col = columns.value()[c];
+// The `pooled_metrics` object: libvmaf's four methods per key, in output.c's order.
+void append_pooled(std::string& out, std::span<const Column> columns, std::span<const double> max) {
+  out.append(R"("pooled_metrics":{)");
+  for (size_t c = 0; c < columns.size(); ++c) {
+    const Column& col = columns[c];
     out.append(c == 0 ? "" : ",");
     append_string(out, col.key);
     out.append(R"(:{"min":)");
@@ -263,7 +263,31 @@ Result<std::string> vmaf_json_document(const VerifiedReport& report_buffer) {
     append_number(out, pooled_at(col.result->pooled_harmonic(), col.index));
     out.push_back('}');
   }
-  out.append(R"(},"aggregate_metrics":{}})");
+  out.push_back('}');
+}
+
+}  // namespace
+
+Result<std::string> vmaf_json_document(const VerifiedReport& report_buffer) {
+  auto columns = select_columns(report_buffer.root());
+  if (!columns) {
+    return Result<std::string>::error(columns.status(), columns.message());
+  }
+  if (columns.value().empty()) {
+    return Result<std::string>::error(OVT_E_UNSUPPORTED, "vmaf-json: the report has no libvmaf result");
+  }
+  const FrameRows frames = collect_frames(columns.value());
+  std::vector<double> max(columns.value().size(), std::numeric_limits<double>::quiet_NaN());
+
+  std::string out;
+  out.reserve(256 + frames.size() * columns.value().size() * 32);
+  out.push_back('{');
+  append_header(out, *columns.value().front().result);
+  out.push_back(',');
+  append_frames(out, columns.value(), frames, max);
+  out.push_back(',');
+  append_pooled(out, columns.value(), max);
+  out.append(R"(,"aggregate_metrics":{}})");
   return Result<std::string>::ok(std::move(out));
 }
 

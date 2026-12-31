@@ -76,7 +76,7 @@ ovt::fb::MetricsReportT report() {
   std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> psnr_frames;
   std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> ovt_frames;
   for (int32_t i = 0; i < 9; i += 3) {
-    const double k = static_cast<double>(i);
+    const auto k = static_cast<double>(i);
     model_frames.push_back(score(i, {80.0 + k, 0.9, i == 3 ? kNaN : 0.5 + k}));
     psnr_frames.push_back(score(i, {30.0 + k, 38.0, std::numeric_limits<double>::infinity()}));
     ovt_frames.push_back(score(i, {31.0 + k, 1.0, 2.0}));
@@ -286,6 +286,7 @@ TEST_CASE("WI-3.310a: a report rebuilt from the Netflix vmaf_v0.6.1 golden expor
     std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> frames;
     for (const auto& f : golden.at("frames")) {
       std::vector<double> values;
+      values.reserve(outputs.size());
       for (const auto& name : outputs) {
         values.push_back(f.at(name).get<double>());
       }
