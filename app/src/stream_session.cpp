@@ -1083,6 +1083,10 @@ void StreamSessions::update_active() {
   }
   active_ = wanted;
   if (selection_ != nullptr) {
+    // The selection names the file and track its frame, unit and block belong to (#2105); this clears the selection of
+    // the file left.
+    selection_->setSource(active_ != nullptr ? active_->fileId() : QString(),
+                          active_ != nullptr ? std::max(active_->trackIndex(), 0) : 0, QStringLiteral("session"));
     selection_->setIndex(
         active_ != nullptr && active_->indexModel() != nullptr ? active_->indexModel()->selectionIndex() : nullptr);
   }

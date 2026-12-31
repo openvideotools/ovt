@@ -6,9 +6,10 @@
 // targeted). `build_command()` is the single builder from panel state to argv; the CommandBuilder singleton reads the
 // state from Project, Selection and OverlayModes and copies the line.
 //
-// Rules (§12.6 WI-2.522, accepted #2100): the input path is always single-quoted; `-t <track>` and `--format json` are always
-// written (the §12.1.2 default is `text` in a terminal, and the panels show the structured record); every other option
-// is left out when it has its default (display order, no `--fields` when the overlay mode needs no grid vector, no
+// Rules (§12.6 WI-2.522, accepted #2100): the input path is always single-quoted; `-t <track>` and `--format json` are
+// always written (the §12.1.2 default is `text` in a terminal, and the panels show the structured record); every other
+// option is left out when it has its default (display order, no `--fields` when the overlay mode needs no grid vector,
+// no
 // `--offset` when no box is selected).
 
 #ifndef OVT_APP_COMMAND_BUILDER_H
@@ -96,7 +97,6 @@ class CommandBuilder : public QObject {
 
  private:
   void fail(const QString& why);
-  void note_selection(int mask);
   // The active file, or null with `why` set to the reason there is no command for it.
   [[nodiscard]] const struct ProjectFile* command_file(QString* why) const;
   [[nodiscard]] const struct ProjectFile* active_file() const;
@@ -104,9 +104,6 @@ class CommandBuilder : public QObject {
   QPointer<Project> project_;
   QPointer<SelectionModel> selection_;
   QPointer<OverlayModes> overlay_;
-  // The file that was active when the frame or unit selection last changed: the selection holds no file of its own in
-  // the app yet (issue #2105), so a command for another active file would carry this file's frame.
-  QString selected_file_;
   QString last_command_;
   QString last_panel_;
   QString last_error_;
