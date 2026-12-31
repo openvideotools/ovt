@@ -535,7 +535,7 @@ std::vector<std::uint8_t> raw_frame_bytes(int frame, int width, int height) {
   const std::size_t luma = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
   std::vector<std::uint8_t> bytes(luma + (2 * (luma / 4)));
   for (std::size_t i = 0; i < bytes.size(); ++i) {
-    bytes[i] = static_cast<std::uint8_t>((i * 7U) + (static_cast<unsigned>(frame) * 31U));
+    bytes[i] = static_cast<std::uint8_t>((i * 7U) + (static_cast<std::size_t>(frame) * 31U));
   }
   return bytes;
 }
@@ -570,13 +570,19 @@ TEST_CASE("StreamSession WI-1.132b AT1: a Y4M file opens a session without an in
   });
   feed.set_jobs(&fx.jobs);
   feed.set_sessions(fx.sessions.get());
-  StreamSession* session = fx.open_ready(write_raw_file(fx.dir, "clip.y4m", true, 3), 10s);
+  const QString y4m = write_raw_file(fx.dir, "clip.y4m", true, 3);
+  QElapsedTimer open_clock;
+  open_clock.start();
+  StreamSession* session = fx.open_ready(y4m, 10s);
   REQUIRE(session != nullptr);
   CHECK(session->isRawVideo());
   CHECK(session->index() == nullptr);  // ovt_stream_build_index stays OVT_E_UNSUPPORTED: it is never called
   CHECK(session->indexModel() == nullptr);
   CHECK(session->trackIndex() == 0);
   REQUIRE(spin_until([&] { return shown != nullptr; }, 10s));
+  // Only the 2 s sanity bound the sibling AT1 cases use (loaded runners): the 500 ms NFR-002 budget is enforced by
+  // bench_gui_open_first_frame on the perf machine (tests/perf/budgets.json), not by this host test.
+  CHECK(open_clock.elapsed() < 2000);
   CHECK(feed.unavailable().isEmpty());
   CHECK(feed.error().isEmpty());
   REQUIRE(shown->picture.num_planes == 3);

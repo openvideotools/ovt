@@ -470,25 +470,37 @@ QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status 
              : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)").arg(codec);
 }
 
-// Steps 1, 2 and the open half of step 4, on the job's worker thread.
-ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
-                    const QString& raw_format, StreamSession::Result& result) {
-  const auto fail = [&](ovt_status status) {
-    result.error = api.last_error();
-    return status;
-  };
-  if (const ovt_status status = api.file_open(path, &handles.file); status != OVT_OK) {
-    return fail(status);
+bool is_raw_container(const QString& format) {
+  return format == QLatin1String("y4m") || format == QLatin1String("raw");
+}
+
+// The one track of a Y4M or raw stream: track 0, marked as a clockless elementary video track. Returns its index.
+int use_raw_track(std::vector<TrackEntry>& tracks) {
+  if (tracks.empty() || tracks.front().index != 0) {
+    tracks.insert(tracks.begin(), TrackEntry{});
   }
-  const ovt_status opened = raw_format.isEmpty() ? api.container_open(handles.file, &handles.container)
-                                                 : api.container_open_raw(handles.file, raw_format, &handles.container);
-  if (opened != OVT_OK) {
-    return fail(opened);
-  }
-  result.container_diagnostics = api.container_diagnostics(handles.container);
-  (void)api.container_brief(handles.container, result.brief);
+  tracks.front().video = true;
+  tracks.front().elementary = true;
+  return 0;
+}
+
+// A headerless raw file opens with the dialog's format, any other file by its signature.
+ovt_status open_container(StreamCoreApi& api, StreamHandles& handles, const QString& raw_format) {
+  return raw_format.isEmpty() ? api.container_open(handles.file, &handles.container)
+                              : api.container_open_raw(handles.file, raw_format, &handles.container);
+}
+
+// The Picture panel's decoder (opens on its first frame) and slot B's (opens on slot B's first frame).
+void make_decoders(StreamCoreApi& api, StreamHandles& handles) {
+  handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);
+  handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);
+}
+
+// Fills result.tracks from the container's track records; returns the TrackInfo bytes parallel to it.
+std::vector<std::vector<std::uint8_t>> list_tracks(StreamCoreApi& api, StreamHandles& handles,
+                                                   StreamSession::Result& result) {
   const int count = api.track_count(handles.container);
-  std::vector<std::vector<std::uint8_t>> infos;  // TrackInfo bytes, parallel to result.tracks
+  std::vector<std::vector<std::uint8_t>> infos;
   for (int i = 0; i < count; ++i) {
     std::vector<std::uint8_t> bytes;
     TrackEntry entry;
@@ -503,24 +515,32 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     entry.elementary = true;
     result.tracks.push_back(entry);
   }
+  return infos;
+}
+
+// Steps 1, 2 and the open half of step 4, on the job's worker thread.
+ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
+                    const QString& raw_format, StreamSession::Result& result) {
+  const auto fail = [&](ovt_status status) {
+    result.error = api.last_error();
+    return status;
+  };
+  if (const ovt_status status = api.file_open(path, &handles.file); status != OVT_OK) {
+    return fail(status);
+  }
+  if (const ovt_status status = open_container(api, handles, raw_format); status != OVT_OK) {
+    return fail(status);
+  }
+  result.container_diagnostics = api.container_diagnostics(handles.container);
+  (void)api.container_brief(handles.container, result.brief);
+  const std::vector<std::vector<std::uint8_t>> infos = list_tracks(api, handles, result);  // TrackInfo bytes
   // §7.6.3 step 0 (WI-1.132, #1774): a Y4M or raw YUV stream has the single track 0, codec Unknown, no unit map and no
   // StreamIndex; the decoder id "raw" reads its pictures by display index.
-  result.raw_video = !raw_format.isEmpty() || result.brief.format == QLatin1String("y4m") ||
-                     result.brief.format == QLatin1String("raw");
-  if (result.raw_video) {
-    if (result.tracks.empty() || result.tracks.front().index != 0) {
-      TrackEntry entry;
-      result.tracks.insert(result.tracks.begin(), entry);
-    }
-    result.tracks.front().video = true;
-    result.tracks.front().elementary = true;  // one track without a container clock
-    result.track = 0;
-  } else {
-    result.track = chooseTrack(result.tracks, stored);
-  }
+  result.raw_video = !raw_format.isEmpty() || is_raw_container(result.brief.format);
+  result.track = result.raw_video ? use_raw_track(result.tracks) : chooseTrack(result.tracks, stored);
   for (std::size_t k = 0; k < infos.size() && k < result.tracks.size(); ++k) {
     if (result.tracks[k].index == result.track) {
-      result.track_info = std::move(infos[k]);
+      result.track_info = infos[k];
     }
   }
   if (result.track < 0) {
@@ -540,9 +560,8 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   }
   if (result.raw_video) {
     // No index to build (ovt_stream_build_index is OVT_E_UNSUPPORTED here), no HDR table and no analysis plugin: only
-    // the Picture panel's decoder, which opens on its first frame.
-    handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);
-    handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);
+    // the Picture panel's decoders, which open on their first frame.
+    make_decoders(api, handles);
     return ctx.cancelled() ? OVT_E_CANCELLED : OVT_OK;
   }
   if (const ovt_status status = api.build_index(handles.stream, ctx.handle(), result.index); status != OVT_OK) {
@@ -554,8 +573,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (read_hdr_metadata(ctx, api, handles, result) == OVT_E_CANCELLED) {
     return OVT_E_CANCELLED;
   }
-  handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
-  handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
+  make_decoders(api, handles);
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (const ovt_status status = api.analysis_open(handles.stream, &handles.analysis); status == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
