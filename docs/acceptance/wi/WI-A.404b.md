@@ -69,16 +69,67 @@ player → panels, twice, the same both times:
 | Player | `desiredHeadroom=4.93`, `content hdr=true peak=1000.0` | 4.93 / 4.93 / 4.93 |
 | Panels | `desiredHeadroom=2.00` | 2.0 / 2.0 / 2.0 |
 
-**Does the Fold's display reach 8 (reviewer C, #1999)?** Yes, close to it. `pq_patches_1000.mp4` declares MaxCLL 10000,
-so the app asks for the cap, 8.0. In the player layout the display reached 7.83 (the `hdr:` line's `ratio=`, which is
-`Display.hdrSdrRatio`, and DisplayDeviceInfo agree). OVT_CAPS read `headroom=7.727`, the sibling layer's desired ratio
-was 8, and the app window's layer was 5. The "5 / 5" pair in the #1999 record was the app window's own layer, not the
-display: only the window layer is held at 5, as §10.4.3 says the platform does for 8-bit HDR windows
-(`maxHdrHeadroomOn8bit`, #2022), and the sibling's request carries the display higher. (`mOverrideDisplayInfo`'s
-7.065 in dumpsys is stale and is not used.)
+The Fold's own `hdr:` lines, exactly as logged. They are copied from the Mini's file
+`/mnt/project-files/wi-A.404b-fold-hdr-lines.txt`, filtered to `OVT` lines with `hdr: types` or `desired HDR
+headroom`, and `logcat -v monotonic`. Build: main 9d17477 plus patch 0001 (local e794ed03e on the Mini; FOSS debug
+arm64). Pixel Fold, unfolded, inner display, Android 17 (API 37), 2026-12-31 about 01:45 UTC.
+`syn_h265_main10_pq_hdr.mp4`, player layout, View ▸ HDR output on (NATIVE, BT2020_PQ).
 
-The Fold meets the `android-hdr` conditions of §14.9.2 in its own line: HDR10 in `types=[HDR10,HLG,HDR10+]` and a
-ratio above 1.
+Player step 1 (after Ctrl+H turned HDR output on):
+
+```text
+854475.500 16547 16547 I OVT     : OVT: desired HDR headroom 4.93 (picture fills window: true, content hdr=true peak=1000.0)
+854475.501 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=5.00 desiredHeadroom=4.93
+854475.546 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.93 desiredHeadroom=4.93
+```
+
+Player step 2 (back from panels):
+
+```text
+854517.597 16547 16547 I OVT     : OVT: desired HDR headroom 8.0 (picture fills window: true, content hdr=false peak=0.0)
+854517.597 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.00 desiredHeadroom=8.00
+854517.631 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.03 desiredHeadroom=8.00
+854517.639 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.08 desiredHeadroom=8.00
+854517.647 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.14 desiredHeadroom=8.00
+854517.655 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.20 desiredHeadroom=8.00
+854517.664 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.26 desiredHeadroom=8.00
+854517.672 16547 16547 I OVT     : OVT: desired HDR headroom 4.93 (picture fills window: true, content hdr=true peak=1000.0)
+854517.673 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.26 desiredHeadroom=4.93
+854517.681 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.39 desiredHeadroom=4.93
+854517.689 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.46 desiredHeadroom=4.93
+854517.698 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.53 desiredHeadroom=4.93
+854517.705 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.60 desiredHeadroom=4.93
+854517.715 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.68 desiredHeadroom=4.93
+854517.725 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.76 desiredHeadroom=4.93
+854517.733 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.84 desiredHeadroom=4.93
+854517.742 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=2.92 desiredHeadroom=4.93
+854517.750 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.01 desiredHeadroom=4.93
+854517.758 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.09 desiredHeadroom=4.93
+854517.767 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.19 desiredHeadroom=4.93
+854517.775 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.28 desiredHeadroom=4.93
+854517.793 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.48 desiredHeadroom=4.93
+854517.794 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.58 desiredHeadroom=4.93
+854517.808 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.69 desiredHeadroom=4.93
+854517.816 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.80 desiredHeadroom=4.93
+854517.824 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=3.92 desiredHeadroom=4.93
+854517.833 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.04 desiredHeadroom=4.93
+854517.841 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.16 desiredHeadroom=4.93
+854517.849 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.29 desiredHeadroom=4.93
+854517.858 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.42 desiredHeadroom=4.93
+854517.865 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.56 desiredHeadroom=4.93
+854517.874 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.70 desiredHeadroom=4.93
+854517.882 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.84 desiredHeadroom=4.93
+854517.890 16547 16547 I OVT     : hdr: types=[HDR10,HLG,HDR10+] ratio=4.93 desiredHeadroom=4.93
+```
+
+These lines meet FR-AND-003's line, and they show the Fold meeting the `android-hdr` conditions: HDR10 in the types,
+ratio above 1. The `ratio=` value is the display's live `hdrSdrRatio` as it ramps to the request.
+
+In step 2 the sibling is re-created. For 75 ms the app asks for 8.0 (`content hdr=false`), because no HDR picture is
+presented yet, and then 4.93. That is the spec's "no HDR content shown" case (accepted by reviewer D). The display was
+still ramping up from the panel layout's 2.0 during those 75 ms, from 2.00 to 2.26, and never passed 4.93, so
+the brief 8.0 only steepened the start of a ramp that was happening anyway. Follow-up #2058 measures it on the Fold and
+closes if it isn't visible.
 
 ## `hw-test:AndroidPqHeadroom` (photographed)
 
