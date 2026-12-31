@@ -52,7 +52,11 @@ Runs on the Mac Mini, 2026-12-31, patch 0001 (local e0e37e8) on main 9d17477:
   written the player layout and injected the peak at once, so the request came before the layout change, and the
   layout change kept 1.0 (min under either cap). The final state was checked in the player layout, but the step did
   not show the request made there. The AT4 fix (patch 0004) waits for the player layout (8.0) first, then injects, and asserts
-  `pictureFillsWindow`. The clamp itself is also covered by `DesiredHeadroomTest` (JVM). **Rerun owed for 0004.**
+  `pictureFillsWindow`. The clamp itself is also covered by `DesiredHeadroomTest` (JVM).
+- Emulator rerun with 0001 + 0003 + 0004 (test change; load about 19), 2026-12-31: `HeadroomTest` OK (3 tests),
+  15.5 s. Request line `desired HDR headroom 1.0 (picture fills window: true, content hdr=true peak=100.0)`;
+  `AT4 PASS none: panels=2.0 player=8.0 panels=2.0 player=8.0; peak=100 player=1.0`; AT1–AT3 unchanged, PASS. Full
+  output: `/mnt/project-files/wi-A.404b-result-20261231T021111-915e.md`. No device run is owed apart from the photo below.
 
 ## FR-AND-003 by hand on the Fold (View ▸ HDR output on, NATIVE)
 
