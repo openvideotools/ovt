@@ -231,7 +231,7 @@ class PictureDecodeFeed : public QObject {
   void start_previous(int display_index);
   [[nodiscard]] int previous_target(bool display_order) const;
   [[nodiscard]] bool previous_present(bool display_order) const;
-  void deliver_previous(std::shared_ptr<const PictureFrame> frame);
+  void deliver_previous(std::shared_ptr<const PictureFrame> frame) const;
   void report_previous_pending(bool pending);
   void on_job_finished(quint64 job_id, int status);
   void update_source();

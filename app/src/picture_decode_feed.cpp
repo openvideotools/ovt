@@ -539,7 +539,7 @@ bool PictureDecodeFeed::previous_present(bool display_order) const {
   return false;
 }
 
-void PictureDecodeFeed::deliver_previous(std::shared_ptr<const PictureFrame> frame) {
+void PictureDecodeFeed::deliver_previous(std::shared_ptr<const PictureFrame> frame) const {
   if (previous_hooks_.deliver) {
     previous_hooks_.deliver(std::move(frame));
     return;
