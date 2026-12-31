@@ -21,6 +21,13 @@
 #ifndef OVT_METRIC_EXAMPLE_FBMIN_H
 #define OVT_METRIC_EXAMPLE_FBMIN_H
 
+/* This is C11 that plugin authors copy into their C plugins. OVT's clang-tidy also parses headers as C++ and would ask
+ * for C++ spellings of every line, so the checks that only say "write this as C++" are silenced for the file, by
+ * name, as core/include/ovt/abi/metric_v1.h does. */
+/* NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,modernize-avoid-c-arrays,modernize-deprecated-headers) */
+/* NOLINTBEGIN(modernize-use-auto,modernize-use-nullptr,modernize-use-using) */
+/* NOLINTBEGIN(readability-implicit-bool-conversion,readability-uppercase-literal-suffix) */
+
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -205,5 +212,9 @@ static inline size_t fb_finish(fb_writer* w, const fb_table* root) {
 static inline void fb_start(fb_writer* w) {
   (void)fb_put(w, NULL, 4);
 }
+
+/* NOLINTEND(readability-implicit-bool-conversion,readability-uppercase-literal-suffix) */
+/* NOLINTEND(modernize-use-auto,modernize-use-nullptr,modernize-use-using) */
+/* NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,modernize-avoid-c-arrays,modernize-deprecated-headers) */
 
 #endif /* OVT_METRIC_EXAMPLE_FBMIN_H */
