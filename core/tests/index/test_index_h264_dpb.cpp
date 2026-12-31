@@ -502,6 +502,33 @@ struct ListCheck {
   size_t long_term = 0;
 };
 
+// True when one of the picture's MMCO 3 explains why the store `pic`, short-term in the picture's lists, is
+// long-term in dpb_after (the state after this picture's marking; MMCO 6 marks the current picture, which is
+// never in its own lists). The exact match is the frame-picture formula (8.2.5.4.3, CurrPicNum = frame_num):
+// picNumX = frame_num - (difference_of_pic_nums_minus1 + 1) is the store's FrameNumWrap and long_term_frame_idx
+// its LongTermPicNum. It applies when both the current picture's own store (decode index `current`) and the
+// converted store are frames; a field picture numbers fields, so there an MMCO 3 being present is the fallback.
+bool converted_by_mmco3(const ovt::fb::AvcRefMarking& m, const ovt::fb::AvcRefPic& pic, int32_t current) {
+  bool current_is_frame = false;
+  for (uint32_t n = 0; n < m.dpb_after()->size(); ++n) {
+    const ovt::fb::AvcRefPic& q = *m.dpb_after()->Get(n);
+    if (q.frame()->decode_index() == current) {
+      current_is_frame = q.structure() == ovt::fb::PictureStructure::Frame;
+    }
+  }
+  const bool exact = current_is_frame && pic.structure() == ovt::fb::PictureStructure::Frame;
+  for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
+    const ovt::fb::AvcMmco& op = *m.mmco()->Get(n);
+    const int64_t pic_num_x =
+        static_cast<int64_t>(m.frame_num()) - (static_cast<int64_t>(op.difference_of_pic_nums_minus1()) + 1);
+    if (op.memory_management_control_operation() == 3 &&
+        (!exact || (pic_num_x == pic.FrameNumWrap() && op.long_term_frame_idx() == pic.LongTermPicNum()))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // One serialised RefPicList against the builder's list `mine` and, where given, JM's POCs `jm`.
 ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::AvcRefMarking& m,
                                 const flatbuffers::Vector<int8_t>& list, std::span<const idx::RefSlotRec> mine,
@@ -521,38 +548,12 @@ ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::A
     CHECK(pic.frame()->decode_index() == mine[k].decode_index);
     CHECK(pic.frame()->display_index() ==
           si.frames()->Get(static_cast<uint32_t>(mine[k].decode_index))->id()->display_index());
-    // dpb_after is the state after this picture's marking: a long-term list entry stays long-term, and a
-    // short-term one is long-term there only if one of this picture's MMCO 3 assigned it (MMCO 6 marks the
-    // current picture, which is never in its own lists). For a frame store the operation is matched exactly:
-    // picNumX = frame_num - (difference_of_pic_nums_minus1 + 1) is the store's FrameNumWrap (8.2.5.4.3) and
-    // long_term_frame_idx is its LongTermPicNum. For a field store the pairing of PicNum to a field is not
-    // serialised, so an MMCO 3 being present is the fallback.
+    // A long-term list entry stays long-term in dpb_after; a short-term one is long-term there only if this
+    // picture's MMCO 3 converted it.
     if (mine[k].long_term) {
       CHECK(pic.is_long_term());
     } else if (pic.is_long_term()) {
-      // The exact match below is the frame-picture formula (8.2.5.4.3, CurrPicNum = frame_num): it applies when
-      // both the current picture's own store and the converted store are frames; a field picture numbers fields
-      // (picNumX = 2 * frame_num + 1 - ...), so there an MMCO 3 being present is the fallback.
-      bool current_is_frame = false;
-      for (uint32_t n = 0; n < m.dpb_after()->size(); ++n) {
-        const ovt::fb::AvcRefPic& q = *m.dpb_after()->Get(n);
-        if (q.frame()->decode_index() == current) {
-          current_is_frame = q.structure() == ovt::fb::PictureStructure::Frame;
-        }
-      }
-      const bool frame_store = current_is_frame && pic.structure() == ovt::fb::PictureStructure::Frame;
-      bool assigned = false;
-      for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
-        const ovt::fb::AvcMmco& op = *m.mmco()->Get(n);
-        if (op.memory_management_control_operation() != 3) {
-          continue;
-        }
-        const int64_t pic_num_x =
-            static_cast<int64_t>(m.frame_num()) - (static_cast<int64_t>(op.difference_of_pic_nums_minus1()) + 1);
-        assigned = assigned || !frame_store ||
-                   (pic_num_x == pic.FrameNumWrap() && op.long_term_frame_idx() == pic.LongTermPicNum());
-      }
-      CHECK(assigned);
+      CHECK(converted_by_mmco3(m, pic, current));
     }
     out.long_term += mine[k].long_term ? 1U : 0U;
     // JM's trace gives the entry's POC: for a frame entry that is the store's POC, which the serialised store
