@@ -800,6 +800,10 @@ class SiblingSurfaceTest {
     // lets the window go, and stays so.
     @Test
     fun m1ARenderErrorNeverCutsTheHoleAndGoesBackToEmbedded() {
+        // As AT1 and AT2: on a GPU without a 10-bit window config (the emulators) the Srgb8 fallback (RND-0051) could
+        // come before the first NATIVE render, and the r16 error would never happen (#2084). With SDR NATIVE allowed
+        // the 12-bit picture always reaches NATIVE and is refused; tearDown's resetHdr() clears the switch.
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
         TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
