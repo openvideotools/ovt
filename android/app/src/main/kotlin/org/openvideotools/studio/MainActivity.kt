@@ -101,7 +101,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingShellDocument: String? = null
     private var shellDocumentSeq = 0
     private val headroomListener =
-        Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
+        Consumer<Display> { changed ->
+            OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio)
+            hdrSurface.onHdrSdrRatio(changed.hdrSdrRatio) // WI-A.404b: the `hdr:` line
+        }
     private var headroomDisplay: Display? = null
 
     // Spec rc124 (#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
@@ -1261,6 +1264,7 @@ class MainActivity : AppCompatActivity() {
             display.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
             headroomDisplay = display
             OvtNative.setHeadroom(hdrSurface.session, display.hdrSdrRatio)
+            hdrSurface.onHdrSdrRatio(display.hdrSdrRatio)
         }
     }
 

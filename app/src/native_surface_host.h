@@ -97,7 +97,22 @@ class NativeWindowBackend {
   // Called (GUI thread) when window_ready(), the size or the display changed. One listener: the host.
   // By value: the backends move it into place.
   virtual void set_listener(std::function<void()> /*changed*/) {}  // NOLINT(performance-unnecessary-value-param)
+  // WI-A.404b (FR-AND-003, §10.4.3): the content light of the picture the window shows (GUI thread). `hdr`: an HDR
+  // picture (PQ or HLG) is presented to the window; `peak_nits`: its peak, 0 = unknown. Android passes it to Kotlin
+  // (SiblingWindow.setContentLight), which asks the compositor for min(peak / 203, layout cap).
+  // SPEC-ASSUMPTION(#2057): WI-A.404b step 1 needs this native hop; its notes say "Android Kotlin only".
+  virtual void set_content_light(bool /*hdr*/, float /*peak_nits*/) {}
 };
+
+// WI-A.404b step 1: what a picture tells the compositor about its brightness. `hdr`: the transfer is PQ (16) or HLG
+// (18); `peak_nits`: CTA-861.3 MaxCLL, else the ST 2086 mastering maximum luminance, else 0 (unknown) (FR-HDR-011).
+struct ContentLight {
+  bool hdr = false;
+  float peak_nits = 0.0F;
+  bool operator==(const ContentLight&) const = default;
+};
+// From the picture's ovt_ColorDescription fields (transfer, max_cll in cd/m², mdcv_max_luminance in 0.0001 cd/m²).
+ContentLight content_light_of(int transfer, unsigned max_cll, unsigned mdcv_max_luminance);
 
 // This platform's backend (macOS: mac_native_host.mm), or nullptr where phase 1 has none.
 std::unique_ptr<NativeWindowBackend> make_platform_native_backend();
@@ -188,6 +203,12 @@ class NativeSurfaceHost : public QObject {
   [[nodiscard]] QRect geometry() const { return geometry_; }
   [[nodiscard]] QString error() const { return error_; }
 
+  // WI-A.404b: the content light of the picture the item shows (PictureHost, GUI thread). Forwarded to an external
+  // backend only while this host presents NATIVE; an EMBEDDED picture is tone-mapped in Qt, so no HDR content is
+  // shown and the backend hears {} once when this host leaves NATIVE (the cap is then asked for, §10.4.3).
+  void set_content_light(ContentLight light);
+  [[nodiscard]] ContentLight content_light() const noexcept { return content_; }
+
   // The current target; read by the renderer during synchronize().
   [[nodiscard]] const NativeTargetDesc& target() const noexcept { return target_; }
   // The child window (nullptr until NATIVE mode was first entered); for tests and the platform glue.
@@ -236,6 +257,10 @@ class NativeSurfaceHost : public QObject {
   QRect geometry_;
   QString error_;
   NativeTargetDesc target_;
+  ContentLight content_;
+  bool content_forwarded_ = false;  // the backend last heard this host's content (it was NATIVE)
+  ContentLight forwarded_;
+  void forward_content_light();
 };
 
 }  // namespace ovt::app

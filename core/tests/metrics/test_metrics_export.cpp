@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -542,6 +543,72 @@ TEST_CASE("WI-3.312: a report whose string is not UTF-8 is OVT_E_CORRUPT from th
     rep = report();
     rep.groups[1]->key = "scene:\xfe";
     check(rep, "groups[].key");
+  }
+}
+
+// WI-3.316b acceptance test 2: a MetricsReport written to `.ovtm` and read back is byte-identical, plain or
+// zstd-compressed, and a damaged file is OVT_E_CORRUPT.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("WI-3.316b AT2: an .ovtm written by the exporter reads back byte for byte, plain or zstd-compressed",
+          "[metrics][export][ovtm][fast]") {
+  const ovt::fb::MetricsReportT rep = report();
+  const std::vector<uint8_t> prefixed = pack_prefixed(rep);
+  const auto verified = exporter::verify_report(prefixed);
+  REQUIRE(verified.has_value());
+  SECTION("the writer's bytes at levels 0, 3 and 19 read back as the size-prefixed report") {
+    for (const int level : {0, 3, 19}) {
+      INFO("zstd level " << level);
+      const std::vector<uint8_t> file = exporter::fb_document(verified.value(), level);
+      const auto read = exporter::read_fb_document(file);
+      REQUIRE(read.has_value());
+      CHECK(read.value() == prefixed);
+      // Twice: the same bytes (§0.7.5).
+      CHECK(exporter::read_fb_document(exporter::fb_document(verified.value(), level)).value() == prefixed);
+    }
+  }
+  SECTION("through the C export: write with ovt_metrics_export_fb, read, identical") {
+    ovt_Buffer out{};
+    REQUIRE(ovt_metrics_export_fb(prefixed.data(), prefixed.size(), 3, &out) == OVT_OK);
+    const std::vector<uint8_t> file(out.data, out.data + out.size);
+    free_buffer(out);
+    CHECK(file.size() < prefixed.size());
+    const auto read = exporter::read_fb_document(file);
+    REQUIRE(read.has_value());
+    CHECK(read.value() == prefixed);
+  }
+  SECTION("a plain (unprefixed) buffer reads as its size-prefixed re-packing, and that is a fixed point") {
+    const auto read = exporter::read_fb_document(pack_plain(rep, true));
+    REQUIRE(read.has_value());
+    flatbuffers::Verifier v(read.value().data(), read.value().size());
+    CHECK(ovt::fb::VerifySizePrefixedMetricsReportBuffer(v));
+    const auto again = exporter::verify_report(read.value());
+    REQUIRE(again.has_value());
+    CHECK(exporter::fb_document(again.value(), 0) == read.value());
+  }
+  SECTION("damaged files are OVT_E_CORRUPT") {
+    const std::vector<uint8_t> compressed = exporter::fb_document(verified.value(), 3);
+    // A truncated zstd frame.
+    std::vector<uint8_t> truncated(compressed.begin(),
+                                   compressed.begin() + static_cast<ptrdiff_t>(compressed.size() / 2));
+    auto read = exporter::read_fb_document(truncated);
+    CHECK_FALSE(read.has_value());
+    CHECK(read.status() == OVT_E_CORRUPT);
+    // A frame whose payload is not a MetricsReport.
+    ovt::cache::Compressor zstd;
+    const std::vector<uint8_t> garbage(64, 0xA5);
+    read = exporter::read_fb_document(zstd.compress(garbage, 3));
+    CHECK_FALSE(read.has_value());
+    CHECK(read.status() == OVT_E_CORRUPT);
+    // A frame that states more than the reader's bound is refused before it is inflated.
+    read = exporter::read_fb_document(compressed, prefixed.size() - 1);
+    CHECK_FALSE(read.has_value());
+    CHECK(read.status() == OVT_E_CORRUPT);
+    CHECK(exporter::read_fb_document(compressed, prefixed.size()).has_value());
+    // A truncated plain buffer, and the zstd magic alone.
+    CHECK(exporter::read_fb_document(std::span(prefixed).first(prefixed.size() / 2)).status() == OVT_E_CORRUPT);
+    const std::vector<uint8_t> magic{0x28, 0xB5, 0x2F, 0xFD};
+    CHECK(exporter::read_fb_document(magic).status() == OVT_E_CORRUPT);
+    CHECK(exporter::read_fb_document({}).status() == OVT_E_CORRUPT);
   }
 }
 

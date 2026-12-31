@@ -184,6 +184,20 @@ std::uint64_t RawFormat::frameSize() const {
   return (luma + chroma) * bytes_per_sample;
 }
 
+QString RawFormat::coreFormatString() const {
+  if (frameSize() == 0) {
+    return {};
+  }
+  QString name;
+  const QString bits = bit_depth > 8 ? QString::number(bit_depth) + QStringLiteral("le") : QString();
+  if (chroma_format == QLatin1String("400")) {
+    name = bit_depth > 8 ? QStringLiteral("gray") + bits : QStringLiteral("gray");
+  } else {
+    name = QStringLiteral("yuv%1p").arg(chroma_format) + bits;
+  }
+  return QStringLiteral("%1x%2:%3:%4").arg(width).arg(height).arg(name).arg(fps, 0, 'g', 10);
+}
+
 QJsonObject RawFormat::toJson() const {
   QJsonObject object = color.isEmpty() ? QJsonObject{} : QJsonObject{{key("color"), color}};
   object.insert(key("width"), width);
