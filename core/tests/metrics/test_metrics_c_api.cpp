@@ -446,7 +446,7 @@ TEST_CASE("ovt_metrics_job_planes of a 4:0:0 input reports one plane a side (WI-
 }
 
 // WI-4.307 acceptance test 1 at the C boundary: a NoReference `cambi` job on a banding-heavy raw clip with
-// `heatmaps_path`, scored in two chunks, has a map for every scored frame and scale; FrameScore.map_blob_id names the
+// `heatmaps_path`, scored on two threads, has a map for every scored frame and scale; FrameScore.map_blob_id names the
 // first scale's, ovt_metrics_map reads every one back, and no private directory is left behind.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
 TEST_CASE("ovt_metrics_map returns the cambi heat maps of every scored frame (WI-4.307 AT1)",
@@ -521,4 +521,38 @@ TEST_CASE("ovt_metrics_map returns the cambi heat maps of every scored frame (WI
   ovt_metrics_job_release(job);
   std::error_code ec;
   std::filesystem::remove_all(root, ec);
+}
+
+// WI-4.307 (Reviewer C, #2117): a map that never reached the store leaves no id behind. A `heatmaps_path` that is a
+// regular file makes the private directory impossible: the scores are delivered and every map_blob_id is empty.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("a cambi job whose heat maps cannot be made keeps its scores and clears the map ids (WI-4.307)",
+          "[metrics][c_api][maps][cambi][fast]") {
+  point_registry_at_example_plugin();
+  const RawInput clip(352, 288, 2, 3, 40);
+  const auto blocker =
+      std::filesystem::temp_directory_path() / ("ovt_cambi_blocker_" + std::to_string(std::random_device{}()));
+  std::ofstream(blocker) << "x";
+  const nlohmann::json spec = {
+      {"distorted", clip.path()},
+      {"dist_raw_format", "352x288:yuv420p:25"},
+      {"metrics", {{{"id", "cambi"}, {"options", {{"heatmaps_path", (blocker / "sub").generic_string()}}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == 2);
+  for (const auto* f : *r->frames()) {
+    REQUIRE(f->values()->size() == 1);
+    CHECK(std::isfinite(f->values()->Get(0)));
+    CHECK((f->map_blob_id() == nullptr || f->map_blob_id()->str().empty()));
+    CHECK(f->map_block_size() == 0);
+  }
+  CHECK((r->maps() == nullptr || r->maps()->empty()));
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
+  std::error_code ec;
+  std::filesystem::remove(blocker, ec);
 }
