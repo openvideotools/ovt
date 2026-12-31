@@ -69,7 +69,8 @@ note_link() {
 }
 
 # device_grep PATTERN (#1759): greps the device's whole log for PATTERN (grep -q, basic regex) on the device, so only a
-# status word crosses the link instead of the log. Returns 0 on a match and 1 on none. An adb call that fails, or
+# status word crosses the link instead of the log. Returns 0 on a match and 1 on none; a grep error (status 2, such as
+# a bad pattern) fails with the pattern named. An adb call that fails, or
 # whose answer has no status word, is no "no match": it counts as a lost poll (lost_polls, and in lost_links, so the
 # start it belongs to is lost, see lost_start) and returns 2. PATTERN must not hold a double quote.
 lost_polls=0
@@ -79,6 +80,8 @@ device_grep() {
   case "$said" in
     *ovt-grep=0*) return 0 ;;
     *ovt-grep=1*) return 1 ;;
+    *ovt-grep=2*)
+      { adb_link_fail "grep on the device failed (status 2) for the pattern \"$1\" (a test bug)"; } >&3 2>&1 ;;
   esac
   lost_polls=$((lost_polls + 1))
   lost_links=$((lost_links + 1))

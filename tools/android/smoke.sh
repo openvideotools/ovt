@@ -394,6 +394,8 @@ while :; do
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
+grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt" ||
+  fail "2c: the device's log showed the QML root's title but its full read lacks it"
 grep -q "handing the surface to Qt again" "$out/dropped.txt" || fail "2c: the UI came up without the hand-over"
 # The withheld surface counts from its delivery: about the 2 s delay plus the time to draw, never the uptime.
 delays="$(sed -n "s/.*OVT: first Qt frame \([0-9]*\) ms after Qt's surface, \([0-9]*\) ms after handing.*/\1 \2/p" \
