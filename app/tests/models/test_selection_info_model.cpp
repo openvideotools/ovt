@@ -262,6 +262,31 @@ TEST_CASE("SelectionInfo: selectBlockAt picks the smallest block containing the 
   CHECK(f.selection.block_id() == 0U);
 }
 
+// FR-GUI-009 (#2043): the desktop Picture's left click. The first click takes the coarsest level, a repeat goes one level
+// down and wraps, and the level carries over to a click on another block.
+TEST_CASE("SelectionInfo: clickBlockAt cycles the levels on repeated clicks", "[fast][gui][selection]") {
+  Fixture f(split_tu_frame());
+  CHECK_FALSE(f.model.clickBlockAt(10, 10, false));  // outside every block
+  CHECK(f.selection.block_id() == SelectionModel::kNoBlock);
+  CHECK(f.model.clickBlockAt(1060, 490, false));
+  CHECK(f.selection.block_id() == 4U);  // the leaf, the TU
+  CHECK(f.selection.level() == 0);
+  CHECK(f.model.levelName() == QStringLiteral("CTU"));
+  for (const char* expected : {"CU", "PU", "TU", "CTU"}) {  // descends and wraps after the leaf
+    CHECK(f.model.clickBlockAt(1060, 490, true));
+    CHECK(f.model.levelName() == QString::fromLatin1(expected));
+  }
+  // The level carries over to a click on another block; it is not reset to the coarsest.
+  CHECK(f.model.clickBlockAt(1060, 490, true));
+  CHECK(f.selection.level() == 1);
+  CHECK(f.model.clickBlockAt(1080, 490, false));
+  CHECK(f.selection.block_id() == 5U);
+  CHECK(f.selection.level() == 1);
+  // A repeat on a different block is a first click there.
+  CHECK(f.model.clickBlockAt(1030, 450, true));
+  CHECK(f.selection.block_id() == 0U);
+}
+
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {
   Fixture f(av1_frame());
   for (const char* expected : {"SB", "Block", "TXB", "SB"}) {

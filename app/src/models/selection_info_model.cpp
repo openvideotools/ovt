@@ -293,6 +293,9 @@ const fb::FrameAnalysis* SelectionInfoModel::analysis() const {
 }
 
 QPoint SelectionInfoModel::click_position(const fb::FrameAnalysis& a, std::uint32_t leaf) const {
+  if (leaf == click_leaf_ && click_pos_.x() >= 0) {
+    return click_pos_;
+  }
   const QPoint probe = selection_->probe();
   if (probe.x() >= 0 && probe.y() >= 0) {
     return probe;
@@ -360,15 +363,13 @@ void SelectionInfoModel::selectLevel(int level) {
   }
 }
 
-bool SelectionInfoModel::selectBlockAt(int x, int y) {
-  const auto* a = analysis();
-  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
-    return false;
-  }
-  const QPoint pos(x, y);
+const fb::Block* SelectionInfoModel::block_at(const fb::FrameAnalysis& a, QPoint pos) {
   const fb::Block* best = nullptr;
   std::int64_t best_area = 0;
-  for (const auto* b : *a->blocks()) {
+  if (a.blocks() == nullptr) {
+    return nullptr;
+  }
+  for (const auto* b : *a.blocks()) {
     if (!contains(*b, pos)) {
       continue;
     }
@@ -378,10 +379,41 @@ bool SelectionInfoModel::selectBlockAt(int x, int y) {
       best_area = area;
     }
   }
+  return best;
+}
+
+bool SelectionInfoModel::selectBlockAt(int x, int y) {
+  const auto* a = analysis();
+  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
+    return false;
+  }
+  const fb::Block* best = block_at(*a, QPoint(x, y));
   if (best == nullptr) {
     return false;
   }
   selection_->setBlock(best->id(), static_cast<int>(kMaxChain), kOrigin);  // the level clamps to the last of the chain
+  return true;
+}
+
+bool SelectionInfoModel::clickBlockAt(int x, int y, bool repeat) {
+  const auto* a = analysis();
+  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
+    return false;
+  }
+  const QPoint pos(x, y);
+  const fb::Block* leaf = block_at(*a, pos);
+  if (leaf == nullptr) {
+    return false;
+  }
+  click_leaf_ = leaf->id();
+  click_pos_ = pos;  // the chain picks its PU or TU sibling by this position (§11.3.9, #1032)
+  if (repeat && selection_->block_id() == leaf->id() && selection_->level() >= 0) {
+    selection_->setBlock(leaf->id(), -1, kOrigin);  // one level down; SelectionModel wraps after the leaf
+  } else {
+    // The first click at a position takes the coarsest level; the level a selection already has carries over to a
+    // click on another block (§11.3.9).
+    selection_->setBlock(leaf->id(), std::max(0, selection_->level()), kOrigin);
+  }
   return true;
 }
 
