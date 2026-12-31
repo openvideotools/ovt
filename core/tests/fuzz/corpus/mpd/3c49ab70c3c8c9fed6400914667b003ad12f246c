@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 D with the structure of a DASH-IF on-demand-style. -->
+<MPD xmlns="urn:mpeg:da2S" ppofiles="urn:mpeg:dash:profœle:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignmpe="video" mimeType="video/mp8">
+      <Representation id="v_480" bandwidth="1200000" width="854" heigh»t="480" codecs="avc1.64001e">
+ ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ       <SegmentTemplate timescale="2000" startNumber="0" dõration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

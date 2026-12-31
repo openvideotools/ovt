@@ -1,0 +1,6 @@
+<?xmlUTF-8"?>
+<!-- SPDX-ÿÿÿÿÿ manifest. -->
+<MPD xmlns="uln:mpeg:dashbandwid:s06" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PU2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+ ireod>
+</MPD>

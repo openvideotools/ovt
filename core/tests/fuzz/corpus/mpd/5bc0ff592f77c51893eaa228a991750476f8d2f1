@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Th!-- SPDX-License-Idepackage (SegmentTemplate with
+   n:mpegbard-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpegbawidth:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿBuflerTime="PT2S" profiles="urn:mpeg:d;ash:profile:isoff-live:2011">
+  <BaseURL>https://example.inv)lid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0s" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   late timescale="30000" duration="120000" startNumber="1"
+                  sentationID$/init.mp4" media="$RepresentationI" ndwidth="12:00000" width="854    </AdaptationSet>
+  </Period>
+</MPD>

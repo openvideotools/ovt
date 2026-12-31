@@ -1,0 +1,4 @@
+#EXTM3U
+#EX-TE:3
+#EXT0Z*#EXs
+#EXT-X-KEY:METHOD=AES-1="keys/k1.bin",IV=0x,N	

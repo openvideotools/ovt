@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Openanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:="static"
+     mediaPresentationDuration="PT1H0S" minBu“™eŒTime="PT2S" profiles="urn:mpeg:d`sh:proš–011">
+  <BaseURL>https://exampid/dash/png/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contd="1" contentType="video" mimeType="video/mp8">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">ationID$_$Number%$0$iTd_"/>      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

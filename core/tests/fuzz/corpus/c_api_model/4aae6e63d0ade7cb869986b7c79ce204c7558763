@@ -1,0 +1,16 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "37ced5dce3eaf1f8ff060d14",
+  "unils": [
+    {
+      "index": 0,
+      "fil_pesan": {
+  "offset": 0,
+        "length": 4
+      },
+   
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

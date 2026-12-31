@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTextst. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cencff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="P111111111111111111111bandwid1111111111111111111111111111111111111111111111111111111111111T40S">
+   ptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mRL>https">
+      <Representation id="a_en" bandwidth="128000">     </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

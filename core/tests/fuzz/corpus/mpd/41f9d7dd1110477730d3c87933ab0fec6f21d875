@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- -- SPDX-License-LLLLLL-style static package (SegmentTemplate with
+     $Repre?psentationID$/$Number%05d$/$Time$, a timeline audio set with r = -0, two periodsáÑß±‹ßž copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dashhema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" ton="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exampl?.invalid/dash/pkg/</BaseURL>
+  <Period id="p5" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" c“ntentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+        </AdaptationSet>
+  </Period>
+</MPD>
