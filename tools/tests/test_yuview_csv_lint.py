@@ -51,9 +51,7 @@ def test_golden_file_is_valid() -> None:
 
 
 def test_valid_file_with_every_kind(tmp_path: Path) -> None:
-    result = lint(
-        tmp_path, [*HEADER, "0;0;0;8;8;0;30", "0;0;0;8;8;4;-12;7", "0;8;0;8;8;13;1"]
-    )
+    result = lint(tmp_path, [*HEADER, "0;0;0;8;8;0;30", "0;0;0;8;8;4;-12;7", "0;8;0;8;8;13;1"])
     assert result.returncode == 0, result.stderr
 
 
@@ -94,9 +92,7 @@ def test_row_field_counts_and_values(tmp_path: Path, row: str, message: str) -> 
         (2, "%;type;0;OVT_QP;scalar", "unknown type kind"),
     ],
 )
-def test_header_violations_name_the_line(
-    tmp_path: Path, index: int, line: str, message: str
-) -> None:
+def test_header_violations_name_the_line(tmp_path: Path, index: int, line: str, message: str) -> None:
     lines = list(HEADER)
     if message == "declared twice":
         lines.insert(index, line)

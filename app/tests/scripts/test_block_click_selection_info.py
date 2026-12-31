@@ -74,20 +74,14 @@ def same_value(shown: str, exported: object) -> bool:
         return exported == 255
     if shown.endswith(")") and " (" in shown:
         number, _, name = shown.partition(" (")
-        return (
-            exported in (name[:-1], int(number))
-            if number.lstrip("-").isdigit()
-            else exported == name[:-1]
-        )
+        return exported in (name[:-1], int(number)) if number.lstrip("-").isdigit() else exported == name[:-1]
     if isinstance(exported, bool):
         return shown in (str(int(exported)), str(exported).lower())
     return shown == str(exported)
 
 
 @pytest.mark.parametrize("which", ["in-tree", "corpus"])
-def test_a_block_click_shows_the_values_of_ovt_analyze(
-    ovt_studio_exe: str, ovt_cli: str, which: str
-) -> None:
+def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_cli: str, which: str) -> None:
     path = fixture_or_skip(IN_TREE, CORPUS_ID, which)
     with studio_with(ovt_studio_exe, PANELS) as studio:
         studio.open(path)
@@ -96,17 +90,13 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(
         studio.wait_idle()
         studio.click("pictureCanvas", *CLICK)
         studio.wait_idle()
-        wait_for(
-            studio, "selectionInfoModel.state", lambda v: v == "ready", timeout_s=60.0
-        )
+        wait_for(studio, "selectionInfoModel.state", lambda v: v == "ready", timeout_s=60.0)
         block_id = studio.get("Selection.blockId")
         decode = studio.get("Selection.frameDecodeIndex")
         rows = wait_for(studio, "selectionInfoModel.extRows", lambda v: bool(v))
     assert isinstance(rows, list)
     placeholders = [r["name"] for r in rows if r["name"] in ("(decode)", "(none)")]
-    assert not placeholders, (
-        f"Selection Info shows {placeholders} instead of the block's fields"
-    )
+    assert not placeholders, f"Selection Info shows {placeholders} instead of the block's fields"
     shown = {r["name"]: r["value"] for r in rows}
     assert shown, "Selection Info lists no field"
 
@@ -128,20 +118,10 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(
     )
     frames = json.loads(out.stdout)["result"]
     block = next(b for b in frames[0]["blocks"] if b["id"] == block_id)
-    assert block.get("ext_type") == "HevcCu", (
-        f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
-    )
+    assert block.get("ext_type") == "HevcCu", f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
     exported = flatten(block["ext"])
     assert exported, "ovt analyze lists no HevcCu field for the block"
-    print(
-        f"{path.name}: frame {decode} block {block_id} {block['kind']} {len(shown)} fields"
-    )
-    assert set(shown) == set(exported), (
-        f"field names differ: {sorted(set(shown) ^ set(exported))}"
-    )
-    wrong = {
-        n: (shown[n], exported[n])
-        for n in shown
-        if not same_value(shown[n], exported[n])
-    }
+    print(f"{path.name}: frame {decode} block {block_id} {block['kind']} {len(shown)} fields")
+    assert set(shown) == set(exported), f"field names differ: {sorted(set(shown) ^ set(exported))}"
+    wrong = {n: (shown[n], exported[n]) for n in shown if not same_value(shown[n], exported[n])}
     assert not wrong, f"values differ (Selection Info, ovt analyze): {wrong}"
