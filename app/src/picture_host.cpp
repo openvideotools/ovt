@@ -1488,6 +1488,7 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
+  push_content_light();
   update();
 }
 
@@ -1507,7 +1508,22 @@ void PictureHost::apply_override() {
   // A new view also when the override was cleared: the generation never goes back (§10.2.1).
   frame_ = with_color_override(source_, override_);
   Q_EMIT pictureChanged();
+  push_content_light();
   update();
+}
+
+// WI-A.404b step 1: the shown picture's content light (its effective transfer, the file's static metadata) goes to
+// the NativeSurfaceHost, which passes it on while it presents NATIVE (Android: the desired headroom, §10.4.3).
+void PictureHost::push_content_light() {
+  if (native_host_ == nullptr) {
+    return;
+  }
+  if (frame_ == nullptr) {
+    native_host_->set_content_light({});
+    return;
+  }
+  const ovt_ColorDescription& c = frame_->picture.color;
+  native_host_->set_content_light(content_light_of(static_cast<int>(c.transfer), c.max_cll, c.mdcv_max_luminance));
 }
 
 QVariantMap PictureHost::file_color() const {
@@ -1576,6 +1592,7 @@ void PictureHost::swapAB() {
   }
   frame_ = frame_ != nullptr && frame_->color_overridden ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
+  push_content_light();
   Q_EMIT compareChanged();
   update();
 }
@@ -1792,6 +1809,7 @@ void PictureHost::set_native_host(NativeSurfaceHost* host) {
     native_target_connection_ = connect(host, &NativeSurfaceHost::targetChanged, this, &QQuickItem::update);
     native_refresh_connection_ = connect(host, &NativeSurfaceHost::refreshRequested, this, &QQuickItem::update);
   }
+  push_content_light();
   Q_EMIT nativeHostChanged();
   update();
 }

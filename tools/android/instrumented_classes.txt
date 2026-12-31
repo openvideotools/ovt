@@ -24,3 +24,4 @@ org.openvideotools.studio.SiblingSurfaceTest
 org.openvideotools.studio.PlayerLayoutTest
 org.openvideotools.studio.HdrHeadroomTest
 org.openvideotools.studio.ProbeCodesTest
+org.openvideotools.studio.HeadroomTest

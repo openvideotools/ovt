@@ -15,6 +15,7 @@
 //   - nativeSetDisplay (Kotlin DisplayCaps) says whether the display asks for HDR and which encoding (§10.4.3 rule:
 //     1 Pq10, 2 Hlg10). It is the sibling's own copy of the display state: WI-4.458's probe feeds the app's
 //     DisplayCaps from the same Kotlin report.
+//   - set_content_light() (GUI thread, WI-A.404b) tells Kotlin the shown picture's peak, for the desired headroom.
 // Every change reaches the host on the GUI thread through its listener (queued to the application object).
 
 #include "platform/android_native_host.h"
@@ -229,6 +230,11 @@ class AndroidNativeBackend final : public NativeWindowBackend {
   }
   [[nodiscard]] int display_encoding() const override { return sibling().encoding(); }
   void set_listener(std::function<void()> changed) override { sibling().set_listener(this, std::move(changed)); }
+  // WI-A.404b: Kotlin asks the compositor for min(peak / 203, layout cap) from this (SiblingWindow.setContentLight).
+  void set_content_light(bool hdr, float peak_nits) override {
+    QJniObject::callStaticMethod<void>(kSiblingClass, "setContentLight", "(ZF)V", static_cast<jboolean>(hdr),
+                                       static_cast<jfloat>(peak_nits));
+  }
 
  private:
   bool claimed_ = false;

@@ -525,6 +525,7 @@ class PictureHost : public QQuickRhiItem {
   void set_override(ColorField field, int& slot, int code);
   // frame_ from source_ and override_; a view under a new generation whenever an override is or was applied.
   void apply_override();
+  void push_content_light();  // WI-A.404b
 
   std::shared_ptr<const PictureFrame> source_;  // the picture set (set_picture, the A/B swap)
   std::shared_ptr<const PictureFrame> frame_;   // the picture shown: source_ or its colour-override view
