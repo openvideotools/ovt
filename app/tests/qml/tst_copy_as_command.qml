@@ -87,7 +87,7 @@ TestCase {
     function test_timeline_copies_the_frames_command() {
         const window = openedWindow()
         const text = trigger(window, "timeline", "timelineMoreCopyCommand")
-        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames \d+ --format json$/.test(text), text + " | " + CommandBuilder.lastError)
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames \d+( --order decode)? --format json$/.test(text), text + " | " + CommandBuilder.lastError)
         compare(CommandBuilder.lastPanel, "timeline")
     }
 
@@ -95,7 +95,7 @@ TestCase {
         const window = openedWindow()
         OverlayModes.mode = 5  // QP map
         const text = trigger(window, "picture", "pictureMenuCopyCommand")
-        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame \d+ --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
+        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame \d+( --order decode)? --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
     }
 
     function test_syntax_and_units_copy_the_unit() {
@@ -119,7 +119,8 @@ TestCase {
         const window = createTemporaryObject(mainComponent, null)
         verify(window !== null)
         waitForRendering(window.contentItem)
-        verify(!CommandBuilder.available)
+        Project.closeAll()  // the singletons outlive a test: earlier cases opened a file
+        tryVerify(function () { return !CommandBuilder.available })
         const workspace = find(window.contentItem, "dockWorkspace")
         DockModel.openPanel("timeline")
         const item = find(workspace.panelItem("timeline"), "timelineMoreCopyCommand")
@@ -138,6 +139,7 @@ TestCase {
         const window = createTemporaryObject(mainComponent, null)
         verify(window !== null)
         waitForRendering(window.contentItem)
+        Project.closeAll()
         const kept = clipboardText()
         verify(!CommandBuilder.copyCommand("timeline", "frames"))
         verify(CommandBuilder.lastError.length > 0)
