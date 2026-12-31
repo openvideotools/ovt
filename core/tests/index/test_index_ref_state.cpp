@@ -936,6 +936,8 @@ void check_mmco_ops(const fb::AvcRefMarking& m, const std::vector<JmMmco>& expec
 // picture's own store is not refreshed by JM and is skipped.
 // Numbers compared for field pictures (a test pins that the field branch is not vacuous).
 size_t g_field_numbers_compared = 0;
+// Stores of a field picture whose same-parity field is not a reference: JM has no number for them (a test pins 0).
+size_t g_field_numbers_skipped = 0;
 
 void check_store_numbers(const fb::AvcRefPic& s, const JmStore& st, const JmPic& cur) {
   CHECK(s.is_long_term() == (st.lt != 0));
@@ -961,7 +963,8 @@ void check_store_numbers(const fb::AvcRefPic& s, const JmStore& st, const JmPic&
     ++g_field_numbers_compared;
   }
   if (same_parity.ref == 0) {
-    return;  // JM does not number a field that is not a reference
+    ++g_field_numbers_skipped;  // JM does not number a field that is not a reference
+    return;
   }
   ++g_field_numbers_compared;
   if (same_parity.lt != 0) {
@@ -1025,10 +1028,14 @@ TEST_CASE(
   const Bytes index = index_annexb(read_file(ovt::test::corpus_or_skip("jvt_MR9_BT_B")), fb::Codec::H264);
   // MR9_BT_B carries MMCO 3 (and 1, 4) on five of its 64 pictures (JM's own MMCO lines).
   g_field_numbers_compared = 0;
+  g_field_numbers_skipped = 0;
   CHECK(check_marking_vs_jm(root_of(index), parse_jm_marking(text)) == 5);
   // The 12 field pictures of the stream (all with upd = 1) compare 118 numbers: FrameNumWrap of the short-term stores
   // and the same-parity PicNum / LongTermPicNum of every store whose same-parity field is a reference.
   CHECK(g_field_numbers_compared == 118);
+  // The skip for a store whose same-parity field is not a reference never fires in this stream (0 of 68 stores), so
+  // every store of a field picture is compared; a change that makes it fire shows up here.
+  CHECK(g_field_numbers_skipped == 0);
 }
 
 TEST_CASE("ref_state: the JM marking parser reads its own format", "[index][h264][ref_state][fast]") {
@@ -1047,4 +1054,30 @@ TEST_CASE("ref_state: the JM marking parser reads its own format", "[index][h264
   CHECK(pics[0].stores[0].lt == 3);
   CHECK(pics[0].stores[0].frame_pic_num == 3);
   CHECK(pics[0].stores[0].frame_ltpn == 1);
+}
+
+TEST_CASE("ref_state: a store dropped after MMCO 5 keeps the DPB's reset frame_num and order counts (#2060)",
+          "[index][h264][ref_state][slow][needs-corpus]") {
+  // jvt_sp1_bt_a picture 10 (decode index 10) carries memory_management_control_operation 5: its FrameInfo keeps the
+  // decoded POC 11 and frame_num 10, while the DPB stores it with frame_num 0 and both order counts 0 (8.2.1,
+  // tempPicOrderCnt). Picture 11 drops it by the sliding window; JM still holds it as frame_num 0, POC 0.
+  const Bytes index = index_annexb(read_file(ovt::test::corpus_or_skip("jvt_sp1_bt_a")), fb::Codec::H264);
+  const fb::StreamIndex& si = root_of(index);
+  REQUIRE(si.frames()->size() > 12);
+  CHECK(si.frames()->Get(10)->poc() == 11);
+  for (const uint32_t i : {10U, 11U}) {
+    const fb::AvcRefMarking& m = *nested<fb::AvcRefMarking>(*si.frames()->Get(i));
+    const fb::AvcRefPic* mmco5_store = nullptr;
+    for (const fb::AvcRefPic* s : *m.dpb_after()) {
+      if (s->frame()->decode_index() == 10) {
+        mmco5_store = s;
+      }
+    }
+    REQUIRE(mmco5_store != nullptr);
+    CAPTURE(i);
+    CHECK(mmco5_store->FrameNum() == 0);
+    CHECK(mmco5_store->TopFieldOrderCnt() == 0);
+    CHECK(mmco5_store->BottomFieldOrderCnt() == 0);
+    CHECK(mmco5_store->is_reference() == (i == 10));
+  }
 }

@@ -72,9 +72,15 @@ FocusScope {
         }
 
         onRevealRequested: function (row) {
-            // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
-            if (row < table.topRow || row > table.bottomRow)
-                panel.positionAt(Math.max(0, row - 2), false)
+            // Keep the row in view, centred when it was off screen. `row` is a table row of the current window. A row
+            // cut by the top or bottom edge counts as off screen (TableView's topRow / bottomRow also count a partly
+            // visible row, which left the revealed byte half hidden, #2070). It is checked again by the timer until the
+            // revealed row itself is fully visible, so a position set while the table was still rebuilding cannot
+            // leave it at the edge.
+            if (!panel.rowFullyVisible(row)) {
+                panel.pendingReveal = row
+                panel.positionAt(Math.max(0, row - panel.revealLead()), false)
+            }
         }
         onSourceChanged: {
             panel.pendingRow = -1
@@ -95,6 +101,7 @@ FocusScope {
     // there yet, and gives up after pendingLimitMs. Nothing here is driven by the table's own layout signals, so it cannot
     // feed back into itself.
     property int pendingRow: -1
+    property int pendingReveal: -1  // the revealed table row a non-exact pendingRow is for; -1 for an exact position
     property bool pendingExact: false
     property real pendingSince: 0  // Date.now() when the wanted row was set; it is given up after pendingLimitMs
     readonly property int pendingLimitMs: 5000
@@ -105,7 +112,31 @@ FocusScope {
     // Set when a wanted row could not be reached; shown beside the search status instead of staying on the wrong row.
     property string scrollError: ""
 
+    // The rows that fit whole into the table. Under one row nothing can be fully visible, and a row at the top is as
+    // good as it gets.
+    function wholeRows() {
+        return Math.floor(table.height / rowHeight)
+    }
+
+    // The rows kept above a revealed row: two, fewer when the table is too short for them (a short panel would
+    // otherwise put the revealed row below its bottom edge and never see it fully visible).
+    function revealLead() {
+        return Math.min(2, Math.max(0, wholeRows() - 1))
+    }
+
+    // True when the whole of this table row is on screen (the top row when no row fits whole). From contentY, which
+    // moves at once (see tableTopRow).
+    function rowFullyVisible(row) {
+        if (wholeRows() < 1)
+            return row === Math.floor(table.contentY / rowHeight)
+        const firstFull = Math.ceil(table.contentY / rowHeight)
+        const lastFull = Math.floor((table.contentY + table.height) / rowHeight) - 1
+        return row >= firstFull && row <= lastFull
+    }
+
     function positionAt(row, exact) {
+        if (exact)
+            pendingReveal = -1
         pendingRow = row
         pendingExact = exact
         pendingSince = Date.now()
@@ -120,12 +151,15 @@ FocusScope {
         justReset = false
         const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
         const there = pendingExact ? (table.topRow === pendingRow || atEnd)
-                                   : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
+                                   : (pendingReveal >= 0 ? rowFullyVisible(pendingReveal)
+                                                         : (pendingRow >= table.topRow && pendingRow <= table.bottomRow))
         if (there) {
             pendingRow = -1
+            pendingReveal = -1
         } else if (Date.now() - pendingSince > pendingLimitMs) {
             scrollError = qsTr("Could not scroll to offset %1 (#1547)").arg(hex.offsetText(hex.offsetOfRow(pendingRow)))
             pendingRow = -1
+            pendingReveal = -1
         } else
             table.positionViewAtRow(pendingRow, Qt.AlignTop)
     }

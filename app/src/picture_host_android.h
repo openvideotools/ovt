@@ -16,7 +16,10 @@
 
 #include <QString>
 
+#include <cstdint>
+#include <deque>
 #include <memory>
+#include <string>
 
 class QRhi;
 class QOpenGLContext;
@@ -27,7 +30,68 @@ class QOpenGLContext;
 
 namespace ovt::app {
 
+// Issue #2061: what the item samples in one frame, for EmbeddedProbe. `source` is "surface" (the surface's EMBEDDED
+// texture, rendered this frame) or "held" (#1986's copy, drawn while a NATIVE start waits for its first frame).
+struct EmbeddedProbeFrame {
+  const char* source = "";
+  std::uint64_t qt_frame = 0;        // the renderer's render() calls
+  std::uint64_t surface_render = 0;  // VideoSurface::render() calls of the EMBEDDED path so far
+  std::uint64_t texture_render = 0;  // the surface_render that produced the sampled texture (a held copy: when copied)
+  std::uint64_t generation = 0;      // ovt::render::Picture::generation shown
+  std::uint64_t texture = 0;         // the GL texture name Qt samples
+  int width = 0;
+  int height = 0;
+  bool rgba8 = false;       // the readback reads RGBA8 only
+  void* gl_sync = nullptr;  // the GLsync Qt's context waited on this frame (the surface path), or nullptr
+};
+
 #if defined(__ANDROID__)
+
+// Issue #2061 (Reviewer D): a torn EMBEDDED picture on CI's emulator. To be removed once #2061 is closed (#2069).
+// Debuggable APKs only (a release APK never reads the property), and only while the system property
+// debug.ovt.embedded_probe is "1" or "2"; the device test sets it around a NATIVE start and clears it before and after
+// every test, and instrumented.sh before every instrumentation call. For each frame the item draws it logs, with the
+// tag OVT, "OVT: embedded probe frame ..." with the counters of EmbeddedProbeFrame and the glClientWaitSync(sync, 0, 0)
+// status of the GLsync waited on; once per Qt context GL_RENDERER, GL_VERSION and the sync/fence extensions.
+// sync=unsignaled is normal: glWaitSync is a GPU-side wait, so at record time Qt's commands are only queued behind the
+// surface's work. The faults are sync=none with source=surface (no fence handed over) and sync=not-a-sync; source=held
+// always says sync=none, since the copy waits on no fence in its own frame (its source was waited on when it was
+// drawn). "2" also reads the sampled texture back into a pixel buffer, mapped in a later frame once its own fence has
+// signalled (the render thread never waits for it): its middle row at the six patch points and its middle column as
+// drawn/empty row runs. The probe's GL calls run when they are made, before QRhi submits the frame it records, so the
+// readback is queued after the wait and before the item's own draw of this frame, not "after Qt sampled"; nothing
+// writes the sampled texture in between. Call it outside any render pass. Lines per probing stretch are capped, and
+// readbacks stop at the cap. The surface's own GLsync is deleted at its next render (offscreen.cpp), so it cannot be
+// asked again when a readback is collected. Render thread, Qt's context current.
+class EmbeddedProbe {
+ public:
+  EmbeddedProbe() = default;
+  EmbeddedProbe(const EmbeddedProbe&) = delete;
+  EmbeddedProbe& operator=(const EmbeddedProbe&) = delete;
+  EmbeddedProbe(EmbeddedProbe&&) = delete;
+  EmbeddedProbe& operator=(EmbeddedProbe&&) = delete;
+  ~EmbeddedProbe() = default;  // pending buffers go with Qt's context
+
+  // 0 off, 1 counters and sync status, 2 also the readback.
+  [[nodiscard]] int level(QRhi* rhi);
+  void note(QRhi* rhi, const EmbeddedProbeFrame& frame);
+
+ private:
+  struct Pending {
+    unsigned int buffer = 0;
+    void* fence = nullptr;
+    EmbeddedProbeFrame frame;
+  };
+  void collect(bool all);
+  void read_back(const EmbeddedProbeFrame& frame);
+  bool line_allowed();
+  void readback_not_done(const EmbeddedProbeFrame& frame, const std::string& why);
+
+  int level_ = 0;
+  int lines_ = 0;                    // in this probing stretch
+  void* strings_context_ = nullptr;  // the Qt context whose GL strings were logged
+  std::deque<Pending> pending_;
+};
 
 class AndroidGlInterop {
  public:
@@ -89,6 +153,14 @@ class SurfaceGlScope {
 class AndroidGlInterop {  // never created off Android
  public:
   void wait(QRhi* /*rhi*/, void* /*gl_sync*/) const {}
+};
+
+class EmbeddedProbe {  // Android only
+ public:
+  // Members, as on Android, so that picture_host.cpp calls both the same way.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
+  [[nodiscard]] int level(QRhi* /*rhi*/) const { return 0; }
+  void note(QRhi* /*rhi*/, const EmbeddedProbeFrame& /*frame*/) const {}
 };
 
 inline void keep_strips_whole(QRhi* /*rhi*/) {}
