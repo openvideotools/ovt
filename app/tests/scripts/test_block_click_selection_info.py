@@ -82,6 +82,12 @@ def same_value(shown: str, exported: object) -> bool:
     return shown == str(exported)
 
 
+def current_level(studio) -> dict:
+    """The level chip of the Selection Info panel that is shown: ``{"label", "blockId", "current"}``."""
+    levels = wait_for(studio, "selectionInfoModel.levels", lambda v: any(level["current"] for level in v))
+    return next(level for level in levels if level["current"])
+
+
 @pytest.mark.parametrize("which", ["in-tree", "corpus"])
 def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_cli: str, which: str) -> None:
     path = fixture_or_skip(IN_TREE, CORPUS_ID, which)
@@ -98,7 +104,18 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
             if "last 'none'" in str(err) and not os.environ.get("OVT_REQUIRE_ANALYSIS"):
                 pytest.skip("no analysis for the clicked frame: this build has no analysis plugin for the codec")
             raise
-        block_id = studio.get("Selection.blockId")
+        # The first click shows the coarsest level (the CTU) of the clicked block, and each click at the same spot goes
+        # one level down (§11.3.9): click again until the CU is shown. The shown block is not Selection.blockId, which
+        # is the leaf.
+        shown_level = current_level(studio)
+        for _ in range(4):
+            if shown_level["label"] == "CU":
+                break
+            studio.click("pictureCanvas", *CLICK)
+            studio.wait_idle()
+            shown_level = current_level(studio)
+        assert shown_level["label"] == "CU", f"no CU level in the chain of the clicked block: {shown_level}"
+        block_id = shown_level["blockId"]
         decode = studio.get("Selection.frameDecodeIndex")
         rows = wait_for(studio, "selectionInfoModel.extRows", lambda v: bool(v))
     assert isinstance(rows, list)
