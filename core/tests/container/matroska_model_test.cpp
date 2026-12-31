@@ -820,6 +820,18 @@ TEST_CASE("corpus: dv_p5.mkv is Dolby Vision profile 5 with an mkv_blockadd_dv s
   CHECK(model.hdr[0]->kind == ovt::fb::HdrKind::DolbyVision);
   CHECK(model.hdr[0]->dv_profile == 5);
   CHECK(find_signal(*model.hdr[0], "mkv_blockadd_dv", true) != nullptr);
+  // WI-4.217 AT1: the in-band probe finds the RPU (NAL 62) in a sync frame and CNT-5011 stays quiet.
+  const ovt::fb::HdrSignalT* rpu = find_signal(*model.hdr[0], "nal_62_rpu", true);
+  REQUIRE(rpu != nullptr);
+  const auto table = ebml::build_sample_table(*file, walk, model.hdr[0]->track_id, cancel);
+  REQUIRE(table != nullptr);
+  REQUIRE(rpu->sample_index >= 0);
+  REQUIRE(static_cast<size_t>(rpu->sample_index) < table->is_sync.size());
+  CHECK(table->is_sync[static_cast<size_t>(rpu->sample_index)]);
+  for (int64_t i = 0; i < rpu->sample_index; ++i) {  // no sync frame before it carries one the probe missed
+    CHECK_FALSE(table->is_sync[static_cast<size_t>(i)]);
+  }
+  CHECK_FALSE(has_code(model.hdr[0]->diagnostics, "CNT-5011"));
 }
 
 TEST_CASE("corpus: the model of every Matroska test file lists the tracks mkvinfo lists",
