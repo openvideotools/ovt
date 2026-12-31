@@ -1156,9 +1156,13 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            # #2071: the whole call's log. Tests that run `logcat -c` (SmokeTest, HdrSurfaceTest, ...) empty the
+            # buffer that the final `adb logcat -d` dumps; the host-side stream keeps everything from the start.
+            build/smoke-out/instrumentation-logcat.stream.txt
             build/smoke-out/sibling-*.png
             build/smoke-out/alone-*/instrumentation.txt
             build/smoke-out/alone-*/instrumentation-logcat.txt
+            build/smoke-out/alone-*/instrumentation-logcat.stream.txt
             build/smoke-out/alone-*/sibling-*.png
             build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
