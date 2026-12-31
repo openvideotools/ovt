@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Instrumentation classes that .github/workflows/android-nightly.yml runs (tools/android/instrumented.sh --classes), after
+# the whole of instrumented_classes.txt has run in the same job. WI-1.577.
+org.openvideotools.studio.SmokeTest

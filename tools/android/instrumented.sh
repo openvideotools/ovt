@@ -322,9 +322,9 @@ if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
 fi
 stop_stream
 # #1968: the screenshots SiblingSurfaceTest took (sibling-<name>.png in the app's external files dir), pass or fail, so
-# a failed pixel check can be seen. Evidence only: a missing file or a failed pull changes nothing.
+# a failed pixel check can be seen; also SmokeTest's smoke-<name>.png (WI-1.577). Evidence only: a missing file or a failed pull changes nothing.
 shots_dir="/sdcard/Android/data/${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}/files"
-for shot in $(limited 30 adb shell "ls $shots_dir/sibling-*.png 2> /dev/null" 2> /dev/null | tr -d '\r'); do
+for shot in $(limited 30 adb shell "ls $shots_dir/sibling-*.png $shots_dir/smoke-*.png 2> /dev/null" 2> /dev/null | tr -d '\r'); do
   limited 30 adb pull "$shot" "$out/" > /dev/null 2>&1 || echo "::warning::could not pull $shot"
 done
 # #1759: no result line at all (no OK, FAILURES!!! or INSTRUMENTATION_ line) means the adb link went during the run.
