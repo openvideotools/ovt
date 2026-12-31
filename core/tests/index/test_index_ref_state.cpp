@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "hm_poc_expected.h"
 #include "ovt/cxx/index/stream_index_builder.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
@@ -144,12 +145,12 @@ void collect_nodes(const fb::SyntaxNode& n, std::string_view name, std::vector<c
 }
 
 // The nodes called `name` in the recorded header tree of the first base-layer slice (H.264: NAL 1..5) of `f`.
-std::vector<const fb::SyntaxNode*> slice_nodes(const fb::StreamIndex& si, const fb::FrameInfo& f,
-                                               std::string_view name) {
+std::vector<const fb::SyntaxNode*> slice_nodes(const fb::StreamIndex& si, const fb::FrameInfo& f, std::string_view name,
+                                               bool h265 = false) {
   std::vector<const fb::SyntaxNode*> out;
   for (const uint32_t u : *f.units()) {
     const fb::Unit& unit = *si.units()->Get(u);
-    if (unit.type() >= 1 && unit.type() <= 5) {
+    if (h265 ? unit.type() < 32 : (unit.type() >= 1 && unit.type() <= 5)) {
       REQUIRE(unit.header() != nullptr);
       collect_nodes(*unit.header(), name, out);
       break;
@@ -266,6 +267,7 @@ void check_marking_stores(const fb::StreamIndex& si, const fb::FrameInfo& f, con
       CHECK(pic.PicNum() <= f.frame_num());
       CHECK(pic.LongTermPicNum() == -1);
       CHECK(pic.FrameNum() == store.frame_num());
+      CHECK_FALSE(pic.is_output_needed());  // H.264: not computed (always false), no C.4 output model (#2036 point 2)
     }
   }
 }
@@ -446,4 +448,117 @@ TEST_CASE("ref_state: MR9_BT_B mmco[] equals the parsed dec_ref_pic_marking() op
     }
   }
   CHECK(operations > 0);
+}
+
+namespace {
+
+// Records of hm_poc_expected.h: "poc nut tid slice_type | l0 | l1;" as {l0, l1} POC lists.
+std::vector<std::array<std::vector<int>, 2>> hm_lists(std::string_view text) {
+  const auto ints = [](std::string_view v) {
+    std::vector<int> out;
+    size_t i = 0;
+    while (i < v.size()) {
+      while (i < v.size() && v[i] == ' ') {
+        ++i;
+      }
+      size_t j = i;
+      while (j < v.size() && v[j] != ' ') {
+        ++j;
+      }
+      if (j > i) {
+        out.push_back(std::stoi(std::string(v.substr(i, j - i))));
+      }
+      i = j;
+    }
+    return out;
+  };
+  std::vector<std::array<std::vector<int>, 2>> out;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    const size_t end = text.find(';', pos);
+    if (end == std::string_view::npos) {
+      break;
+    }
+    const std::string_view rec = text.substr(pos, end - pos);
+    pos = end + 1;
+    const size_t bar1 = rec.find('|');
+    const size_t bar2 = rec.find('|', bar1 + 1);
+    out.push_back({ints(rec.substr(bar1 + 1, bar2 - bar1 - 1)), ints(rec.substr(bar2 + 1))});
+  }
+  return out;
+}
+
+std::vector<int> subset_pocs(const flatbuffers::Vector<flatbuffers::Offset<fb::HevcRpsPic>>* v) {
+  std::vector<int> out;
+  for (const fb::HevcRpsPic* p : *v) {
+    out.push_back(p->PicOrderCntVal());
+  }
+  return out;
+}
+
+// WI-4.113 AT1, interim oracle (#2036 point 6): HM's own RefPicList0/1 POCs (recorded in hm_poc_expected.h) follow
+// from the serialised Curr subsets by 8.3.4 (eqs. 8-8 to 8-10): RefPicList0 is StCurrBefore, StCurrAfter, LtCurr
+// repeated up to the list size, RefPicList1 StCurrAfter, StCurrBefore, LtCurr. A slice with a list modification is
+// left out. Returns the number of pictures compared.
+size_t check_subsets_vs_lists(const fb::StreamIndex& si, const std::vector<std::array<std::vector<int>, 2>>& hm) {
+  REQUIRE(si.frames()->size() == hm.size());
+  size_t compared = 0;
+  for (uint32_t i = 0; i < si.frames()->size(); ++i) {
+    const fb::FrameInfo& f = *si.frames()->Get(i);
+    CAPTURE(i);
+    const fb::HevcRps& rps = *nested<fb::HevcRps>(f);
+    const auto mod = slice_nodes(si, f, "ref_pic_list_modification_flag_l0", true);
+    const auto mod1 = slice_nodes(si, f, "ref_pic_list_modification_flag_l1", true);
+    if ((!mod.empty() && mod.front()->bvalue()) || (!mod1.empty() && mod1.front()->bvalue())) {
+      continue;
+    }
+    const std::vector<int> before = subset_pocs(rps.RefPicSetStCurrBefore());
+    const std::vector<int> after = subset_pocs(rps.RefPicSetStCurrAfter());
+    const std::vector<int> lt = subset_pocs(rps.RefPicSetLtCurr());
+    for (size_t x = 0; x < 2; ++x) {
+      std::vector<int> base = x == 0 ? before : after;
+      base.insert(base.end(), (x == 0 ? after : before).begin(), (x == 0 ? after : before).end());
+      base.insert(base.end(), lt.begin(), lt.end());
+      std::vector<int> expected;
+      for (size_t r = 0; r < hm[i][x].size() && !base.empty(); ++r) {
+        expected.push_back(base[r % base.size()]);
+      }
+      CHECK(expected == hm[i][x]);
+    }
+    ++compared;
+  }
+  return compared;
+}
+
+size_t check_subsets_vs_hm(const Bytes& stream, std::string_view hm_text) {
+  const Bytes index = index_annexb(stream, fb::Codec::H265);
+  return check_subsets_vs_lists(root_of(index), hm_lists(hm_text));
+}
+
+}  // namespace
+
+TEST_CASE("ref_state: the list derivation of the HM cross-check holds on the hevc.265 fixture",
+          "[index][h265][ref_state][fast]") {
+  // The cross-check helper against the builder's own lists (the fixture has no HM trace), to keep it honest.
+  const Bytes index = index_annexb(fixture("hevc.265"), fb::Codec::H265);
+  const fb::StreamIndex& si = root_of(index);
+  std::vector<std::array<std::vector<int>, 2>> own;
+  for (const fb::FrameInfo* f : *si.frames()) {
+    const fb::HevcRps& rps = *nested<fb::HevcRps>(*f);
+    own.push_back({subset_pocs(rps.RefPicList0()), subset_pocs(rps.RefPicList1())});
+  }
+  CHECK(check_subsets_vs_lists(si, own) == si.frames()->size());
+}
+
+TEST_CASE("ref_state: HevcRps Curr subsets give HM's RefPicList0/1 (WI-4.113 AT1, interim oracle)",
+          "[index][h265][ref_state][fast][needs-corpus]") {
+  namespace e = ovt::test::h265;
+  SECTION("RPS_A_docomo_5") {
+    const Bytes stream = read_file(ovt::test::corpus_or_skip("jctvc_RPS_A_docomo_5"));
+    CHECK(check_subsets_vs_hm(stream, e::kHm_RPS_A_docomo_5) > 0);
+  }
+  SECTION("RPS_B_qualcomm_5") {
+    const Bytes stream = read_file(ovt::test::corpus_or_skip("jctvc_RPS_B_qualcomm_5"));
+    CHECK(check_subsets_vs_hm(stream, e::kHm_RPS_B_qualcomm_5) > 0);
+  }
 }

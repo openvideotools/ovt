@@ -223,7 +223,8 @@ std::pair<flatbuffers::Offset<fb::SyntaxNode>, flatbuffers::Offset<fb::SyntaxNod
 // LongTermPicNum, long-term mark, decoded fields and both order counts); a dropped store only what the index
 // keeps of its frame (frame_num, POC, the long-term flag of the lists that named it).
 // SPEC-ASSUMPTION(#2036): the order counts of a surviving store are the DPB's own (#1599 wrote FrameInfo.poc into
-// both). SPEC-ASSUMPTION(#2036): is_output_needed stays false; the index has no H.264 output model (C.4).
+// both). SPEC-ASSUMPTION(#2036): is_output_needed is "not computed" (always false) for H.264 until an
+// output model for C.4 exists; H.265 follows C.5.2 (ruling on #2036 point 2).
 // The RefPicList0/1 bytes of `f`: indices into `stores`, which gains the referenced stores that the marking dropped.
 std::array<std::vector<int8_t>, 2> avc_list_bytes(const RefArena& refs, const FrameRec& f,
                                                   std::vector<int32_t>& stores) {

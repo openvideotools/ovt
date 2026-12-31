@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc154 — 2026-12-31
+
+PATCH-level (comment-only schema edits that come with WI-4.113, PR #2037; the remaining #2036 rulings are folded by spec pass 113):
+
+- `06-data-model.md` and `core/schema/ovt_model.fbs` (`AvcRefPic.is_output_needed`, `AvcRefMarking.ref_pic_list_modification_l0/_l1`; Reviewer C ruling on `spec-question` #2036 points 2 and 3): `is_output_needed` is "not computed" (always false) for H.264 until a C.4 output model exists, and the two modification nodes are the parsed node split per list, null when absent or when the unit's tree was not recorded. No field, type or value changes.
+
 ## 1.0.0-rc150 — 2026-12-30
 
 PATCH-level: spec-amendment pass 111 folds the accepted spec-question answer #2014 (WI-A.451b's Produces: a regression test plus the Fold record, no layout change, since #1251 was not reproducible) and #1985 (owner decision: a given HDR frame always draws the same way, so `ToneMap::Auto` never uses peak detection; contrast recovery 0.3 stays) into the specification.

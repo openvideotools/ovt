@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc150 (2026-12-30) |
+| **Version** | 1.0-rc154 (2026-12-31) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -204,3 +204,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc148 (2026-12-30) | Spec-amendment pass 109: Spec-question ruling #1981 (Android player layout: a long-press on a block opens the Info sheet on Block via SelectionInfoModel::selectBlockAt; elsewhere long-press pins); #1992 (the Layers sheet's Off chip is F11 Plain picture); see CHANGELOG.md |
 | 1.0-rc149 (2026-12-30) | Spec-amendment pass 110: Spec-question rulings #1998 (§10.4.3 "full-screen picture mode" is the player layout, controls shown or hidden; headroom call on SDR displays too) and #2000 (layout headroom values are ceilings: min(content_peak / 203, cap); new WI-A.404b for the content-derived half); #2003 (WI-A.407: RGBA8 copy target, emulator check as the instrumented ProbeCodesTest); #1940 (nal-list goldens only for clear tracks; the four CENC files are tested as CNT-0040 refusals, owner-approved golden removal); see CHANGELOG.md |
 | 1.0-rc150 (2026-12-30) | Spec-amendment pass 111: Spec-question ruling #2014 (WI-A.451b delivered a regression test and the Fold record, no layout change; #1984, #2012); #1985 (`ToneMap::Auto` never uses peak detection: R-TM-1 off in every mode, owner decision; FR-HDR-003, glossary, §10.3.4); see CHANGELOG.md |
+| 1.0-rc154 (2026-12-31) | WI-4.113 (#2037): comment-only schema edits in chapter 6 (`AvcRefPic.is_output_needed` is not computed for H.264; the per-list `ref_pic_list_modification` nodes); the rest of #2036 follows with spec pass 113; see CHANGELOG.md |
