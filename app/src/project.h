@@ -51,6 +51,9 @@ struct RawFormat {
 
   // Bytes of one frame, 0 when the format is unusable.
   [[nodiscard]] std::uint64_t frameSize() const;
+  // The core's explicit raw format, "WxH:pix_fmt:fps" (chapter 08 §8.6.6), for ovt_container_open_format; empty when
+  // the format is unusable.
+  [[nodiscard]] QString coreFormatString() const;
   [[nodiscard]] QJsonObject toJson() const;
   static RawFormat fromJson(const QJsonObject& object);
   friend bool operator==(const RawFormat&, const RawFormat&) = default;
