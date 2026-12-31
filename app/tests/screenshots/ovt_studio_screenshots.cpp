@@ -190,9 +190,9 @@ constexpr std::array<Scene, 9> kScenes{{
      {"3", "4"}},
     // WI-2.584, overlay scenes (picture scenes: they need the renderer and the analysis plugin of the codec). F2 is the
     // Prediction mode, whose grids are the CU/PU partitions (§11.4.2); F3 shows the motion vectors. The streams are the
-    // in-tree stand-ins of syn_h265_amp_sao_on / the AV1 inter stream (SPEC-ASSUMPTION(#2033)); the overlay appears
-    // when the frame's analysis arrives, which the second wait-idle covers. The AV1 scene steps to the third shown
-    // frame, an inter frame.
+    // in-tree stand-ins of syn_h265_amp_sao_on / the AV1 inter stream; the overlay appears
+    // when the frame's analysis arrives, which the second wait-idle covers. The AV1 scene steps to decode frame 52, an
+    // inter frame with several long vectors.
     {"picture_overlay_partitions_h265",
      kMain,
      nullptr,
@@ -454,6 +454,17 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
   return true;
 }
 
+// The content check of an overlay scene plus the wait for the Hex panel; false (with `exit_code` set) fails the scene
+// after its picture is saved. Both pass at once for a scene without an overlay.
+bool check_overlay_scene(QQmlApplicationEngine* engine, QQuickWindow* window, OverlayCheck check, int* exit_code) {
+  bool ok = check_overlay_content(engine, check, exit_code);
+  if (check != OverlayCheck::None && !wait_hex_settled(window)) {
+    ok = false;
+    *exit_code = kExitFailure;
+  }
+  return ok;
+}
+
 // Puts the pointer at a fixed place before the grab, never wherever the display server left it: a hovered control
 // or a status-bar read-out would otherwise depend on the machine. A picture scene hovers the centre of the shown
 // picture, so the status bar's sample read-out (x, y and the sample values) is a fixed sample on purpose (§14.10.2);
@@ -631,12 +642,7 @@ int main(int argc, char* argv[]) {
     return failure;
   }
   // A failed content check still saves the picture (a red run then leaves the render to look at) and fails at the end.
-  bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
-  // Still captured when the Hex panel never settles, so the failed run leaves the picture to look at.
-  if (scene->overlay != OverlayCheck::None && !wait_hex_settled(window)) {
-    content_ok = false;
-    failure = kExitFailure;
-  }
+  const bool content_ok = check_overlay_scene(&engine, window, scene->overlay, &failure);
   if (!wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }

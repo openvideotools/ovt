@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The models behind the overlay and Selection Info panels (chapter 14 §14.10.1, WI-2.584): SelectionInfoModel and the
-// OverlayModes singleton (the spec's "OverlayToggleModel"; its change signal is `changed`; SPEC-ASSUMPTION(#2033)).
+// OverlayModes singleton (the spec's "OverlayToggleModel"; its change signal is `changed`; ruled in #2033).
 // `blockAt(x, y)` of the spec is SelectionInfoModel.selectBlockAt: it selects the leaf block under a sample, and the
 // model lists that block's ext table as name/value rows. Overlay toggles emit `changed` once per effective change.
 // Frames come from a fake analyzer (tst_main.cpp) that delivers a CTU with three CUs, the first with a HevcCu ext.
