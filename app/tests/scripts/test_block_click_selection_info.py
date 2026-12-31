@@ -103,7 +103,11 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(
         decode = studio.get("Selection.frameDecodeIndex")
         rows = wait_for(studio, "selectionInfoModel.extRows", lambda v: bool(v))
     assert isinstance(rows, list)
-    shown = {r["name"]: r["value"] for r in rows if not r["name"].startswith("(")}
+    placeholders = [r["name"] for r in rows if r["name"] in ("(decode)", "(none)")]
+    assert not placeholders, (
+        f"Selection Info shows {placeholders} instead of the block's fields"
+    )
+    shown = {r["name"]: r["value"] for r in rows}
     assert shown, "Selection Info lists no field"
 
     out = subprocess.run(
@@ -124,7 +128,11 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(
     )
     frames = json.loads(out.stdout)["result"]
     block = next(b for b in frames[0]["blocks"] if b["id"] == block_id)
+    assert block.get("ext_type") == "HevcCu", (
+        f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
+    )
     exported = flatten(block["ext"])
+    assert exported, "ovt analyze lists no HevcCu field for the block"
     print(
         f"{path.name}: frame {decode} block {block_id} {block['kind']} {len(shown)} fields"
     )

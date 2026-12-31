@@ -50,10 +50,15 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
 
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/selection_model.h"
+#include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "settings.h"
 #include "testipc/command_dispatch.h"
@@ -90,6 +95,10 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // then U and V), so one reference per theme holds every plane. The image widens when the strip is wider.
 // §14.10.2 (#1973): the window keeps the fixed 1600x1000 size, and a picture scene's reference is the larger
 // composite, because the plane selector shows one plane at a time.
+// What a picture scene's analysed frame must hold, so that a nearly empty overlay cannot pass (WI-2.584, review of
+// #2033).
+enum class OverlayCheck : std::uint8_t { None, Partitions, MotionVectors };
+
 struct Scene {
   std::string_view name;
   const char* url;
@@ -97,6 +106,7 @@ struct Scene {
   std::array<const char*, 8> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
+  OverlayCheck overlay = OverlayCheck::None;
 };
 
 constexpr const char* kMain = "qrc:/qt/qml/OvtStudio/Main.qml";
@@ -187,14 +197,18 @@ constexpr std::array<Scene, 9> kScenes{{
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/hevc.265"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["F2"]})",
       R"({"cmd":"wait-idle","args":[20000]})"},
-     true},
+     true,
+     {},
+     OverlayCheck::Partitions},
     {"picture_overlay_mv_av1",
      kMain,
      nullptr,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["Right"]})",
       R"({"cmd":"key","args":["F3"]})", R"({"cmd":"wait-idle","args":[20000]})"},
-     true},
+     true,
+     {},
+     OverlayCheck::MotionVectors},
 }};
 
 const Scene* find_scene(const QString& name) {
@@ -332,6 +346,56 @@ QQuickItem* shown_picture(QQuickWindow* window) {
     return nullptr;
   }
   return host;
+}
+
+// Waits for the analysis of the selected frame and fails unless it holds what the scene's overlay draws: more than
+// one block and a CU or PU for Partitions (H.265), at least one motion vector for MotionVectors (AV1).
+bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check) {
+  if (check == OverlayCheck::None) {
+    return true;
+  }
+  auto* host = engine->singletonInstance<ovt::app::AnalysisHost*>(qmlTypeId("OvtStudio", 1, 0, "AnalysisHost"));
+  auto* selection = engine->singletonInstance<ovt::app::SelectionModel*>(qmlTypeId("OvtStudio", 1, 0, "Selection"));
+  if (host == nullptr || selection == nullptr) {
+    report(QStringLiteral("the AnalysisHost or Selection singleton is not available"));
+    return false;
+  }
+  QElapsedTimer clock;
+  clock.start();
+  const ovt::fb::FrameAnalysis* fa = nullptr;
+  while (clock.elapsed() < kPictureWaitMs) {
+    if (host->store() != nullptr) {
+      fa = host->store()->get(selection->frame());
+    }
+    if (fa != nullptr) {
+      break;
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, kPicturePollMs);
+  }
+  if (fa == nullptr) {
+    report(QStringLiteral("the shown frame has no analysis (is the analysis plugin of the codec installed?)"));
+    return false;
+  }
+  if (check == OverlayCheck::MotionVectors) {
+    const auto mvs = fa->mvs() != nullptr ? fa->mvs()->size() : 0U;
+    if (mvs == 0) {
+      report(QStringLiteral("the shown frame has no motion vectors: the overlay would be empty"));
+      return false;
+    }
+    return true;
+  }
+  std::size_t partitions = 0;
+  if (fa->blocks() != nullptr) {
+    for (const auto* block : *fa->blocks()) {
+      partitions += block->kind() == ovt::fb::BlockKind::CU || block->kind() == ovt::fb::BlockKind::PU ? 1U : 0U;
+    }
+  }
+  if (partitions < 2) {
+    report(
+        QStringLiteral("the shown frame has %1 CU/PU block(s): the partition overlay would be empty").arg(partitions));
+    return false;
+  }
+  return true;
 }
 
 // Puts the pointer at a fixed place before the grab, never wherever the display server left it: a hovered control
@@ -506,6 +570,7 @@ int main(int argc, char* argv[]) {
   window->show();
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
+      !wait_frames(window, kSettleFrames) || !check_overlay_content(&engine, scene->overlay) ||
       !wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }
