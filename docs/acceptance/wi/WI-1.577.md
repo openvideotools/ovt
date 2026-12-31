@@ -1,6 +1,7 @@
 # WI-1.577: Android instrumentation smoke (nightly)
 
-Status: NOT Done. Emulator job done; steps 3b/4 are WI-1.577b, the device jobs are WI-1.577c (needs the owner), per the #2053 ruling. Done when 1.577c lands.
+Status: NOT Done. The emulator job is done. Steps 3b and 4 are WI-1.577b, and the device jobs are WI-1.577c
+(needs the owner), per the #2053 ruling. Done when 1.577c lands.
 
 | AT | State |
 |---|---|
