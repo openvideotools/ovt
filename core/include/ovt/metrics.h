@@ -208,12 +208,13 @@ OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_bl
 /**
  * The normalised reference and distorted planes of one frame pair (§12.3.13; filled by ovt_metrics_job_planes).
  * Rule 7: the library sets struct_size. The embedded ovt_PlaneView is frozen (it cannot grow; rule 7). Every plane
- * lives in the storage buffer of the call. @c planes is 1 for 4:0:0 input and for the single-plane PU21 domain,
- * else 3; ref[1..2] and dist[1..2] have NULL @c data when @c planes is 1, and every ref[] has NULL @c data for a
- * job without a reference. The layout per plane is the working domain's, as ovt_MetricPlanes (ovt/abi/metric_v1.h)
- * documents it: integer code values are 8-bit bytes or little-endian 16-bit words (@c sample_bytes 1 or 2,
- * @c is_signed 0); the float32 domains (linear light, PU21, ICtCp, model RGB) have @c sample_bytes 4,
- * @c bit_depth 32 and @c is_signed 1. @c plane is 0, 1, 2 and @c stage 0 (a reconstructed picture).
+ * lives in the storage buffer of the call. @c planes is 1 for 4:0:0 input in the code-value domain, else 3 (the
+ * float domains are always three planes); ref[1..2] and dist[1..2] have NULL @c data when @c planes is 1, and
+ * every ref[] has NULL @c data for a job without a reference. The layout per plane is the working domain's, as
+ * ovt_MetricPlanes (ovt/abi/metric_v1.h) documents it: integer code values are 8-bit bytes or little-endian 16-bit
+ * words (@c sample_bytes 1 or 2, @c is_signed 0); the float32 domains (linear light, PU21, ICtCp, model RGB) have
+ * @c sample_bytes 4, @c bit_depth 32 and @c is_signed 1. @c plane is 0, 1, 2 and @c stage 0 (a reconstructed
+ * picture).
  * This shape is the #2032 ruling 5 (spec pass 113), replacing the one-plane pair first drafted in §9.10.
  */
 /* NOLINTBEGIN(modernize-avoid-c-arrays): a C11 header */
