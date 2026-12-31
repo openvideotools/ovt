@@ -566,7 +566,7 @@ TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)"
   const RawInput clip(352, 288, 2, 3, 40);
   struct Run {
     std::string engine_options;
-    std::vector<float> values;
+    std::vector<double> values;
   };
   const auto run = [&clip](const nlohmann::json& options, const nlohmann::json& normalize) {
     nlohmann::json spec = {{"distorted", clip.path()},
