@@ -2,7 +2,7 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc153 — 2026-12-31
+## 1.0.0-rc152 — 2026-12-31
 
 PATCH-level: WI-3.316 part a lands the first part of the Fable reviewer's ruling on `spec-question` #2032 (point 1), the part that CI's `tools/check_schema_in_spec.py` ties to `core/schema/ovt_metrics.fbs`; the rest of the ruling follows in spec pass 113.
 
