@@ -25,6 +25,7 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -48,6 +49,11 @@ import kotlin.math.abs
  */
 @RunWith(AndroidJUnit4::class)
 class SiblingSurfaceTest {
+    // WI-A.464's player hides the system bars, and Android's one-time "Viewing full screen" hint then takes the
+    // focus (CI's first alone-2 run). The rule keeps it away for each test and puts the setting back afterwards.
+    @get:Rule
+    val immersiveHint = ImmersiveHintRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val keys = KeyInjector(instrumentation)
     private val context: Context = instrumentation.targetContext
