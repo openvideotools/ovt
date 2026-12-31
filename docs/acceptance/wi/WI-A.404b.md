@@ -14,7 +14,7 @@ the panel layout.
 - Step 2: `DisplayCaps.desiredHeadroom` = `min(peak / 203, cap)`, or the cap when the peak is unknown or no HDR content
   is shown. HdrSurfaceView gives the value to the SurfaceView and to the Activity's window on every change of the
   peak or the layout. The value is rounded to 0.01 and is never below 1.0, because the platform throws between 0 and
-  1 (coordinator ruling, SPEC-ASSUMPTION(#2039)).
+  1 (§10.4.3, accepted `spec-question` #2039).
 - Step 3: `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=<v>` (tag `OVT`) is logged at every change of the
   request and of the display's live `hdrSdrRatio`, so the ratio the display reports sits next to the request.
 

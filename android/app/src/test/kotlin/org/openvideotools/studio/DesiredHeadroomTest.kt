@@ -30,7 +30,7 @@ class DesiredHeadroomTest {
 
     @Test
     fun aPeakUnderSdrWhiteNeverAsksForLessThanOne() {
-        // setDesiredHdrHeadroom throws for values between 0 and 1 (SPEC-ASSUMPTION(#2039)).
+        // setDesiredHdrHeadroom throws for values between 0 and 1 (§10.4.3, #2039).
         assertEquals(1.0f, DisplayCaps.desiredHeadroom(pictureFillsWindow = true, hdrShown = true, peakNits = 100.0f))
         assertEquals(1.0f, DisplayCaps.desiredHeadroom(pictureFillsWindow = false, hdrShown = true, peakNits = 1.0f))
     }

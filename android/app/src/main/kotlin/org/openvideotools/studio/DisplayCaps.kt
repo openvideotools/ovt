@@ -68,7 +68,7 @@ class DisplayCaps private constructor(
          * The headroom asked of the compositor on API 35+ (FR-AND-003, §10.4.3, WI-A.404b step 2): while HDR content
          * is shown, `min(peakNits / 203, cap)`; the cap itself when the peak is unknown (0) or no HDR content is shown
          * (#2000). Rounded to 0.01 (1000 cd/m² gives 4.93, as the FR-AND-003 line reads) and at least 1.0, below which
-         * the platform call throws (a MaxCLL under 203 cd/m²; coordinator ruling, SPEC-ASSUMPTION(#2039)).
+         * the platform call throws (a MaxCLL under 203 cd/m²; §10.4.3, accepted #2039).
          */
         fun desiredHeadroom(
             pictureFillsWindow: Boolean,
