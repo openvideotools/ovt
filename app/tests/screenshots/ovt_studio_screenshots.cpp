@@ -339,6 +339,26 @@ QQuickItem* find_item(QQuickWindow* window, const QString& name) {
   return nullptr;
 }
 
+// The Hex panel follows a selection with a 50 ms timer until the wanted row is in place (`pendingRow` back at -1), so
+// wait-idle and a few swapped frames can return while it is still scrolling; a grab then shows the rows of that moment.
+// Waits for that state (bounded), never for a fixed time. A scene without a Hex panel passes at once.
+bool wait_hex_settled(QQuickWindow* window) {
+  QQuickItem* hex = find_item(window, QStringLiteral("hexPanel"));
+  if (hex == nullptr || !hex->property("pendingRow").isValid()) {
+    return true;
+  }
+  QElapsedTimer clock;
+  clock.start();
+  while (hex->property("pendingRow").toInt() >= 0 && clock.elapsed() < kPictureWaitMs) {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, kPicturePollMs);
+  }
+  if (hex->property("pendingRow").toInt() >= 0) {
+    report(QStringLiteral("the Hex panel is still scrolling to its row"));
+    return false;
+  }
+  return true;
+}
+
 // The picture item of a picture scene, once it shows a decoded picture; nullptr (and a report) otherwise.
 QQuickItem* shown_picture(QQuickWindow* window) {
   QQuickItem* host = find_item(window, QStringLiteral("pictureHost"));
@@ -611,7 +631,12 @@ int main(int argc, char* argv[]) {
     return failure;
   }
   // A failed content check still saves the picture (a red run then leaves the render to look at) and fails at the end.
-  const bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
+  bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
+  // Still captured when the Hex panel never settles, so the failed run leaves the picture to look at.
+  if (scene->overlay != OverlayCheck::None && !wait_hex_settled(window)) {
+    content_ok = false;
+    failure = kExitFailure;
+  }
   if (!wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }
