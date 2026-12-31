@@ -3,7 +3,7 @@
 #
 # The `metrics` module of libovt-core (chapter 0 §0.3, chapter 9 §9.2.1). WI-3.300: the plugin registry, the
 # MetricJob state machine, the NormalizationConfig resolver, the JobSpec parser and the ovt/metrics.h entry
-# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.303: normalize/ working domains. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). WI-3.313: bd/ (BD-rate and BD-metric). WI-3.312: export/ (the §9.9 exporters; part a: CSV and FlatBuffers, part b: JSON). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
+# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.303: normalize/ working domains. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). WI-3.313: bd/ (BD-rate and BD-metric). WI-3.312: export/ (the §9.9 exporters; part a: CSV and FlatBuffers, part b: JSON; WI-3.310a: the libvmaf JSON). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
 # (normalize/, align/, kernels/, vmaf/, uvq/, sidecar/, pool/, bd/, export/).
 
 # The NormalizationConfig JSON Schema (core/schema/normalization_config.schema.json) is embedded as a string
@@ -24,6 +24,7 @@ target_sources(
           align/temporal.cpp
           bd/akima.cpp
           bd/bjontegaard.cpp
+          bd/convex_hull.cpp
           bd/cubic.cpp
           bd/pchip.cpp
           host/align_inputs.cpp
@@ -43,6 +44,7 @@ target_sources(
           export/csv.cpp
           export/fb.cpp
           export/json.cpp
+          export/libvmaf_json.cpp
           jobspec_json.cpp
           kernels/de_itp.cpp
           kernels/identity.cpp
