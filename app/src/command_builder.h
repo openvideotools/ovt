@@ -6,7 +6,7 @@
 // targeted). `build_command()` is the single builder from panel state to argv; the CommandBuilder singleton reads the
 // state from Project, Selection and OverlayModes and copies the line.
 //
-// Rules (SPEC-ASSUMPTION(#2100)): the input path is always single-quoted; `-t <track>` and `--format json` are always
+// Rules (§12.6 WI-2.522, accepted #2100): the input path is always single-quoted; `-t <track>` and `--format json` are always
 // written (the §12.1.2 default is `text` in a terminal, and the panels show the structured record); every other option
 // is left out when it has its default (display order, no `--fields` when the overlay mode needs no grid vector, no
 // `--offset` when no box is selected).

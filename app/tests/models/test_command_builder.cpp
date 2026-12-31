@@ -6,7 +6,7 @@
 // CLI11 tree of the CLI front-end (`ovt_cli_lib`, nothing runs). The panels' menu items are
 // app/tests/qml/tst_copy_as_command.qml.
 //
-// SPEC-ASSUMPTION(#2100): `-t` and `--format json` are always written, the other options only off their defaults.
+// §12.6 WI-2.522 (accepted #2100): `-t` and `--format json` are always written, the other options only off their defaults.
 
 #include <catch2/catch_test_macros.hpp>
 
