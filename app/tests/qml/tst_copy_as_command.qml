@@ -68,6 +68,7 @@ TestCase {
         waitForRendering(window.contentItem)
         Project.openFile(clip)
         tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        Selection.selectDisplayOrder(true, "test")  // the order is set here, not left to the default
         Selection.selectFrame(1, 1, "test")
         return window
     }
@@ -87,15 +88,28 @@ TestCase {
     function test_timeline_copies_the_frames_command() {
         const window = openedWindow()
         const text = trigger(window, "timeline", "timelineMoreCopyCommand")
-        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames \d+( --order decode)? --format json$/.test(text), text + " | " + CommandBuilder.lastError)
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 1 --format json$/.test(text), text + " | " + CommandBuilder.lastError)
         compare(CommandBuilder.lastPanel, "timeline")
+    }
+
+    // The command follows the order of the selection: a decode index with --order decode.
+    function test_decode_order_is_written() {
+        const window = openedWindow()
+        Selection.selectDisplayOrder(false, "test")
+        Selection.selectFrame(2, 3, "test")
+        const frames = trigger(window, "timeline", "timelineMoreCopyCommand")
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 2 --order decode --format json$/.test(frames), frames)
+        Selection.selectDisplayOrder(true, "test")
+        Selection.selectFrame(2, 3, "test")
+        const display = trigger(window, "timeline", "timelineMoreCopyCommand")
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames 3 --format json$/.test(display), display)
     }
 
     function test_picture_copies_the_analyze_command_of_the_overlay_mode() {
         const window = openedWindow()
         OverlayModes.mode = 5  // QP map
         const text = trigger(window, "picture", "pictureMenuCopyCommand")
-        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame \d+( --order decode)? --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
+        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame 1 --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
     }
 
     function test_syntax_and_units_copy_the_unit() {
@@ -141,6 +155,7 @@ TestCase {
         waitForRendering(window.contentItem)
         Project.closeAll()
         const kept = clipboardText()
+        tryVerify(function () { return !CommandBuilder.available })
         verify(!CommandBuilder.copyCommand("timeline", "frames"))
         verify(CommandBuilder.lastError.length > 0)
         compare(clipboardText(), kept)
