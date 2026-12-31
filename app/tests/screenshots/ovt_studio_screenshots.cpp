@@ -104,7 +104,7 @@ enum class OverlayCheck : std::uint8_t { None, Partitions, MotionVectors };
 struct Scene {
   std::string_view name;
   const char* url;
-  const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
+  const char* layout;                    // JSON of layouts.json, or nullptr for the default layout
   std::array<const char*, 10> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
