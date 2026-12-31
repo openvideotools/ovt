@@ -373,11 +373,15 @@ runs:
         # is verified against its VERSIONS.md SHA-256 (tools/third_party_offline.py). Best effort: if this still
         # fails, configure downloads (and retries) by itself and gives the authoritative error. The cache is saved
         # only when every archive was fetched, so a partial set never becomes the entry for this key.
-        # Not the prebuilt ONNX Runtime archives: CI configures with OVT_ONNXRUNTIME_PREBUILT=OFF, so configure never
-        # reads them, and their v1.20.1 release URLs answer HTTP 404 (seen 2026-11-29), which left this pre-fetch
-        # incomplete and the cache below never saved, so every run downloaded every archive again.
+        # The prebuilt ONNX Runtime archive of the runner's platform (the linux-x64 and macos-arm64 presets set
+        # OVT_ONNXRUNTIME_PREBUILT=ON for the UVQ host, WI-3.315). Its release URLs answered HTTP 404 on 2026-11-29,
+        # when no preset read it; they serve the pinned bytes again (checked 2026-12-31). If they fail again, this
+        # step stays incomplete (no cache save) and configure stops with the ovt_tp_declare download error.
         deps="ffmpeg libaom dav1d libde265 libvmaf libplacebo"
-        if [ "$RUNNER_OS" = macOS ]; then deps="$deps moltenvk"; fi
+        case "$RUNNER_OS" in
+          Linux) deps="$deps onnx_runtime" ;;
+          macOS) deps="$deps moltenvk onnx_runtime_osx_arm64" ;;
+        esac
         # shellcheck disable=SC2086
         if python -I tools/third_party_offline.py --out build/third_party/downloads --only $deps; then
           echo "complete=true" >> "$GITHUB_OUTPUT"
