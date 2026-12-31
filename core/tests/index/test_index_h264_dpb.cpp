@@ -522,14 +522,25 @@ ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::A
     CHECK(pic.frame()->display_index() ==
           si.frames()->Get(static_cast<uint32_t>(mine[k].decode_index))->id()->display_index());
     // dpb_after is the state after this picture's marking: a long-term list entry stays long-term, and a
-    // short-term one is long-term there only if this picture's MMCO 3 or 6 assigned it.
+    // short-term one is long-term there only if one of this picture's MMCO 3 assigned it (MMCO 6 marks the
+    // current picture, which is never in its own lists). For a frame store the operation is matched exactly:
+    // picNumX = frame_num - (difference_of_pic_nums_minus1 + 1) is the store's FrameNumWrap (8.2.5.4.3) and
+    // long_term_frame_idx is its LongTermPicNum. For a field store the pairing of PicNum to a field is not
+    // serialised, so an MMCO 3 being present is the fallback.
     if (mine[k].long_term) {
       CHECK(pic.is_long_term());
     } else if (pic.is_long_term()) {
+      const bool frame_store = pic.structure() == ovt::fb::PictureStructure::Frame;
       bool assigned = false;
       for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
-        const uint8_t op = m.mmco()->Get(n)->memory_management_control_operation();
-        assigned = assigned || op == 3 || op == 6;
+        const ovt::fb::AvcMmco& op = *m.mmco()->Get(n);
+        if (op.memory_management_control_operation() != 3) {
+          continue;
+        }
+        const int64_t pic_num_x =
+            static_cast<int64_t>(m.frame_num()) - (static_cast<int64_t>(op.difference_of_pic_nums_minus1()) + 1);
+        assigned = assigned || !frame_store ||
+                   (pic_num_x == pic.FrameNumWrap() && op.long_term_frame_idx() == pic.LongTermPicNum());
       }
       CHECK(assigned);
     }
