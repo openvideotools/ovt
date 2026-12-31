@@ -128,7 +128,8 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
     assert block.get("ext_type") == "HevcCu", f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
     exported = flatten(block["ext"])
     assert exported, "ovt analyze lists no HevcCu field for the block"
-    print(f"{path.name}: frame {decode} block {block_id} {block['kind']} {len(shown)} fields")
     assert set(shown) == set(exported), f"field names differ: {sorted(set(shown) ^ set(exported))}"
     wrong = {n: (shown[n], exported[n]) for n in shown if not same_value(shown[n], exported[n])}
     assert not wrong, f"values differ (Selection Info, ovt analyze): {wrong}"
+    # The proof in the log (pytest -s; the junit system-out) that the script ran and did not skip.
+    print(f"SCRIPT3 ran: {path.name} frame {decode} block {block_id} {block['kind']} compared {len(shown)} fields")

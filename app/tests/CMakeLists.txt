@@ -544,6 +544,11 @@ if(Python3_Interpreter_FOUND)
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
       if(_ovt_script STREQUAL "block_click_selection_info")
+        # Where the tree is configured with OVT_REQUIRE_ANALYSIS=1 (the CI jobs) a skipped in-tree run is also a failure
+        # by pattern; the script itself fails instead of skipping whenever that variable is set at run time.
+        if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND "$ENV{OVT_REQUIRE_ANALYSIS}" STREQUAL "1")
+          set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+        endif()
         set_tests_properties(
           gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
           PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
