@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// #1989 (debug tests only, log only): see native_diag.h. Remove it once #1989 is fixed.
+
+#include "surface/native_diag.h"
+
+#include <libplacebo/tone_mapping.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#endif
+
+namespace ovt::render::detail {
+
+namespace {
+
+// No commas and no '=' between digits in the words: the device test takes "<x>,<y>=<r>,<g>,<b>" from the readback
+// line, and these words come after it.
+constexpr std::size_t kDescriptionChars = 40;
+
+std::string hex_bytes(const std::array<std::uint8_t, 32>& bytes, std::size_t n) {
+  std::string out;
+  std::array<char, 3> b{};
+  for (std::size_t i = 0; i < n && i < bytes.size(); ++i) {
+    static_cast<void>(std::snprintf(b.data(), b.size(), "%02x", static_cast<unsigned>(bytes.at(i))));
+    out += b.data();
+  }
+  return out;
+}
+
+// One texel of `tex` at (x, y), as hex bytes; "nr" when it cannot be read back.
+std::string texel_hex(pl_gpu gpu, pl_tex tex, int x, int y) {
+  if (tex == nullptr || !tex->params.host_readable || tex->params.format == nullptr) {
+    return "nr";
+  }
+  const std::size_t texel = tex->params.format->texel_size;
+  std::array<std::uint8_t, 32> buf{};
+  if (texel == 0 || texel > buf.size()) {
+    return "nr";
+  }
+  x = std::clamp(x, 0, std::max(tex->params.w - 1, 0));
+  y = std::clamp(y, 0, std::max(tex->params.h - 1, 0));
+  struct pl_tex_transfer_params tp = {};
+  tp.tex = tex;
+  tp.rc = pl_rect3d{x, y, 0, x + 1, y + 1, 1};
+  tp.row_pitch = texel;
+  tp.ptr = buf.data();
+  if (!pl_tex_download(gpu, &tp)) {
+    return "fail";
+  }
+  return hex_bytes(buf, texel);
+}
+
+// The source position (luma samples) under window pixel (px, py): the inverse of the crop mapping.
+bool source_at(const NativeDiagDraw& draw, int px, int py, float& sx, float& sy) {
+  const pl_rect2df& crop = draw.target->crop;
+  const float cw = crop.x1 - crop.x0;
+  const float ch = crop.y1 - crop.y0;
+  if (cw == 0.0F || ch == 0.0F) {
+    return false;
+  }
+  const float fx = (static_cast<float>(px) + 0.5F - crop.x0) / cw;
+  const float fy = (static_cast<float>(py) + 0.5F - crop.y0) / ch;
+  if (fx < 0.0F || fx >= 1.0F || fy < 0.0F || fy >= 1.0F) {
+    return false;
+  }
+  sx = draw.src.x0 + fx * (draw.src.x1 - draw.src.x0);
+  sy = draw.src.y0 + fy * (draw.src.y1 - draw.src.y0);
+  return true;
+}
+
+std::string planes_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points) {
+  std::string out = "planes[";
+  const pl_tex luma = draw.image->num_planes > 0 ? draw.image->planes[0].texture : nullptr;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    out += i == 0 ? "" : " ";
+    float sx = 0.0F;
+    float sy = 0.0F;
+    if (luma == nullptr || !source_at(draw, points[i].x, points[i].y, sx, sy)) {
+      out += "out";
+      continue;
+    }
+    for (int p = 0; p < draw.image->num_planes; ++p) {
+      const pl_tex tex = draw.image->planes[p].texture;
+      out += p == 0 ? "" : "/";
+      if (tex == nullptr) {
+        out += "none";
+        continue;
+      }
+      // Each plane's texels over the luma plane's (4:2:0 chroma is half as wide and high).
+      const float kx = static_cast<float>(tex->params.w) / static_cast<float>(std::max(luma->params.w, 1));
+      const float ky = static_cast<float>(tex->params.h) / static_cast<float>(std::max(luma->params.h, 1));
+      out += texel_hex(draw.gpu, tex, static_cast<int>(std::floor(sx * kx)), static_cast<int>(std::floor(sy * ky)));
+    }
+  }
+  return out + "]";
+}
+
+// pl_render_image of the draw into `twin` with `params`, then the points as "r/g/b" (no commas, see above).
+std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
+                       pl_renderer renderer, const struct pl_render_params& params, const char* name) {
+  std::string out = std::string(name) + "[";
+  struct pl_frame t = *draw.target;
+  t.num_planes = 1;
+  t.planes[0] = pl_plane{};
+  t.planes[0].texture = twin;
+  t.planes[0].components = 4;
+  t.planes[0].component_mapping[0] = 0;
+  t.planes[0].component_mapping[1] = 1;
+  t.planes[0].component_mapping[2] = 2;
+  t.planes[0].component_mapping[3] = 3;
+  t.overlays = nullptr;  // the picture alone
+  t.num_overlays = 0;
+  const std::array<float, 4> clear = {0.0F, 0.0F, 0.0F, 0.0F};  // what no draw leaves
+  pl_tex_clear(draw.gpu, twin, clear.data());
+  if (!pl_render_image(renderer, draw.image, &t, &params)) {
+    return out + "fail]";
+  }
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    out += i == 0 ? "" : " ";
+    const ReadbackPoint& p = points[i];
+    if (p.x < 0 || p.y < 0 || p.x >= twin->params.w || p.y >= twin->params.h) {
+      out += "out";
+      continue;
+    }
+    const std::string hex = texel_hex(draw.gpu, twin, p.x, p.y);
+    if (hex.size() != 8) {
+      out += hex;
+      continue;
+    }
+    const auto byte = [&hex](std::size_t at) {
+      return std::to_string(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
+    };
+    out += byte(0) + "/" + byte(2) + "/" + byte(4);
+  }
+  return out + "]";
+}
+
+}  // namespace
+
+bool native_diag_switch_on() {
+#if defined(__ANDROID__)
+  std::array<char, PROP_VALUE_MAX> value{};
+  return __system_property_get("debug.ovt.native_diag", value.data()) > 0 && std::strcmp(value.data(), "1") == 0;
+#else
+  const char* value = std::getenv("OVT_RENDER_NATIVE_DIAG");  // NOLINT(concurrency-mt-unsafe): read once per window
+  return value != nullptr && std::strcmp(value, "1") == 0;
+#endif
+}
+
+void NativeDiagPasses::attach(struct pl_render_params& params) {
+  passes_.clear();
+  params.info_callback = &NativeDiagPasses::on_pass;
+  params.info_priv = this;
+}
+
+void NativeDiagPasses::on_pass(void* priv, const struct pl_render_info* info) {
+  auto* self = static_cast<NativeDiagPasses*>(priv);
+  if (self == nullptr || info == nullptr) {
+    return;
+  }
+  std::string description = "-";
+  std::uint64_t signature = 0;
+  if (info->pass != nullptr) {
+    signature = info->pass->signature;
+    if (info->pass->shader != nullptr && info->pass->shader->description != nullptr) {
+      description = info->pass->shader->description;
+    }
+  }
+  description = description.substr(0, kDescriptionChars);
+  std::replace(description.begin(), description.end(), ',', '+');
+  std::replace(description.begin(), description.end(), '=', ':');
+  std::array<char, 24> head{};
+  static_cast<void>(std::snprintf(head.data(), head.size(),
+                                  "%c%d:%08x:", info->stage == PL_RENDER_STAGE_BLEND ? 'B' : 'F', info->index,
+                                  static_cast<unsigned>(signature & 0xffffffffU)));
+  self->passes_.push_back(std::string(head.data()) + description);
+}
+
+std::string NativeDiagPasses::words() const {
+  std::string out = "passes=" + std::to_string(passes_.size()) + "[";
+  for (std::size_t i = 0; i < passes_.size(); ++i) {
+    out += (i == 0 ? "" : ";") + passes_[i];
+  }
+  return out + "]";
+}
+
+std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex& twin) {
+  if (draw.gpu == nullptr || draw.renderer == nullptr || draw.image == nullptr || draw.target == nullptr ||
+      draw.params == nullptr || draw.width <= 0 || draw.height <= 0) {
+    return "none";
+  }
+  std::string out = planes_words(draw, points);
+  struct pl_tex_params tp = {};
+  tp.w = draw.width;
+  tp.h = draw.height;
+  tp.format = pl_find_named_fmt(draw.gpu, "rgba8");
+  tp.renderable = true;
+  tp.host_readable = true;
+  if (tp.format == nullptr || !pl_tex_recreate(draw.gpu, &twin, &tp)) {
+    return out + " twin[none]";
+  }
+  struct pl_render_params base = *draw.params;
+  base.info_callback = nullptr;
+  base.info_priv = nullptr;
+  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin");
+
+  struct pl_render_params v = base;
+  v.dither_params = nullptr;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "nodither");
+  v = base;
+  v.deband_params = nullptr;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "nodeband");
+  v = base;
+  v.upscaler = nullptr;
+  v.downscaler = nullptr;
+  v.plane_upscaler = nullptr;
+  v.plane_downscaler = nullptr;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "noscale");
+  v = base;
+  struct pl_color_map_params cmap =
+      base.color_map_params != nullptr ? *base.color_map_params : pl_color_map_default_params;
+  cmap.tone_mapping_function = &pl_tone_map_clip;
+  v.color_map_params = &cmap;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "clip");
+  v = base;
+  v.lut = nullptr;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "nolut");
+  pl_renderer fresh = pl_renderer_create(draw.gpu->log, draw.gpu);
+  if (fresh == nullptr) {
+    out += " fresh[none]";
+  } else {
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh");
+    pl_renderer_destroy(&fresh);
+  }
+  return out;
+}
+
+}  // namespace ovt::render::detail

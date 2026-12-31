@@ -72,6 +72,8 @@ endif()
 # WI-A.401: the EGL side of the Android NATIVE target (§10.4.3). The rules are portable (host tests with a fake EGL);
 # android_egl.cpp is the real EGL + ANativeWindow backend.
 target_sources(ovt_render PRIVATE src/platform/android_egl_rules.cpp)
+# #1989 (debug tests, log only): the first NATIVE GL draw's diagnostic; portable (libplacebo only). Removed with #1989.
+target_sources(ovt_render PRIVATE src/surface/native_diag.cpp)
 if(ANDROID)
   target_sources(ovt_render PRIVATE src/platform/android_egl.cpp)
   target_link_libraries(ovt_render PRIVATE android nativewindow log EGL)
