@@ -1161,43 +1161,55 @@ class SiblingSurfaceTest {
         area: IntArray? = null,
         settled: () -> Boolean,
     ) {
-        start()
-        startedAt = SystemClock.uptimeMillis()
-        val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
-        var settledAt = 0L
-        var shots = 0
-        var before = 0
-        while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
-            if (SystemClock.uptimeMillis() > timeout) {
-                throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+        // #2061 (Reviewer D): the renderer logs what the item samples in every frame of this watch (debug APKs only).
+        shellOutput("setprop $EMBEDDED_PROBE_PROP $EMBEDDED_PROBE_LEVEL")
+        try {
+            start()
+            startedAt = SystemClock.uptimeMillis()
+            val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
+            var settledAt = 0L
+            var shots = 0
+            var before = 0
+            while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
+                if (SystemClock.uptimeMillis() > timeout) {
+                    throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+                }
+                val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
+                ++shots
+                if (settledAt == 0L) ++before
+                val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
+                if (luma.max() < BLACK_LUMA) {
+                    val n = ++blackShots
+                    save(shot, "black-$n")
+                    val look = blackOrTorn(main, shot, row, area)
+                    // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
+                    // shown before its drawing had finished. Evidence only; this capture already fails.
+                    val again = screencap()
+                    if (again != null) save(again, "black-$n-again")
+                    val next =
+                        if (again == null) {
+                            "no second capture"
+                        } else {
+                            "a capture right after: ${blackOrTorn(main, again, row, area)}"
+                        }
+                    throw AssertionError(
+                        "$what: the picture area is $look in capture $shots ($next; screencap; " +
+                            "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
+                            state(main),
+                    )
+                }
+                if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
             }
-            val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
-            ++shots
-            if (settledAt == 0L) ++before
-            val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
-            if (luma.max() < BLACK_LUMA) {
-                val n = ++blackShots
-                save(shot, "black-$n")
-                val look = blackOrTorn(main, shot, row, area)
-                // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
-                // shown before its drawing had finished. Evidence only; this capture already fails.
-                val again = screencap()
-                if (again != null) save(again, "black-$n-again")
-                val next =
-                    if (again == null) "no second capture" else "a capture right after: ${blackOrTorn(main, again, row, area)}"
-                throw AssertionError(
-                    "$what: the picture area is $look in capture $shots ($next; screencap; " +
-                        "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
-                        state(main),
-                )
-            }
-            if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
+            Log.i(
+                TAG,
+                "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
+                    "none black",
+            )
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}; ${embeddedProbeLines()}", e)
+        } finally {
+            shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
         }
-        Log.i(
-            TAG,
-            "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
-                "none black",
-        )
     }
 
     /**
@@ -1634,6 +1646,24 @@ class SiblingSurfaceTest {
         return trimmed.removePrefix("RequestedLayerState{").substringBeforeLast(" parentId=").removeSuffix("}")
     }
 
+    /**
+     * #2061: the last [EMBEDDED_PROBE_TAIL] "OVT: embedded probe" lines of the log (picture_host_android.h's
+     * EmbeddedProbe), for a failure message; all of them stay in the job's logcat.
+     */
+    private fun embeddedProbeLines(): String {
+        val lines =
+            runCatching { shellOutput("logcat -d -v brief -s OVT:I").lines() }
+                .getOrDefault(emptyList())
+                .filter { "embedded probe" in it }
+                .map { it.substringAfter("OVT: embedded probe") }
+        return if (lines.isEmpty()) {
+            "no embedded probe lines (#2061)"
+        } else {
+            "embedded probe, last ${minOf(lines.size, EMBEDDED_PROBE_TAIL)} of ${lines.size} (#2061):" +
+                lines.takeLast(EMBEDDED_PROBE_TAIL).joinToString(" |")
+        }
+    }
+
     private fun shellOutput(command: String): String {
         val fd = instrumentation.uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
@@ -2044,6 +2074,9 @@ class SiblingSurfaceTest {
         const val FRESH_PRESENTS = 2 // presented= is one frame late, so two make sure one came after the last change
         const val REDRAW_MS = 100L
         const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
+        const val EMBEDDED_PROBE_PROP = "debug.ovt.embedded_probe" // #2061: picture_host_android.h's EmbeddedProbe
+        const val EMBEDDED_PROBE_LEVEL = 2 // counters, sync status and the readback of the sampled texture
+        const val EMBEDDED_PROBE_TAIL = 12 // probe lines in a failure message
         const val TORN_BAND = 0.15 // #2061: rows looked at for a torn capture, each side, as a fraction of the shown height
         const val BLACK_LUMA = 8 // a black picture area: all six patches darker (the 1 cd/m² one is well above)
         const val ORDER_WAIT_MS = 1_000L // for the hole frame's present time to be known
