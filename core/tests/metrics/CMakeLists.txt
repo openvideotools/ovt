@@ -11,6 +11,7 @@ add_executable(
   ovt_tests_metrics
   abi_header_c.c
   metrics_golden_suite.cpp
+  test_export_vmaf_json.cpp
   test_metrics_domain.cpp
   test_metrics_example_msad.cpp
   test_metrics_export.cpp
