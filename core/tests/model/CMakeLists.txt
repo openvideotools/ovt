@@ -79,6 +79,21 @@ target_compile_definitions(
 ovt_set_license(test_yuview_csv "LGPL-2.1-or-later")
 ovt_catch_discover_tests(test_yuview_csv EXTRA_LABELS golden)
 
+# WI-2.584: export of each golden fixture, tools/yuview_csv_lint.py on it, import back (acceptance test 3, library
+# level). The linter run is skipped when no Python 3 interpreter was found.
+add_executable(test_yuview_csv_roundtrip test_yuview_csv_roundtrip.cpp)
+target_link_libraries(test_yuview_csv_roundtrip PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags
+                                                        ovt_test_support ${flatbuffers_TARGET} ${Catch2_TARGET})
+target_compile_definitions(
+  test_yuview_csv_roundtrip PRIVATE "OVT_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\""
+                                    "OVT_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  target_compile_definitions(test_yuview_csv_roundtrip PRIVATE "OVT_PYTHON_EXECUTABLE=\"${Python3_EXECUTABLE}\"")
+endif()
+ovt_set_license(test_yuview_csv_roundtrip "LGPL-2.1-or-later")
+ovt_catch_discover_tests(test_yuview_csv_roundtrip EXTRA_LABELS golden)
+
 # WI-0.086: the §6.9 validator on the same fixtures (acceptance tests 1-3; mutators in mutate.hpp).
 add_executable(test_validator test_validator.cpp)
 target_link_libraries(test_validator PRIVATE "$<BUILD_INTERFACE:ovt_core_objects>" ovt::flags ovt_test_support
