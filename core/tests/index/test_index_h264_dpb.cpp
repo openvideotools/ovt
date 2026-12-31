@@ -521,7 +521,18 @@ ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::A
     CHECK(pic.frame()->decode_index() == mine[k].decode_index);
     CHECK(pic.frame()->display_index() ==
           si.frames()->Get(static_cast<uint32_t>(mine[k].decode_index))->id()->display_index());
-    CHECK(pic.is_long_term() == mine[k].long_term);
+    // dpb_after is the state after this picture's marking: a long-term list entry stays long-term, and a
+    // short-term one is long-term there only if this picture's MMCO 3 or 6 assigned it.
+    if (mine[k].long_term) {
+      CHECK(pic.is_long_term());
+    } else if (pic.is_long_term()) {
+      bool assigned = false;
+      for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
+        const uint8_t op = m.mmco()->Get(n)->memory_management_control_operation();
+        assigned = assigned || op == 3 || op == 6;
+      }
+      CHECK(assigned);
+    }
     out.long_term += mine[k].long_term ? 1U : 0U;
     // JM's trace gives the entry's POC: for a frame entry that is the store's POC, which the serialised store
     // carries as its order counts (a field entry's POC is the field's, which the store does not carry).
