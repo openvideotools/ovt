@@ -52,6 +52,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 
@@ -104,7 +105,7 @@ struct Scene {
   std::string_view name;
   const char* url;
   const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
-  std::array<const char*, 8> script{};  // JSON requests, run in order; nullptr ends the list
+  std::array<const char*, 10> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
   OverlayCheck overlay = OverlayCheck::None;
@@ -205,8 +206,10 @@ constexpr std::array<Scene, 9> kScenes{{
      kMain,
      nullptr,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
-      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["Right"]})",
-      R"({"cmd":"key","args":["F3"]})", R"({"cmd":"wait-idle","args":[20000]})"},
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"key","args":["Shift+Right"]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"key","args":["Shift+Right"]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
+      R"({"cmd":"wait-idle","args":[20000]})"},
      true,
      {},
      OverlayCheck::MotionVectors},
@@ -380,9 +383,22 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
     return false;
   }
   if (check == OverlayCheck::MotionVectors) {
-    const auto mvs = fa->mvs() != nullptr ? fa->mvs()->size() : 0U;
-    if (mvs == 0) {
-      report(QStringLiteral("the shown frame has no motion vectors: the overlay would be empty"));
+    // Frame 41 of hidden_altref_64x48.ivf has 5 vectors of 3 to 4 luma samples; frames 1 and 2 have none of any length,
+    // which made the first reference a picture without arrows. Require several vectors of at least 2 samples.
+    constexpr int kMinLen16 = 32;  // 1/16 luma sample units
+    constexpr std::size_t kMinLong = 3;
+    std::size_t long_mvs = 0;
+    if (fa->mvs() != nullptr) {
+      for (const auto* mv : *fa->mvs()) {
+        const int len = std::max(std::abs(static_cast<int>(mv->mv_x())), std::abs(static_cast<int>(mv->mv_y())));
+        long_mvs += len >= kMinLen16 ? 1U : 0U;
+      }
+    }
+    if (long_mvs < kMinLong) {
+      report(QStringLiteral("the shown frame has %1 motion vector(s) of 2 samples or more (need %2): the overlay would "
+                            "show no arrows")
+                 .arg(long_mvs)
+                 .arg(kMinLong));
       return false;
     }
     return true;

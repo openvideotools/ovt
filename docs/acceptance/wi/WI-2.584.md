@@ -12,7 +12,7 @@ Status: code complete in the PR; the rows below that name the Mac Mini are owed 
 | 3. YUView export, lint, import back | `core/tests/model/test_yuview_csv_roundtrip.cpp` (three golden fixtures, runs `tools/yuview_csv_lint.py`); `syn_h265_amp_sao_on.265` lint on the Mini, Test 3 | fixtures automated; corpus stream owed (Mini) |
 | 4. Undeclared type id, linter exits 1 naming the line | `tools/tests/test_yuview_csv_lint.py::test_undeclared_type_names_the_line` | automated |
 | QML tests of `SelectionInfoModel` and the overlay toggles | `app/tests/qml/tst_FrameAnalysisModel.qml` | automated |
-| Screenshots `picture_overlay_partitions_h265`, `picture_overlay_mv_av1` | harness scenes plus references in `app/tests/screenshots/linux/` taken from the CI artifact | see PR |
+| Screenshots `picture_overlay_partitions_h265`, `picture_overlay_mv_av1` | harness scenes plus references in `app/tests/screenshots/linux/` taken from the CI artifact; the motion scene shows frame 41 of `hidden_altref_64x48.ivf` (5 vectors of 3 to 4 samples) and the harness fails a frame with fewer than 3 vectors of 2 samples or more | partitions references committed; motion references follow from the next gui run |
 
 ## Test 1: overlay budgets
 

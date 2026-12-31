@@ -215,7 +215,8 @@ def lint(text: str) -> None:
         )
         _ints(fields[6:], n, "data row value")
     _need(seq_seen, len(lines), "no seq-specs line")
-    _need(bool(types), len(lines), "no type declaration")
+    # A file with a seq-specs line and no %;type block is an export of a range with no statistics (a plugin that
+    # produced no cells): valid, nothing to check beyond the header.
 
 
 def main(argv: list[str] | None = None) -> int:

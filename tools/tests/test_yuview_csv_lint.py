@@ -62,6 +62,12 @@ def test_empty_sequence_name_is_valid(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_header_only_file_is_valid(tmp_path: Path) -> None:
+    """The exporter writes only the two header lines for a range whose analysis has no statistics."""
+    result = lint(tmp_path, ["%;syntax-version;v1.2", "%;seq-specs;;0;64;48;0"])
+    assert result.returncode == 0, result.stderr
+
+
 def test_undeclared_type_names_the_line(tmp_path: Path) -> None:
     result = lint(tmp_path, [*HEADER, "0;0;0;8;8;0;30", "0;8;0;8;8;9;1"])
     assert result.returncode == 1
