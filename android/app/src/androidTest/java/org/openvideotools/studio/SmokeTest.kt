@@ -136,10 +136,11 @@ class SmokeTest {
 
     /**
      * Steps 3b and 4 (WI-1.577b, #2053). The panel layout is on, so the Container, Syntax and Hex panels are the app's
-     * live ones; their read-outs come from the debug source set's assets/ovt/TestHooks.qml, loaded through the root's
-     * `debugHooksSource` (release APKs have no such file). 3b: the live Container panel's top-level boxes include
-     * moov. 4: the first SPS node is selected in the live Syntax panel through the call a tap makes; the Hex view
-     * then highlights that node's bytes, at the SPS NAL's offset in the file plus the node's byte offset in the NAL.
+     * live ones. Their read-outs come from the debug source set's assets/ovt/TestHooks.qml, which the root loads when
+     * its debug hooks are enabled (release packages do not have the file; the Gradle task ovtCheck<Variant>DebugOnlyAssets
+     * checks it). 3b: the live Container panel's top-level boxes include moov. 4: the first SPS node is selected in the
+     * live Syntax panel through the call a tap makes; the Hex view then highlights that node's bytes, at the SPS NAL's
+     * offset in the file plus the node's byte offset in the NAL.
      */
     @Test
     fun containerTreeListsMoovAndTheFirstSpsNodeIsHighlightedInHex() {
@@ -161,7 +162,7 @@ class SmokeTest {
                 OvtSession.openCount > opensBefore && OvtSession.current?.displayName == clip
             }
             onMain { activity!!.writeShellForTest("layoutForTest", "panels") }
-            onMain { activity!!.writeShellForTest("debugHooksSource", HOOKS_URL) }
+            onMain { activity!!.enableSmokeHooksForTest() }
 
             val boxes = hookValueUntil(activity!!, "containerBoxes") { it.split(",").contains("moov") }
             Log.i(TAG, "OVT: SmokeTest container top-level boxes: $boxes")
@@ -192,13 +193,16 @@ class SmokeTest {
     ): String {
         val deadline = SystemClock.uptimeMillis() + HOOK_TIMEOUT_MS
         var value = ""
+        var text = ""
         while (SystemClock.uptimeMillis() < deadline) {
-            val text = activity.shellValueNow("debugHookValues") as? String ?: ""
+            text = activity.shellValueNow("debugHookValues") as? String ?: ""
             value = text.lines().firstOrNull { it.startsWith("$name=") }?.substringAfter('=') ?: ""
             if (accept(value)) return value
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError("timed out waiting for $name in the hook read-outs (last: \"$value\")")
+        throw AssertionError(
+            "timed out waiting for $name in the hook read-outs (last: \"$value\"; all read-outs: ${text.replace("\n", " / ")})",
+        )
     }
 
     /** The file offset of the first SPS NAL unit (its header byte) in the avcC box of an MP4 (ISO 14496-15 §5.3.3.1). */
@@ -310,7 +314,6 @@ class SmokeTest {
         const val PICTURE_TIMEOUT_MS = 20_000L
         const val POLL_MS = 250L
         const val HOOK_TIMEOUT_MS = 30_000L
-        const val HOOKS_URL = "assets:/ovt/TestHooks.qml" // android/app/src/debug/assets/ovt/
         const val MIN_COLOURS = 100 // §14.10.4 step 3
     }
 }

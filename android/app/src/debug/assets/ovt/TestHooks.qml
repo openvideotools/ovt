@@ -3,7 +3,7 @@
 //
 // WI-1.577b (chapter 14 §14.10.4 steps 3b and 4; #2053): the read-outs of the Android smoke test. This file is in the
 // DEBUG source set's assets (android/app/src/debug/assets/ovt/), so a release APK does not contain it, and nothing of
-// it is in the app's QML: AndroidShell.qml only loads whatever URL the test writes to `debugHooksSource`.
+// it is in the app's QML: AndroidShell.qml loads this fixed asset URL when `debugHooks` is on, which only debuggable builds can set.
 //
 // It reads the LIVE panels of the panel layout, the ones DockWorkspace.panelItem() hands to the user (the layout
 // itself is `layoutForTest` = "panels", written by the test): the Container panel's box model, the Syntax panel's
@@ -56,10 +56,22 @@ Item {
         const count = tree.unitCount
         for (let unit = 0; unit < count; ++unit) {
             tree.unitIndex = unit
-            if (/\bSPS\b/.test(tree.unitLabel))
+            if (/SPS/.test(tree.unitLabel) && !/SUBSET/.test(tree.unitLabel))
                 return unit
         }
         return -1
+    }
+
+    // The first units' labels ("#<index> <type name>"), for the failure message when no SPS is found.
+    function unitLabels(tree) {
+        const labels = []
+        const keep = tree.unitIndex
+        for (let unit = 0; unit < Math.min(tree.unitCount, 8); ++unit) {
+            tree.unitIndex = unit
+            labels.push(tree.unitLabel)
+        }
+        tree.unitIndex = keep
+        return labels.join("|")
     }
 
     function selectFirstSps() {
@@ -70,8 +82,10 @@ Item {
         const tree = p.syntaxTree
         const unit = firstSpsUnit(tree)
         spsUnit = unit
-        if (unit < 0)
+        if (unit < 0) {
+            selected = "-1:units " + tree.unitCount + ":" + unitLabels(tree)
             return
+        }
         const index = tree.indexOfRow(0)
         selected = unit + ":" + tree.data(index, nodePathRole) + ":" + tree.data(index, nodeBitOffsetRole)
         tree.select(index, "syntax")
