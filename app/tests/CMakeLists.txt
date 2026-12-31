@@ -517,8 +517,7 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
-    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on
-    # a small in-tree file (the "in-tree" case, in the PR
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on a small in-tree file (the "in-tree" case, in the PR
     # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
     # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
     # docs/acceptance/wi/WI-1.576.md records the corpus cases.
@@ -536,6 +535,9 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+        set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+      endif()
     endforeach()
     unset(_ovt_script)
     # The Syntax panel on a unit past frame 10 000 (WI-1.457c): its own entry with its own time limit. It needs the `ovt`
