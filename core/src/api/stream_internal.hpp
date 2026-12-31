@@ -21,7 +21,9 @@
 namespace ovt::api {
 
 // Container: the units come from a container unit source (ISOBMFF samples or libavformat packets, WI-1.131).
-enum class Framing : uint8_t { AnnexB, ObuSection5, ObuAnnexB, Ivf, Container };
+// Raw: a y4m or raw YUV container, codec Unknown and no unit map; only the decoder's raw path reads it (chapter 07
+// §7.6.3 step 0, WI-1.132) and ovt_stream_build_index() is OVT_E_UNSUPPORTED.
+enum class Framing : uint8_t { AnnexB, ObuSection5, ObuAnnexB, Ivf, Container, Raw };
 
 /// §7.4.5 default: VCL units of frames from this decode index on get no header tree.
 inline constexpr uint32_t kDefaultLazyAfterFrames = 10000;
