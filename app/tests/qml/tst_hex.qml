@@ -51,6 +51,7 @@ TestCase {
     }
 
     function init() {
+        stage.height = 500  // a test that fitted the table height must not leave its size to the next one
         recorder.order = []
         Keymap.resetAll()
         Selection.clearSelection("test")
@@ -157,5 +158,38 @@ TestCase {
             const top = panel.table.contentY
             return cutRow * rowHeight >= top && (cutRow + 1) * rowHeight <= top + panel.table.height
         }, 5000, "the revealed row ends fully inside the view")
+    }
+
+    // Sets the stage height so that the table is `rows` rows high (a fraction is a partly visible row).
+    function fitTableHeight(rows) {
+        const target = rows * panel.rowHeight
+        for (let i = 0; i < 6 && Math.abs(panel.table.height - target) > 1; ++i) {
+            stage.height = Math.max(1, stage.height + (target - panel.table.height))
+            wait(50)
+        }
+    }
+
+    // #2070, a short panel: the lead of two rows above the revealed row does not fit, so it is cut down and the
+    // reveal ends with the row on screen and no "Could not scroll" error (it used to reapply for 5 s and then fail).
+    function test_revealInAPanelOfAboutTwoAndAHalfRowsEndsVisibleWithoutError() {
+        openPanel()
+        fitTableHeight(2.5)
+        verify(Math.abs(panel.table.height - 2.5 * panel.rowHeight) <= 3, "table height " + panel.table.height)
+        Selection.selectBytes(9 * 16 + 3, 1, "test")
+        tryVerify(function () { return panel.pendingRow < 0 }, 3000, "the reveal finished")
+        compare(panel.scrollError, "")
+        const top = panel.table.contentY
+        verify(9 * panel.rowHeight >= top && 10 * panel.rowHeight <= top + panel.table.height,
+               "the revealed row is fully inside the view")
+    }
+
+    function test_revealInAPanelUnderOneRowPutsTheRowAtTheTopWithoutError() {
+        openPanel()
+        fitTableHeight(0.6)
+        verify(panel.table.height < panel.rowHeight, "table height " + panel.table.height)
+        Selection.selectBytes(9 * 16 + 3, 1, "test")
+        tryVerify(function () { return panel.pendingRow < 0 }, 3000, "the reveal finished")
+        compare(panel.scrollError, "")
+        compare(Math.floor(panel.table.contentY / panel.rowHeight), 9)
     }
 }
