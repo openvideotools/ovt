@@ -68,6 +68,7 @@ TestCase {
         waitForRendering(window.contentItem)
         Project.openFile(clip)
         tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        Selection.clearSelection("test")  // the Selection singleton keeps the last test's frame: report a change
         Selection.selectDisplayOrder(true, "test")  // the order is set here, not left to the default
         Selection.selectFrame(1, 1, "test")
         return window
