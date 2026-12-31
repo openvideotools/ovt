@@ -55,6 +55,13 @@ def test_valid_file_with_every_kind(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_empty_sequence_name_is_valid(tmp_path: Path) -> None:
+    # The exporter's default basename is empty (the Python example writes it so).
+    lines = [HEADER[0], "%;seq-specs;;0;16;16;25", *HEADER[2:], "0;0;0;8;8;0;30"]
+    result = lint(tmp_path, lines)
+    assert result.returncode == 0, result.stderr
+
+
 def test_undeclared_type_names_the_line(tmp_path: Path) -> None:
     result = lint(tmp_path, [*HEADER, "0;0;0;8;8;0;30", "0;8;0;8;8;9;1"])
     assert result.returncode == 1

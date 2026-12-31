@@ -155,7 +155,6 @@ def lint(text: str) -> None:
                     n,
                     f"seq-specs needs name;layer;width;height;fps, found {len(fields) - 2} fields",
                 )
-                _need(fields[2] != "", n, "seq-specs name is empty")
                 _ints(fields[3:6], n, "seq-specs")
                 _need(
                     int(fields[4]) > 0 and int(fields[5]) > 0,
