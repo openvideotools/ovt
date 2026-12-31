@@ -240,7 +240,9 @@ TEST_CASE("ovt_metrics_map returns the 120 x 68 psnr map of a 1080p frame at map
   // = 120 × 67.5: the last row covers 8 lines, still inside).
   size_t finite = 0;
   for (size_t b = 0; b < kBlocks; ++b) {
-    finite += std::isfinite(view.values[b]) ? 1 : 0;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    if (std::isfinite(view.values[b])) {  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): a C view
+      ++finite;
+    }
   }
   CHECK(finite == kBlocks);
   // The chroma map of the same frame is under the same key with another component.
