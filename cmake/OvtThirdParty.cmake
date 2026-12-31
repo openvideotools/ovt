@@ -191,10 +191,19 @@ if(APPLE AND OVT_BUILD_RENDER)
 endif()
 
 # ---- ONNX Runtime prebuilt (WI-0.017) -----------------------------------------------------------------
-# tp::onnxruntime from third_party/onnxruntime.cmake when OVT_ONNXRUNTIME_PREBUILT=ON; otherwise the UVQ host
-# takes the vcpkg `onnxruntime` port (§13.3.1).
+# tp::onnxruntime from third_party/onnxruntime.cmake when OVT_ONNXRUNTIME_PREBUILT=ON (§13.3.1).
 if(OVT_ONNXRUNTIME_PREBUILT)
   include("${CMAKE_CURRENT_LIST_DIR}/../third_party/onnxruntime.cmake")
+endif()
+# The UVQ host (WI-3.315) is built only when OVT_ENABLE_UVQ=ON finds ONNX Runtime. The linux-x64 and macos-arm64
+# presets turn the prebuilt archive on; vcpkg.json has no onnxruntime port, so a configure without the archive
+# (the Python wheels, linux-arm64, macos-x86_64, distro builds) builds no UVQ and says so here instead of failing.
+set(OVT_HAVE_UVQ OFF)
+if(OVT_ENABLE_UVQ AND TARGET tp::onnxruntime)
+  set(OVT_HAVE_UVQ ON)
+elseif(OVT_ENABLE_UVQ)
+  message(STATUS "UVQ metric not built: no ONNX Runtime (configure with -DOVT_ONNXRUNTIME_PREBUILT=ON to use the "
+                 "pinned archive of third_party/VERSIONS.md)")
 endif()
 
 # ovt_find_package(<Package> SPDX <expr> TARGETS <target>... [NAMES <config-name>...] [PKG_CONFIG <module>]
