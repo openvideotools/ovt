@@ -82,7 +82,9 @@ def same_list(shown: str, exported: list) -> bool:
         return shown == f"[{len(exported)} bytes]"
     if not (shown.startswith("[") and shown.endswith("]")):
         return False
-    inner = shown[1:-1].split(" … (")[0]
+    inner, cut, total = shown[1:-1].partition(" … (")
+    if cut and total.rstrip(")") != str(len(exported)):  # "… (n)": n is the length of the whole vector
+        return False
     items = inner.split(", ")
     return len(items) == min(len(exported), MAX_SCALAR_ELEMENTS) and all(
         same_value(item, exported[i]) for i, item in enumerate(items)
@@ -129,8 +131,8 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
         # is the leaf.
         leaf_id = studio.get("Selection.blockId")
         shown_level = current_level(studio)
-        # SPEC-ASSUMPTION(#2092): §14.10.3 says "the clicked block is Selection.blockId"; with the click cycle of §11.3.9
-        # the clicked block is the leaf of the chain, and the compared block is the CU on the path to it.
+        # §14.10.3 item 3 (#2092): the clicked block is the leaf (Selection.blockId); the compared block is the CU on the
+        # path to it.
         for _ in range(4):
             if shown_level["label"] == "CU":
                 break
