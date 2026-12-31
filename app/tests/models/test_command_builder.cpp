@@ -179,6 +179,38 @@ TEST_CASE("The singleton builds the command from the selection", "[fast][gui][co
         "ovt analyze '/data/my clip.mp4' -t 0 --frame 12 --order decode --fields qp --format json");
 }
 
+TEST_CASE("A selection from another file is not copied with this file's path", "[fast][gui][command_builder]") {
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  const QString a = project.addFile(QStringLiteral("/data/a.mp4"), FileRole::Single);
+  const QString b = project.addFile(QStringLiteral("/data/b.mp4"), FileRole::Single);
+  SelectionModel selection;
+  CommandBuilder builder;
+  builder.bind(&project, &selection, nullptr);
+  project.setActiveFile(a);
+  selection.setFrame(FrameId{40, 40}, QStringLiteral("test"));
+  CHECK(builder.commandFor(QStringLiteral("frames")).toStdString() ==
+        "ovt frames '/data/a.mp4' -t 0 --frames 40 --format json");
+  // File B becomes active while the frame is still A's.
+  project.setActiveFile(b);
+  CHECK(builder.available());
+  CHECK(builder.commandFor(QStringLiteral("frames")).isEmpty());
+  CHECK_FALSE(builder.last_error().isEmpty());
+  CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());
+  CHECK(builder.commandFor(QStringLiteral("syntax")).isEmpty());
+  // A unit the panel names itself and a box offset do not come from the selection.
+  QVariantMap unit;
+  unit.insert(QStringLiteral("unit"), 2);
+  CHECK(builder.commandFor(QStringLiteral("syntax"), unit).toStdString() ==
+        "ovt syntax '/data/b.mp4' -t 0 --unit 2 --format json");
+  // Selecting a frame in B clears the refusal.
+  selection.setFrame(FrameId{3, 3}, QStringLiteral("test"));
+  CHECK(builder.commandFor(QStringLiteral("frames")).toStdString() ==
+        "ovt frames '/data/b.mp4' -t 0 --frames 3 --format json");
+}
+
 TEST_CASE("Without a file there is no command", "[fast][gui][command_builder]") {
   ovt::app::testing::qt_app();
   const QTemporaryDir dir;

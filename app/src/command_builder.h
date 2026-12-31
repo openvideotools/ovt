@@ -96,6 +96,7 @@ class CommandBuilder : public QObject {
 
  private:
   void fail(const QString& why);
+  void note_selection(int mask);
   // The active file, or null with `why` set to the reason there is no command for it.
   [[nodiscard]] const struct ProjectFile* command_file(QString* why) const;
   [[nodiscard]] const struct ProjectFile* active_file() const;
@@ -103,6 +104,9 @@ class CommandBuilder : public QObject {
   QPointer<Project> project_;
   QPointer<SelectionModel> selection_;
   QPointer<OverlayModes> overlay_;
+  // The file that was active when the frame or unit selection last changed: the selection holds no file of its own in
+  // the app yet (issue #2105), so a command for another active file would carry this file's frame.
+  QString selected_file_;
   QString last_command_;
   QString last_panel_;
   QString last_error_;

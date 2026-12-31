@@ -200,6 +200,7 @@ void CommandBuilder::bind(QObject* project, QObject* selection, QObject* overlay
   }
   if (selection_ != nullptr) {
     connect(selection_, &SelectionModel::changed, this, &CommandBuilder::availableChanged);
+    connect(selection_, &SelectionModel::changed, this, &CommandBuilder::note_selection);
   }
   Q_EMIT availableChanged();
 }
@@ -211,6 +212,15 @@ const ProjectFile* CommandBuilder::active_file() const {
   }
   const QString id = selection_->file_id().isEmpty() ? project_->activeFile() : selection_->file_id();
   return project_->file(id);
+}
+
+void CommandBuilder::note_selection(int mask) {
+  constexpr int kFrameOrUnit =
+      static_cast<int>(SelectionModel::ChangeFrame) | static_cast<int>(SelectionModel::ChangeUnit);
+  if ((mask & kFrameOrUnit) != 0) {
+    const ProjectFile* file = active_file();
+    selected_file_ = file != nullptr ? file->id : QString();
+  }
 }
 
 const ProjectFile* CommandBuilder::command_file(QString* why) const {
@@ -249,6 +259,12 @@ QString CommandBuilder::commandFor(const QString& kind, const QVariantMap& extra
   const ProjectFile* file = command_file(&why);
   if (file == nullptr) {
     fail(why);
+    return {};
+  }
+  const bool needs_selection = kind == QLatin1String("frames") || kind == QLatin1String("analyze") ||
+                               (kind == QLatin1String("syntax") && !extra.contains(QStringLiteral("unit")));
+  if (needs_selection && selected_file_ != file->id) {
+    fail(tr("The selected frame or unit belongs to another file; select one in this file first."));
     return {};
   }
   CommandSpec spec;
