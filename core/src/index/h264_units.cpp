@@ -357,6 +357,7 @@ class H264Dispatch final : public CodecDispatch {
         core.refs.slots.push_back(RefSlotRec{r.decode_index, r.poc, structure_of(r.parity), r.long_term});
       }
     }
+    record_ref_state(core, f, h, sh, *act.sps, refs);
     for (const h264::IndexDiagnostic& d : refs.diagnostics) {
       core.unit_diagnostic(unit, DiagRec{d.severity, d.code, d.message, BitSpan{0, 0}});
     }
@@ -367,6 +368,42 @@ class H264Dispatch final : public CodecDispatch {
       f.is_rap = true;
     }
     recovery_point_.reset();
+  }
+
+  // FrameInfo.ref_state beyond the lists (AvcRefMarking, WI-4.113, §7.4.4): the marking syntax of the first slice
+  // and the frame stores after the marking. is_output_needed has no H.264 output model behind it and stays false.
+  // SPEC-ASSUMPTION(#2036): see the issue, points 2 and 4.
+  static void record_ref_state(BuilderCore& core, FrameRec& f, const NalHeader& h, const SliceHeader& sh,
+                               const Sps& sps, const h264::DpbStepResult& refs) {
+    RefStateRec st;
+    const syntax::h264::DecRefPicMarking& m = sh.dec_ref_pic_marking;
+    if (sh.IdrPicFlag) {
+      st.idr_pic_id = static_cast<int32_t>(sh.idr_pic_id);
+      st.no_output_of_prior_pics = m.no_output_of_prior_pics_flag ? 1 : 0;
+      st.long_term_reference = m.long_term_reference_flag ? 1 : 0;
+    } else if (h.nal_ref_idc != 0) {
+      st.adaptive_marking = m.adaptive_ref_pic_marking_mode_flag ? 1 : 0;
+      st.mmco = ArenaRange{static_cast<uint32_t>(core.refs.mmcos.size()),
+                           m.adaptive_ref_pic_marking_mode_flag ? static_cast<uint32_t>(m.mmco.size()) : 0U};
+      for (uint32_t i = 0; i < st.mmco.size; ++i) {
+        const syntax::h264::MmcoOp& op = m.mmco[i];
+        core.refs.mmcos.push_back(MmcoRec{op.memory_management_control_operation, op.difference_of_pic_nums_minus1,
+                                          op.long_term_pic_num, op.long_term_frame_idx,
+                                          op.max_long_term_frame_idx_plus1});
+      }
+    }
+    st.max_num_ref_frames = static_cast<uint8_t>(std::min<uint32_t>(sps.max_num_ref_frames, 255));
+    st.gaps_in_frame_num = refs.gap_filled;
+    st.stores = ArenaRange{static_cast<uint32_t>(core.refs.stores.size()), static_cast<uint32_t>(refs.stores.size())};
+    for (const h264::StoreState& s : refs.stores) {
+      const fb::PictureStructure structure = s.has[0] && s.has[1] ? fb::PictureStructure::Frame
+                                             : s.has[0]           ? fb::PictureStructure::TopField
+                                                                  : fb::PictureStructure::BottomField;
+      core.refs.stores.push_back(StoreRec{s.decode_index, s.frame_num, s.frame_num_wrap, s.pic_num, s.long_term_pic_num,
+                                          s.poc[0], s.poc[1], structure, s.long_term, true});
+    }
+    f.ref_state = static_cast<int32_t>(core.refs.states.size());
+    core.refs.states.push_back(st);
   }
 
   // WI-4.111: a parsed NAL 20 / 21 slice. Its layer (§7.3.4 row 1) is the SVC dependency_id or the MVC / 3D-AVC view
