@@ -561,12 +561,22 @@ size_t check_serialised_lists(const std::filesystem::path& path, const idx::Buil
     const JmPicture* theirs = rec.layer_id == 0 && jm_line < jm.size() ? &jm[jm_line] : nullptr;
     jm_line += rec.layer_id == 0 ? 1 : 0;
     const bool has_lists = rec.ref_lists[0].size + rec.ref_lists[1].size > 0;
-    // WI-4.113: every picture whose first slice was parsed carries a ref_state, lists or not.
-    REQUIRE((f.ref_state_type() != nullptr) == (rec.ref_state >= 0));
-    if (has_lists) {
-      REQUIRE(rec.ref_state >= 0);
+    // WI-4.113: every parsed base-layer picture carries an AvcRefMarking, lists or not (the builder's own record
+    // is not the oracle here: a builder that skipped I pictures must fail).
+    if (rec.layer_id == 0) {
+      REQUIRE(f.ref_state_type() != nullptr);
+      REQUIRE(f.ref_state_type()->string_view() == "AvcRefMarking");
+    }
+    if (f.ref_state_type() == nullptr) {
+      REQUIRE(rec.ref_state < 0);
+      continue;
     }
     if (!has_lists) {
+      flatbuffers::Verifier empty_v(f.ref_state()->data(), f.ref_state()->size());
+      REQUIRE(empty_v.VerifyBuffer<ovt::fb::AvcRefMarking>(nullptr));
+      const auto& none = *flatbuffers::GetRoot<ovt::fb::AvcRefMarking>(f.ref_state()->data());
+      CHECK(none.RefPicList0()->empty());
+      CHECK(none.RefPicList1()->empty());
       continue;
     }
     REQUIRE(f.ref_state_type()->string_view() == "AvcRefMarking");
