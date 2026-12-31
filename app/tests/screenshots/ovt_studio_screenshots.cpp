@@ -355,6 +355,33 @@ QQuickItem* shown_picture(QQuickWindow* window) {
   return host;
 }
 
+// Decode frame 52 of hidden_altref_64x48.ivf (the Studio steps in decode order here) has 5 vectors of 3 to 4 luma
+// samples; frames 1 and 2 have none, which made the first reference a picture without arrows. The motion scene
+// therefore requires several vectors of at least 2 samples.
+constexpr int kMinMvLen16 = 32;  // 1/16 luma sample units
+constexpr std::size_t kMinLongMvs = 3;
+
+std::size_t count_long_mvs(const ovt::fb::FrameAnalysis& fa) {
+  std::size_t count = 0;
+  if (fa.mvs() != nullptr) {
+    for (const auto* mv : *fa.mvs()) {
+      const int len = std::max(std::abs(static_cast<int>(mv->mv_x())), std::abs(static_cast<int>(mv->mv_y())));
+      count += len >= kMinMvLen16 ? 1U : 0U;
+    }
+  }
+  return count;
+}
+
+std::size_t count_partition_blocks(const ovt::fb::FrameAnalysis& fa) {
+  std::size_t count = 0;
+  if (fa.blocks() != nullptr) {
+    for (const auto* block : *fa.blocks()) {
+      count += block->kind() == ovt::fb::BlockKind::CU || block->kind() == ovt::fb::BlockKind::PU ? 1U : 0U;
+    }
+  }
+  return count;
+}
+
 // Waits for the analysis of the selected frame and fails unless it holds what the scene's overlay draws: more than
 // one block and a CU or PU for Partitions (H.265), at least one motion vector for MotionVectors (AV1).
 bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, int* exit_code) {
@@ -386,35 +413,19 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
     return false;
   }
   if (check == OverlayCheck::MotionVectors) {
-    // Decode frame 52 of hidden_altref_64x48.ivf (the Studio steps in decode order here) has 5 vectors of 3 to 4 luma
-    // samples; frames 1 and 2 have none, which made the first reference a picture without arrows. Require several
-    // vectors of at least 2 samples.
-    constexpr int kMinLen16 = 32;  // 1/16 luma sample units
-    constexpr std::size_t kMinLong = 3;
-    std::size_t long_mvs = 0;
-    if (fa->mvs() != nullptr) {
-      for (const auto* mv : *fa->mvs()) {
-        const int len = std::max(std::abs(static_cast<int>(mv->mv_x())), std::abs(static_cast<int>(mv->mv_y())));
-        long_mvs += len >= kMinLen16 ? 1U : 0U;
-      }
-    }
-    if (long_mvs < kMinLong) {
+    const std::size_t long_mvs = count_long_mvs(*fa);
+    if (long_mvs < kMinLongMvs) {
       report(QStringLiteral("frame decode %1 display %2 has %3 motion vector(s) of 2 samples or more (need %4): the "
                             "overlay would show no arrows")
                  .arg(selection->frame().decode_index)
                  .arg(selection->frame().display_index)
                  .arg(long_mvs)
-                 .arg(kMinLong));
+                 .arg(kMinLongMvs));
       return false;
     }
     return true;
   }
-  std::size_t partitions = 0;
-  if (fa->blocks() != nullptr) {
-    for (const auto* block : *fa->blocks()) {
-      partitions += block->kind() == ovt::fb::BlockKind::CU || block->kind() == ovt::fb::BlockKind::PU ? 1U : 0U;
-    }
-  }
+  const std::size_t partitions = count_partition_blocks(*fa);
   if (partitions < 2) {
     report(
         QStringLiteral("the shown frame has %1 CU/PU block(s): the partition overlay would be empty").arg(partitions));
