@@ -53,6 +53,7 @@ class SiblingSurfaceTest {
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
+    private var startedAt = 0L // #2061: when watchForBlack's start ran, for requireFirstFrameKnown's failure
     private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
     private var firstFrameChecks = 0 // requireFirstFrameKnown calls where the extension is listed
 
@@ -242,6 +243,10 @@ class SiblingSurfaceTest {
             forceHdrDisplay(main)
             keys.awaitFocus(main)
             requireHdrOutput(main, on = false)
+            // #2061: the renderer reads every NATIVE frame back at the sibling's centre (centreLuma's point), so a
+            // wrong level in the check below says whether it was drawn so or shown so.
+            val centre = onMain { intArrayOf(main.hdrSurfaceView.width / 2, main.hdrSurfaceView.height / 2) }
+            onMain { OvtNativeTest.nativeReadbackPointsForTest(centre) }
 
             // References: each level shown NATIVE, settled (the same capture path as the check below).
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
@@ -300,7 +305,8 @@ class SiblingSurfaceTest {
             if (!showsNew(luma, newLuma, oldLuma)) {
                 throw AssertionError(
                     "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma, both NATIVE " +
-                        "references), ${after}ms after the renderer presented it ($generations) ${state(main)}",
+                        "references), ${after}ms after the renderer presented it ($generations); the renderer read " +
+                        "back '${OvtNativeTest.nativeReadbackForTest().orEmpty()}' (#2061) ${state(main)}",
                 )
             }
             requireFirstFrameKnown(main, "picture change")
@@ -811,6 +817,7 @@ class SiblingSurfaceTest {
         settled: () -> Boolean,
     ) {
         start()
+        startedAt = SystemClock.uptimeMillis()
         val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
         var settledAt = 0L
         var shots = 0
@@ -824,9 +831,17 @@ class SiblingSurfaceTest {
             if (settledAt == 0L) ++before
             val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
             if (luma.max() < BLACK_LUMA) {
-                save(shot, "black-${++blackShots}")
+                val n = ++blackShots
+                save(shot, "black-$n")
+                val look = blackOrTorn(main, shot, row, area)
+                // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
+                // shown before its drawing had finished. Evidence only; this capture already fails.
+                val again = screencap()
+                if (again != null) save(again, "black-$n-again")
+                val next =
+                    if (again == null) "no second capture" else "a capture right after: ${blackOrTorn(main, again, row, area)}"
                 throw AssertionError(
-                    "$what: the picture area is ${blackOrTorn(main, shot, row, area)} in capture $shots (screencap; " +
+                    "$what: the picture area is $look in capture $shots ($next; screencap; " +
                         "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
                         state(main),
                 )
@@ -877,7 +892,9 @@ class SiblingSurfaceTest {
         if (first !in accepted) {
             throw AssertionError(
                 "$what: frame 1 counted as shown by '$first' with EGL_ANDROID_get_frame_timestamps " +
-                    "${if (ext) "listed" else "not listed"} ${state(main)}",
+                    "${if (ext) "listed" else "not listed"}, checked " +
+                    "${if (startedAt == 0L) "?" else SystemClock.uptimeMillis() - startedAt} ms after the start " +
+                    "(#2061) ${state(main)}",
             )
         }
     }
