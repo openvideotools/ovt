@@ -210,7 +210,8 @@ constexpr std::array<Scene, 9> kScenes{{
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
-      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
       R"({"cmd":"wait-idle","args":[20000]})"},
      true,
      {},
@@ -385,8 +386,9 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
     return false;
   }
   if (check == OverlayCheck::MotionVectors) {
-    // Frame 41 of hidden_altref_64x48.ivf has 5 vectors of 3 to 4 luma samples; frames 1 and 2 have none of any length,
-    // which made the first reference a picture without arrows. Require several vectors of at least 2 samples.
+    // Decode frame 52 of hidden_altref_64x48.ivf (the Studio steps in decode order here) has 5 vectors of 3 to 4 luma
+    // samples; frames 1 and 2 have none, which made the first reference a picture without arrows. Require several
+    // vectors of at least 2 samples.
     constexpr int kMinLen16 = 32;  // 1/16 luma sample units
     constexpr std::size_t kMinLong = 3;
     std::size_t long_mvs = 0;
