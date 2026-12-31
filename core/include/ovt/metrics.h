@@ -168,8 +168,8 @@ typedef struct ovt_MapBlobHeader {
   uint16_t block_size; /**< B in luma samples. */
   uint8_t component;   /**< 0 = Y, 1 = U, 2 = V, 3 = combined. */
   uint8_t value_kind;  /**< 0 = higher is better, 1 = lower is better. */
-  float value_min;     /**< Colour-map scaling range; NaN when unknown. */
-  float value_max;
+  float value_min;     /**< Lower end of the colour-map scaling range; NaN when unknown. */
+  float value_max;     /**< Upper end of the colour-map scaling range; NaN when unknown. */
   uint32_t reserved; /**< Zero. */
 } ovt_MapBlobHeader;
 /* NOLINTEND(modernize-avoid-c-arrays) */
