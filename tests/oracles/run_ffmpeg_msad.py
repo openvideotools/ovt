@@ -25,9 +25,7 @@ import tempfile
 from pathlib import Path
 
 
-def run_msad(
-    ffmpeg: str, ref: Path, dist: Path, raw: list[str]
-) -> tuple[str, list[dict[str, float]]]:
+def run_msad(ffmpeg: str, ref: Path, dist: Path, raw: list[str]) -> tuple[str, list[dict[str, float]]]:
     with tempfile.TemporaryDirectory() as tmp:
         meta = Path(tmp) / "msad.txt"
         # input 0 = distorted ("main"), input 1 = reference.
@@ -51,9 +49,9 @@ def run_msad(
             "-",
         ]
         subprocess.run(cmd, check=True)
-        version = subprocess.run(
-            [ffmpeg, "-version"], check=True, capture_output=True, text=True
-        ).stdout.splitlines()[0]
+        version = subprocess.run([ffmpeg, "-version"], check=True, capture_output=True, text=True).stdout.splitlines()[
+            0
+        ]
         frames: list[dict[str, float]] = []
         for line in meta.read_text().splitlines():
             m = re.fullmatch(r"lavfi\.msad\.msad(?:\.([YUV])|_avg)=(\S+)", line)
@@ -76,11 +74,7 @@ def main() -> int:
     ap.add_argument("-o", "--output", type=Path, required=True)
     args = ap.parse_args()
 
-    raw = (
-        ["-f", "rawvideo", "-pix_fmt", args.pix_fmt, "-s", args.size]
-        if args.size
-        else []
-    )
+    raw = ["-f", "rawvideo", "-pix_fmt", args.pix_fmt, "-s", args.size] if args.size else []
     version, frames = run_msad(args.ffmpeg, args.ref, args.dist, raw)
     out = {
         "ffmpeg_version": re.sub(r"\s+Copyright.*", "", version),
