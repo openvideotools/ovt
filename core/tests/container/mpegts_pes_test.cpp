@@ -792,18 +792,3 @@ TEST_CASE("ts hdr probe: a stream without random_access_indicator is probed from
   CHECK(h->probed_samples == 2);
   CHECK(signal_of(*h, "nal_62_rpu") != nullptr);
 }
-
-TEST_CASE("ts hdr probe: the reader hook returns the summary", "[container][mpegts][hdr][fast]") {
-  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
-  const Bytes file = hevc_ts({concat_units({hdr10plus_unit(), slice})}, {true});
-  const ovt::io::MemoryFile mf{std::span<const uint8_t>(file)};
-  const auto reader = ts::make_reader(mf);
-  REQUIRE(reader != nullptr);
-  ovt::jobs::Cancel cancel;
-  const std::vector<uint8_t> meta = reader->hdr_metadata(0, cancel);
-  REQUIRE_FALSE(meta.empty());
-  const auto* root = flatbuffers::GetRoot<ovt::fb::HdrMetadata>(meta.data());
-  CHECK(root->hdr10plus_application_version() == 1);
-  CHECK(reader->hdr_metadata(1, cancel).empty());  // the audio track
-  CHECK(reader->hdr_metadata(-1, cancel).empty());
-}

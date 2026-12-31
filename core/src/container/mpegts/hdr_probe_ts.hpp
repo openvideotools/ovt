@@ -3,8 +3,9 @@
 //
 // The MPEG-TS front end of the §8.4.6 sync-sample probe (chapter 08, WI-4.217, #1312). A transport stream has no
 // configuration record: the parameter sets, SEI messages and Dolby Vision RPUs are all in-band, in the Annex B NAL
-// units of the PES payloads. One PES is one sample; a PES whose first packet has random_access_indicator set is a sync
-// sample. Internal to libovt-core.
+// units of the PES payloads. Not exposed through Reader::hdr_metadata (#2127): WI-1.240a/b/c and §8.4.6 say that
+// MPEG-TS has no HdrMetadata and the Bitstream rows of ovt_stream_color serve it. One PES is one sample; a PES whose
+// first packet has random_access_indicator set is a sync sample. Internal to libovt-core.
 
 #ifndef OVT_CONTAINER_MPEGTS_HDR_PROBE_TS_HPP
 #define OVT_CONTAINER_MPEGTS_HDR_PROBE_TS_HPP

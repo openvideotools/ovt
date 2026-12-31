@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <span>
 
+#include "container/mpegts/hdr_probe_ts.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "io/memory_file.hpp"
 #include "ovt/cxx/jobs.hpp"
@@ -52,7 +53,7 @@ void check_pes(const ovt::io::MemoryFile& file, const ts::File& a, const ts::Fil
     require(flatbuffers::GetRoot<ovt::fb::SampleTable>(table.data())->count() == s.packets.size());
     // The §8.4.6 sync-sample probe over the PES payloads (WI-4.217): bounded, and a valid HdrMetadata or nothing.
     ovt::jobs::Cancel cancel;
-    const auto hdr = reader.hdr_metadata(static_cast<int>(i), cancel);
+    const auto hdr = ts::build_hdr_metadata(file, a, i, cancel);
     if (!hdr.empty()) {
       flatbuffers::Verifier verifier(hdr.data(), hdr.size());
       require(verifier.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
