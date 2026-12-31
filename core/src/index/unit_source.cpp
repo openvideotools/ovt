@@ -305,6 +305,14 @@ ovt::Result<std::unique_ptr<UnitSource>> open_isobmff(ovt_Container& c, int trac
   if (!is_video_codec(ti.codec())) {
     return R::error(OVT_E_UNSUPPORTED, fmt::format("track {}: codec has no unit map", track_index));
   }
+  // FR-CNT-008 (WI-1.224f, #1471): the slice data of a protected track is ciphertext, so no index is built. Only the
+  // selected track counts; the message starts with the diagnostic code so every caller can show it as CNT-0040.
+  if (ti.is_encrypted()) {
+    return R::error(OVT_E_UNSUPPORTED,
+                    fmt::format("CNT-0040: track {} is encrypted; slice/OBU payloads are not parsed and the stream is "
+                                "not decodable",
+                                ti.track_id()));
+  }
   using namespace std::string_view_literals;
   const std::string_view wanted = ti.codec() == fb::Codec::H264   ? "avcC"sv
                                   : ti.codec() == fb::Codec::H265 ? "hvcC"sv

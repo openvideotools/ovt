@@ -235,4 +235,10 @@ Item {
             Accessible.name: qsTr("Fullness at the cursor")
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `HrdTrace` record (the HRD parameters and verdict) with the
+    // `HrdPoint` under the cursor as its only `frame` entry.
+    function copyJson() {
+        return hrd.state === "ready" && CopyAsJson.copyRecord(panelId, hrd.recordJson())
+    }
 }

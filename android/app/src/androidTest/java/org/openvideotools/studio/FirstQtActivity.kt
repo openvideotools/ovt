@@ -43,7 +43,8 @@ internal object FirstQtActivity {
             check(!OvtQtResume.isQtStarted()) { "Qt started in this process before any Qt lifecycle callback" }
             val context = instrumentation.targetContext
             context.startActivity(
-                Intent(context, MainActivity::class.java)
+                TestLaunch
+                    .mainActivity(context)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             )
             waitUntil("the first MainActivity has a ready QML root") {

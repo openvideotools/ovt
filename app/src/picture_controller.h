@@ -85,6 +85,10 @@ class PictureController : public QObject {
   // while the pointer is off the picture; empty without either.
   Q_PROPERTY(QString cursorText READ cursor_text NOTIFY readoutChanged)
   Q_PROPERTY(bool hexValues READ hex_values WRITE set_hex_values NOTIFY readoutChanged)
+  // WI-1.474b: function(x, y) returning the `nits_luminance` of VideoSurface::pick() at a luma sample of the shown
+  // picture (PictureHost::luminanceAt), < 0 or not a number while unknown; the cursor read-out ends with
+  // "· <n> nit" when it is known. Call refreshReadout() when the reader's answer may have changed.
+  Q_PROPERTY(QJSValue luminanceReader READ luminance_reader WRITE set_luminance_reader NOTIFY hoverChanged)
 
  public:
   // WI-1.475b: the host got frame n−1 (decoded on demand): the two rows are read again.
@@ -213,6 +217,10 @@ class PictureController : public QObject {
   [[nodiscard]] QString zoom_text() const;
   [[nodiscard]] bool hex_values() const { return hex_values_; }
   void set_hex_values(bool hex);
+  [[nodiscard]] QJSValue luminance_reader() const { return luminance_reader_; }
+  void set_luminance_reader(const QJSValue& reader);
+  // Builds the read-out again (the luminance reader's pick arrived, PictureHost::luminanceChanged).
+  Q_INVOKABLE void refreshReadout() { update_readout(); }
 
  Q_SIGNALS:
   void selectionChanged();
@@ -239,6 +247,7 @@ class PictureController : public QObject {
   };
   [[nodiscard]] Visible visible() const;
   [[nodiscard]] QRect snapped_rect(QPointF a, QPointF b) const;
+  [[nodiscard]] QString nit_tail(QPoint at);  // WI-1.474b
   // Applies zoom/pan (zoom clamped, pan clamped so that kMinVisible device pixels stay visible), leaves fit mode and
   // emits viewChanged when something changed.
   void apply(double zoom, double pan_x, double pan_y);
@@ -279,6 +288,7 @@ class PictureController : public QObject {
   QString probe_delta_;
   QString cursor_text_;
   bool hex_values_ = false;
+  QJSValue luminance_reader_;                 // WI-1.474b
   std::optional<ViewSnapshot> pending_view_;  // zoom and pan of restoreView() waiting for a picture
 };
 

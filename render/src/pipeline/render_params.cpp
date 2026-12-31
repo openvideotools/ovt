@@ -170,7 +170,7 @@ float background_in_encoding(float srgb, DisplayTarget::OutputEncoding encoding,
   return srgb;
 }
 
-void RenderParamSet::build(const ViewState& view, DisplayTarget::OutputEncoding encoding, bool offscreen,
+void RenderParamSet::build(const ViewState& view, DisplayTarget::OutputEncoding encoding,
                            const struct pl_color_space& source, struct pl_frame& target) {
   params_ = pl_render_default_params;
 
@@ -205,14 +205,12 @@ void RenderParamSet::build(const ViewState& view, DisplayTarget::OutputEncoding 
   cmap_ = pl_color_map_default_params;
   cmap_.metadata = PL_HDR_METADATA_ANY;
   cmap_.contrast_recovery = 0.0F;
-  params_.peak_detect_params = nullptr;  // R-TM-1: static and deterministic unless Auto on a live display
+  // R-TM-1 (#1985): no peak detection in any mode, so a frame draws the same whatever was shown before it.
+  params_.peak_detect_params = nullptr;
   switch (view.tone_map) {
     case ToneMap::Auto:
       cmap_.tone_mapping_function = &pl_tone_map_spline;
-      cmap_.contrast_recovery = 0.3F;
-      if (!offscreen) {
-        params_.peak_detect_params = &pl_peak_detect_default_params;
-      }
+      cmap_.contrast_recovery = 0.3F;  // per frame, from this frame alone
       break;
     case ToneMap::BT2390:
       cmap_.tone_mapping_function = &pl_tone_map_bt2390;
@@ -248,6 +246,27 @@ void RenderParamSet::build(const ViewState& view, DisplayTarget::OutputEncoding 
   } else {
     params_.dither_params = nullptr;
   }
+}
+
+std::string contrast_recovery_unavailable(pl_gpu gpu, bool renderer_disabled) {
+  if (gpu == nullptr) {
+    return {};
+  }
+  if (renderer_disabled) {
+    return "libplacebo turned it off after an error in its pass";
+  }
+  struct Candidate {
+    enum pl_fmt_type type;
+    int depth;
+  };
+  for (const Candidate c : {Candidate{PL_FMT_FLOAT, 16}, Candidate{PL_FMT_UNORM, 16}, Candidate{PL_FMT_SNORM, 16},
+                            Candidate{PL_FMT_UNORM, 8}}) {
+    if (pl_find_fmt(gpu, c.type, 4, c.depth, 0,
+                    static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_SAMPLEABLE)) != nullptr) {
+      return {};
+    }
+  }
+  return "no renderable and sampleable RGBA texture format for its intermediate passes";
 }
 
 }  // namespace ovt::render::detail

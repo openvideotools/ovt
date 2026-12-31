@@ -195,4 +195,11 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the legend on show (mode, entries, colour map).
+    function copyJson() {
+        return CopyAsJson.copyProjection(panelId, {"mode": OverlayModes.mode, "entries": OverlayModes.legendEntries,
+                                                    "lut": lutNames[OverlayModes.lut] ?? "",
+                                                    "heatmap_auto": OverlayModes.heatmapAuto})
+    }
 }

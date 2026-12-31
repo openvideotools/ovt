@@ -430,4 +430,9 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `HdrMetadata` table the core returned for the file.
+    function copyJson() {
+        return CopyAsJson.copyRecord(panelId, HdrMetadataModel.metadataJson())
+    }
 }

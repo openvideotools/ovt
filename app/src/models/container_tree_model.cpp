@@ -3,6 +3,8 @@
 
 #include "models/container_tree_model.h"
 
+#include "copy_as_json.h"
+
 #include <flatbuffers/flatbuffers.h>
 
 #include <QByteArray>
@@ -1259,6 +1261,11 @@ QString ContainerTreeModel::boxJson(const QModelIndex& index) const {
   }
   o.insert(QStringLiteral("children"), children);
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Indented));
+}
+
+QString ContainerTreeModel::boxTableJson(const QModelIndex& index) const {
+  const int node = node_of(index);
+  return node < 0 ? QString() : fb_table_json(nodes_[static_cast<std::size_t>(node)].box, fb::BoxNodeTypeTable());
 }
 
 void ContainerTreeModel::copyBoxJson(const QModelIndex& index) const {

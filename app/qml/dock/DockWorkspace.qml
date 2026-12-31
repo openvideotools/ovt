@@ -85,6 +85,13 @@ Item {
 
     property var panelItems: ({})
     property var groupItems: []
+    // A panel that another host holds instead of a group (the Android player layout's Picture, §11.5.8, WI-A.460).
+    // The groups leave it alone; when it is released they place it again.
+    property string reservedPanel: ""
+    onReservedPanelChanged: {
+        for (const group of groupItems)
+            group.place()
+    }
 
     function registerGroup(group) {
         groupItems.push(group)
@@ -110,6 +117,34 @@ Item {
             panelItems[id] = item
         }
         return item
+    }
+
+    // The panel item that holds the keyboard focus (the window's active focus item or an ancestor of it), else the one
+    // Ctrl+Tab cycles from; null when neither exists.
+    function focusedPanelItem() {
+        let item = Window.window ? Window.window.activeFocusItem : null
+        while (item) {
+            for (const id of Object.keys(panelItems)) {
+                if (panelItems[id] === item)
+                    return item
+            }
+            item = item.parent
+        }
+        return panelItems[focusedPanel] ?? null
+    }
+
+    // Edit ▸ Copy as JSON / Ctrl+Shift+C (§11.3 rule (f), WI-2.488c): the focused panel copies its focused record as
+    // JSON through its copyJson(). A panel without one (the placeholder of a panel not built yet) copies nothing.
+    // Returns whether something reached the clipboard.
+    function copyFocusedAsJson() {
+        const item = focusedPanelItem()
+        CopyAsJson.clearError()
+        if (item !== null && typeof item.copyJson === "function" && item.copyJson() === true)
+            return true
+        // No silent drop: a panel with nothing to copy, a placeholder, or a record that is not valid JSON says so.
+        if (actions !== null)
+            actions.showNote(CopyAsJson.lastError !== "" ? CopyAsJson.lastError : qsTr("This panel has no JSON record to copy."))
+        return false
     }
 
     function focusPanel(id) {
@@ -363,7 +398,9 @@ Item {
         enabled: workspace.actions !== null
 
         function onActivated(id) {
-            if (id === "view.nextTab" || id === "view.previousTab") {
+            if (id === "edit.copyJson") {
+                workspace.copyFocusedAsJson()
+            } else if (id === "view.nextTab" || id === "view.previousTab") {
                 workspace.focusPanel(DockModel.cycleTab(workspace.focusedPanel, id === "view.nextTab" ? 1 : -1))
             } else if (id.indexOf("view.focusPanel") === 0) {
                 const n = Number(id.substring("view.focusPanel".length)) - 1

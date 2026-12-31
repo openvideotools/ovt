@@ -567,4 +567,12 @@ int BookmarksModel::importJson(const QString& path) {
   return added;
 }
 
+QString BookmarksModel::itemJson(bool bookmark, int row) const {
+  const QJsonArray& items = bookmark ? bookmark_items() : comment_items();
+  if (row < 0 || row >= items.size()) {
+    return {};
+  }
+  return QString::fromUtf8(QJsonDocument(items.at(row).toObject()).toJson(QJsonDocument::Indented));
+}
+
 }  // namespace ovt::app

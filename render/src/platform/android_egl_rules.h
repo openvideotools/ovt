@@ -151,7 +151,52 @@ class EglBackend {
   // The EGLDisplay and EGLContext for libplacebo's pl_opengl_params (null in the rules tests' fake).
   [[nodiscard]] virtual void* egl_display() const { return nullptr; }
   [[nodiscard]] virtual void* egl_context() const { return nullptr; }
+  // #1986, EGL_ANDROID_get_frame_timestamps on the current surface: enable_frame_timestamps() sets
+  // EGL_TIMESTAMPS_ANDROID and says whether EGL_FIRST_COMPOSITION_START_TIME_ANDROID can be read; next_frame_id() is
+  // eglGetNextFrameIdANDROID (call it before the swap of that frame); composition_start() is that frame's
+  // EGL_FIRST_COMPOSITION_START_TIME_ANDROID: > 0 once SurfaceFlinger has composed with its buffer, kTimestampPending
+  // before, kTimestampInvalid when it cannot be known. The defaults are a backend without the extension.
+  static constexpr std::int64_t kTimestampPending = -2;  // EGL_TIMESTAMP_PENDING_ANDROID
+  static constexpr std::int64_t kTimestampInvalid = -1;  // EGL_TIMESTAMP_INVALID_ANDROID
+  virtual bool enable_frame_timestamps() { return false; }
+  virtual bool next_frame_id(std::uint64_t& id) {
+    static_cast<void>(id);
+    return false;
+  }
+  virtual std::int64_t composition_start(std::uint64_t id) {
+    static_cast<void>(id);
+    return kTimestampInvalid;
+  }
+  // #1968 (debug tests): that frame's EGL_DISPLAY_PRESENT_TIME_ANDROID, with the same answers as composition_start().
+  virtual std::int64_t display_present(std::uint64_t id) {
+    static_cast<void>(id);
+    return kTimestampInvalid;
+  }
 };
+
+// #1986: whether the compositor has shown a NATIVE window surface's first frame. The hole over the sibling may be cut
+// only after it (PictureHost::native_active()): a returned eglSwapBuffers only queues the buffer, and Qt's frame with
+// the hole can reach the display first, over a layer that has no buffer yet (black).
+enum class FirstFrame : std::uint8_t {
+  None,     // no surface, or nothing presented yet
+  Pending,  // presented, not known to be shown yet
+  Shown,    // EGL_FIRST_COMPOSITION_START_TIME_ANDROID of frame 1 is known
+  // Counted as shown without knowing it (Reviewer D: each is a warning line, and visible in pictureStateForTest):
+  AssumedNoTimestamps,  // no EGL_ANDROID_get_frame_timestamps: kFallbackPresents presents returned
+  AssumedNoFrameId,     // the extension, but no frame id for frame 1: as without it
+  AssumedInvalid,       // the compositor answered EGL_TIMESTAMP_INVALID_ANDROID: as without it
+  AssumedTimeout,       // still pending after kFirstFramePresents presents
+};
+// Without a composition time: as many presents as a BufferQueue has buffers, plus one (Reviewer D): with three
+// buffers, the second or third swap can return before frame 1 is latched; the fourth needs frame 1's buffer back.
+inline constexpr int kFallbackPresents = 4;
+// Presents after which a frame 1 still pending counts as shown (about a second of follow-up frames at 60 Hz).
+inline constexpr int kFirstFramePresents = 60;
+OVT_RENDER_API const char* first_frame_name(FirstFrame f);
+// Shown, or counted as shown: the hole may be cut.
+[[nodiscard]] constexpr bool first_frame_shown(FirstFrame f) {
+  return f != FirstFrame::None && f != FirstFrame::Pending;
+}
 
 // HDR output disabled for the rest of the process (§10.4.3 "for this session"): after an RND-0050, or when no 10-bit
 // EGL window surface could be built and the SDR one could (FR-HDR-008 allows no 8-bit PQ / HLG). The reason is one of
@@ -205,7 +250,13 @@ class OVT_RENDER_API GlNativeOutput {
   // and release_current() makes that one current again.
   bool make_current();
   void release_current();
+  // The swap of one frame; it also follows the first frame of the surface (#1986, first_frame()).
   bool swap_buffers();
+  // #1986: frame 1 of the current window surface (from configure()'s build; a rebuild starts again at None).
+  [[nodiscard]] FirstFrame first_frame() const { return first_; }
+  [[nodiscard]] int presents() const { return presents_; }  // successful swaps on the current surface
+  // The key under which first_frame() is published for native_first_frame() (the ANativeWindow*), null for none.
+  void set_window_key(const void* key);
   [[nodiscard]] void* egl_display() const { return backend_->egl_display(); }
   [[nodiscard]] void* egl_context() const { return backend_->egl_context(); }
   // An info line in the platform log (logcat tag OVT on Android): libovt-render's own lines go to the host's logger
@@ -219,6 +270,10 @@ class OVT_RENDER_API GlNativeOutput {
   void apply_metadata();
   void set_non_blocking_present();
   void teardown();
+  void start_first_frame();  // a new surface: frame 1 not presented yet
+  void follow_first_frame(bool have_id, std::uint64_t id);
+  void follow_first_present();
+  void publish_first_frame() const;
 
   std::unique_ptr<EglBackend> backend_;
   OutputEncoding active_ = OutputEncoding::Srgb8;
@@ -229,7 +284,26 @@ class OVT_RENDER_API GlNativeOutput {
   HdrStaticMetadata metadata_;
   bool have_metadata_ = false;
   std::vector<std::int32_t> sent_;  // the metadata attributes set on the current surface
+  // #1986: frame 1 of the current surface.
+  FirstFrame first_ = FirstFrame::None;
+  bool timestamps_ = false;  // EGL_ANDROID_get_frame_timestamps on this surface
+  bool have_first_id_ = false;
+  std::uint64_t first_id_ = 0;
+  int presents_ = 0;
+  bool first_present_done_ = false;  // #1968: frame 1's display present time known, or not to be known
+  const void* window_key_ = nullptr;
 };
+
+// #1986: first_frame() of the GlNativeOutput on `window` (the DisplayTarget.native of its Kind::AndroidWindow target),
+// None when there is none. PictureHost asks it on the render thread, after the frame's render.
+OVT_RENDER_API FirstFrame native_first_frame(const void* window);
+// #1968 (debug tests): EGL_FIRST_COMPOSITION_START_TIME_ANDROID of the last NATIVE start's frame 1 (CLOCK_MONOTONIC
+// ns), 0 until a start's frame 1 is known as shown. Process-wide: the last start of any window.
+OVT_RENDER_API std::int64_t native_first_composition_ns_for_test();
+// #1968 (debug tests): EGL_DISPLAY_PRESENT_TIME_ANDROID of the same frame 1 (CLOCK_MONOTONIC ns), the step that
+// SurfaceFlinger's --latency "actual present" and gfxinfo's DisplayPresentTime record. It is known only a frame or so
+// after the composition, so each later present asks once more; 0 until known, also when the driver cannot tell.
+OVT_RENDER_API std::int64_t native_first_present_ns_for_test();
 
 // The GlNativeOutput of a Kind::AndroidWindow target (§10.4.3, #1630): create_android_gl_output() on its
 // ANativeWindow on Android; elsewhere the factory a GLES render test installed, else nullptr with `why`.
@@ -240,6 +314,28 @@ bool gl_native_available();
 // render tests only.
 using GlNativeFactory = std::function<std::unique_ptr<GlNativeOutput>(const DisplayTarget&)>;
 OVT_RENDER_API void set_gl_native_factory_for_test(GlNativeFactory factory);
+
+// #1968 (Reviewer D): a readback of what each NATIVE GL frame drew, so that a device test can tell a picture drawn
+// wrong from one the compositor showed wrong. While points are set, every NATIVE render into a GlNativeOutput reads
+// these window pixels (device pixels, origin top left) back before the swap as RGBA8, keeps the frame's line for
+// native_readback_for_test() and logs it (logcat tag OVT, "OVT: NATIVE readback ..."). An empty list turns it off and
+// clears the line. On Android only the debug-only OvtNativeTest reaches it.
+struct ReadbackPoint {
+  int x = 0;
+  int y = 0;
+};
+OVT_RENDER_API void native_readback_points_for_test(std::vector<ReadbackPoint> points);
+// The points while on (empty when off); cheap when off.
+std::vector<ReadbackPoint> native_readback_points();
+bool native_readback_on();
+void set_native_readback(std::string line);
+// "frame=<n> picture=<0|1> size=<w>x<h> <x>,<y>=<r>,<g>,<b> ..." of the last frame read back ("<x>,<y>=out" for a
+// point outside the window); "" before the first frame or when off. <n> counts the frames read back on the current
+// window surface (a retarget to a window starts again at 1), so frame=1 is the first NATIVE frame there.
+OVT_RENDER_API std::string native_readback_for_test();
+// The line of the last frame=1, kept beside the last line (Reviewer D: the first NATIVE frame is always judged); ""
+// before one or when off.
+OVT_RENDER_API std::string native_first_readback_for_test();
 
 }  // namespace ovt::render::detail
 

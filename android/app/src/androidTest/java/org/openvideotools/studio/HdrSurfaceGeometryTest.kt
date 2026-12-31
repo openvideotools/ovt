@@ -62,7 +62,7 @@ class HdrSurfaceGeometryTest {
     fun noDestroyedActivityIsRetained() {
         ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watchDestroyed)
         // #1646: Qt frees the last closed Activity only once it runs again; check while a new, unwatched one is ready.
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val next = activityOf(scenario)
             waitUntil("a new shell is ready", SHELL_TIMEOUT_MS) { onMain { next.isShellReady && next.qtStarted } }
             // Qt drops its holders on its own thread, which a busy machine delays: GC until clear, LEAK_WAIT_MS at most.
@@ -83,7 +83,7 @@ class HdrSurfaceGeometryTest {
     // show the area reported one frame earlier (Qt renders on its own thread), and the last frame the final area.
     @Test
     fun surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val activity = activityOf(scenario)
             val start = waitForVisibleSibling(activity)
             val frames = mutableListOf<Frame>()
@@ -125,7 +125,7 @@ class HdrSurfaceGeometryTest {
     // no failed initialisation (per #849).
     @Test
     fun rotationKeepsExactlyOneWindowAndAReadySurface() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val activity = activityOf(scenario)
             waitForVisibleSibling(activity)
             waitUntil("the native surface is ready") { stats().ready }
@@ -177,7 +177,7 @@ class HdrSurfaceGeometryTest {
     // init() succeeds on the new window and the previous window's reference has been released.
     @Test
     fun recreationReleasesThePreviousWindowAndInitialisesTheNewOne() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val first = activityOf(scenario)
             waitForVisibleSibling(first)
             waitUntil("the native surface is ready") { stats().ready }
@@ -206,7 +206,7 @@ class HdrSurfaceGeometryTest {
     fun aWindowWithoutInsetsStillShowsThePicture() {
         MainActivity.dropInsetsForTest = true
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            TestLaunch.scenario().use { scenario ->
                 val activity = activityOf(scenario)
                 waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity.isShellReady }
                 waitUntil("the picture is shown without insets", SHELL_TIMEOUT_MS) {
@@ -224,7 +224,7 @@ class HdrSurfaceGeometryTest {
     // reevaluateDisplay): the re-attached surface keeps the picture area and is ready again.
     @Test
     fun reattachingTheSiblingKeepsItsPictureArea() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        TestLaunch.scenario().use { scenario ->
             val activity = activityOf(scenario)
             waitForVisibleSibling(activity)
             val report = waitForStableReport(activity) // the restored layout may still be settling (Mini, tablet)

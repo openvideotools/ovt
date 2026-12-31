@@ -295,3 +295,27 @@ TEST_CASE("StreamIndexModel: frameSummary reads display and decode index, type, 
   CHECK(model.frameSummary(-1).isEmpty());
   CHECK(model.frameSummary(4).isEmpty());
 }
+
+// WI-A.461: the Android player's Info sheet reads one frame's row through frameDetails().
+TEST_CASE("frameDetails gives one frame's row for the Info sheet", "[fast][gui][timeline]") {
+  ovt::app::testing::qt_app();
+  const std::vector<SyntheticFrame> frames{{0, 5000, 20, true, 0}, {1, 800, 26, false, 1}};
+  StreamIndexModel model;
+  CHECK(model.frameDetails(0).isEmpty());  // no index yet
+  model.setIndex(StreamIndexHandle::adopt(build_index(frames, 1, 30)));
+  const QVariantMap first = model.frameDetails(0);
+  CHECK(first.value(QStringLiteral("type")).toString() == QStringLiteral("I"));
+  CHECK(first.value(QStringLiteral("sizeBytes")).toULongLong() == 5000);
+  CHECK(first.value(QStringLiteral("qp")).toInt() == 20);
+  CHECK(first.value(QStringLiteral("key")).toBool());
+  const QVariantMap second = model.frameDetails(1);
+  CHECK(second.value(QStringLiteral("type")).toString() == QStringLiteral("P"));
+  CHECK(second.value(QStringLiteral("decode")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("display")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("qp")).toInt() == 26);
+  CHECK(second.value(QStringLiteral("temporalId")).toInt() == 1);
+  CHECK(second.value(QStringLiteral("pts")).toLongLong() == 1);
+  CHECK_FALSE(second.value(QStringLiteral("key")).toBool());
+  CHECK(model.frameDetails(2).isEmpty());
+  CHECK(model.frameDetails(-1).isEmpty());
+}

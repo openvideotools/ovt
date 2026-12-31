@@ -216,6 +216,8 @@ class Session {
   void note_layer_disagreement(const ovt::fb::FrameAnalysis& fa, const ovt::fb::FrameInfo& f, int t,
                                std::vector<HostDiagnostic>& added);
   void repair_layer_labels(int t, std::vector<uint8_t>& fb);
+  // A1 (#1925): a cached record whose reference slots are unresolved is resolved from the index's ref_state in place.
+  void repair_refs(int t, std::vector<uint8_t>& fb) const;
   void repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb);
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the

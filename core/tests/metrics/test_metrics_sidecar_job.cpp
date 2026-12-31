@@ -14,12 +14,14 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "metrics/host/map_store.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/sidecar/sidecar_metric.h"
@@ -57,11 +59,14 @@ class Scratch {
   [[nodiscard]] fs::path marker() const { return root_ / "started"; }
   [[nodiscard]] const fs::path& root() const { return root_; }
 
-  // A manifest for sidecar_fake.py in `mode` that appends a line to marker() whenever the child starts.
-  void manifest(const std::string& mode) const {
+  // A manifest for sidecar_fake.py in `mode` that appends a line to marker() whenever the child starts. `id` other
+  // than fake_mse registers the fake under that id (the C API's registry is the process's and keeps the first
+  // manifest of an id).
+  void manifest(const std::string& mode, const std::string& id = "fake_mse") const {
     const std::string line = "echo x >> '" + marker().string() + R"('; exec "$0" -I "$1" "$2")";
     const json m = {{"schema", 1},
-                    {"id", "fake_mse"},
+                    {"id", id},
+                    {"env", {{"OVT_FAKE_ID", id}}},
                     {"exec", {"/bin/sh", "-c", line, OVT_SIDECAR_PYTHON, OVT_SIDECAR_FAKE, mode}},
                     {"handshake_timeout_s", 30},
                     {"frame_timeout_s", 30}};
@@ -208,7 +213,10 @@ TEST_CASE("sidecar job: MetricJob scores a sidecar, stores its maps at B = 16 an
       CHECK(r.frames[1]->map_block_size == 16);
       CHECK(r.frames[1]->map_blob_id == "fake_mse/all/000001/16");
       REQUIRE(job->maps().size() == 3);
-      const std::vector<uint8_t>& blob = job->maps().begin()->second;
+      REQUIRE(r.maps.size() == 3);  // one MapBlob per stored map (WI-3.316, #2032)
+      CHECK(r.maps[1]->blob_id == "fake_mse/all/000001/16");
+      CHECK(r.maps[1]->plane == 255);
+      const std::vector<uint8_t> blob = job->maps().all().begin()->second;
       REQUIRE(blob.size() == 32 + (4 * 2 * 4));  // (64 / 16) × (32 / 16) blocks after the header
       CHECK(blob[16] == 16);                     // block_size
       float v = 0.0F;
@@ -217,6 +225,7 @@ TEST_CASE("sidecar job: MetricJob scores a sidecar, stores its maps at B = 16 an
     } else {
       CHECK(r.frames[1]->map_blob_id.empty());
       CHECK(job->maps().empty());
+      CHECK(r.maps.empty());
     }
     CHECK(r.engine == (std::string_view(mode) == "engine" ? "fake engine 2.0 (display None)" : "fake_mse"));
     if (std::string_view(mode) == "engine") {  // the finish() values become MetricsResult.sequence (#1394)
@@ -296,5 +305,84 @@ TEST_CASE("sidecar job: the C API lists and scores a sidecar found on OVT_SIDECA
   ovt_buffer_free(&report);
   ovt_metrics_job_release(job);
   CHECK(s.starts() == 2);
+  ::unsetenv("OVT_SIDECAR_PATH");  // NOLINT(concurrency-mt-unsafe)
+}
+
+// WI-3.316 acceptance test 4 (#1655): a sidecar's map at B = 16 reaches ovt_metrics_map with ceil(W / 16) ×
+// ceil(H / 16) blocks and the sidecar's own values (sidecar_fake.py writes 1.5 everywhere), and MetricsResult.maps
+// describes it (#2032 ruling 1).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("sidecar job: ovt_metrics_map returns a sidecar's B = 16 map through the C API (WI-3.316 AT4)",
+          "[metrics][sidecar][fast]") {
+  if (std::string(OVT_SIDECAR_PYTHON).empty()) {
+    SKIP("no Python 3 interpreter for sidecar_fake.py");
+  }
+  const Scratch s;
+  s.manifest("map", "fake_map");  // its own id: the process registry keeps the "engine" fake_mse of the test above
+  ::setenv("OVT_SIDECAR_PATH", s.dir().c_str(), 1);  // NOLINT(concurrency-mt-unsafe): before the scan below
+  REQUIRE(PluginRegistry::instance().rescan() == OVT_OK);
+  const json spec = {{"reference", s.y4m("ref.y4m", 3, 100).string()},
+                     {"distorted", s.y4m("dist.y4m", 3, 103).string()},
+                     {"metrics", {"fake_map"}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  ovt_MapView view{};
+  ovt_Buffer storage{};
+  CHECK(ovt_metrics_map(job, "fake_map/all/000001/16", &view, &storage) == OVT_E_INVALID_ARG);  // not Done yet
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  flatbuffers::Verifier verifier(report.data, report.size);
+  REQUIRE(ovt::fb::VerifySizePrefixedMetricsReportBuffer(verifier));
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == 3);
+  REQUIRE(r->maps() != nullptr);
+  REQUIRE(r->maps()->size() == 3);
+  for (uint32_t i = 0; i < 3; ++i) {
+    CAPTURE(i);
+    const auto* f = r->frames()->Get(i);
+    REQUIRE(f->map_blob_id() != nullptr);
+    CHECK(f->map_block_size() == 16);
+    const ovt::fb::MapBlob* blob = nullptr;
+    for (const auto* m : *r->maps()) {
+      if (m->blob_id()->string_view() == f->map_blob_id()->string_view()) {
+        blob = m;
+      }
+    }
+    REQUIRE(blob != nullptr);  // V-030
+    CHECK(blob->metric_id()->str() == "fake_map");
+    CHECK(blob->plane() == 255);  // the sidecar's "all" component
+    CHECK(blob->width() == 4);
+    CHECK(blob->height() == 2);
+    CHECK(blob->block_size() == 16);
+    CHECK(blob->sample_type() == ovt::fb::MapSampleType::F32);
+    CHECK(blob->stride_bytes() == 16);
+    REQUIRE(blob->frame() != nullptr);
+    CHECK(blob->frame()->decode_index() == static_cast<int32_t>(i));
+
+    REQUIRE(ovt_metrics_map(job, f->map_blob_id()->c_str(), &view, &storage) == OVT_OK);
+    CHECK(view.struct_size == sizeof(ovt_MapView));
+    REQUIRE(view.header != nullptr);
+    REQUIRE(view.values != nullptr);
+    CHECK(std::string_view(static_cast<const char*>(view.header->magic), 8) == "OVTMAP01");
+    CHECK(view.header->blocks_w == 4);  // ceil(64 / 16)
+    CHECK(view.header->blocks_h == 2);  // ceil(32 / 16)
+    CHECK(view.header->block_size == 16);
+    CHECK(view.header->component == 3);
+    CHECK(storage.size == 32 + (size_t{4} * 2 * sizeof(float)));
+    for (size_t b = 0; b < 8; ++b) {
+      CHECK(view.values[b] == 1.5F);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): a C view
+    }
+    ovt_buffer_free(&storage);
+  }
+  CHECK(ovt_metrics_map(job, "fake_map/all/000009/16", &view, &storage) == OVT_E_INVALID_ARG);
+  CHECK(storage.data == nullptr);
+  CHECK(ovt_metrics_map(job, "fake_mse/all/000001/16", &view, &storage) == OVT_E_INVALID_ARG);  // another metric
+  CHECK(ovt_metrics_map(job, nullptr, &view, &storage) == OVT_E_INVALID_ARG);
+  CHECK(ovt_metrics_map(job, "fake_map/all/000001/16", nullptr, &storage) == OVT_E_INVALID_ARG);
+  CHECK(ovt_metrics_map(job, "fake_map/all/000001/16", &view, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_metrics_map(nullptr, "fake_map/all/000001/16", &view, &storage) == OVT_E_INVALID_ARG);
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
   ::unsetenv("OVT_SIDECAR_PATH");  // NOLINT(concurrency-mt-unsafe)
 }

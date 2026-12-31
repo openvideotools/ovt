@@ -3,6 +3,7 @@
 
 package org.openvideotools.studio
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -13,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -60,6 +62,15 @@ class HdrSurfaceView
             private set
 
         private val onClaim: (Boolean) -> Unit = { claim -> claimChanged(claim) }
+        private val onContent: () -> Unit = { applyDesiredHeadroom() }
+
+        // WI-A.404b step 3: the figures of the `hdr:` line (UI thread).
+        private var hdrTypes = IntArray(0)
+        private var hdrSdrRatio = 1.0f
+
+        /** WI-A.404b test hook: the last `hdr:` line logged (FR-AND-003), "" before the first (UI thread). */
+        var hdrLine = ""
+            private set
 
         init {
             // Below the Qt UI at the default z-order (§13.4.4, FR-AND-002; #436, #849): no setZOrderOnTop.
@@ -67,20 +78,87 @@ class HdrSurfaceView
             visibility = GONE
         }
 
+        /** WI-A.404: true while the picture fills the window (§10.4.3 full-screen picture mode; UI thread). */
+        var pictureFillsWindow = false
+            private set
+
+        /** WI-A.404 test hook: the last value given to `setDesiredHdrHeadroom` (API 35+), 0 before the first (UI thread). */
+        var desiredHeadroomApplied = 0.0f
+            private set
+
         /**
          * Sets the buffer format for [caps] (RGBA_1010102 on an HDR display, RGBA_8888 otherwise), hands the display
-         * figures to native code and asks the compositor for [desiredHeadroom] on API 35+ (§10.4.3;
-         * SPEC-ASSUMPTION(#436): the API is 35, not 34).
+         * figures to native code and asks the compositor for the headroom of the layout ([setPictureFillsWindow]) on
+         * API 35+ (§10.4.3, #436).
          */
-        fun configure(
-            caps: DisplayCaps,
-            desiredHeadroom: Float,
-        ) {
+        fun configure(caps: DisplayCaps) {
             holder.setFormat(if (caps.hdrCapable) PixelFormat.RGBA_1010102 else PixelFormat.RGBA_8888)
             caps.pushToNative(session)
-            if (caps.hdrCapable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                setDesiredHdrHeadroom(desiredHeadroom)
-            }
+            hdrTypes = caps.hdrTypes
+            hdrSdrRatio = caps.hdrSdrRatio
+            applyDesiredHeadroom()
+            logHdrLine()
+        }
+
+        /** WI-A.404b: the display's live `hdrSdrRatio` (API 34+ listener), logged next to the request (UI thread). */
+        fun onHdrSdrRatio(ratio: Float) {
+            if (ratio == hdrSdrRatio) return
+            hdrSdrRatio = ratio
+            logHdrLine()
+        }
+
+        /**
+         * WI-A.404 step 3: the picture fills the window (the player layout) or shares it with SDR panels; the
+         * compositor is asked for [DisplayCaps.desiredHeadroom] of it (8.0 or 2.0) on API 35+. UI thread.
+         */
+        fun setPictureFillsWindow(fills: Boolean) {
+            if (fills == pictureFillsWindow) return
+            pictureFillsWindow = fills
+            applyDesiredHeadroom()
+        }
+
+        /**
+         * Asked on every API 35+ display, an SDR one too: the request only matters while HDR content is shown, so it
+         * is harmless there, and the call then does not wait for an HDR mode to come on.
+         * The Activity's window (COLOR_MODE_HDR) is asked for the same value: without a request of its own it asked
+         * for 5 on the Pixel Fold, and the display follows the largest request of its layers, so in the panel layout
+         * it stayed at 5 although the sibling asked for 2 (Fold run of WI-A.404, 12-30).
+         */
+        private fun applyDesiredHeadroom() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+            // WI-A.404b: min(content peak / 203, layout cap) while an HDR picture is presented, else the cap.
+            val headroom =
+                DisplayCaps.desiredHeadroom(pictureFillsWindow, SiblingWindow.contentHdr, SiblingWindow.contentPeakNits)
+            if (headroom == desiredHeadroomApplied) return
+            setDesiredHdrHeadroom(headroom)
+            // §10.4.3 (#2022): the window asks for the same value as the SurfaceView.
+            (context as? Activity)?.window?.setDesiredHdrHeadroom(headroom)
+            desiredHeadroomApplied = headroom
+            Log.i(
+                TAG,
+                "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow, " +
+                    "content hdr=${SiblingWindow.contentHdr} peak=${SiblingWindow.contentPeakNits})",
+            )
+            logHdrLine()
+        }
+
+        /**
+         * FR-AND-003's line, `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=<v>` on the tag OVT (WI-A.404b step 3),
+         * at every change of the request or of the display's ratio, so that the ratio the display reports sits next
+         * to the request (and to dumpsys SurfaceFlinger in a device record). desiredHeadroom is 0.00 below API 35.
+         */
+        private fun logHdrLine() {
+            val line =
+                String.format(
+                    Locale.ROOT,
+                    "hdr: types=%s ratio=%.2f desiredHeadroom=%.2f",
+                    DisplayCaps.hdrTypeNames(hdrTypes),
+                    hdrSdrRatio,
+                    desiredHeadroomApplied,
+                )
+            if (line == hdrLine) return
+            hdrLine = line
+            Log.i(TAG, line)
         }
 
         /** WI-A.400: the picture area in window pixels (`mapToItem(null)` × DPR); any thread, next frame. */
@@ -152,10 +230,13 @@ class HdrSurfaceView
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             SiblingWindow.claimListener = onClaim // the newest view of the process takes the claims (#1464)
+            SiblingWindow.contentListener = onContent // and the content light (WI-A.404b)
+            applyDesiredHeadroom() // the content may have changed while no view listened
         }
 
         override fun onDetachedFromWindow() {
             if (SiblingWindow.claimListener === onClaim) SiblingWindow.claimListener = null
+            if (SiblingWindow.contentListener === onContent) SiblingWindow.contentListener = null
             super.onDetachedFromWindow()
         }
 

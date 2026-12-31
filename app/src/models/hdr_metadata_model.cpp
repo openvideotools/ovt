@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "copy_as_json.h"
 #include "ovt/color.h"
 #include "ovt_container_generated.h"
 #include "stream_session.h"
@@ -185,7 +186,18 @@ bool HdrMetadataModel::setHdrMetadata(const QByteArray& flatbuffer) {
     }
   }
   setInput(std::move(in));
+  hdr_bytes_ = flatbuffer;
   return true;
+}
+
+QString HdrMetadataModel::metadataJson() const {
+  if (hdr_bytes_.isEmpty()) {
+    return {};
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto* bytes = reinterpret_cast<const std::uint8_t*>(hdr_bytes_.constData());
+  const auto* root = flatbuffers::GetRoot<fb::HdrMetadata>(bytes);
+  return fb_table_json(root, fb::HdrMetadataTypeTable());
 }
 
 bool HdrMetadataModel::setFromJson(const QVariantMap& json) {
@@ -257,6 +269,7 @@ void HdrMetadataModel::setStreamColor(const ovt_ColorDescription& color) {
 }
 
 void HdrMetadataModel::setInput(HdrInput input) {
+  hdr_bytes_.clear();  // setHdrMetadata() puts its table back after this
   beginResetModel();
   input_ = std::move(input);
   has_ = true;
@@ -317,6 +330,7 @@ QString HdrMetadataModel::empty_text() const {
 }
 
 void HdrMetadataModel::clear() {
+  hdr_bytes_.clear();
   beginResetModel();
   input_ = HdrInput{};
   has_ = false;
@@ -504,7 +518,6 @@ QString HdrMetadataModel::dolby_label() const {
   return label;
 }
 
-// SPEC-ASSUMPTION(#1931) item 4: the label format.
 QString HdrMetadataModel::status_label() const {
   if (!has_) {
     return {};

@@ -24,6 +24,8 @@ Item {
     // Room for the probe block under whichever state is shown (#1956).
     readonly property real probeInset: probeBlock.visible ? probeBlock.height + OvtStyle.spacing : 0
     property alias model: info
+    // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip, no value menu, nothing in Overlay.overlay.
+    property bool popups: true
 
     objectName: "selectionInfoPanel"
     implicitWidth: 520
@@ -82,7 +84,7 @@ Item {
                     font.family: "monospace"
                     Layout.preferredWidth: 190
                     elide: Text.ElideRight
-                    ToolTip.visible: nameHover.hovered && rowItem.modelData.doc.length > 0
+                    ToolTip.visible: panel.popups && nameHover.hovered && rowItem.modelData.doc.length > 0
                     ToolTip.text: rowItem.modelData.doc
                     HoverHandler {
                         id: nameHover
@@ -95,6 +97,7 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
                     ContextMenuArea {
+                        enabled: panel.popups
                         onRequested: (x, y) => {
                             valueMenu.value = rowItem.modelData.value
                             valueMenu.specRef = section.explain ? rowItem.modelData.specRef : ""
@@ -358,5 +361,13 @@ Item {
             color: OvtStyle.text
             wrapMode: Text.Wrap
         }
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the selected `Block` table, with what the panel lists of it (the block
+    // rows, the extension table, the vectors) and the selection beside it.
+    function copyJson() {
+        const block = info.blockTableJson()
+        return block !== "" && CopyAsJson.copyRecord(panelId, block, {"selection": Selection.asMap(),
+                                                                       "panel_rows": JSON.parse(info.blockJson())})
     }
 }

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -246,6 +247,10 @@ std::vector<uint8_t> ref_state_of(ovt::fb::Codec codec, const std::vector<int>& 
     auto list_of = [&m](const std::vector<int>& l) {
       std::vector<int8_t> out;
       for (const int d : l) {
+        if (d < 0) {
+          out.push_back(-1);  // a non-existing frame: no reference picture (#1599)
+          continue;
+        }
         auto pic = std::make_unique<ovt::fb::AvcRefPicT>();
         pic->frame = std::make_unique<ovt::fb::FrameId>(d, d);
         pic->is_reference = true;
@@ -1326,6 +1331,69 @@ TEST_CASE("A6: H.264 RefSlot.frame is filled from RefPicList0/1 of the index", "
   // A frame without ref_state keeps the plugin's -1.
   out = ovt::test::analysis_frame(session, 5, 0);
   CHECK(as_fa(out)->refs()->Get(0)->frame()->decode_index() == -1);
+}
+
+TEST_CASE("A6: a reference the stream never contained leaves the slot unresolved (#1599)",
+          "[analysis][session][fast]") {
+  // The index writes decode_index -1 (H.265) or the list byte -1 (H.264) for a missing reference; the host must
+  // not substitute another frame for it.
+  const auto codec = GENERATE(ovt::fb::Codec::H264, ovt::fb::Codec::H265);
+  const auto plugin = spy_plugin(codec == ovt::fb::Codec::H264 ? "planes" : "hevc_planes",
+                                 codec == ovt::fb::Codec::H264 ? "mockplanes" : "mockhevcp");
+  std::vector<ScriptFrame> frames(4);
+  frames[0].rap = true;
+  frames[0].vcl_type = codec == ovt::fb::Codec::H264 ? 5 : 19;
+  frames[3].l0 = {-1, 2};
+  frames[3].l1 = {1};
+  auto s = make_script(codec, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+  const auto* refs = as_fa(out)->refs();
+  REQUIRE((refs != nullptr && refs->size() >= 3));
+  CHECK((refs->Get(0)->name()->str() == "L0[0]" && refs->Get(0)->frame()->decode_index() == -1));
+  CHECK((refs->Get(1)->name()->str() == "L0[1]" && refs->Get(1)->frame()->decode_index() == 2));
+  CHECK((refs->Get(2)->name()->str() == "L1[0]" && refs->Get(2)->frame()->decode_index() == 1));
+}
+
+// #1925: a record cached while the index had no ref_state keeps (-1, -1) in its L0[i] / L1[i] slots; an A1 hit
+// against an index that has the lists resolves them, idempotently, so the hit equals a fresh decode.
+TEST_CASE("A1 (#1925): a cached record with unresolved reference slots is resolved on a hit",
+          "[analysis][session][fast]") {
+  const auto codec = GENERATE(ovt::fb::Codec::H264, ovt::fb::Codec::H265);
+  const auto plugin = spy_plugin(codec == ovt::fb::Codec::H264 ? "planes" : "hevc_planes",
+                                 codec == ovt::fb::Codec::H264 ? "mockplanes" : "mockhevcp");
+  using ParamSets = std::vector<std::pair<uint8_t, std::vector<uint8_t>>>;
+  const ParamSets sets = codec == ovt::fb::Codec::H264
+                             ? ParamSets{{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}}
+                             : ParamSets{{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}};
+  std::vector<ScriptFrame> frames(4);
+  frames[0].rap = true;
+  frames[0].vcl_type = codec == ovt::fb::Codec::H264 ? 5 : 19;
+  auto deliver = [&](const std::vector<ScriptFrame>& f, ovt::analysis::SessionCache* cache) {
+    auto s = make_script(codec, f, sets);
+    ovt::analysis::SessionOptions options;
+    options.cache = cache;
+    Session session(*s->file, s->index, plugin, std::move(options));
+    std::vector<uint8_t> out;
+    REQUIRE(session.frame(3, 0, nullptr, out) == OVT_OK);
+    return out;
+  };
+  FakeCache cache;
+  const std::vector<uint8_t> before = deliver(frames, &cache);  // an index without lists: slots stay (-1, -1)
+  REQUIRE_FALSE(cache.entries.empty());
+  REQUIRE(as_fa(before)->refs()->Get(0)->frame()->decode_index() == -1);
+  frames[3].l0 = {2};
+  frames[3].l1 = {0, 2};
+  const std::vector<uint8_t> hit = deliver(frames, &cache);  // the same record, served against the rebuilt index
+  const std::vector<uint8_t> fresh = deliver(frames, nullptr);
+  const auto* refs = as_fa(hit)->refs();
+  CHECK(refs->Get(0)->frame()->decode_index() == 2);
+  CHECK(refs->Get(0)->frame()->display_index() >= 0);
+  CHECK(refs->Get(2)->frame()->decode_index() == 0);
+  CHECK(hit == fresh);
+  const std::vector<uint8_t> again = deliver(frames, &cache);  // a hit on an already-resolved record: unchanged
+  CHECK(again == hit);
 }
 
 TEST_CASE("A6: H.265 RefSlot.frame is filled from the HevcRps lists", "[analysis][session][fast]") {

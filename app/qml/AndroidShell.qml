@@ -26,6 +26,34 @@ Page {
 
     // The shell, for tests.
     readonly property alias shellItem: shell
+    readonly property alias playerItem: player
+
+    // §11.5.8 (WI-A.460): below 1200 dp the player layout (the picture fills the window, the rest over it) unless the
+    // settings choose the panel layout (§11.2.5 `android.layout`). Read with a fallback: the key is valid before the
+    // schema names it, since settings groups are open objects.
+    readonly property string layoutSetting: String((Settings.revision, Settings.value("android", "layout", "player")))
+    // Instrumented device runs (debuggable builds, MainActivity): "panels" for the tests written for the panel layout,
+    // "player" for PlayerLayoutTest; empty follows the setting.
+    property string layoutForTest: ""
+    readonly property bool playerActive: shell.compactEnabled && shell.layoutClass !== "three"
+                                         && (layoutForTest.length > 0 ? layoutForTest : layoutSetting) !== "panels"
+    onPlayerActiveChanged: Qt.callLater(root.updatePictureSurface)
+    // Whether the player's controls show, for the device tests (HardwareKeysTest, StateRestoreTest).
+    readonly property bool playerControlsVisible: player.controlsVisible
+    // WindowInsetsTest: the player's Open button, "x,y,width,height" in dp in the root, against the insets.
+    readonly property string playerOpenRectForTest: {
+        const b = player.openButton
+        if (!playerActive || b === null || !b.visible)
+            return ""
+        void (width + height + insetTop + insetLeft + insetRight + b.x + b.y + b.width + player.controlsVisible)
+        const p = b.mapToItem(root, 0, 0)
+        return [p.x, p.y, b.width, b.height].map(v => v.toFixed(1)).join(",")
+    }
+    // §11.5.8 item 1 (WI-A.460b): MainActivity hides the system bars while the player's controls are hidden
+    // ("immersive"), shows them with the controls ("player") and in the panel layout ("panels").
+    readonly property string systemBarsMode: !playerActive ? "panels" : player.controlsVisible ? "player" : "immersive"
+    signal systemBarsModeReported(string mode)
+    onSystemBarsModeChanged: systemBarsModeReported(systemBarsMode)
     // The product name of the application, read by MainActivity through QtQuickView.getProperty() (issue #547).
     readonly property string productName: Qt.application.displayName
     // The Activity's Configuration.screenWidthDp, set by MainActivity.onConfigurationChanged through
@@ -124,12 +152,163 @@ Page {
     property string hdrOutputRequestForTest: ""
     onHdrOutputRequestForTestChanged: HdrView.hdrOutput = hdrOutputRequestForTest.startsWith("true:")
     // HdrSurfaceTest: one more frame of the main Picture panel's still picture each time it changes.
+    // WindowResizeTest (WI-A.460 AT4): the main Picture panel's zoom set without a gesture, "<zoom>:<sequence>" (0 =
+    // fit), so that each write applies.
+    property string zoomRequestForTest: ""
+    onZoomRequestForTestChanged: {
+        if (ExportActions.pictureHost !== null && zoomRequestForTest.indexOf(":") > 0)
+            ExportActions.pictureHost.zoom = parseFloat(zoomRequestForTest.split(":")[0])
+    }
+    // #1986 (SiblingSurfaceTest): "<open|close>:<sequence>" opens or closes a small popup in the top-left corner, for
+    // the way-back check on a screen where the Keyboard map covers the whole picture. Debuggable builds write it.
+    property string testPopupForTest: ""
+    onTestPopupForTestChanged: testPopupForTest.startsWith("open:") ? testPopup.open() : testPopup.close()
+    readonly property bool testPopupOpenForTest: testPopup.opened
+    Popup {
+        id: testPopup
+        palette: OvtStyle.popupPalette
+        x: 0
+        y: 0
+        width: 8
+        height: 8
+        padding: 0
+        modal: false
+        dim: false
+        closePolicy: Popup.NoAutoClose
+    }
+    // WI-A.464 (SiblingSurfaceTest): the player's chrome without touch input, "<state>:<sequence>". The states:
+    // "hidden" (no sheet, controls hidden), "controls", "info", "layers", "more" (that sheet open over the controls),
+    // "infofull" (the Info sheet at its full height),
+    // "cards" (every card on and pinned, no sheet, controls hidden) and "restore" (the cards and pins settings as they
+    // were before the first "cards", then "hidden"). Debug builds only: in a release build the handler returns before it
+    // reads the value (Platform.isDebugBuild is the APK's debuggable flag), so nothing a release build does changes it.
+    property string playerRequestForTest: ""
+    property var playerCardsBeforeTest: null
+    onPlayerRequestForTestChanged: {
+        if (!Platform.isDebugBuild || playerRequestForTest.indexOf(":") < 0)
+            return
+        const what = playerRequestForTest.split(":")[0]
+        const cards = player.cards
+        if (what === "cards") {
+            if (playerCardsBeforeTest === null)
+                playerCardsBeforeTest = { "cards": cards.enabled.slice(), "pins": cards.pinned.slice() }
+            for (const name of cards.names)
+                cards.setPinned(name, true)
+        } else if (what === "restore" && playerCardsBeforeTest !== null) {
+            Settings.setValue("android", "player_cards", playerCardsBeforeTest.cards)
+            Settings.setValue("android", "player_pins", playerCardsBeforeTest.pins)
+            playerCardsBeforeTest = null
+        }
+        if (what === "info" || what === "infofull" || what === "layers" || what === "more") {
+            const name = what === "infofull" ? "info" : what
+            player.showControls()
+            if (player.openSheet !== name)
+                player.openSheetNamed(name)
+            // "infofull": the Info sheet dragged to its full height (a bottom sheet's 274 dp peek may leave the picture).
+            if (player.sheetItem !== null && player.sheetItem.expanded !== undefined)
+                player.sheetItem.expanded = what === "infofull"
+        } else {
+            player.closeSheet()
+            if (what === "controls")
+                player.showControls()
+            else
+                player.hideControls()
+        }
+        console.info("OVT: player for test " + playerRequestForTest + " sheet=" + player.openSheet + " controls="
+                     + player.controlsVisible + " cards=" + cards.enabled + " pins=" + cards.pinned + " "
+                     + pictureStateForTest)
+    }
+    // WI-A.464: the open sheet's rectangle in the Picture panel's item (the sibling's area), then that item's size,
+    // "x,y,width,height,panelWidth,panelHeight" in dp ("" with no sheet): the test scales it by the sibling's size in px.
+    readonly property string playerSheetRectForTest: {
+        const s = player.sheetItem
+        const pic = player.picture
+        if (!playerActive || s === null || pic === null || !s.visible || player.openSheet.length === 0)
+            return ""
+        // The sheet item sits at (0, 0) in its Loader, which PlayerShell places: the Loader's geometry is what moves
+        // when a sheet opens, changes or is expanded (the Mini's first run read a stale y from the sheet before).
+        const l = s.parent
+        void (width + height + l.x + l.y + l.width + l.height + s.width + s.height + pic.x + pic.y + pic.width + pic.height
+              + player.openSheet)
+        const p = s.mapToItem(pic, 0, 0)
+        return [p.x, p.y, s.width, s.height, pic.width, pic.height].map(v => v.toFixed(1)).join(",")
+    }
+    // WI-A.464: what the open sheet draws besides its fill, for AT2's sample points (only the fill may lie between a
+    // sample and the picture). Writing "<sequence>" to sheetMeasureForTest sets sheetOccupiedForTest to
+    // "<sequence>|x,y,w,h;…" in dp in the Picture panel's item: each visible text's painted lines, each control (Button,
+    // Switch, …) and each opaque Rectangle that is not the sheet's own fill. Debug builds only, like playerRequestForTest.
+    property string sheetMeasureForTest: ""
+    property string sheetOccupiedForTest: ""
+    onSheetMeasureForTestChanged: {
+        if (!Platform.isDebugBuild)
+            return
+        const s = player.sheetItem
+        const pic = player.picture
+        const out = []
+        function rect(item, x, y, w, h) {
+            const p = item.mapToItem(pic, x, y)
+            out.push([p.x, p.y, w, h].map(v => v.toFixed(1)).join(","))
+        }
+        function walk(item) {
+            for (const c of item.children) {
+                if (!c.visible || c.opacity === 0 || c.width <= 0 || c.height <= 0)
+                    continue
+                if (c.font !== undefined && c.contentWidth !== undefined && c.text !== undefined) {  // Text, Label
+                    if (String(c.text).length > 0) {
+                        const lp = c.leftPadding || 0, rp = c.rightPadding || 0, tp = c.topPadding || 0
+                        const bp = c.bottomPadding || 0
+                        const cw = Math.min(c.contentWidth, c.width - lp - rp)
+                        const ch = Math.min(c.contentHeight, c.height - tp - bp)
+                        const fx = c.horizontalAlignment === Text.AlignHCenter ? (c.width - lp - rp - cw) / 2
+                                 : c.horizontalAlignment === Text.AlignRight ? c.width - lp - rp - cw : 0
+                        const fy = c.verticalAlignment === Text.AlignVCenter ? (c.height - tp - bp - ch) / 2
+                                 : c.verticalAlignment === Text.AlignBottom ? c.height - tp - bp - ch : 0
+                        rect(c, lp + fx, tp + fy, cw, ch)
+                    }
+                    continue
+                }
+                if (c.background !== undefined) {  // a Control draws its whole box
+                    rect(c, 0, 0, c.width, c.height)
+                    continue
+                }
+                if (c.radius !== undefined && c.border !== undefined && c.color !== undefined && c.color.a > 0) {
+                    const p = c.mapToItem(s, 0, 0)
+                    const fill = Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(c.width - s.width) < 1
+                                 && Math.abs(c.height - s.height) < 1
+                    if (!fill)
+                        rect(c, 0, 0, c.width, c.height)
+                }
+                walk(c)
+            }
+        }
+        if (playerActive && s !== null && pic !== null)
+            walk(s)
+        sheetOccupiedForTest = sheetMeasureForTest + "|" + out.join(";")
+    }
+    // And whether the controls and each card show (the test waits for them before its screenshot).
+    readonly property string playerChromeForTest: "sheet=" + player.openSheet + " controls=" + player.controlsVisible
+                                                  + " cards=" + player.cards.names.filter(n => player.cards.shows(n))
     property int redrawForTest: 0
+    // SiblingSurfaceTest AT1 (#1968): HdrView's tone mapping as "<ToneMap>:<seq>", peak detection off for the check.
+    property string toneMapRequestForTest: ""
+    onToneMapRequestForTestChanged: {
+        if (toneMapRequestForTest.indexOf(":") > 0)
+            HdrView.toneMap = parseInt(toneMapRequestForTest.split(":")[0])
+    }
+    // HdrView's tone mapping as it is now, also before a file is open (no PictureHost yet: pictureStateForTest is
+    // "no host" then).
+    readonly property int toneMapForTest: HdrView.toneMap
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
+          + " first=" + ExportActions.pictureHost.nativeFirstFrame + " leaves=" + ExportActions.pictureHost.nativeLeaves
+          + " hole_off_while_native=" + ExportActions.pictureHost.holeOffWhileNative
+          + " picture=" + ExportActions.pictureHost.pictureGenerationForTest
+          + " nativePicture=" + ExportActions.pictureHost.nativePictureGenerationForTest
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
-          + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
+          + ExportActions.pictureHost.framesRendered + " presented=" + ExportActions.pictureHost.nativeFramesPresented
+          + " activeAt=" + ExportActions.pictureHost.nativeActiveAtNs
+          + " toneMap=" + HdrView.toneMap + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError
     // SiblingSurfaceTest AT2 (WI-A.454): the selected frame and the main Picture panel's zoom (0 = fit), which a
     // rotation must keep.
@@ -177,8 +356,10 @@ Page {
     }
     // #1567: the debug handle of a debuggable build (DebugInfoOverlay) sits this many dp above the bottom inset, clear
     // of the status bar and, in the single-pane layout, of the bottom navigation (the folded Fold's More tab).
-    // MainActivity reads it at READY and follows `debugHandleLiftReported`.
-    readonly property real debugHandleLift: (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
+    // In the player it clears the bottom bar (the timeline strip, part b) by 8 dp. MainActivity reads it at READY and
+    // follows `debugHandleLiftReported`.
+    readonly property real debugHandleLift: playerActive ? player.bottomBarHeight + 8
+        : (footer ? footer.height - insetBottom : 0) + shell.bottomNavHeight
     signal debugHandleLiftReported(real lift)
     onDebugHandleLiftChanged: debugHandleLiftReported(debugHandleLift)
 
@@ -186,7 +367,9 @@ Page {
     // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
     // OnBackPressedCallback follows it (`backConsumableReported`) and, while it is enabled, sends each Back here by
     // counting up `backRequests`. With nothing open the callback is off and the system backgrounds the task.
+    // The player's sheets count too (§11.5.8 item 5).
     readonly property bool backConsumable: openOverlayItems() > 0 || shell.dockWorkspace.drawerOpen
+                                           || player.openSheet.length > 0
     signal backConsumableReported(bool consumable)
     onBackConsumableChanged: backConsumableReported(backConsumable)
     property int backRequests: 0
@@ -210,10 +393,15 @@ Page {
         return open
     }
 
-    // Closes the topmost popup, menu or dialog, or else the drawer; false when nothing was open.
+    // Closes the topmost popup, menu or dialog, or else the player's sheet, or else the drawer; false when nothing was
+    // open.
     function handleBack() {
         if (Platform.closeTopmostPopup(root.Overlay.overlay)) {
             console.log("OVT: Back closes the topmost popup")
+            return true
+        }
+        if (player.closeSheet()) {
+            console.log("OVT: Back closes the player sheet")
             return true
         }
         if (shell.dockWorkspace.drawerOpen) {
@@ -253,15 +441,122 @@ Page {
                           && !Platform.popupHidesPicture(root.Overlay.overlay, picture)
             geometry = [x, y, w, h, shown ? 1 : 0].join(",")
         }
+        const active = Qt.application.state === Qt.ApplicationActive
+        if (geometry.endsWith(",0") && pictureGeometry.endsWith(",1") && active) {
+            // #1986, the way back: only the hide waits (see below); the rect still follows at once (Reviewer D).
+            if (pendingHide === "") {
+                hideSwapsAtStart = Platform.framesSwapped
+                hideFallback.restart()
+            }
+            pendingHide = geometry
+            reportPictureGeometry(geometry.slice(0, geometry.lastIndexOf(",")) + ",1")
+            if (root.Window.window)
+                root.Window.window.update() // a still window brings no other frame
+            return
+        }
+        if (pendingHide !== "" && geometry.endsWith(",1")) {
+            // A show during a pending hide: the sibling never went away, and NATIVE starts again through the first-
+            // frame gate (the renderer left NATIVE when the popup opened; its next start resets native_shown).
+            ++cancelledHidesForTest
+            console.info("OVT: sibling hide cancelled, shown again after " + (Platform.framesSwapped - hideSwapsAtStart)
+                         + " swap(s)")
+        }
+        pendingHide = ""
+        hideFallback.stop()
+        reportPictureGeometry(geometry)
+    }
+
+    // #1986, the way back (the mirror of the start's first-frame wait): a popup turns the hole off in Qt's next frame,
+    // but Qt draws into its TextureView on the render thread, frames later on a slow GPU, while the sibling's GONE goes
+    // out with the Android UI thread's next frame. Hidden first, the sibling left the hole over nothing: black on the
+    // display for 2-3 frames (the Mini's host grabs). So a hide is reported only once kHideAfterSwaps frames have been
+    // swapped since it was decided (Platform.framesSwapped, frameSwapped counted on the GUI thread): the frame whose
+    // sync turned the hole off (N; the swap of N-1 may still come first), then 4 more (Reviewer D: one more than triple
+    // buffering holds), so 1 + 1 + 4. Only the visibility waits. A window that swaps no frames hides after
+    // hideFallback's interval (logged). Pausing (Qt no longer Active) hides at once (§11.5.5 item 6).
+    readonly property int kHideAfterSwaps: 6
+    property string pendingHide: ""
+    property int hideSwapsAtStart: 0
+    // Device-test counters (SiblingSurfaceTest): hides cancelled by a show, and hides the fallback reported.
+    property int cancelledHidesForTest: 0
+    property int fallbackHidesForTest: 0
+    Connections {
+        target: Platform
+        function onFramesSwappedChanged() {
+            if (root.pendingHide === "")
+                return
+            if (Platform.framesSwapped - root.hideSwapsAtStart >= root.kHideAfterSwaps)
+                root.flushPendingHide()
+            else if (root.Window.window)
+                root.Window.window.update()
+        }
+    }
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state !== Qt.ApplicationActive)
+                root.flushPendingHide() // onPause: at once (§11.5.5 item 6)
+        }
+    }
+    Component.onDestruction: flushPendingHide()
+    Timer {
+        id: hideFallback
+        interval: 3000 // six frames on the Mini's emulator take up to about 1.8 s
+        onTriggered: {
+            if (root.pendingHide === "")
+                return
+            ++root.fallbackHidesForTest
+            console.warn("OVT: sibling hidden by the fallback after " + interval + " ms, "
+                         + (Platform.framesSwapped - root.hideSwapsAtStart) + " swap(s) (#1986)")
+            root.flushPendingHide()
+        }
+    }
+    function flushPendingHide() {
+        if (pendingHide === "")
+            return
+        const geometry = pendingHide
+        pendingHide = ""
+        hideFallback.stop()
+        reportPictureGeometry(geometry)
+    }
+    function reportPictureGeometry(geometry) {
         if (geometry !== pictureGeometry) {
             pictureGeometry = geometry
             root.pictureSurfaceChanged(geometry)
         }
     }
 
+    // #1986 (SiblingSurfaceTest, Reviewer D): how far the open popups reach over the main Picture area, "top,bottom" as
+    // fractions of its height (clamped to 0..1), "" when none is open: the way-back check samples a row outside them.
+    // Full-window items (a modal dimmer) don't count. Kept up to date only while a dialog is open.
+    property string popupRowsForTest: ""
+    function popupRows() {
+        const panel = picturePanel()
+        const overlay = root.Overlay.overlay
+        if (!panel || !overlay || panel.pictureArea.height <= 0)
+            return ""
+        const area = panel.pictureArea
+        let top = 2
+        let bottom = -1
+        for (let i = 0; i < overlay.children.length; ++i) {
+            const c = overlay.children[i]
+            if (!c.visible || (c.width >= overlay.width && c.height >= overlay.height))
+                continue
+            const p = c.mapToItem(area, 0, 0)
+            top = Math.min(top, p.y / area.height)
+            bottom = Math.max(bottom, (p.y + c.height) / area.height)
+        }
+        return bottom < top ? "" : [Math.max(0, top), Math.min(1, bottom)].map(v => v.toFixed(3)).join(",")
+    }
+
     Connections {
         target: root.Window.window
-        function onAfterAnimating() { root.updatePictureSurface() }
+        function onAfterAnimating() {
+            Platform.countFrameSwaps(root.Window.window) // once per window
+            root.updatePictureSurface()
+            if (root.dialogOpen || root.popupRowsForTest !== "")
+                root.popupRowsForTest = root.dialogOpen ? root.popupRows() : ""
+        }
     }
     onHeightChanged: Qt.callLater(root.updatePictureSurface)
     onInsetsKnownChanged: Qt.callLater(root.updatePictureSurface) // zero insets schedule no frame (#1713)
@@ -329,7 +624,9 @@ Page {
             "focusedPanel": shell.dockWorkspace.focusedPanel,
             "drawerOpen": shell.dockWorkspace.drawerOpen,
             "singleIndex": shell.dockWorkspace.singleIndex,
-            "tabbedPanel": shell.dockWorkspace.tabbedPanel
+            "tabbedPanel": shell.dockWorkspace.tabbedPanel,
+            "playerControls": player.controlsShown,
+            "playerSheet": player.openSheet
         } : ({})
         onPanelStateChanged: Qt.callLater(root.publishState)
         onRestored: {
@@ -345,6 +642,10 @@ Page {
                 ws.tabbedPanel = p.tabbedPanel
             if (typeof p.focusedPanel === "string" && p.focusedPanel.length > 0)
                 ws.focusedPanel = p.focusedPanel
+            if (typeof p.playerControls === "boolean")
+                player.controlsShown = p.playerControls
+            if (typeof p.playerSheet === "string" && player.sheetComponents[p.playerSheet] !== undefined)
+                player.openSheet = p.playerSheet
         }
     }
 
@@ -403,8 +704,9 @@ Page {
     // #1713: MainActivity sets this after the first insets; until then the layout is not final and the HDR sibling
     // stays hidden rather than sit off the picture (24 px on a phone) until the insets arrive.
     property bool insetsKnown: false
-    leftPadding: insetLeft
-    rightPadding: insetRight
+    // The player layout runs under the system bars and keeps its own controls out of them.
+    leftPadding: playerActive ? 0 : insetLeft
+    rightPadding: playerActive ? 0 : insetRight
     // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
     Binding { target: OvtStyle; property: "safeLeft"; value: root.insetLeft }
     Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
@@ -415,6 +717,7 @@ Page {
 
     header: ColumnLayout {
         spacing: 0
+        visible: !root.playerActive
 
         Item {
             objectName: "insetTopSpacer"
@@ -447,7 +750,46 @@ Page {
         anchors.fill: parent
     }
 
+    PlayerShell {
+        id: player
+
+        objectName: "playerShell"
+        anchors.fill: parent
+        z: 1
+        workspace: shell.dockWorkspace
+        actions: shell.actions
+        active: root.playerActive
+        insetLeft: root.insetLeft
+        insetTop: root.insetTop
+        insetRight: root.insetRight
+        insetBottom: root.insetBottom
+        // The sheets of §11.5.8 item 4, by name: Info (WI-A.461), Layers (WI-A.462), More (WI-A.463).
+        sheetComponents: ({
+            "info": infoSheetComponent,
+            "layers": layersSheet,
+            "more": moreSheet
+        })
+    }
+    Component {
+        id: infoSheetComponent
+
+        InfoSheet {}
+    }
+
+    Component {
+        id: layersSheet
+
+        LayersSheet {}
+    }
+
+    Component {
+        id: moreSheet
+
+        MoreSheet {}
+    }
+
     footer: StatusBar {
+        visible: !root.playerActive
         actions: shell.actions
         cursorText: shell.pictureCursor
         zoomText: shell.pictureZoom
@@ -474,6 +816,7 @@ Page {
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
         shell.actions.exportHandler = function () { root.exportRequested() }
         shell.actions.platformRecents = root.recentEntries(recentDocuments)
+        shell.actions.playerLayoutAvailable = Qt.binding(() => shell.compactEnabled && shell.layoutClass !== "three")
         Qt.callLater(root.updatePictureSurface)
     }
 }

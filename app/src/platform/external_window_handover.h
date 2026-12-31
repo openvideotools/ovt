@@ -32,6 +32,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <string>
 
 namespace ovt::app {
 
@@ -87,6 +88,13 @@ class ExternalWindowHandover {
   void set_presented(bool presented);
   [[nodiscard]] bool presented() const;
 
+  // Renderer thread, inside a frame: names what the frame does from now on (a string literal: only the pointer is
+  // kept), for the line of a withdraw() that timed out (#2049). begin_frame() starts each frame at "begin".
+  void mark_stage(const char* stage);
+  // Owner thread, after withdraw() returned false (#2049): how long the frame in flight has run and its last stage,
+  // for instance "ran 312 ms, in 'native render (draw + swap)' for 290 ms", or that it has ended since.
+  [[nodiscard]] std::string frame_in_flight() const;
+
   // Tests and diagnostics.
   [[nodiscard]] bool in_frame() const;
   [[nodiscard]] bool renderer_holds() const;  // the renderer has a window (it presents to it, or is about to leave it)
@@ -111,6 +119,9 @@ class ExternalWindowHandover {
   const void* take_renderer_ = nullptr;  // the renderer of the hold `take_`
   bool presented_ = false;
   const void* owner_ = nullptr;
+  std::chrono::steady_clock::time_point frame_start_;  // #2049: when the frame in flight began
+  std::chrono::steady_clock::time_point stage_start_;  // and when it entered stage_
+  const char* stage_ = "";
 };
 
 }  // namespace ovt::app

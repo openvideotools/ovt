@@ -303,6 +303,33 @@ TEST_CASE("validator V-017 (#1840): a show_existing_frame record may name the hi
   CHECK(shown.empty());
 }
 
+TEST_CASE("validator V-023 (#1965): a show_existing_frame record may carry the shown frame's blob ids",
+          "[model][validator][fast]") {
+  // Chapter 07 §7.5.3 A0: such a record is the shown frame's analysis re-identified, planes included, and its planes
+  // stay resolvable under that frame's blob ids. The same blob ids in an ordinary record are a V-023 finding.
+  const Bytes plain = read_fixture(Fixture::Av1_64);
+  const auto reidentify = [](fb::FrameAnalysisT& fa, bool show_existing) {
+    REQUIRE_FALSE(fa.planes.empty());  // the fixture has Reconstruction planes
+    const int32_t d = fa.frame->id->decode_index();
+    fa.frame->id = std::make_unique<fb::FrameId>(d + 1, fa.frame->id->display_index());
+    fa.frame->show_existing_of = show_existing ? d : -1;
+  };
+  const auto v023 = [](const std::vector<Violation>& all) {
+    std::vector<Violation> out;
+    std::copy_if(all.begin(), all.end(), std::back_inserter(out), [](const Violation& v) { return v.rule == "V-023"; });
+    return out;
+  };
+  const auto ordinary = v023(validate(repacked(plain, false, [&](fb::FrameAnalysisT& fa) { reidentify(fa, false); })));
+  INFO(describe(ordinary));
+  REQUIRE_FALSE(ordinary.empty());
+  for (const auto& v : ordinary) {
+    CHECK(v.message.find("decode-index differs from frame.id.decode_index") != std::string::npos);
+  }
+  const auto shown = v023(validate(repacked(plain, false, [&](fb::FrameAnalysisT& fa) { reidentify(fa, true); })));
+  INFO(describe(shown));
+  CHECK(shown.empty());
+}
+
 TEST_CASE("validator V-031: a consistent StreamIndex is clean, each mutation fires its rule",
           "[model][validator][fast]") {
   const auto clean = ovt::model::validate_stream_index(ovt::test::pack_index(ovt::test::tiny_stream_index()));

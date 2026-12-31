@@ -43,6 +43,11 @@ OVT_RENDER_API void set_compare_clock(VideoSurface& surface, std::function<int64
 OVT_RENDER_API bool wait_id_readback(VideoSurface& surface, uint64_t timeout_ns);
 OVT_RENDER_API void set_id_region_mode(VideoSurface& surface, bool region);
 OVT_RENDER_API uint64_t probe_window_downloads(const VideoSurface& surface);
+// WI-A.407 (§10.5.7): every plane of slots A and B is read through the renderable copy of gl/probe_readback.h, as on
+// a GLES device whose plane textures cannot be read back, and the largest single plane download of slot A's last
+// window, in bytes (the 8 KB per plane of the §10.5.7 budget).
+OVT_RENDER_API void force_probe_code_copy(VideoSurface& surface, bool force);
+OVT_RENDER_API size_t probe_window_plane_bytes(const VideoSurface& surface);
 // The raw id-buffer value at device pixel (px, py), 0 = none, also outside the picture where pick() does not look
 // (review of WI-A.408b: the whole buffer is cleared every frame).
 OVT_RENDER_API uint32_t id_buffer_at(VideoSurface& surface, int px, int py);

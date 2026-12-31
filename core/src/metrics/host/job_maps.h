@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The map blobs of a metrics job (chapter 9 §9.4.7; WI-3.321c). A kernel only sees the distorted picture, so it keys
-// its maps by the picture's decode index; the job re-keys every map to its pair when the map is stored, and the
-// FrameScore.map_blob_id when the score is copied, so that two pairs that repeat a distorted frame (resample_to_
-// reference) keep two maps, also when the pairs run in parallel chunks. Internal header of the metrics module.
+// The map keys and kernel diagnostics of a metrics job (chapter 9 §9.4.7; WI-3.321c). A kernel only sees the
+// distorted picture, so it keys its maps by the picture's decode index; the job re-keys every map to its pair when the
+// map is stored (MapStore, map_store.h, WI-3.316) and the FrameScore.map_blob_id when the score is copied, so that two
+// pairs that repeat a distorted frame (resample_to_reference) keep two maps, also when the pairs run in parallel
+// chunks. Internal header of the metrics module.
 
 #ifndef OVT_SRC_METRICS_HOST_JOB_MAPS_H
 #define OVT_SRC_METRICS_HOST_JOB_MAPS_H
@@ -42,22 +43,9 @@ class CurrentMapPair {
   int64_t previous_;
 };
 
-// The in-memory map store of one job: installed as the kernels' MapSink on the threads that score the job (the sink
-// is per thread, #1457, so two jobs that run at once keep their own maps); it stores each blob under its pair key.
-class JobMaps final : public MapSink {
- public:
-  JobMaps() = default;
-  void put(const std::string& blob_id, std::vector<uint8_t> ovtmap) override;
-  [[nodiscard]] std::map<std::string, std::vector<uint8_t>> take();
-
- private:
-  std::mutex mu_;
-  std::map<std::string, std::vector<uint8_t>> maps_;
-};
-
-// The kernel diagnostics of one job, installed as the kernels' DiagSink next to JobMaps. A kernel raises a once-per-
-// sequence diagnostic once per instance, and a chunked job runs one instance per chunk, so the job keeps one entry per
-// (metric, code): the one of the lowest pair index, which is the one an unchunked run raises (identity's
+// The kernel diagnostics of one job, installed as the kernels' DiagSink next to the MapStore. A kernel raises a
+// once-per-sequence diagnostic once per instance, and a chunked job runs one instance per chunk, so the job keeps one
+// entry per (metric, code): the one of the lowest pair index, which is the one an unchunked run raises (identity's
 // VQ-DIFF-0001: the first differing sample in reference display order).
 // The pair index is current_map_pair(), which score_loop sets only when ScoreInput::map_keys is true: a caller that
 // installs a JobDiags must set map_keys (MetricJob always does), or every entry has pair -1 and the first to arrive

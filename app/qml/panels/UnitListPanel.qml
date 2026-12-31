@@ -200,4 +200,10 @@ Item {
         enabled: panel.activeFocus || typeFilter.activeFocus
         onActivated: typeFilter.forceActiveFocus()
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `Unit` record of the selected unit, else of the first row.
+    function copyJson() {
+        const row = units.rowOfUnit(Selection.unitIndex)
+        return CopyAsJson.copyRecord(panelId, units.rowJson(row >= 0 ? row : 0))
+    }
 }

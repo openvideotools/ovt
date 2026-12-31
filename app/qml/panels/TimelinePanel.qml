@@ -377,4 +377,17 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the selected frame's `FrameInfo` plus what the chart shows of it (the
+    // series, the order and the range).
+    function copyJson() {
+        if (!index || index.frameCount <= 0)
+            return false
+        const projection = {"series": ["bits", "qp", "temporal_id", "metric"][chart.series] ?? "bits",
+                            "order": index.displayOrder ? "display" : "decode",
+                            "frame_count": index.frameCount, "selected_frame": Selection.frameDecodeIndex}
+        if (index.hasRange)
+            projection.range = {"first": index.rangeFirst, "last": index.rangeLast, "stats": index.rangeStats}
+        return CopyAsJson.copyRecord(panelId, index.frameJson(Selection.frameDecodeIndex), projection)
+    }
 }

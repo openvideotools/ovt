@@ -133,7 +133,7 @@ def write(path: Path, text: str) -> None:
 
 
 def nal_track_ids(src: Path, work: Path) -> list[int]:
-    """The track_IDs whose sample entry carries an avcC or hvcC (also under encv/sinf), from MP4Box -diso."""
+    """The track_IDs whose clear sample entry carries an avcC or hvcC, from MP4Box -diso (not an encv/resv entry)."""
     run(["MP4Box", "-diso", "-std", str(src)], stdout_to=work / "nal_diso.xml")
     boxes = json.loads(normalise("mp4box_diso", work / "nal_diso.xml"))
     ids: dict[str, int] = {}
@@ -142,7 +142,13 @@ def nal_track_ids(src: Path, work: Path) -> list[int]:
         trak, _, rest = box["path"].partition("/mdia/minf/stbl/stsd/")
         if box["path"].endswith("/tkhd") and "track_ID" in (box.get("fields") or {}):
             ids[box["path"][: -len("/tkhd")]] = int(box["fields"]["track_ID"])
-        elif rest and rest.split("/")[-1].split("[")[0] in NAL_CONFIG_BOXES:
+        elif (
+            rest
+            and rest.split("/")[-1].split("[")[0] in NAL_CONFIG_BOXES
+            # An encrypted entry (encv/resv): `ovt index` refuses the track (FR-CNT-008, WI-1.224f), so it has no
+            # nal-list golden; the refusal is tested instead. See §14.4.0 `nal-list` (#1940).
+            and rest.split("/")[0].split("[")[0] not in ("encv", "resv")
+        ):
             nal_traks.add(trak)
     return sorted(ids[t] for t in nal_traks if t in ids)
 

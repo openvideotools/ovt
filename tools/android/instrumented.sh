@@ -32,7 +32,13 @@
 # be removed first; the guest rebooted (its boot_id changed); the guest process ended with no exit mark of this run
 # (killed: an adbd restart takes it along despite setsid, as measured on the Mini's emulator, #1759); the device stays
 # unreachable for 180 s; or the run is still going after --timeout seconds (default 1800), which prints the test running.
+#
+# Issue #1989: a line `<class>#<method>` in the classes file is one test that runs in an `am instrument` call (and so an
+# app process) of its own, before the rest; the call with the other classes leaves it out (-e notClass). Its class must
+# also be listed, so the class's other tests still run. Each such call has its own --out subdirectory (alone-<n>), must
+# run at least one test, and fails the script as any run does, after the other call has run too.
 set -euo pipefail
+orig_args=("$@")
 
 # `timeout S CMD...`, also on macOS, which has no timeout(1) (the Mac Mini runs this script too).
 limited() {
@@ -47,6 +53,7 @@ limited() {
 
 stall_dumps=0
 classes_given=0
+method="" # internal (#1989): the one <class>#<method> this call runs
 user_args=()
 run_cap=1800 unreachable_cap="${OVT_INSTR_UNREACHABLE_S:-180}" poll_s="${OVT_INSTR_POLL_S:-5}" pid_grace=30 run_error=0
 apk="" test_apk="" out="" classes="$(dirname "$0")/instrumented_classes.txt" excluded="$(dirname "$0")/instrumented_excluded.txt"
@@ -61,6 +68,7 @@ while [ $# -gt 0 ]; do
     --stall-dumps) stall_dumps=1; shift ;;
     --arg) user_args+=(-e "$2" "$3"); shift 3 ;;
     --timeout) run_cap="$2"; shift 2 ;;
+    --method) method="$2"; classes_given=1; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -71,6 +79,15 @@ fi
 mkdir -p "$out"
 
 wanted="$(grep -Ev '^[[:space:]]*(#|$)' "$classes" | tr -d '\r' || true)"
+alone="$(printf '%s\n' "$wanted" | grep -F '#' || true)"
+wanted="$(printf '%s\n' "$wanted" | grep -vF '#' || true)"
+if [ -n "$method" ]; then
+  wanted="$method" alone=""
+fi
+while IFS= read -r m; do
+  [ -z "$m" ] || grep -Fxq "${m%%#*}" <<< "$wanted" ||
+    { echo "::error::$m runs alone, but its class ${m%%#*} is not listed in $(basename "$classes")"; exit 1; }
+done <<< "$alone"
 count="$(printf '%s\n' "$wanted" | grep -c . || true)"
 [ "$count" -gt 0 ] || { echo "::error::no test classes in $classes"; exit 1; }
 class_arg="$(printf '%s\n' "$wanted" | paste -sd, -)"
@@ -97,6 +114,23 @@ while IFS= read -r f; do
 done < <([ "$classes_given" = 1 ] || grep -rl '@RunWith' "$sources" --include='*.kt' --include='*.java')
 [ "$unlisted" = 0 ] || exit 1
 
+# #1989: each <class>#<method> line first, in a call of its own; a failed one fails the script after the other call.
+alone_failed=0 not_args=()
+if [ -n "$alone" ]; then
+  n=0
+  while IFS= read -r m; do
+    n=$((n + 1))
+    echo "== #1989: $m alone, in its own instrumentation call (out: $out/alone-$n)"
+    # < /dev/null: the inner call's adb shell would otherwise read the rest of this loop's lines, and the loop ended
+    # after the first method (WI-A.464 added the second one).
+    "$0" "${orig_args[@]}" --method "$m" --out "$out/alone-$n" < /dev/null || alone_failed=1
+  done <<< "$alone"
+  lines="$(printf '%s\n' "$alone" | grep -c . || true)"
+  [ "$n" -eq "$lines" ] ||
+    { echo "::error::#1989: $n of the $lines <class>#<method> lines ran in a call of their own"; exit 1; }
+  not_args=(-e notClass "$(printf '%s\n' "$alone" | paste -sd, -)")
+fi
+
 adb wait-for-device
 adb install -r -t "$apk" > /dev/null
 adb install -r -t "$test_apk" > /dev/null
@@ -109,13 +143,18 @@ run_detached() {
   local word cmd started last_seen state boot code alive cleaned token
   # The command is sent as one string to the guest's shell, so every word must be plain (class names, keys, numbers).
   cmd="am instrument -w"
-  for word in ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"${user_args[@]}"} -e class "$class_arg" "$runner"; do
-    if ! [[ "$word" =~ ^[A-Za-z0-9_.,:=/+-]+$ ]]; then
+  for word in ${extra_args[@]+"${extra_args[@]}"} ${user_args[@]+"${user_args[@]}"} ${not_args[@]+"${not_args[@]}"} \
+    -e class "$class_arg" "$runner"; do
+    # '#' only inside a word (<class>#<method>): the guest's shell starts a comment only at a word's start.
+    if ! [[ "$word" =~ ^[A-Za-z0-9_.,:=/+-][A-Za-z0-9_.,:=/+#-]*$ ]]; then
       echo "::error::instrumented.sh: '$word' cannot be passed to the detached run (#1759)"
       exit 1
     fi
     cmd="$cmd $word"
   done
+  # #2061: SiblingSurfaceTest's embedded probe off before each call, so a call that died with it on (its finally and
+  # @After never ran) cannot leave it on for the next one; debug.* properties last until the device reboots.
+  limited 30 adb shell setprop debug.ovt.embedded_probe 0 > /dev/null 2>&1 || true
   # A result file of an earlier run must not be read as this run's. The clean-up must answer "cleaned" with no file
   # left (once more after a wait if the link blipped); beyond that, every file carries this run's token.
   token="ovt-run-$(date +%s)-$$-$RANDOM"
@@ -290,6 +329,12 @@ if ! limited 60 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1; then
   } >> "$out/instrumentation-logcat.txt" || true
 fi
 stop_stream
+# #1968: the screenshots SiblingSurfaceTest took (sibling-<name>.png in the app's external files dir), pass or fail, so
+# a failed pixel check can be seen; also SmokeTest's smoke-<name>.png (WI-1.577). Evidence only: a missing file or a failed pull changes nothing.
+shots_dir="/sdcard/Android/data/${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}/files"
+for shot in $(limited 30 adb shell "ls $shots_dir/sibling-*.png $shots_dir/smoke-*.png 2> /dev/null" 2> /dev/null | tr -d '\r'); do
+  limited 30 adb pull "$shot" "$out/" > /dev/null 2>&1 || echo "::warning::could not pull $shot"
+done
 # #1759: no result line at all (no OK, FAILURES!!! or INSTRUMENTATION_ line) means the adb link went during the run.
 if ! grep -Eq '^OK \(|FAILURES!!!|INSTRUMENTATION_' "$out/instrumentation.txt"; then
   echo "::warning::am instrument ended with no result line after $(($(date +%s) - run_started)) s; checking the adb link (#1759)"
@@ -350,3 +395,7 @@ if [ -z "$ran" ] || [ "$ran" -lt "$count" ]; then
   exit 1
 fi
 echo "instrumentation: $ran tests passed"
+if [ "$alone_failed" = 1 ]; then
+  echo "::error::a test that runs alone (#1989) failed: see the alone-<n> output above"
+  exit 1
+fi

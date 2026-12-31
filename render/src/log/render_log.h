@@ -4,9 +4,8 @@
 // libovt-render's log lines (chapter 10 §10.10, WI-1.400b): every line goes through ovt_log_write() of chapter 12
 // §12.3.4 with module "render", so it reaches the host's ovt_set_logger() callback exactly like the core's own lines
 // (libovt-render cannot call the hidden ovt::log::write of libovt_core). Nothing is written to stdout or stderr.
-// SPEC-ASSUMPTION(#1932): §10.10's stderr fallback "when no logger is installed" is dropped, since ovt/log.h offers no
-// way to ask; with no logger the lines are dropped, as the core's are (FR-API-006). A non-default log_prefix starts the
-// message; the level of a coded line is its §10.10 severity.
+// With no logger installed the lines are dropped, as the core's are (§10.10, FR-API-006, #1932). A non-default
+// log_prefix starts the message; the level of a coded line is its §10.10 severity.
 // Internal to libovt-render (render/src/); the functions are exported for the render tests only.
 
 #ifndef OVT_RENDER_SRC_LOG_RENDER_LOG_H

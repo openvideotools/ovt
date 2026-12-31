@@ -11,9 +11,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,11 @@ struct FakeOptions {
   bool fail_surface = false;        // eglCreateWindowSurface fails always
   bool fail_surface_10 = false;     // eglCreateWindowSurface fails on a 10-bit config (the Mali case of the Notes)
   bool fail_swap_interval = false;  // eglSwapInterval refuses
+  // #1986: frame timestamps. With `timestamps`, the extension is listed and EGL_TIMESTAMPS_ANDROID can be set; each
+  // composition_start() call returns the next of `composition` (the last one repeats; empty = pending).
+  bool timestamps = false;
+  std::vector<std::int64_t> composition;
+  std::vector<std::int64_t> present;  // #1968: display_present() answers, as `composition` (empty = invalid)
 };
 
 class FakeEgl final : public EglBackend {
@@ -81,7 +88,35 @@ class FakeEgl final : public EglBackend {
   }
   bool init_display(std::string& /*error*/) override { return true; }
   bool has_extension(const char* name) override {
+    if (o_.timestamps && std::string_view(name) == "EGL_ANDROID_get_frame_timestamps") {
+      return true;
+    }
     return std::ranges::find(o_.extensions, name) != o_.extensions.end();
+  }
+  bool enable_frame_timestamps() override {
+    r_.calls.emplace_back("timestamps on");
+    return o_.timestamps;
+  }
+  bool next_frame_id(std::uint64_t& id) override {
+    id = 100 + static_cast<std::uint64_t>(swaps_);
+    r_.calls.push_back("frame id " + std::to_string(id));
+    return true;
+  }
+  std::int64_t composition_start(std::uint64_t id) override {
+    r_.calls.push_back("composition " + std::to_string(id));
+    if (o_.composition.empty()) {
+      return kTimestampPending;
+    }
+    const std::size_t i = std::min(queries_++, o_.composition.size() - 1);
+    return o_.composition[i];
+  }
+  std::int64_t display_present(std::uint64_t id) override {
+    r_.calls.push_back("present " + std::to_string(id));
+    if (o_.present.empty()) {
+      return kTimestampInvalid;
+    }
+    const std::size_t i = std::min(present_queries_++, o_.present.size() - 1);
+    return o_.present[i];
   }
   bool create_context(int bits, std::string& error) override {
     r_.calls.push_back("context " + std::to_string(bits));
@@ -107,7 +142,10 @@ class FakeEgl final : public EglBackend {
   void destroy() override { r_.calls.emplace_back("destroy"); }
   bool make_current() override { return true; }
   void release_current() override {}
-  bool swap_buffers() override { return true; }
+  bool swap_buffers() override {
+    ++swaps_;
+    return true;
+  }
   bool set_swap_interval(int interval) override {
     r_.intervals.push_back(interval);
     return !o_.fail_swap_interval;
@@ -121,6 +159,9 @@ class FakeEgl final : public EglBackend {
   FakeOptions o_;
   int dataspace_calls_ = 0;
   int bits_ = 0;
+  int swaps_ = 0;
+  std::size_t queries_ = 0;
+  std::size_t present_queries_ = 0;
 };
 
 std::unique_ptr<GlNativeOutput> make_output(Record& record, FakeOptions options = {}) {
@@ -462,4 +503,146 @@ TEST_CASE("render_android_dataspace: the HDR-unavailable reason reaches DisplayC
   CHECK(caps.supports_pq);  // the display's own report stays
   CHECK(std::string(&caps.reason[0]) == d::kHdrReason10Bit);
   android_reset_hdr_disabled_for_test();
+}
+
+// #1986: the hole over the sibling waits until the compositor has shown frame 1 (Reviewer D): its
+// EGL_FIRST_COMPOSITION_START_TIME_ANDROID, else a second present. A returned swap alone is not enough.
+TEST_CASE("render_android_dataspace: frame 1 counts as shown once it was composed, not when its swap returned (#1986)",
+          "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  Record r;
+  FakeOptions o;
+  o.timestamps = true;
+  o.composition = {EglBackend::kTimestampPending, EglBackend::kTimestampPending, 16'000'000};
+  o.present = {EglBackend::kTimestampPending, 24'000'000};
+  auto out = make_output(r, o);
+  int key = 0;
+  out->set_window_key(&key);
+  std::string error;
+  REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
+  CHECK(r.count_call("timestamps on") == 1);
+  CHECK(out->first_frame() == d::FirstFrame::None);
+  CHECK(d::native_first_composition_ns_for_test() == 0);  // a new start: no time yet
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::None);
+
+  REQUIRE(out->swap_buffers());  // queued: not shown yet
+  CHECK(out->first_frame() == d::FirstFrame::Pending);
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::Pending);
+  REQUIRE(out->swap_buffers());  // frame 1 still pending: a second present is not enough with timestamps
+  CHECK(out->first_frame() == d::FirstFrame::Pending);
+  REQUIRE(out->swap_buffers());
+  CHECK(out->first_frame() == d::FirstFrame::Shown);
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::Shown);
+  CHECK(r.count_call("frame id") == 1);         // only frame 1's id is asked, before its swap
+  CHECK(r.count_call("composition 100") == 3);  // and only frame 1's time
+  CHECK(r.count_log("NATIVE first frame shown: composed after 3 present(s)") == 1);
+  CHECK(d::native_first_composition_ns_for_test() == 16'000'000);  // #1968: frame 1's time for the order check
+  CHECK(d::native_first_present_ns_for_test() == 0);               // #1968: its display present comes a frame later
+  REQUIRE(out->swap_buffers());
+  CHECK(r.count_call("composition") == 3);  // shown stays shown, no more queries
+  CHECK(out->presents() == 4);
+  CHECK(d::native_first_present_ns_for_test() == 24'000'000);
+  CHECK(r.count_log("NATIVE first frame display present: at 24000000") == 1);
+  REQUIRE(out->swap_buffers());
+  CHECK(r.count_call("present 100") == 2);  // asked until known, then no more
+
+  out.reset();
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::None);
+}
+
+TEST_CASE("render_android_dataspace: without frame timestamps, frame 1 counts as shown after kFallbackPresents (#1986)",
+          "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  Record r;
+  auto out = make_output(r);
+  std::string error;
+  REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
+  CHECK(r.count_call("timestamps on") == 0);  // the extension is not listed
+  // Reviewer D: with three buffers, swaps 2 and 3 can return before frame 1 is latched.
+  for (int i = 1; i < d::kFallbackPresents; ++i) {
+    REQUIRE(out->swap_buffers());
+    CHECK(out->first_frame() == d::FirstFrame::Pending);
+  }
+  REQUIRE(out->swap_buffers());
+  CHECK(out->first_frame() == d::FirstFrame::AssumedNoTimestamps);
+  CHECK(d::first_frame_shown(out->first_frame()));
+  CHECK(r.count_call("frame id") == 0);
+  CHECK(r.count_log("NATIVE first frame assumed shown after 4 presents (first=assumed-no-timestamps)") == 1);
+}
+
+TEST_CASE("render_android_dataspace: an invalid or never-arriving composition time is assumed, and says so (#1986)",
+          "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  SECTION("invalid: after kFallbackPresents") {
+    Record r;
+    FakeOptions o;
+    o.timestamps = true;
+    o.composition = {EglBackend::kTimestampInvalid};
+    auto out = make_output(r, o);
+    std::string error;
+    REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
+    for (int i = 1; i < d::kFallbackPresents; ++i) {
+      REQUIRE(out->swap_buffers());
+    }
+    CHECK(out->first_frame() == d::FirstFrame::Pending);
+    REQUIRE(out->swap_buffers());
+    CHECK(out->first_frame() == d::FirstFrame::AssumedInvalid);
+    CHECK(r.count_log("(first=assumed-invalid)") == 1);
+  }
+  SECTION("pending for kFirstFramePresents presents") {
+    Record r;
+    FakeOptions o;
+    o.timestamps = true;  // composition stays pending
+    auto out = make_output(r, o);
+    std::string error;
+    REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
+    for (int i = 1; i < d::kFirstFramePresents; ++i) {
+      REQUIRE(out->swap_buffers());
+    }
+    CHECK(out->first_frame() == d::FirstFrame::Pending);
+    REQUIRE(out->swap_buffers());
+    CHECK(out->first_frame() == d::FirstFrame::AssumedTimeout);
+    CHECK(r.count_log("no composition time in " + std::to_string(d::kFirstFramePresents) +
+                      " presents (first=assumed-timeout)") == 1);
+  }
+  CHECK(std::string(d::first_frame_name(d::FirstFrame::AssumedNoFrameId)) == "assumed-no-frame-id");
+  CHECK_FALSE(d::first_frame_shown(d::FirstFrame::Pending));
+  CHECK_FALSE(d::first_frame_shown(d::FirstFrame::None));
+}
+
+TEST_CASE(
+    "render_android_dataspace: a rebuilt surface starts frame 1 again, and the newest output on a window counts "
+    "(#1986)",
+    "[fast][render]") {
+  android_reset_hdr_disabled_for_test();
+  Record r;
+  auto out = make_output(r);
+  int key = 0;
+  out->set_window_key(&key);
+  std::string error;
+  REQUIRE(out->configure(Enc::Pq10, 64, 36, error));
+  for (int i = 0; i < d::kFallbackPresents; ++i) {
+    REQUIRE(out->swap_buffers());
+  }
+  REQUIRE(d::native_first_frame(&key) == d::FirstFrame::AssumedNoTimestamps);
+  REQUIRE(out->configure(Enc::Pq10, 128, 72, error));  // a size change keeps the surface
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::AssumedNoTimestamps);
+  REQUIRE(out->configure(Enc::Hlg10, 128, 72, error));  // an encoding change rebuilds it
+  CHECK(out->first_frame() == d::FirstFrame::None);
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::None);
+
+  // open_gl_native() makes the new output before the old one goes: the new one's state counts, and the old one's
+  // destruction does not take it away.
+  REQUIRE(out->swap_buffers());
+  REQUIRE(out->swap_buffers());
+  Record r2;
+  auto next = make_output(r2);
+  next->set_window_key(&key);
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::None);
+  out.reset();
+  REQUIRE(next->configure(Enc::Pq10, 64, 36, error));
+  REQUIRE(next->swap_buffers());
+  CHECK(d::native_first_frame(&key) == d::FirstFrame::Pending);
+  int other = 0;
+  CHECK(d::native_first_frame(&other) == d::FirstFrame::None);
 }

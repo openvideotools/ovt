@@ -307,11 +307,10 @@ TEST_CASE("aom planes AT1: av1-1-b8-01-size-16x16 planes match the vector's .md5
   for (const FrameOut& f : frames) {
     INFO("decode index " << f.decode_index << " " << findings(f));
     CHECK(f.invalid.empty());
+    REQUIRE(f.planes.size() == 3);  // hidden frames too: libaom patch 0003 (WI-2.159b)
     if (!f.shown) {
-      CHECK(f.planes.empty());
-      continue;
+      continue;  // not an output frame: not in the .md5 file
     }
-    REQUIRE(f.planes.size() == 3);
     CHECK(f.planes[0].width == 16);
     CHECK(f.planes[0].blob_id == std::to_string(f.decode_index) + "/recon/y");
     CHECK(f.planes[0].sample_bytes == 1);
@@ -434,10 +433,8 @@ TEST_CASE("aom planes: super-resolution frames have UpscaledWidth planes over a 
     }
     ++superres;
     CHECK(f.upscaled_width > f.frame_width);
-    if (f.shown) {
-      REQUIRE(!f.planes.empty());
-      CHECK(f.planes[0].width == f.upscaled_width);
-    }
+    REQUIRE(!f.planes.empty());  // hidden frames too: patch 0003's snapshot is after super-resolution
+    CHECK(f.planes[0].width == f.upscaled_width);
   }
   CHECK(superres > 0);
 }
