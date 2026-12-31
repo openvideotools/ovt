@@ -55,7 +55,7 @@ compares vector rows as the model shows them"). Build: `macos-arm64-release` wit
 the HEVC plugin on). The tree was built at 1d91722, then moved to e02457f (script and `app/tests/CMakeLists.txt` only) and
 rebuilt incrementally. Qt offscreen. Both entries PASS, none skipped:
 
-```
+```text
 SCRIPT3 ran: hevc.265 frame 0 block 32 CU compared 31 fields
 1 passed, 1 deselected in 2.37s
 SCRIPT3 ran: syn_h265_amp_sao_on.265 frame 0 block 1456 CU compared 31 fields
