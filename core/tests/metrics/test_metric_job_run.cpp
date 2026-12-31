@@ -25,6 +25,7 @@
 #include <new>
 #include <nlohmann/json.hpp>
 #include <random>
+#include <span>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -36,6 +37,7 @@
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/map_store.h"
 #include "metrics/host/metric_job.h"
+#include "metrics/host/planes_for_frame.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/host/sequence_combine.h"
@@ -1283,4 +1285,152 @@ TEST_CASE("WI-3.321 AT4: a linear_light metric's job echoes display_model and ap
   const double mean_r = job->results().front().frames.front()->values.at(0);
   CHECK(mean_r > 0.0);
   CHECK(mean_r <= 100.0);
+}
+
+namespace {
+
+std::array<uint8_t, 32> sha256_of(std::span<const uint8_t> bytes) {
+  ovt::index::Sha256 h;
+  h.update(bytes);
+  return h.finish();
+}
+
+// The planes of one normalised side, tightly packed in plane order, as ovt_metrics_job_planes copies them.
+std::vector<uint8_t> packed(const ovt_MetricPlanes& p) {
+  std::vector<uint8_t> out;
+  for (uint8_t i = 0; i < p.planes; ++i) {
+    const size_t row = size_t{p.width[i]} * p.sample_bytes;
+    for (uint32_t y = 0; y < p.height[i]; ++y) {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      const uint8_t* begin = p.data[i] + (static_cast<ptrdiff_t>(y) * p.stride_bytes[i]);
+      out.insert(out.end(), begin, begin + row);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    }
+  }
+  return out;
+}
+
+const ovt::fb::FrameScoreT* frame_at(const ovt::fb::MetricsResultT& r, uint32_t display_index) {
+  for (const auto& f : r.frames) {
+    if (f->frame != nullptr && f->frame->display_index() == static_cast<int32_t>(display_index)) {
+      return f.get();
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+// WI-3.316b acceptance test 3: the planes of frame 10 through planes_for_frame equal what the kernels received.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("WI-3.316b AT3: planes_for_frame(10) returns the normalised planes the kernels scored",
+          "[metrics][job][planes][fast]") {
+  constexpr uint32_t kN = 12;
+  constexpr size_t kFrameBytes = 1536;  // 32x32 4:2:0, 8-bit
+  const std::vector<uint8_t> ref_bytes = noise420(kN, 1, 40);
+  const std::vector<uint8_t> dist_bytes = noise420(kN, 1, 52);
+  const TempInput ref(".yuv", ref_bytes);
+  const TempInput dist(".yuv", dist_bytes);
+  JobSpec spec;
+  spec.ref_path = ref.path();
+  spec.ref_raw_format = "32x32:yuv420p:25";
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "32x32:yuv420p:25";
+  spec.metrics.push_back({"psnr", "{}"});
+  // The display model lets the LinearLight section convert a raw input whose transfer is unknown (VQ-HDR-0001);
+  // the CodeValue planes do not depend on it.
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"},"display_model":{"preset":"bt1886_100"}})";
+  Fixture fx;
+  const auto job = fx.make(spec);
+
+  SECTION("before the run the call is refused") {
+    const auto early = job->planes_for_frame(10, OVT_METRIC_DOMAIN_CODE_VALUE);
+    CHECK_FALSE(early.has_value());
+    CHECK(early.status() == OVT_E_INVALID_ARG);
+  }
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  REQUIRE(job->results().size() == 1);
+  const ovt::fb::FrameScoreT* f10 = frame_at(job->results()[0], 10);
+  REQUIRE(f10 != nullptr);
+
+  SECTION("CodeValue: the distorted plane bytes of frame 10 hash to what the raw input holds and the kernel saw") {
+    auto planes = job->planes_for_frame(10, OVT_METRIC_DOMAIN_CODE_VALUE);
+    REQUIRE(planes.has_value());
+    const ovt::metrics::FramePlanes& fp = planes.value();
+    CHECK(fp.has_ref);
+    CHECK(fp.ref_display_index == 10);
+    CHECK(fp.dist_display_index == 10);
+    const ovt_MetricPlanes& d = fp.dist.planes();
+    CHECK(d.planes == 3);
+    CHECK(d.bit_depth == 8);
+    CHECK(d.sample_bytes == 1);
+    CHECK(d.sample_format == OVT_METRIC_SAMPLE_UINT);
+    CHECK(d.domain == OVT_METRIC_DOMAIN_CODE_VALUE);
+    CHECK(d.width[0] == 32);
+    CHECK(d.height[0] == 32);
+    CHECK(d.width[1] == 16);
+    CHECK(d.height[2] == 16);
+    // 8-bit 4:2:0 in, CodeValue out: the normaliser passes the samples through, so the distorted plane equals the
+    // tenth frame of the raw file (Y, then U, then V), which is exactly what the psnr kernel was fed.
+    const std::span<const uint8_t> raw10(dist_bytes.data() + (10 * kFrameBytes), kFrameBytes);
+    CHECK(sha256_of(packed(d)) == sha256_of(raw10));
+    const std::span<const uint8_t> ref10(ref_bytes.data() + (10 * kFrameBytes), kFrameBytes);
+    CHECK(sha256_of(packed(fp.ref.planes())) == sha256_of(ref10));
+    // And the kernel's own record: mse_y (values[5], psnr_metric.cpp) recomputed from the returned planes.
+    double sse = 0.0;
+    for (size_t i = 0; i < 1024; ++i) {
+      const double e = static_cast<double>(ref10[i]) - static_cast<double>(raw10[i]);
+      sse += e * e;
+    }
+    REQUIRE(f10->values.size() > 5);
+    CHECK(f10->values[5] == Catch::Approx(sse / 1024.0).epsilon(1e-12));
+    // Twice: the same bytes (§0.7.5).
+    const auto again = job->planes_for_frame(10, OVT_METRIC_DOMAIN_CODE_VALUE);
+    REQUIRE(again.has_value());
+    CHECK(packed(again.value().dist.planes()) == packed(d));
+  }
+  SECTION("LinearLight: a domain no metric used gives float32 4:4:4 planes (with the job's display model)") {
+    const auto planes = job->planes_for_frame(10, OVT_METRIC_DOMAIN_LINEAR_LIGHT);
+    INFO(planes.message());
+    REQUIRE(planes.has_value());
+    const ovt_MetricPlanes& d = planes.value().dist.planes();
+    CHECK(d.planes == 3);
+    CHECK(d.bit_depth == 32);
+    CHECK(d.sample_bytes == 4);
+    CHECK(d.sample_format == OVT_METRIC_SAMPLE_FLOAT32);
+    CHECK(d.domain == OVT_METRIC_DOMAIN_LINEAR_LIGHT);
+    CHECK(d.width[1] == 32);
+    CHECK(d.height[2] == 32);
+    CHECK(d.display_peak_nits > 0.0);
+  }
+  SECTION("an index that is not a scored pair, and an unknown domain, are OVT_E_INVALID_ARG") {
+    auto r = job->planes_for_frame(kN, OVT_METRIC_DOMAIN_CODE_VALUE);
+    CHECK_FALSE(r.has_value());
+    CHECK(r.status() == OVT_E_INVALID_ARG);
+    CHECK(r.message().find("not a scored pair") != std::string::npos);
+    r = job->planes_for_frame(10, OVT_METRIC_DOMAIN_MODEL_RGB + 1);
+    CHECK_FALSE(r.has_value());
+    CHECK(r.status() == OVT_E_INVALID_ARG);
+  }
+}
+
+TEST_CASE("WI-3.316b: planes_for_frame of a job without a reference reports no reference planes",
+          "[metrics][job][planes][fast]") {
+  const TempInput dist(".yuv", noise420(12, 3, 52));
+  JobSpec spec;
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "32x32:yuv420p:25";
+  spec.metrics.push_back({"si_ti", "{}"});
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+  Fixture fx;
+  const auto job = fx.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const auto planes = job->planes_for_frame(10, OVT_METRIC_DOMAIN_CODE_VALUE);
+  REQUIRE(planes.has_value());
+  CHECK_FALSE(planes.value().has_ref);
+  CHECK(planes.value().dist.planes().planes == 3);
+  CHECK(planes.value().dist.planes().width[0] == 32);
+  // A float domain of a raw input without a display model is the normaliser's own refusal (VQ-HDR-0001), passed on.
+  const auto linear = job->planes_for_frame(10, OVT_METRIC_DOMAIN_LINEAR_LIGHT);
+  CHECK_FALSE(linear.has_value());
+  CHECK(linear.message().find("VQ-HDR-0001") != std::string::npos);
 }

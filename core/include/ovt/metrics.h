@@ -11,11 +11,11 @@
  * kernel (WI-3.306) work items land. WI-1.511 adds the public-layout structs ovt_MapView, ovt_PlanePair and
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
  * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
- * (WI-4.309); ovt_metrics_job_planes (part b of WI-3.316); ovt_metrics_push / ovt_metrics_finish
- * (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531).
- * WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621
- * ruling 1: in this header, not a header of their own). WI-3.316 (part a) added ovt_metrics_map and the layout of
- * ovt_MapBlobHeader.
+ * (WI-4.309); ovt_metrics_push / ovt_metrics_finish (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310);
+ * ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531). WI-3.312 added ovt_metrics_export_csv and
+ * ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621 ruling 1: in this header, not a header of
+ * their own). WI-3.316 added ovt_metrics_map and the layout of ovt_MapBlobHeader; WI-3.316b added
+ * ovt_metrics_job_planes and gave ovt_PlanePair its three-plane shape (#2032 ruling 5).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -174,7 +174,7 @@ typedef struct ovt_MapBlobHeader {
 } ovt_MapBlobHeader;
 /* NOLINTEND(modernize-avoid-c-arrays) */
 /* The layout is the §9.4.7 file header, versioned by its magic (a future layout gets "OVTMAP02"), so it carries no
- * struct_size: a §12.3.1 rule-7 exception recorded in #2032. SPEC-ASSUMPTION(#2032). */
+ * struct_size: a §12.3.1 rule-7 exception recorded in #2032 (spec pass 113). */
 #ifdef __cplusplus
 static_assert(sizeof(ovt_MapBlobHeader) == 32, "ovt_MapBlobHeader is the 32-byte .ovtmap header");
 #else
@@ -206,15 +206,43 @@ OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_bl
                                    ovt_Buffer* out_storage) OVT_NOEXCEPT;
 
 /**
- * The normalised reference and distorted planes of one frame (§12.3.13; filled by ovt_metrics_job_planes). Rule 7:
- * the library sets struct_size. The embedded ovt_PlaneView is frozen (it cannot grow; rule 7).
+ * The normalised reference and distorted planes of one frame pair (§12.3.13; filled by ovt_metrics_job_planes).
+ * Rule 7: the library sets struct_size. The embedded ovt_PlaneView is frozen (it cannot grow; rule 7). Every plane
+ * lives in the storage buffer of the call. @c planes is 1 for 4:0:0 input in the code-value domain, else 3 (the
+ * float domains are always three planes); ref[1..2] and dist[1..2] have NULL @c data when @c planes is 1, and
+ * every ref[] has NULL @c data for a job without a reference. The layout per plane is the working domain's, as
+ * ovt_MetricPlanes (ovt/abi/metric_v1.h) documents it: integer code values are 8-bit bytes or little-endian 16-bit
+ * words (@c sample_bytes 1 or 2, @c is_signed 0); the float32 domains (linear light, PU21, ICtCp, model RGB) have
+ * @c sample_bytes 4, @c bit_depth 32 and @c is_signed 1. @c plane is 0, 1, 2 and @c stage 0 (a reconstructed
+ * picture).
+ * This shape is the #2032 ruling 5 (spec pass 113), replacing the one-plane pair first drafted in §9.10.
  */
+/* NOLINTBEGIN(modernize-avoid-c-arrays): a C11 header */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef struct ovt_PlanePair {
-  uint32_t struct_size; /**< sizeof(ovt_PlanePair), set by the library. */
-  ovt_PlaneView ref;    /**< Reference plane. */
-  ovt_PlaneView dist;   /**< Distorted plane. */
+  uint32_t struct_size;  /**< sizeof(ovt_PlanePair), set by the library. */
+  uint8_t planes;        /**< 1 or 3: how many of ref[] and dist[] are filled. */
+  uint8_t reserved[3];   /**< Zero. */
+  ovt_PlaneView ref[3];  /**< Reference planes Y, U, V (or R, G, B / I, Ct, Cp); data NULL when absent. */
+  ovt_PlaneView dist[3]; /**< Distorted planes, same layout. */
 } ovt_PlanePair;
+/* NOLINTEND(modernize-avoid-c-arrays) */
+
+/**
+ * The normalised planes of one scored frame pair, as the kernels saw them (§9.10 item 5; chapter 9 §9.2.4): the
+ * normaliser is re-run for the one pair whose reference display index is @p display_index (the distorted display
+ * index in a job without a reference, §9.4.7), in the working domain @p domain (an ovt.fb.WorkingDomain value,
+ * OVT_METRIC_DOMAIN_* of ovt/abi/metric_v1.h; any of the five, whether or not a metric of the job used it).
+ * *@p out_storage receives every plane, tightly packed (caller-owned, released with ovt_buffer_free()); @p out is
+ * filled with struct_size, @c planes and one ovt_PlaneView per plane pointing into that storage, valid as long as it
+ * lives. Valid once the job is Done; OVT_E_INVALID_ARG before, for a NULL argument, a domain above
+ * OVT_METRIC_DOMAIN_MODEL_RGB or a display index that is not a scored pair (the last error names it); the
+ * normaliser's and the decoders' own statuses when the pair cannot be read or converted again. Decodes the pair
+ * again (≤ 50 ms at 1080p for raw and Y4M input; a coded input decodes from its random access point). Not
+ * thread-safe with another call on the same job (rule 4).
+ */
+OVT_API ovt_status ovt_metrics_job_planes(ovt_MetricsJob* job, uint32_t display_index, uint32_t domain,
+                                          ovt_PlanePair* out, ovt_Buffer* out_storage) OVT_NOEXCEPT;
 
 /**
  * Plain-C mirror of BdRateResult (chapter 06 §6.5; filled by ovt_bdrate, WI-3.531). Rule 7: the caller sets
