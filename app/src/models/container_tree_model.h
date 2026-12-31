@@ -268,6 +268,8 @@ class ContainerTreeModel : public QAbstractItemModel {
   // bit span) and the box's diagnostics; children are listed by fourcc only (a big tree is File ▸ Export's job).
   [[nodiscard]] Q_INVOKABLE QString boxJson(const QModelIndex& index) const;
   Q_INVOKABLE void copyBoxJson(const QModelIndex& index) const;
+  // The box's `BoxNode` table (children included) as JSON: the record of "Copy as JSON" (WI-2.488c).
+  [[nodiscard]] Q_INVOKABLE QString boxTableJson(const QModelIndex& index) const;
   [[nodiscard]] Q_INVOKABLE bool fileExists(const QString& path) const;
   // Writes the box's bytes (header included) to `path` in a job: a temporary file, then a rename (QSaveFile), so the
   // target is either the old file or the whole box. False, and nothing is written, when `path` exists and `replace` is

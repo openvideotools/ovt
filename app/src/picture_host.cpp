@@ -327,6 +327,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
     const ExternalFrame external(state_.target.handover, this);
     const bool was_native = native_;
+    ++qt_frames_;
     if (goes_to_android_window(external.frame)) {
       hold_embedded_picture(cb);  // #1986: in Qt's context, before the retarget frees the surface's texture
     }
@@ -368,6 +369,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       stage("EMBEDDED render");
       src = render_surface(updates);
     }
+    probe_sampled(src);
     stage("picks, exports and the item's pass");
     pick_luminance();  // before the exports, which may leave another picture in slot A
     run_png_exports();
@@ -806,12 +808,39 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     return QStringLiteral("shown");
   }
 
+  // #2061 (Reviewer D): what the item samples this frame, for the debug-only EmbeddedProbe (picture_host_android.h).
+  // Nothing unless debug.ovt.embedded_probe is set in a debuggable APK; never on other platforms.
+  void probe_sampled(QRhiTexture* src) {
+    void* const sync = waited_sync_;
+    waited_sync_ = nullptr;
+    if (src != nullptr && src != held_.get()) {
+      sampled_render_ = embedded_renders_;  // the texture the next hold copies came from this render
+    }
+    if (src == nullptr || interop_ != DisplayTarget::Interop::GlTexture || probe_.level(rhi_) == 0) {
+      return;
+    }
+    const bool held = src == held_.get();
+    EmbeddedProbeFrame f;
+    f.source = held ? "held" : "surface";
+    f.qt_frame = qt_frames_;
+    f.surface_render = embedded_renders_;
+    f.texture_render = held ? held_from_render_ : embedded_renders_;
+    f.generation = uploaded_generation_;
+    f.texture = src->nativeTexture().object;
+    f.width = src->pixelSize().width();
+    f.height = src->pixelSize().height();
+    f.rgba8 = src->format() == QRhiTexture::RGBA8;
+    f.gl_sync = held ? nullptr : sync;
+    probe_.note(rhi_, f);
+  }
+
   // #1986 (the coordinator's case): an EMBEDDED -> NATIVE switch keeps what the item showed. The surface's offscreen
   // texture goes with its GPU state at the retarget, so the item copies it first and draws the copy until the hole is
   // cut (and a little after, PictureHost::native_active() reaches QML one synchronize() late), instead of its
   // background. Android windows only. Runs before the retarget, outside the surface's GL scope (Qt's context).
   void hold_embedded_picture(QRhiCommandBuffer* cb) {
     hole_syncs_ = 0;
+    held_from_render_ = src_texture_ == held_.get() ? held_from_render_ : sampled_render_;  // #2061's probe
     if (!hold_texture_copy(rhi_, cb, src_texture_, held_)) {
       held_.reset();
     }
@@ -1027,6 +1056,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_compare();
       apply_marks();
       surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
+      ++embedded_renders_;
       const std::string_view err = surface_->last_error();
       if (!state_.native_requested) {
         native_fallback_error_.clear();
@@ -1047,6 +1077,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         // §10.2.2 fence rule: Qt's context waits for the surface's GLsync before it samples the texture.
         if (gl_ != nullptr) {
           gl_->wait(rhi_, ext.handle2);
+          waited_sync_ = ext.handle2;  // #2061's probe asks for its status once the wait is queued
         }
         [[fallthrough]];
       case DisplayTarget::Interop::VulkanSharedDevice:
@@ -1201,6 +1232,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   ovt::render::VulkanDeviceInfo vk_info_{};  // the device Qt shares with libplacebo (VulkanSharedDevice)
 #endif
   std::unique_ptr<AndroidGlInterop> gl_;  // the context shared with Qt's (GlTexture, Android only)
+  // #2061: EmbeddedProbe and its counters (EmbeddedProbeFrame).
+  EmbeddedProbe probe_;
+  std::uint64_t qt_frames_ = 0;
+  std::uint64_t embedded_renders_ = 0;
+  std::uint64_t sampled_render_ = 0;    // the render whose texture the item last sampled
+  std::uint64_t held_from_render_ = 0;  // the render the held copy was taken from
+  void* waited_sync_ = nullptr;         // the GLsync Qt's context waited on this frame
   bool init_failed_ = false;
   // #1501: what leaves the panel with nothing drawn (§10.2.7 error state) rather than a picture with an error badge.
   bool pipeline_failed_ = false;  // the picture shaders, bindings or pipeline, until one is created

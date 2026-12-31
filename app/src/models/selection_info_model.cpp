@@ -5,6 +5,8 @@
 
 #include "models/selection_info_model.h"
 
+#include "copy_as_json.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -293,6 +295,10 @@ const fb::FrameAnalysis* SelectionInfoModel::analysis() const {
 }
 
 QPoint SelectionInfoModel::click_position(const fb::FrameAnalysis& a, std::uint32_t leaf) const {
+  const QPoint click = selection_->clickPosition(leaf);  // from the SelectionModel: every model sees the same click
+  if (click.x() >= 0 && click.y() >= 0) {
+    return click;
+  }
   const QPoint probe = selection_->probe();
   if (probe.x() >= 0 && probe.y() >= 0) {
     return probe;
@@ -360,15 +366,13 @@ void SelectionInfoModel::selectLevel(int level) {
   }
 }
 
-bool SelectionInfoModel::selectBlockAt(int x, int y) {
-  const auto* a = analysis();
-  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
-    return false;
-  }
-  const QPoint pos(x, y);
+const fb::Block* SelectionInfoModel::block_at(const fb::FrameAnalysis& a, QPoint pos) {
   const fb::Block* best = nullptr;
   std::int64_t best_area = 0;
-  for (const auto* b : *a->blocks()) {
+  if (a.blocks() == nullptr) {
+    return nullptr;
+  }
+  for (const auto* b : *a.blocks()) {
     if (!contains(*b, pos)) {
       continue;
     }
@@ -378,10 +382,40 @@ bool SelectionInfoModel::selectBlockAt(int x, int y) {
       best_area = area;
     }
   }
+  return best;
+}
+
+bool SelectionInfoModel::selectBlockAt(int x, int y) {
+  const auto* a = analysis();
+  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
+    return false;
+  }
+  const fb::Block* best = block_at(*a, QPoint(x, y));
   if (best == nullptr) {
     return false;
   }
   selection_->setBlock(best->id(), static_cast<int>(kMaxChain), kOrigin);  // the level clamps to the last of the chain
+  return true;
+}
+
+bool SelectionInfoModel::clickBlockAt(int x, int y, bool repeat) {
+  const auto* a = analysis();
+  if (a == nullptr || a->blocks() == nullptr || selection_ == nullptr) {
+    return false;
+  }
+  const QPoint pos(x, y);
+  const fb::Block* leaf = block_at(*a, pos);
+  if (leaf == nullptr) {
+    return false;
+  }
+  // The position goes to the SelectionModel: the chain picks its PU or TU sibling by it, in every Selection Info model.
+  if (repeat && selection_->block_id() == leaf->id() && selection_->level() >= 0) {
+    selection_->setBlockAt(leaf->id(), -1, pos, kOrigin);  // one level down; SelectionModel wraps after the leaf
+  } else {
+    // The first click at a position takes the coarsest level; the level a selection already has carries over to a
+    // click on another block (§11.3.9).
+    selection_->setBlockAt(leaf->id(), std::max(0, selection_->level()), pos, kOrigin);
+  }
   return true;
 }
 
@@ -636,6 +670,23 @@ QString SelectionInfoModel::blockJson() const {
                          {QStringLiteral("ext"), object(ext_rows_)},
                          {QStringLiteral("mvs"), mvs}};
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
+}
+
+QString SelectionInfoModel::blockTableJson() const {
+  const auto* a = analysis();
+  if (a == nullptr || selection_ == nullptr || selection_->block_id() == SelectionModel::kNoBlock) {
+    return {};
+  }
+  // The block on show: the one at the current level of the chain of the selected leaf, as build() picks it (a desktop
+  // click selects the leaf, a TU, while level 0 shows its CTU).
+  const std::uint32_t leaf_id = selection_->block_id();
+  const auto chain = block_chain(*a, leaf_id, click_position(*a, leaf_id));
+  if (chain.empty()) {
+    return {};
+  }
+  const int level =
+      std::clamp(selection_->level() < 0 ? 0 : selection_->level(), 0, static_cast<int>(chain.size()) - 1);
+  return fb_table_json(find_block(*a, chain[static_cast<std::size_t>(level)]), fb::BlockTypeTable());
 }
 
 }  // namespace ovt::app

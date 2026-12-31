@@ -1095,7 +1095,7 @@ What Chapter 11 (GUI) and Chapter 10 (rendering) MAY assume from this module, vi
 /* core/include/ovt/metrics.h — metrics C API (WI-3.300 skeleton, WI-3.316 final) */
 typedef struct ovt_MetricsJob ovt_MetricsJob;                /* opaque */
 typedef struct ovt_MapView { uint32_t struct_size; /* D4 d: = sizeof(ovt_MapView) */ const struct ovt_MapBlobHeader* header; /* §9.4.7 layout, public */ const float* values; /* header->blocks_w * header->blocks_h values, row-major */ } ovt_MapView;
-typedef struct ovt_PlanePair { uint32_t struct_size; /* D4 d, set by the library */ uint8_t planes; /* 1 or 3 */ uint8_t reserved[3]; ovt_PlaneView ref[3]; ovt_PlaneView dist[3]; } ovt_PlanePair;   /* WI-3.316b shape (#2032): ref[1..2]/dist[1..2] have NULL data when planes == 1 (4:0:0, single-plane PU21 domain); per-plane layout is the domain's, as ovt_MetricPlanes documents it; everything lives in out_storage */
+typedef struct ovt_PlanePair { uint32_t struct_size; /* D4 d, set by the library */ uint8_t planes; /* 3, or 1 only for 4:0:0 input in the code-value domain: every RGB-like float domain (LinearLight, PU21, ICtCp, ModelRGB) is three planes, also from 4:0:0 (#2065) */ uint8_t reserved[3]; ovt_PlaneView ref[3]; ovt_PlaneView dist[3]; } ovt_PlanePair;   /* WI-3.316b shape (#2032): ref[1..2]/dist[1..2] have NULL data when planes == 1 (4:0:0 input, code-value domain); per-plane layout is the domain's, as ovt_MetricPlanes documents it; everything lives in out_storage */
 typedef void (*ovt_MetricsEventFn)(const char* event_json, void* user);   /* JobEvent as JSON, ≤ 10 Hz */
 
 ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json);               /* JSON array of MetricDescriptor */
@@ -1512,12 +1512,12 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Notes / pitfalls:** map ids must be stable strings (the §9.4.7 key, never the §6.6.2 form); the planes call must not touch the job's decoders (use its own).
 
 ### WI-3.316b — Map store, FlatBuffers export and C API for GUI: normalised planes, `.ovtm` reader and `ovt_PlanePair` (part b of WI-3.316)
-**Goal:** §9.10 item 5 and the `.ovtm` reader (#2032): `ovt_metrics_job_planes` returns the normalised planes of one frame pair in an `ovt_PlanePair` of the shape in §9.10 (`planes` 1 or 3, one `ovt_PlaneView` per plane and side), and the `.ovtm` reader (zstd + FlatBuffers verify) has a fuzz target.
+**Goal:** §9.10 item 5 and the `.ovtm` reader (#2032): `ovt_metrics_job_planes` returns the normalised planes of one frame pair in an `ovt_PlanePair` of the shape in §9.10 (`planes` 3, or 1 only for 4:0:0 input in the code-value domain since the normaliser hands every RGB-like float domain to the kernels as three planes, #2065; one `ovt_PlaneView` per plane and side), and the `.ovtm` reader (zstd + FlatBuffers verify) has a fuzz target.
 **Depends on:** WI-3.316.
 **Produces:** `core/src/metrics/host/planes_for_frame.cpp`, the `.ovtm` reader, its fuzz target in `core/tests/fuzz/CMakeLists.txt`, `ovt_metrics_job_planes` and the reshaped `ovt_PlanePair` in `core/include/ovt/metrics.h` (exported only then, `core/ovt_core.map` / `.exports`), chapter 12 §12.3.13 mirror.
 **Interface:** §9.10 item 5 and `ovt_PlanePair`; chapter 12 §12.3.13 `ovt_metrics_job_planes`; the `.ovtm` form of §9.9.3 (writer `ovt_metrics_export_fb`, WI-3.312); FR-VQ-022.
 **Steps:** 1. `.ovtm` reader with zstd and FlatBuffers verification, fuzz target (chapter 14 §14.1.2 rule 3). 2. One-frame renormalisation for A/B/diff on the job's own decoders. 3. `ovt_PlanePair` reshape and the §12.3.13 mirror; export `ovt_metrics_job_planes`.
-**Acceptance tests:** 2. Given `.ovtm` written and read back, When the bytes are compared, Then the FlatBuffers are identical (determinism). 3. Given `ovt_metrics_job_planes` for frame 10 of a 4:2:0 job, When called, Then `planes == 3` and each returned dist plane equals what the kernels received (hash comparison); for a 4:0:0 or single-plane PU21 job `planes == 1` and `ref[1..2]`/`dist[1..2]` have NULL `data`. 6. Given the reader's fuzz target, When it runs 60 s in CI, Then no finding.
+**Acceptance tests:** 2. Given `.ovtm` written and read back, When the bytes are compared, Then the FlatBuffers are identical (determinism). 3. Given `ovt_metrics_job_planes` for frame 10 of a 4:2:0 job, When called, Then `planes == 3` and each returned dist plane equals what the kernels received (hash comparison); for a 4:0:0 input in the code-value domain `planes == 1` and `ref[1..2]`/`dist[1..2]` have NULL `data`. 6. Given the reader's fuzz target, When it runs 60 s in CI, Then no finding.
 **Size:** S.
 **Notes / pitfalls:** acceptance tests 2 and 3 keep WI-3.316's numbers; the planes call must not touch the job's decoders (use its own); `struct_size` of `ovt_PlanePair` is set by the library (output struct, chapter 12 §12.3.1 rule 7).
 
@@ -1537,7 +1537,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Produces:** `plugins/ovt-metric-example/` (CMake project, MIT, implements `msad` mean SAD), `docs/dev/metric_plugins.md`.
 **Interface:** `ovt_metric_v1` (§9.2.2); `ovt plugins --metrics` (chapter 12 §12.2.14).
 **Steps:** 1. Minimal plugin with descriptor and score. 2. Build/install instructions. 3. Guide covering domains, maps, options, determinism.
-**Acceptance tests:** 1. Given the template built as `libovt_metric_example.so`, When placed in `OVT_PLUGIN_DIR` (`${CMAKE_INSTALL_LIBDIR}/ovt/plugins/`, chapter 13 §13.2.6; there is no `share/ovt/metrics/`), Then `ovt plugins --metrics` lists id `msad` without rebuilding `libovt-core` (FR-VQ-001 discovery rule). 2. Given the Netflix pair, When `msad` runs, Then it equals FFmpeg `msad` within 1e-4.
+**Acceptance tests:** 1. Given the template built as `libovt_metric_msad.so` (`.dylib` on macOS; the `<id>` of `libovt_metric_<id>` must equal `descriptor.id`, §9.2.2 and chapter 12 §12.3.11, and `libovt_metric_example` is the WI-3.300 test fixture; accepted `spec-question` #2063), When placed in `OVT_PLUGIN_DIR` (`${CMAKE_INSTALL_LIBDIR}/ovt/plugins/`, chapter 13 §13.2.6; there is no `share/ovt/metrics/`), Then `ovt plugins --metrics` lists id `msad` without rebuilding `libovt-core` (FR-VQ-001 discovery rule). 2. Given the Netflix pair, When `msad` runs, Then it equals FFmpeg `msad` within 1e-4.
 **Size:** S.
 **Notes / pitfalls:** the example must compile as C11 against `metric_v1.h` alone (no C++ headers) to prove the ABI is usable from C.
 

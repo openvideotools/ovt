@@ -393,6 +393,30 @@ void build_lists(const std::vector<Store>& stores, const Current& cur, const Sli
   }
 }
 
+// WI-4.113: the stores of `dpb_after` after the marking, with the picture numbers of the current structure.
+void snapshot_stores(const std::vector<Store>& stores, const std::vector<int32_t>& dpb_after, const Current& cur,
+                     std::vector<StoreState>& out) {
+  for (const int32_t d : dpb_after) {
+    const auto it = std::ranges::find(stores, d, &Store::decode_index);
+    if (it == stores.end()) {
+      continue;
+    }
+    const Store& s = *it;
+    const bool lt = any_is(s, Mark::Long);
+    const Parity p = cur.field ? cur.parity : Parity::Frame;
+    StoreState st;
+    st.decode_index = d;
+    st.frame_num = static_cast<int32_t>(s.frame_num);
+    st.frame_num_wrap = static_cast<int32_t>(s.frame_num_wrap);
+    st.pic_num = any_is(s, Mark::Short) ? static_cast<int32_t>(pic_num(s, p, cur)) : -1;
+    st.long_term_pic_num = lt ? static_cast<int32_t>(long_term_pic_num(s, p, cur)) : -1;
+    st.poc = {s.poc[0], s.poc[1]};
+    st.has = s.has;
+    st.long_term = lt;
+    out.push_back(st);
+  }
+}
+
 }  // namespace
 
 const DpbStepResult& Dpb::step(int32_t decode_index, const NalHeader& nal, const SliceHeader& sh, const Sps& sps,
@@ -404,6 +428,8 @@ const DpbStepResult& Dpb::step(int32_t decode_index, const NalHeader& nal, const
   out.declared_refs.clear();
   out.dpb_after.clear();
   out.diagnostics.clear();
+  out.stores.clear();
+  out.gap_filled = false;
   const Current cur = current_of(sh, sps, poc.poc);
   // The frame store of the first field when this picture completes a complementary field pair.
   int32_t pair_store = -1;
@@ -439,6 +465,7 @@ const DpbStepResult& Dpb::step(int32_t decode_index, const NalHeader& nal, const
   }
   std::ranges::sort(out.dpb_after);
   out.dpb_after.erase(std::unique(out.dpb_after.begin(), out.dpb_after.end()), out.dpb_after.end());
+  snapshot_stores(stores_, out.dpb_after, cur, out.stores);
   return out;
 }
 
@@ -457,6 +484,7 @@ void Dpb::fill_gap(const SliceHeader& sh, const Sps& sps, DpbStepResult& out) {
   const uint32_t first = (prev_ref_frame_num_ + 1) % max_frame_num;
   const uint32_t count = (sh.frame_num + max_frame_num - first) % max_frame_num;
   const uint32_t last = (sh.frame_num + max_frame_num - 1) % max_frame_num;
+  out.gap_filled = true;
   out.diagnostics.push_back({Severity::Info, kGapInserted,
                              fmt::format("non-existing frames inserted for frame_num gap ({}..{})", first, last)});
   for (uint32_t k = count > kMaxGapFrames ? count - kMaxGapFrames : 0; k < count; ++k) {

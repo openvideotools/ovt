@@ -593,6 +593,56 @@ TEST_CASE("render_android_native_gl: the debug readback reports what each NATIVE
   CHECK(d::native_readback_for_test().empty());
 }
 
+// #1989 (debug tests, log only): with the switch set, the first NATIVE draw after frame 1 on a window surface adds its
+// passes, the source planes and its offscreen twins at the points to the readback line, once, and keeps them on the
+// later lines (Reviewer D: frame 1 is never delayed by it); the twins draw what the window drew.
+TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw's planes, passes and twins",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 8, 1, 1);
+  auto surface = surface_or_skip(kW, kH);
+  REQUIRE(setenv("OVT_RENDER_NATIVE_DIAG", "1", 1) == 0);  // NOLINT(concurrency-mt-unsafe): single-threaded test
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  constexpr int kCentreY = kH - 1 - (kH / 2);
+  d::native_readback_points_for_test({{kW / 2, kCentreY}, {kW, 0}});
+  set_grey(*surface, pic, 1);
+  surface->render(view());
+  const std::string frame1 = d::native_readback_for_test();
+  surface->render(view());
+  const std::string first = d::native_readback_for_test();
+  surface->render(view());
+  const std::string second = d::native_readback_for_test();
+  d::native_readback_points_for_test({});
+  REQUIRE(unsetenv("OVT_RENDER_NATIVE_DIAG") == 0);  // NOLINT(concurrency-mt-unsafe)
+  INFO("first: " << first);
+  INFO("second: " << second);
+
+  CHECK(frame1.find(" diag{") == std::string::npos);  // frame 1 is never delayed by the diagnostic
+  const std::string::size_type at = first.find(" diag{frame=2 ms=");
+  REQUIRE(at != std::string::npos);
+  CHECK(first.find(" gl=", at) != std::string::npos);
+  CHECK(first.back() == '}');
+  // Recorded once per window surface and kept on its later lines (AT1's failure message carries the last frame's).
+  CHECK(second.rfind("frame=3 ", 0) == 0);
+  CHECK(second.substr(second.find(" diag{")) == first.substr(at));
+  const std::string diag = first.substr(at);
+  CHECK(diag.find(" passes=") != std::string::npos);
+  CHECK(frame1.rfind("frame=1 ", 0) == 0);
+  CHECK(first.rfind("frame=2 ", 0) == 0);
+  CHECK(diag.find(" passes=0[") == std::string::npos);
+  CHECK(diag.find("planes[") != std::string::npos);
+  CHECK(diag.find(" out]") != std::string::npos);  // the point outside the window
+  // The six-value pattern the device test reads appears only in the points before diag{.
+  CHECK(diag.find(',') == std::string::npos);
+  // Every twin draws what the window drew at the centre (llvmpipe: no #1989 fault).
+  const std::string centre =
+      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out]";
+  for (const char* name : {"twin[", "nodither[", "nodeband[", "noscale[", "clip[", "nolut[", "fresh["}) {
+    CHECK(diag.find(std::string(name) + centre) != std::string::npos);
+  }
+}
+
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",
           "[fast][render][gles]") {
   const WindowScope w;
@@ -607,6 +657,59 @@ TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init()
   auto direct = VideoSurface::create("render-test");
   CHECK_FALSE(direct->init(window_target(Enc::Pq10)));
   CHECK(std::string(direct->last_error()).find("retarget()") != std::string::npos);
+}
+
+// #1985 (§10.3.4 rule R-TM-1, FR-PLN-101): ToneMap::Auto uses no peak detection, on screen too, so a given HDR frame
+// draws the same whatever was shown before it. A PQ picture without brightness metadata, tone-mapped to a 400 cd/m²
+// target on the NATIVE window, is drawn after eight dark frames on one surface and after eight bright frames on
+// another; its two frames must be byte-identical. Peak detection would make the detected peak follow the frames
+// before. On GLES libplacebo has no compute shaders (#1534), so it never ran there even before #1985; the case guards
+// the rule on the path Android uses, and test_render_params.cpp pins the parameter for every tone map.
+TEST_CASE("render_android_native_gl: Auto draws an HDR frame the same after different frames before it (#1985)",
+          "[fast][render][gles]") {
+  constexpr std::array<std::uint32_t, 2> kBefore{300, 940};  // about 40 and 10000 cd/m² (10-bit limited PQ)
+  constexpr int kBeforeFrames = 8;
+  std::array<std::vector<std::uint32_t>, 2> drawn;
+  for (std::size_t k = 0; k < kBefore.size(); ++k) {
+    const WindowScope w;
+    OwnedPicture pic(kW, kH, 10, 1, 2);
+    pic.pic.color.primaries = 9;  // BT.2020
+    pic.pic.color.transfer = 16;  // PQ, no MaxCLL / mastering metadata
+    pic.pic.color.matrix = 9;     // BT.2020 NCL
+    pic.pic.color.full_range = 0;
+    auto surface = surface_or_skip(kW, kH);
+    surface->retarget(window_target(Enc::Pq10));
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(w->bits == 10);
+    ViewState v = view();
+    v.tone_map = ovt::render::ToneMap::Auto;
+    v.target_peak_override = 400.0F;  // below the source's 10000 cd/m²: Auto tone-maps
+    std::uint64_t generation = 1;
+    pic.fill_plane(1, 512);
+    pic.fill_plane(2, 512);
+    for (int f = 0; f < kBeforeFrames; ++f) {
+      pic.fill_plane(0, kBefore.at(k));
+      pic.pic.generation = generation++;
+      surface->set_frame(pic.pic);
+      surface->render(v);
+    }
+    // The frame compared: a dark left half and a 10000 cd/m² right half.
+    for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(kH); ++y) {
+      for (std::uint32_t x = 0; x < static_cast<std::uint32_t>(kW); ++x) {
+        pic.set(0, x, y, x < static_cast<std::uint32_t>(kW) / 2 ? 450U : 940U);
+      }
+    }
+    pic.pic.generation = generation;
+    surface->set_frame(pic.pic);
+    surface->render(v);
+    INFO("after code " << kBefore.at(k) << ": last_error " << surface->last_error());
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(w->swaps == kBeforeFrames + 1);
+    drawn.at(k) = w->frame;
+  }
+  REQUIRE(drawn[0].size() == static_cast<std::size_t>(kW) * kH);
+  CHECK(drawn[0].front() != drawn[0].back());  // both halves were drawn, apart
+  CHECK(drawn[0] == drawn[1]);
 }
 
 #endif  // defined(__linux__) && !defined(__ANDROID__)

@@ -121,8 +121,13 @@ if [ -n "$alone" ]; then
   while IFS= read -r m; do
     n=$((n + 1))
     echo "== #1989: $m alone, in its own instrumentation call (out: $out/alone-$n)"
-    "$0" "${orig_args[@]}" --method "$m" --out "$out/alone-$n" || alone_failed=1
+    # < /dev/null: the inner call's adb shell would otherwise read the rest of this loop's lines, and the loop ended
+    # after the first method (WI-A.464 added the second one).
+    "$0" "${orig_args[@]}" --method "$m" --out "$out/alone-$n" < /dev/null || alone_failed=1
   done <<< "$alone"
+  lines="$(printf '%s\n' "$alone" | grep -c . || true)"
+  [ "$n" -eq "$lines" ] ||
+    { echo "::error::#1989: $n of the $lines <class>#<method> lines ran in a call of their own"; exit 1; }
   not_args=(-e notClass "$(printf '%s\n' "$alone" | paste -sd, -)")
 fi
 
@@ -147,6 +152,10 @@ run_detached() {
     fi
     cmd="$cmd $word"
   done
+  # #2061: SiblingSurfaceTest's embedded probe off before each call, so a call that died with it on (its finally and
+  # @After never ran) cannot leave it on for the next one; debug.* properties last until the device reboots.
+  limited 30 adb shell setprop debug.ovt.embedded_probe 0 > /dev/null 2>&1 || true
+  limited 30 adb shell setprop debug.ovt.native_diag 0 > /dev/null 2>&1 || true  # #1989
   # A result file of an earlier run must not be read as this run's. The clean-up must answer "cleaned" with no file
   # left (once more after a wait if the link blipped); beyond that, every file carries this run's token.
   token="ovt-run-$(date +%s)-$$-$RANDOM"

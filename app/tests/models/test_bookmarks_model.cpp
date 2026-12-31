@@ -161,6 +161,13 @@ TEST_CASE("BookmarksModel: bookmarks and comments live in the project and valida
   CHECK(Project::validate(f.project.document(f.dir.path()), &reason));
   CHECK(reason.isEmpty());
 
+  // Copy as JSON (WI-2.488c): a bookmark and a comment copy as the objects the project stores, which are the items
+  // that the document above validated.
+  CHECK(QJsonDocument::fromJson(f.model.itemJson(true, 0).toUtf8()).object() == bookmarks.at(0).toObject());
+  CHECK(QJsonDocument::fromJson(f.model.itemJson(false, 2).toUtf8()).object() == comments.at(2).toObject());
+  CHECK(f.model.itemJson(true, 1).isEmpty());
+  CHECK(f.model.itemJson(false, 3).isEmpty());
+
   // A project that is reloaded brings the lists back.
   const QString path = f.dir.filePath(QStringLiteral("p.ovtproj"));
   REQUIRE(f.project.saveAs(path));

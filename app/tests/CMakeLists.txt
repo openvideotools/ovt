@@ -59,6 +59,8 @@ add_executable(
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
+  models/test_copy_as_json.cpp
+  ../src/copy_as_json.cpp
   models/test_export_actions.cpp
   ../src/export_actions.cpp
   models/test_extract_and_fa_export.cpp
@@ -477,6 +479,7 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_block_click_selection_info.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
@@ -517,11 +520,12 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
-    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on a small in-tree file (the "in-tree" case, in the PR
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3 (WI-2.584: script 3, which also needs the `ovt` CLI). Each runs on
+    # a small in-tree file (the "in-tree" case, in the PR
     # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
     # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
     # docs/acceptance/wi/WI-1.576.md records the corpus cases.
-    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel)
+    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel block_click_selection_info)
       add_test(
         NAME gui_${_ovt_script}_pytest
         COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k in-tree
@@ -535,7 +539,23 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      # Script 3 also needs the `ovt` CLI and the HEVC analysis plugin. A tree that builds both (and has the test IPC) must
+      # not skip its in-tree run, so a skip is a failure there; a tree without them skips it, as the CLI-less ones do.
+      # The corpus run shows as skipped like the other scripts' when its file is not fetched.
+      if(_ovt_script STREQUAL "block_click_selection_info")
+        if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND OVT_BUILD_CLI AND OVT_BUILD_PLUGIN_DE265)
+          set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+        endif()
+        # The plugins of this build, and the CLI of this build, not one on PATH.
+        set_tests_properties(
+          gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
+          PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+        if(TARGET ovt_cli)
+          add_dependencies(ovt_tests_app_models ovt_cli)
+          set_property(TEST gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest APPEND
+                       PROPERTY ENVIRONMENT "OVT=$<TARGET_FILE:ovt_cli>")
+        endif()
+      elseif(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
     endforeach()
@@ -558,15 +578,16 @@ if(Python3_Interpreter_FOUND)
     # label is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
     # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
     # The chrome scenes use the stub renderer. WI-1.576 part e: planes_y_u_v shows a decoded picture, so it runs with
-    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one.
+    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one. WI-2.584: the
+    # picture_overlay_* scenes are picture scenes too (they also need the analysis plugin of their codec).
     if(OVT_XVFB_RUN)
       set(_ovt_scenes container_tree_selected syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
       if(OVT_BUILD_RENDER)
-        list(APPEND _ovt_scenes planes_y_u_v)
+        list(APPEND _ovt_scenes planes_y_u_v picture_overlay_partitions_h265 picture_overlay_mv_av1)
       endif()
       foreach(_ovt_scene IN LISTS _ovt_scenes)
         set(_ovt_scene_env "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1")
-        if(NOT _ovt_scene STREQUAL "planes_y_u_v")
+        if(NOT _ovt_scene MATCHES "^(planes_y_u_v|picture_overlay_.*)$")
           list(PREPEND _ovt_scene_env "OVT_RENDER_STUB=1")
         endif()
         foreach(_ovt_theme IN ITEMS light dark)
@@ -579,6 +600,13 @@ if(Python3_Interpreter_FOUND)
               "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
           set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme}
                                PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT "${_ovt_scene_env}")
+          if(_ovt_scene MATCHES "^picture_overlay_")
+            # The analysis plugins of this build; a build without them skips (exit 4) unless OVT_REQUIRE_ANALYSIS=1.
+            set_tests_properties(
+              gui_screenshot_${_ovt_scene}_${_ovt_theme}
+              PROPERTIES SKIP_RETURN_CODE 4 ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+          endif()
         endforeach()
       endforeach()
       unset(_ovt_scenes)

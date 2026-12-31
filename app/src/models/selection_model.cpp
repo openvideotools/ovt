@@ -133,6 +133,11 @@ void SelectionModel::commit(State next, const QString& origin) {
   if (mask == ChangeNone && !source_changed) {
     return;
   }
+  // The click point belongs to one block of one frame of one source (block ids are per frame): every writer of the
+  // selection, restore() included, ends here, so any change of those voids it. A new level of the same block keeps it.
+  if (source_changed || next.frame != s_.frame || next.block_id != click_block_) {
+    click_block_ = kNoBlock;
+  }
   next.origin = origin;
   s_ = std::move(next);
   // A source change with no other difference still tells the panels to reload; Frame is the closest bit.
@@ -176,6 +181,13 @@ void SelectionModel::setFrame(FrameId frame, const QString& origin) {
 }
 
 void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& origin) {
+  if (block_id != s_.block_id) {
+    click_block_ = kNoBlock;  // another block, chosen without a click: ids are per frame, an old click point is void
+  }
+  set_block(block_id, level, origin);
+}
+
+void SelectionModel::set_block(std::uint32_t block_id, int level, const QString& origin) {
   if (block_id == kNoBlock) {
     clearBlock(origin);
     return;
@@ -197,6 +209,12 @@ void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& 
   next.block_id = block_id;
   next.mv_index = -1;  // setting a block clears the motion vector
   commit(std::move(next), origin);
+}
+
+void SelectionModel::setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin) {
+  click_block_ = block_id;
+  click_pos_ = click;
+  set_block(block_id, level, origin);
 }
 
 void SelectionModel::setMv(int mv_index, const QString& origin) {
@@ -376,6 +394,39 @@ void SelectionModel::clearBlockSelection(const QString& origin) {
 
 void SelectionModel::clearSelection(const QString& origin) {
   clear(origin);
+}
+
+QVariantMap SelectionModel::asMap() const {
+  QVariantMap m;
+  if (!s_.file_id.isEmpty()) {
+    m.insert(QStringLiteral("file"), s_.file_id);
+  }
+  m.insert(QStringLiteral("track"), s_.track_index);
+  if (s_.frame.decode_index >= 0) {
+    m.insert(QStringLiteral("frame_decode_index"), s_.frame.decode_index);
+    m.insert(QStringLiteral("frame_display_index"), s_.frame.display_index);
+  }
+  if (s_.unit_index >= 0) {
+    m.insert(QStringLiteral("unit_index"), s_.unit_index);
+  }
+  if (s_.sample_index >= 0) {
+    m.insert(QStringLiteral("sample_index"), s_.sample_index);
+  }
+  if (s_.block_id != kNoBlock) {
+    m.insert(QStringLiteral("block_id"), static_cast<qulonglong>(s_.block_id));
+    m.insert(QStringLiteral("level"), s_.level);
+  }
+  if (s_.mv_index >= 0) {
+    m.insert(QStringLiteral("mv_index"), s_.mv_index);
+  }
+  if (s_.byte_range.length > 0) {
+    m.insert(QStringLiteral("byte_offset"), static_cast<qlonglong>(s_.byte_range.offset));
+    m.insert(QStringLiteral("byte_length"), static_cast<qlonglong>(s_.byte_range.length));
+  }
+  if (!s_.field_path.isEmpty()) {
+    m.insert(QStringLiteral("field_path"), s_.field_path);
+  }
+  return m;
 }
 
 }  // namespace ovt::app

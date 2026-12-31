@@ -39,8 +39,7 @@ inline constexpr std::int32_t kRangeLimited = 2 << 27;
 OutputEncoding choose_encoding(std::span<const std::int32_t> hdr_types) noexcept;
 
 // The dataspace a surface carrying `encoding` is tagged with: ADATASPACE_BT2020_PQ, ADATASPACE_BT2020_HLG (both full
-// range by definition) or, for SDR, ADATASPACE_BT709 (chapter 4 FR-AND-002; SPEC-ASSUMPTION(#436): not the
-// ADATASPACE_UNKNOWN of the chapter 10 §10.4.3 snippet).
+// range by definition) or, for SDR, ADATASPACE_BT709 (chapter 4 FR-AND-002, §10.4.3, #436).
 std::int32_t dataspace_for(OutputEncoding encoding) noexcept;
 
 // The <name> of the normative logcat line `OVT_HDR dataspace=<name>` (§13.4.4): BT2020_PQ, BT2020_HLG or SRGB.

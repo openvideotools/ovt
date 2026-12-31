@@ -33,7 +33,7 @@ import java.util.Locale
  * AT2: the same content in the panel layout → 2.0.
  * AT3: HDR content of unknown peak → the cap: 8.0 in the player layout, 2.0 in the panel layout.
  * AT4: no HDR content → the cap at every layout change. Also: a peak under 203 cd/m² asks for 1.0 (the platform
- * refuses values between 0 and 1; SPEC-ASSUMPTION(#2039)).
+ * refuses values between 0 and 1; §10.4.3, #2039).
  * A test the device cannot run logs `AT<n> SKIPPED <reason>` under the tag `OVT_HEADROOM_B_AT` and is assumed away;
  * each one that runs logs `AT<n> PASS ...`.
  *

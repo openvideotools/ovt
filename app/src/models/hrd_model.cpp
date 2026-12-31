@@ -3,11 +3,14 @@
 
 #include "models/hrd_model.h"
 
+#include "copy_as_json.h"
+
 #include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
@@ -479,6 +482,19 @@ void HrdModel::activateEvent(int event_index) {
     return;
   }
   selectPoint(events_.at(event_index).toMap().value(key("point")).toInt());
+}
+
+QString HrdModel::recordJson() const {
+  if (!trace_ || trace_->root == nullptr) {
+    return {};
+  }
+  std::unique_ptr<fb::HrdTraceT> native(trace_->root->UnPack());
+  std::vector<std::unique_ptr<fb::HrdPointT>> kept;
+  if (cursor_ >= 0 && static_cast<std::size_t>(cursor_) < native->frame.size()) {
+    kept.push_back(std::move(native->frame[static_cast<std::size_t>(cursor_)]));
+  }
+  native->frame = std::move(kept);
+  return fb_native_json<fb::HrdTrace>(*native, fb::HrdTraceTypeTable());
 }
 
 }  // namespace ovt::app

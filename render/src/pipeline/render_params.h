@@ -7,7 +7,10 @@
 #define OVT_RENDER_SRC_PIPELINE_RENDER_PARAMS_H
 
 #include <libplacebo/colorspace.h>
+#include <libplacebo/gpu.h>
 #include <libplacebo/renderer.h>
+
+#include <string>
 
 #include "ovt/render/render_api.h"
 #include "ovt/render/video_surface.h"
@@ -55,9 +58,9 @@ class OVT_RENDER_API RenderParamSet {
 
   // Fills params from `view` (§10.3.1 filters, §10.3.4 tone and gamut mapping, §10.3.5 dithering) and adjusts
   // target.color.hdr.max_luma for target_peak_override, ToneMap::Clip and ToneMap::None. `source` is the image's
-  // colour space; `offscreen` disables peak detection even for ToneMap::Auto (R-TM-1, FR-PLN-101).
-  void build(const ViewState& view, DisplayTarget::OutputEncoding encoding, bool offscreen,
-             const struct pl_color_space& source, struct pl_frame& target);
+  // colour space. Peak detection is never on, in any mode (R-TM-1, FR-PLN-101, #1985).
+  void build(const ViewState& view, DisplayTarget::OutputEncoding encoding, const struct pl_color_space& source,
+             struct pl_frame& target);
 
   [[nodiscard]] const struct pl_render_params& params() const { return params_; }
 
@@ -66,6 +69,13 @@ class OVT_RENDER_API RenderParamSet {
   struct pl_color_map_params cmap_ = {};
   struct pl_dither_params dither_ = {};
 };
+
+// §10.3.4 (#1985, Reviewer D): why ToneMap::Auto's contrast recovery cannot apply on `gpu`, empty when it can.
+// libplacebo draws it only with a renderable RGBA texture format for its intermediate passes (its FBO formats: 16-bit
+// float, 16-bit (s)norm or 8-bit unorm, renderable and sampleable), and not after it turned the pass off on an error
+// (`renderer_disabled`, PL_RENDER_ERR_CONTRAST_RECOVERY). Without it, Auto still draws, only without the local
+// contrast boost. A null gpu has no reason.
+OVT_RENDER_API std::string contrast_recovery_unavailable(pl_gpu gpu, bool renderer_disabled);
 
 }  // namespace ovt::render::detail
 

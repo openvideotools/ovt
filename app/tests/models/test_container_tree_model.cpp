@@ -25,7 +25,9 @@
 #include <string_view>
 #include <vector>
 
+#include "copy_as_json.h"
 #include "demux/mp4_fixture.h"
+#include "fb_round_trip.h"
 #include "models/analysis_host.h"
 #include "models/container_tree_model.h"
 #include "models/edit_list_model.h"
@@ -1031,4 +1033,21 @@ TEST_CASE("Container Edit list skips: unverifiable buffers give no counts; a dwe
   CHECK(skips[1].before == 0);  // only normal segments skip
   CHECK(skips[2].before == 0);  // the dwell showed sample 3, so nothing lies between it and sample 4
   CHECK(skips[2].after == 1);   // sample 5
+}
+
+TEST_CASE("Container tree: Copy as JSON is the box's BoxNode table and it round-trips",
+          "[fast][gui][container][copyjson]") {
+  const fx::Mp4 mp4 = fx::make_mp4();
+  const OpenFile f(mp4.bytes);
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  const QModelIndex moov = model.index(2, 0);
+  const QString json = model.boxTableJson(moov);
+  const auto back =
+      ovt::app::testing::parse_back<ovt::fb::BoxNode>(json, ovt::model::SchemaId::Container, "ovt.fb.BoxNode");
+  CHECK(back->fourcc == "moov");
+  // JSON → table → JSON is the identity: nothing the copy printed is lost or invented by the schema.
+  CHECK(ovt::app::fb_native_json<ovt::fb::BoxNode>(*back, ovt::fb::BoxNodeTypeTable()) == json);
+  CHECK(model.boxTableJson(QModelIndex()).isEmpty());
 }

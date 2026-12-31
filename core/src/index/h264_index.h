@@ -264,6 +264,20 @@ struct RefPic {
   bool non_existing = false;  // a frame inferred for a frame_num gap (H.264 §8.2.5.2)
 };
 
+/// One frame store after the marking of a picture (WI-4.113, FrameInfo.ref_state AvcRefPic): the picture numbers are
+/// those of the current picture's structure (frame: FrameNumWrap and LongTermFrameIdx; field: the values of the
+/// field with the current picture's parity), -1 when the store is not a short-term / long-term reference.
+struct StoreState {
+  int32_t decode_index = -1;
+  int32_t frame_num = 0;
+  int32_t frame_num_wrap = 0;
+  int32_t pic_num = -1;
+  int32_t long_term_pic_num = -1;
+  std::array<int32_t, 2> poc{};  // TopFieldOrderCnt, BottomFieldOrderCnt
+  std::array<bool, 2> has{};     // the field was decoded into the store (top, bottom)
+  bool long_term = false;
+};
+
 struct DpbStepResult {
   /// The first slice's lists after modification, truncated to num_ref_idx_lX_active_minus1 + 1. An entry that is
   /// "no reference picture" (list shorter than the active size, or a modification naming a missing picture) is left
@@ -271,6 +285,8 @@ struct DpbStepResult {
   std::array<std::vector<RefPic>, 2> ref_pic_list;
   std::vector<int32_t> declared_refs;  // unique decode indices of RefPicList0 then RefPicList1, non-existing dropped
   std::vector<int32_t> dpb_after;      // decode indices of the reference frame stores after marking, ascending
+  std::vector<StoreState> stores;      // the stores of dpb_after in the same order (WI-4.113)
+  bool gap_filled = false;             // §8.2.5.2 inserted non-existing frames for this picture (WI-4.113)
   std::vector<IndexDiagnostic> diagnostics;
 };
 

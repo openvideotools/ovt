@@ -78,6 +78,11 @@ reads them with `gzip.open` / zlib; the canonical JSON inside is exactly what §
 pictures of its stream (`h26x-index.json` records how many, the SHA-256 of the corpus file used, and every skipped oracle
 with the reason). `KNOWN_DIFFS.md` lists documented disagreements between `trace_headers` and `gstparse`.
 
+Two families are **not** written by `gen_h26x.py` (WI-4.113, #2042): `h265/<id>.hm-rps.json.gz` (`tests/oracles/hm_rps_dump.cpp`,
+HM's slice-header RPS, lists and DPB counts) and `h264/jvt_MR9_BT_B.jm-marking.txt.gz` (JM's marking print,
+`tests/oracles/patches/jm-marking-print.py`). Both are plain recordings; how they were made and compared is in
+`docs/acceptance/wi/WI-4.113.md`.
+
 ## AV1 oracle goldens (WI-0.566)
 
 `av1/<id>.aom-inspect.json.gz` is the `block-grid` + `symbols` document (chapter 14 §14.4.5) that

@@ -23,7 +23,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -47,17 +49,26 @@ import kotlin.math.abs
  */
 @RunWith(AndroidJUnit4::class)
 class SiblingSurfaceTest {
+    // WI-A.464's player hides the system bars, and Android's one-time "Viewing full screen" hint then takes the
+    // focus (CI's first alone-2 run). The rule keeps it away for each test and puts the setting back afterwards.
+    @get:Rule
+    val immersiveHint = ImmersiveHintRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val keys = KeyInjector(instrumentation)
     private val context: Context = instrumentation.targetContext
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
+    private val referenceReadbacks = mutableMapOf<Int, String>() // nativeReference's readback per code (#2051's red)
+    private var startedAt = 0L // #2061: when watchForBlack's start ran, for requireFirstFrameKnown's failure
     private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
     private var firstFrameChecks = 0 // requireFirstFrameKnown calls where the extension is listed
 
     @Before
     fun setUp() {
+        // #2061, #1989: a probe or diagnostic left on by a test that died (Reviewer D).
+        for (prop in DEBUG_PROPS) shellOutput("setprop $prop 0")
         FirstQtActivity.ensureClosed() // Qt keeps the first Activity for good (#1622, #1647)
         keys.wakeScreen()
         onMain { OvtSession.close() }
@@ -83,6 +94,14 @@ class SiblingSurfaceTest {
             PackageManager.DONT_KILL_APP,
         )
         documents.deleteRecursively()
+        // #2061 (Reviewer D): debug.* properties last until the device reboots, so the probe and #1989's diagnostic
+        // are off after every test.
+        for (prop in DEBUG_PROPS) {
+            shellOutput("setprop $prop 0")
+            val value = shellOutput("getprop $prop").trim()
+            Log.i(TAG, "OVT: SiblingSurfaceTest $prop=$value after the test")
+            if (value != "0") throw AssertionError("$prop is '$value' after the test, not 0")
+        }
     }
 
     /**
@@ -123,6 +142,10 @@ class SiblingSurfaceTest {
 
         // #1968 (Reviewer D): libovt-render reads every NATIVE frame back at the screenshot's sample points.
         val points = samplePoints(main)
+        // #1989 (log only): the first NATIVE draw after frame 1 adds its passes, source planes and offscreen twins to
+        // the readback lines from then on (render/src/surface/native_diag.h), so CI's failure message ("last frame")
+        // says where patches drop out of the draw. Frame 1 itself is never delayed by it (Reviewer D).
+        shellOutput("setprop $NATIVE_DIAG_PROP 1")
         onMain { OvtNativeTest.nativeReadbackPointsForTest(points.window) }
         pointsSize = "size=${points.sibling[2]}x${points.sibling[3]} " // the window the points are for (#1989)
 
@@ -175,6 +198,344 @@ class SiblingSurfaceTest {
         keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
         waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
         onMain { main.forceHdrDisplayForTest(false) }
+    }
+
+    /**
+     * WI-A.464 (§11.5.5 item 2, §11.5.8): in the player layout with NATIVE HDR on, the controls, each sheet (Info, Layers,
+     * More) and the pinned cards are plain Qt Items over the sibling, so the sibling stays shown, PictureHost keeps
+     * NATIVE (no leave), and on HDR hardware the output stays Pq10. AT2: each patch under a sheet is the sheet's blend
+     * over the live picture ([SheetBlend], Reviewer D's accepted answer of #2055). Each state is held for the
+     * `a464HoldMs` instrumentation argument (default 0) after its "OVT: A464 HOLD <state> start" line, for the device
+     * run's `dumpsys SurfaceFlinger` (AT1's manual record, docs/acceptance/wi/WI-A.464.md). The emulator runs it with
+     * allowSdrNativeForTest (SDR NATIVE, Srgb8).
+     */
+    @Test
+    fun a464PlayerChromeKeepsNative() {
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
+        TestLaunch.scenario(TestLaunch.PLAYER).use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            withoutDebugOverlay(main) { withSplineToneMap(main) { withDarkTheme(main) { a464(main, broken = false) } } }
+        }
+    }
+
+    /**
+     * WI-A.464 (coordinator): AT2's checks must fail when the picture under a sheet is not the live sibling. Runs only
+     * when asked (`-e a464Broken 1`), see [brokenVariants]. Logs "OVT: A464 BROKEN <variant> caught: <reason>".
+     */
+    @Test
+    fun a464BrokenSheetIsCaught() {
+        assumeTrue(
+            "only with -e a464Broken 1",
+            InstrumentationRegistry.getArguments().getString("a464Broken") == "1",
+        )
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
+        TestLaunch.scenario(TestLaunch.PLAYER).use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            withoutDebugOverlay(main) { withSplineToneMap(main) { withDarkTheme(main) { a464(main, broken = true) } } }
+        }
+    }
+
+    private fun a464(
+        main: MainActivity,
+        broken: Boolean,
+    ) {
+        val widthDp = onMain { main.resources.configuration.screenWidthDp }
+        assumeTrue("the player layout applies below 1200 dp (window $widthDp dp)", widthDp < TestLaunch.PLAYER_MAX_DP)
+        openDecoded(main, PQ_CLIP)
+        waitUntil("the player holds the Picture panel", detail = { state(main) }) {
+            main.shellValueNow("playerActive") == true
+        }
+        forceHdrDisplay(main)
+        requireHdrOutput(main, on = false)
+        onMain { main.setHdrOutputForTest(true) } // no key: the player's chrome is what this test is about
+        waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
+        // The Mini's first run: the Fold slept at its 60 s timeout during "cards" (a NATIVE leave). The run is long.
+        onMain { main.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        val expectPq = !isEmulator() // the Pixel Fold's real HDR panel; the emulator's SDR NATIVE is Srgb8
+        val hold = InstrumentationRegistry.getArguments().getString("a464HoldMs")?.toLongOrNull() ?: 0L
+        try {
+            player(main, "hidden")
+            awaitNative(main, "in the player")
+            requireNativeKept(main, "hidden", expectPq, leaves(main).second)
+            val leavesBefore = leaves(main).second
+            keys.awaitFocus(main) // closes the 16 KB App Compatibility dialog, whose dim halved the emulator's reference
+            val clean = screenshot("a464-hidden") ?: throw AssertionError("no screenshot without the chrome")
+            val cleanPatches = patchesIn(main, clean)
+            Log.i(TAG, "OVT: A464 patches without the chrome $cleanPatches")
+            if (!showsPqPatches(cleanPatches, null)) {
+                throw AssertionError("A464: the reference screenshot does not show the PQ patches: $cleanPatches ${state(main)}")
+            }
+            if (broken) {
+                brokenVariants(main, clean, expectPq, leavesBefore)
+                return
+            }
+            val judged = mutableListOf<String>()
+            for (s in A464_STATES) {
+                player(main, s)
+                judgeState(main, s, clean, expectPq, leavesBefore, judged)
+                Log.i(TAG, "OVT: A464 HOLD $s start ${state(main)}")
+                if (hold > 0) {
+                    SystemClock.sleep(hold)
+                    requireNativeKept(main, "$s, after the hold", expectPq, leavesBefore)
+                }
+                Log.i(TAG, "OVT: A464 HOLD $s end")
+            }
+            if (judged.isEmpty()) throw AssertionError("A464 AT2: no sheet covered a patch of the picture")
+            player(main, "hidden")
+            requireNativeKept(main, "after the sheets", expectPq, leavesBefore)
+            Log.i(TAG, "OVT: SiblingSurfaceTest A464 PASS (AT2 judged: $judged) ${state(main)}")
+        } finally {
+            runCatching { player(main, "restore") }
+            onMain { main.setHdrOutputForTest(false) }
+            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+            onMain { main.forceHdrDisplayForTest(false) }
+            onMain { main.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+    }
+
+    /**
+     * The coordinator's and Reviewer D's proof (#2055) that AT2 fails on a picture that is not live under the sheet,
+     * with the Info sheet open at full height (it covers the picture in every posture): "black", the sibling shows a flat black PQ picture (10-bit code 64) through the real
+     * NATIVE path, and the blend check must fail; "hidden", the sibling is made INVISIBLE behind PictureHost's back, and
+     * the NATIVE checks or the blend check must fail.
+     */
+    private fun brokenVariants(
+        main: MainActivity,
+        clean: Bitmap,
+        expectPq: Boolean,
+        leavesBefore: Int,
+    ) {
+        player(main, "infofull")
+        val judged = mutableListOf<String>()
+        judgeState(main, "infofull", clean, expectPq, leavesBefore, judged) // the real picture passes first
+        if (judged.isEmpty()) throw AssertionError("A464: the Info sheet at full height covers no patch here")
+
+        fun generation() = Regex(" picture=(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())?.groupValues?.get(1)
+        val before = generation()
+        onMain { main.showTestPictureForTest(10, BLACK_CODE) }
+        waitUntil("the black test picture is shown", detail = { state(main) }) { generation() != before && hasPicture(main) }
+        SystemClock.sleep(2 * SETTLE_MS)
+        onMain { main.redrawPictureForTest() }
+        val black = screenshot("a464-broken-black") ?: throw AssertionError("no screenshot of the black variant")
+        val blackVerdict = sheetBlend(main, "infofull (black picture)", clean, black)
+        if (blackVerdict.isNullOrEmpty()) throw AssertionError("A464: a black picture under the Info sheet passed AT2")
+        Log.i(TAG, "OVT: A464 BROKEN black caught: $blackVerdict")
+
+        onMain { main.hdrSurfaceView.visibility = View.INVISIBLE }
+        try {
+            SystemClock.sleep(2 * SETTLE_MS)
+            val hidden = screenshot("a464-broken-hidden") ?: throw AssertionError("no screenshot of the hidden variant")
+            val reasons =
+                listOfNotNull(
+                    runCatching { requireNativeKept(main, "infofull (hidden sibling)", expectPq, leavesBefore) }
+                        .exceptionOrNull()
+                        ?.message,
+                    runCatching { sheetBlend(main, "infofull (hidden sibling)", clean, hidden) }
+                        .fold({ it?.takeIf { v -> v.isNotEmpty() } }, { it.message }),
+                )
+            if (reasons.isEmpty()) throw AssertionError("A464: a hidden sibling under the Info sheet passed")
+            Log.i(TAG, "OVT: A464 BROKEN hidden caught: $reasons")
+        } finally {
+            onMain { main.hdrSurfaceView.visibility = View.VISIBLE }
+        }
+        Log.i(TAG, "OVT: SiblingSurfaceTest A464 BROKEN PASS (both variants caught)")
+    }
+
+    /** One chrome state: NATIVE kept (AT1's automated half), a screenshot, and for a sheet AT2's blend check. */
+    private fun judgeState(
+        main: MainActivity,
+        s: String,
+        clean: Bitmap,
+        expectPq: Boolean,
+        leavesBefore: Int,
+        judged: MutableList<String>,
+    ) {
+        keys.awaitFocus(main) // no system dialog over the picture
+        SystemClock.sleep(2 * SETTLE_MS) // the chrome's 150 ms fade, then a frame or two
+        onMain { main.redrawPictureForTest() }
+        val shot = screenshot("a464-$s") ?: throw AssertionError("no screenshot with $s")
+        requireNativeKept(main, s, expectPq, leavesBefore)
+        if (s !in A464_SHEETS.keys) return
+        val verdict = sheetBlend(main, s, clean, shot) ?: return
+        judged += s
+        if (verdict.isNotEmpty()) throw AssertionError("A464 AT2, $s sheet: $verdict ${state(main)}")
+    }
+
+    /** "<state>:<seq>" into AndroidShell.playerRequestForTest, then waits until the chrome shows that state. */
+    private fun player(
+        main: MainActivity,
+        s: String,
+    ) {
+        onMain { main.writeShellForTest("playerRequestForTest", "$s:${++playerRequests}") }
+        val sheet = A464_SHEETS[s] ?: ""
+        waitUntil("the player shows $s", detail = { "${main.shellValueNow("playerChromeForTest")} ${state(main)}" }) {
+            val chrome = main.shellValueNow("playerChromeForTest").toString()
+            chrome.startsWith("sheet=$sheet ") &&
+                when (s) {
+                    "hidden", "restore" -> chrome.contains("controls=false")
+                    "cards" -> chrome.contains("controls=false") && chrome.endsWith("cards=frame,bitrate,issues,probe")
+                    else -> chrome.contains("controls=true")
+                } &&
+                (sheet.isEmpty() || main.shellValueNow("playerSheetRectForTest").toString().isNotEmpty())
+        }
+    }
+
+    private var playerRequests = 0
+
+    /** AT1 (automated half): the sibling shown and held, the renderer presenting, the hole cut, no leave, Pq10. */
+    private fun requireNativeKept(
+        main: MainActivity,
+        what: String,
+        expectPq: Boolean,
+        leavesBefore: Int,
+    ) {
+        val shown = onMain { main.hdrSurfaceView.visibility == View.VISIBLE && main.hdrSurfaceView.hostHoldsWindow }
+        if (!shown) throw AssertionError("A464 $what: the sibling is not shown and held ${state(main)}")
+        if (!SiblingWindow.claimed || !SiblingWindow.nativeRendererHoldsWindow() || !SiblingWindow.nativeRendererPresented()) {
+            throw AssertionError("A464 $what: the renderer does not present to the sibling ${state(main)}")
+        }
+        val picture = main.shellValueNow("pictureStateForTest").toString()
+        if (!picture.contains("nativeActive=true")) throw AssertionError("A464 $what: NATIVE is off ${state(main)}")
+        if (expectPq && !picture.contains("encoding=Pq10")) throw AssertionError("A464 $what: not Pq10 ${state(main)}")
+        val left = leavesIn(picture)?.second ?: -1
+        if (left != leavesBefore) {
+            throw AssertionError("A464 $what: NATIVE left and came back ($leavesBefore → $left leaves) ${state(main)}")
+        }
+    }
+
+    /**
+     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet
+     * covers no patch column of the picture, "" when the blend holds, else why not. Each patch is read at its centre
+     * column, on the rows where only the sheet's fill lies over the picture: inside the sheet (away from its rounded
+     * edge), inside the picture, and clear of everything else the sheet draws (its texts' painted lines, its controls,
+     * any opaque Rectangle: AndroidShell.sheetOccupiedForTest, from the items' own rectangles), as the median of those
+     * rows in [shot] and at the same pixels in [clean]. The Mini's run 2 sampled the Layers chips (a +30 "blend").
+     */
+    private fun sheetBlend(
+        main: MainActivity,
+        s: String,
+        clean: Bitmap,
+        shot: Bitmap,
+    ): String? {
+        // The rectangle once it has settled: the same value twice, a few frames apart.
+        var read = main.shellValueNow("playerSheetRectForTest").toString()
+        waitUntil("the $s sheet's rectangle has settled", detail = { read }) {
+            SystemClock.sleep(RECT_SETTLE_MS)
+            val again = main.shellValueNow("playerSheetRectForTest").toString()
+            (again == read).also { read = again }
+        }
+        val rect = read.split(",").mapNotNull { it.toDoubleOrNull() }
+        if (rect.size != 6) throw AssertionError("A464 $s: no sheet rect ($read)")
+        val occupied = sheetOccupied(main, s)
+        val (left, top, width, height) = siblingArea(main).toList()
+        val k = width / rect[4] // px per dp of the Picture panel's item
+        val sheet = SheetBlend.Box(left + rect[0] * k, top + rect[1] * k, rect[2] * k, rect[3] * k)
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val picture = SheetBlend.Box(left + (width - shown) / 2, top + (height - shown / CLIP_ASPECT) / 2, shown, shown / CLIP_ASPECT)
+        val boxes = occupied.map { SheetBlend.Box(left + it.x * k, top + it.y * k, it.w * k, it.h * k) }
+        // A bottom sheet (folded, below 600 dp) spans the picture's width. Pulled over the picture (Info at full height,
+        // Layers, More) it must judge at least 3 patches, 2 of them unclipped (Reviewer D on #2059). Where it stays below
+        // the picture (the 540 dp emulator's Layers and More) there is nothing to judge, but on the Fold, the HDR
+        // device, it must always judge: the rule cannot switch itself off there.
+        val overlapDp = (minOf(sheet.bottom, picture.bottom) - maxOf(sheet.y, picture.y)) / k
+        val mustJudge = rect[2] >= rect[4] - 1 && s != "info" && (overlapDp >= MIN_OVERLAP_DP || !isEmulator())
+        val reads =
+            SheetBlend.patchReads(
+                sheet,
+                picture,
+                boxes,
+                edgeX = SHEET_EDGE_X_DP * k,
+                edgeY = SHEET_EDGE_Y_DP * k,
+                pad = OCCUPIED_PAD_DP * k,
+                step = RUN_STEP_PX,
+            )
+
+        fun at(
+            bitmap: Bitmap,
+            x: Int,
+            ys: List<Int>,
+        ) = SheetBlend.median(
+            ys.map { y ->
+                val p = bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1))
+                SheetBlend.Rgb((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            },
+        )
+        val judged = reads.filter { it.rows.size >= RUN_MIN_SAMPLES }
+        val geometry =
+            "sheet $rect dp, picture y ${picture.y.toInt()}..${picture.bottom.toInt()} px, overlap ${overlapDp.toInt()} dp, " +
+                "${occupied.size} occupied boxes, rows per patch ${reads.map { "${it.index + 1}:${it.rows.size}" }}"
+        if (judged.isEmpty()) {
+            if (mustJudge) throw AssertionError("A464 AT2, $s bottom sheet: no free fill over any patch ($geometry)")
+            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch where only its fill is ($geometry)")
+            return null
+        }
+        val covered = judged.map { at(shot, it.x, it.rows) }
+        val uncovered = judged.map { at(clean, it.x, it.rows) }
+        val unclipped = uncovered.count { it.luma < SheetBlend.CLIP }
+        Log.i(TAG, "OVT: A464 AT2 $s geometry: $geometry")
+        if (mustJudge && (judged.size < 3 || unclipped < 2)) {
+            throw AssertionError(
+                "A464 AT2, $s bottom sheet: judged ${judged.size} patches, $unclipped unclipped, fewer than 3 and 2 " +
+                    "($geometry)",
+            )
+        }
+        val verdict = SheetBlend.verdict(uncovered, covered)
+        // Reviewer D: the record needs, for each sheet, a run that judged at least 3 patches with at least 2 unclipped.
+        Log.i(TAG, "OVT: A464 AT2 $s judged ${judged.size} patches, $unclipped unclipped")
+        Log.i(
+            TAG,
+            "OVT: A464 AT2 $s patches ${judged.map { it.index + 1 }} without the sheet $uncovered, under it $covered, " +
+                "expected ${uncovered.map { SheetBlend.blend(it) }}: " + (verdict ?: "blend OK"),
+        )
+        return verdict ?: ""
+    }
+
+    /** What the open sheet draws besides its fill (AndroidShell.sheetOccupiedForTest), in dp in the Picture panel's item. */
+    private fun sheetOccupied(
+        main: MainActivity,
+        s: String,
+    ): List<SheetBlend.Box> {
+        fun measure(): String {
+            val seq = "${++sheetMeasures}"
+            onMain { main.writeShellForTest("sheetMeasureForTest", seq) }
+            var value = ""
+            waitUntil("the $s sheet's items are measured", detail = { value }) {
+                value = main.shellValueNow("sheetOccupiedForTest").toString()
+                value.startsWith("$seq|")
+            }
+            return value.substringAfter('|')
+        }
+        var last = measure()
+        waitUntil("the $s sheet's items have settled", detail = { last }) {
+            SystemClock.sleep(RECT_SETTLE_MS)
+            val again = measure()
+            (again == last).also { last = again }
+        }
+        return last.split(';').filter { it.isNotEmpty() }.map { box ->
+            val v = box.split(',').map { it.toDouble() }
+            SheetBlend.Box(v[0], v[1], v[2], v[3])
+        }
+    }
+
+    private var sheetMeasures = 0
+
+    /** Runs [block] in the dark theme (the sheets' fill AT2 assumes), the System theme again afterwards. */
+    private fun withDarkTheme(
+        main: MainActivity,
+        block: () -> Unit,
+    ) {
+        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValueNow("dialogOpen") == false }
+        try {
+            onMain { main.setThemeForTest("dark") }
+            waitUntil("the dark theme") { main.shellValueNow("darkTheme") == true }
+            block()
+        } finally {
+            onMain { main.setThemeForTest("system") } // the default (Settings "theme"), as WindowInsetsTest leaves it
+        }
     }
 
     /**
@@ -242,6 +603,11 @@ class SiblingSurfaceTest {
             forceHdrDisplay(main)
             keys.awaitFocus(main)
             requireHdrOutput(main, on = false)
+            // #2061: the renderer reads every NATIVE frame back at the sibling's centre (centreLuma's point), so a
+            // wrong level in the check below says whether it was drawn so or shown so. Each NATIVE frame waits for its
+            // readback (debug-only and synchronous, as in AT1); resetHdr() in tearDown clears the points (Reviewer D).
+            val centre = onMain { intArrayOf(main.hdrSurfaceView.width / 2, main.hdrSurfaceView.height / 2) }
+            onMain { OvtNativeTest.nativeReadbackPointsForTest(centre) }
 
             // References: each level shown NATIVE, settled (the same capture path as the check below).
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
@@ -252,11 +618,16 @@ class SiblingSurfaceTest {
             if (maxOf(oldLuma, newLuma) >= CLIP_LUMA) {
                 throw AssertionError(
                     "a NATIVE reference clips (old $oldLuma new $newLuma, limit $CLIP_LUMA): a stale picture could " +
-                        "hide there; pick lower test levels ${state(main)}",
+                        "hide there; pick lower test levels; the renderer read back old " +
+                        "'${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' ${state(main)}",
                 )
             }
             if (abs(newLuma - oldLuma) < LEVEL_GAP) {
-                throw AssertionError("the two levels are too close NATIVE: old $oldLuma new $newLuma ${state(main)}")
+                throw AssertionError(
+                    "the two levels are too close NATIVE: old $oldLuma new $newLuma; the renderer read back " +
+                        "old '${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' (#2051's red) " +
+                        state(main),
+                )
             }
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // EMBEDDED again
             waitUntil("the claim is dropped (references)", detail = { state(main) }) {
@@ -300,7 +671,8 @@ class SiblingSurfaceTest {
             if (!showsNew(luma, newLuma, oldLuma)) {
                 throw AssertionError(
                     "the hole shows $luma, not the new picture ($newLuma; the old one was $oldLuma, both NATIVE " +
-                        "references), ${after}ms after the renderer presented it ($generations) ${state(main)}",
+                        "references), ${after}ms after the renderer presented it ($generations); the renderer read " +
+                        "back '${OvtNativeTest.nativeReadbackForTest().orEmpty()}' (#2061) ${state(main)}",
                 )
             }
             requireFirstFrameKnown(main, "picture change")
@@ -328,7 +700,14 @@ class SiblingSurfaceTest {
                 val start = SystemClock.uptimeMillis()
                 centreLuma(main).also { took += SystemClock.uptimeMillis() - start }
             }
-        Log.i(TAG, "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms")
+        // #2051's red (old 142 against the usual 60): what the renderer drew for this reference, next to what was shown.
+        val drawn = OvtNativeTest.nativeReadbackForTest().orEmpty()
+        referenceReadbacks[code] = drawn
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms, " +
+                "the renderer read back '$drawn'",
+        )
         return lumas.sorted()[REFERENCE_CAPTURES / 2]
     }
 
@@ -429,6 +808,10 @@ class SiblingSurfaceTest {
     // lets the window go, and stays so.
     @Test
     fun m1ARenderErrorNeverCutsTheHoleAndGoesBackToEmbedded() {
+        // As AT1 and AT2: on a GPU without a 10-bit window config (the emulators) the Srgb8 fallback (RND-0051) could
+        // come before the first NATIVE render, and the r16 error would never happen (#2084). With SDR NATIVE allowed
+        // the 12-bit picture always reaches NATIVE and is refused; tearDown's resetHdr() clears the switch.
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
         TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
@@ -810,34 +1193,55 @@ class SiblingSurfaceTest {
         area: IntArray? = null,
         settled: () -> Boolean,
     ) {
-        start()
-        val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
-        var settledAt = 0L
-        var shots = 0
-        var before = 0
-        while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
-            if (SystemClock.uptimeMillis() > timeout) {
-                throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+        // #2061 (Reviewer D): the renderer logs what the item samples in every frame of this watch (debug APKs only).
+        shellOutput("setprop $EMBEDDED_PROBE_PROP $EMBEDDED_PROBE_LEVEL")
+        try {
+            start()
+            startedAt = SystemClock.uptimeMillis()
+            val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
+            var settledAt = 0L
+            var shots = 0
+            var before = 0
+            while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
+                if (SystemClock.uptimeMillis() > timeout) {
+                    throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+                }
+                val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
+                ++shots
+                if (settledAt == 0L) ++before
+                val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
+                if (luma.max() < BLACK_LUMA) {
+                    val n = ++blackShots
+                    save(shot, "black-$n")
+                    val look = blackOrTorn(main, shot, row, area)
+                    // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
+                    // shown before its drawing had finished. Evidence only; this capture already fails.
+                    val again = screencap()
+                    if (again != null) save(again, "black-$n-again")
+                    val next =
+                        if (again == null) {
+                            "no second capture"
+                        } else {
+                            "a capture right after: ${blackOrTorn(main, again, row, area)}"
+                        }
+                    throw AssertionError(
+                        "$what: the picture area is $look in capture $shots ($next; screencap; " +
+                            "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
+                            state(main),
+                    )
+                }
+                if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
             }
-            val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
-            ++shots
-            if (settledAt == 0L) ++before
-            val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
-            if (luma.max() < BLACK_LUMA) {
-                save(shot, "black-${++blackShots}")
-                throw AssertionError(
-                    "$what: the picture area is black in capture $shots (screencap; " +
-                        "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
-                        state(main),
-                )
-            }
-            if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
+            Log.i(
+                TAG,
+                "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
+                    "none black",
+            )
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}; ${embeddedProbeLines()}", e)
+        } finally {
+            shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
         }
-        Log.i(
-            TAG,
-            "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
-                "none black",
-        )
     }
 
     /**
@@ -877,7 +1281,9 @@ class SiblingSurfaceTest {
         if (first !in accepted) {
             throw AssertionError(
                 "$what: frame 1 counted as shown by '$first' with EGL_ANDROID_get_frame_timestamps " +
-                    "${if (ext) "listed" else "not listed"} ${state(main)}",
+                    "${if (ext) "listed" else "not listed"}, checked " +
+                    "${if (startedAt == 0L) "?" else SystemClock.uptimeMillis() - startedAt} ms after the start " +
+                    "(#2061) ${state(main)}",
             )
         }
     }
@@ -919,6 +1325,46 @@ class SiblingSurfaceTest {
             val fd = instrumentation.uiAutomation.executeShellCommand("screencap -p")
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { BitmapFactory.decodeStream(it) }
         }.getOrNull()
+
+    /**
+     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn" (partly drawn, or a
+     * whole picture shifted vertically: the saved -again capture tells them apart): in the rows within
+     * [TORN_BAND] of the sampled one, at the x of patches 2 to 4 (clear of the label above and the debug button below
+     * right), some rows show a patch and others are black, as a half-drawn texture does (#2051's sibling-black-1.png).
+     * "black": none does. Only the words of the failure change; both fail.
+     */
+    private fun blackOrTorn(
+        main: MainActivity,
+        shot: Bitmap,
+        row: Double,
+        fixedArea: IntArray?,
+    ): String {
+        val area = fixedArea ?: siblingArea(main)
+        val (left, top, width, height) = area.toList()
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val x0 = left + (width - shown) / 2
+        val shownHeight = shown / CLIP_ASPECT
+        val y = (top + height * areaFraction(area, row)).toInt()
+        val band = (shownHeight * TORN_BAND).toInt().coerceAtLeast(1)
+        val xs = (1..3).map { i -> (x0 + shown * (2 * i + 1) / 12).toInt().coerceIn(0, shot.width - 1) }
+        var drawn = 0
+        var rows = 0
+        for (yy in (y - band)..(y + band)) {
+            if (yy < 0 || yy >= shot.height) continue
+            ++rows
+            val bright =
+                xs.any { x ->
+                    val p = shot.getPixel(x, yy)
+                    (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)) / 3 >= BLACK_LUMA
+                }
+            if (bright) ++drawn
+        }
+        return if (drawn > 0) {
+            "torn or shifted ($drawn of $rows rows near the sampled one show a patch, #2061)"
+        } else {
+            "black"
+        }
+    }
 
     /** The six patch centres of the fitted pq_patches_1000 picture in [shot], on the middle row, as (r, g, b). */
     private fun patchesIn(
@@ -1235,6 +1681,24 @@ class SiblingSurfaceTest {
         val trimmed = line.trim()
         if (!trimmed.startsWith("RequestedLayerState{")) return trimmed
         return trimmed.removePrefix("RequestedLayerState{").substringBeforeLast(" parentId=").removeSuffix("}")
+    }
+
+    /**
+     * #2061: the last [EMBEDDED_PROBE_TAIL] "OVT: embedded probe" lines of the log (picture_host_android.h's
+     * EmbeddedProbe), for a failure message; all of them stay in the job's logcat.
+     */
+    private fun embeddedProbeLines(): String {
+        val lines =
+            runCatching { shellOutput("logcat -d -v brief -s OVT:I").lines() }
+                .getOrDefault(emptyList())
+                .filter { "embedded probe" in it }
+                .map { it.substringAfter("OVT: embedded probe") }
+        return if (lines.isEmpty()) {
+            "no embedded probe lines (#2061)"
+        } else {
+            "embedded probe, last ${minOf(lines.size, EMBEDDED_PROBE_TAIL)} of ${lines.size} (#2061):" +
+                lines.takeLast(EMBEDDED_PROBE_TAIL).joinToString(" |")
+        }
     }
 
     private fun shellOutput(command: String): String {
@@ -1647,6 +2111,12 @@ class SiblingSurfaceTest {
         const val FRESH_PRESENTS = 2 // presented= is one frame late, so two make sure one came after the last change
         const val REDRAW_MS = 100L
         const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
+        const val EMBEDDED_PROBE_PROP = "debug.ovt.embedded_probe" // #2061: picture_host_android.h's EmbeddedProbe
+        const val NATIVE_DIAG_PROP = "debug.ovt.native_diag" // #1989: libovt-render's native_diag.h, AT1 only
+        val DEBUG_PROPS = listOf(EMBEDDED_PROBE_PROP, NATIVE_DIAG_PROP)
+        const val EMBEDDED_PROBE_LEVEL = 2 // counters, sync status and the readback of the sampled texture
+        const val EMBEDDED_PROBE_TAIL = 12 // probe lines in a failure message
+        const val TORN_BAND = 0.15 // #2061: rows looked at for a torn capture, each side, as a fraction of the shown height
         const val BLACK_LUMA = 8 // a black picture area: all six patches darker (the 1 cd/m² one is well above)
         const val ORDER_WAIT_MS = 1_000L // for the hole frame's present time to be known
         const val PENDING_PRESENT = Long.MAX_VALUE // SurfaceFlinger's "not presented yet"
@@ -1657,6 +2127,16 @@ class SiblingSurfaceTest {
 
         var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
+        val A464_STATES = listOf("controls", "info", "infofull", "layers", "more", "cards") // WI-A.464, in AT1's order
+        val A464_SHEETS = mapOf("info" to "info", "infofull" to "info", "layers" to "layers", "more" to "more")
+        const val SHEET_EDGE_X_DP = 16.0 // in from a sheet's left and right: its 16 dp corner radius and border
+        const val SHEET_EDGE_Y_DP = 4.0 // in from its top and bottom: its 1 px border
+        const val OCCUPIED_PAD_DP = 3.0 // around each text line, control and Rectangle the sheet draws
+        const val RUN_STEP_PX = 2.0
+        const val RUN_MIN_SAMPLES = 5 // free-fill rows a patch needs to be judged
+        const val MIN_OVERLAP_DP = 48.0 // a bottom sheet this far over the picture is pulled over it
+        const val RECT_SETTLE_MS = 100L
+        const val BLACK_CODE = 64 // 10-bit limited-range black, for a464BrokenSheetIsCaught
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
         const val QUICK_POPUP_GAP_MS = 150L

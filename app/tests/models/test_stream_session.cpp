@@ -552,8 +552,9 @@ QString write_raw_file(const QTemporaryDir& dir, const char* name, bool y4m, int
       out.write("FRAME\n");
     }
     const auto bytes = raw_frame_bytes(f, 16, 16);
-    out.write(reinterpret_cast<const char*>(bytes.data()),
-              static_cast<qint64>(bytes.size()));  // NOLINT(*-reinterpret-cast)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto* chars = reinterpret_cast<const char*>(bytes.data());
+    out.write(chars, static_cast<qint64>(bytes.size()));
   }
   return path;
 }

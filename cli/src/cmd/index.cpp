@@ -180,10 +180,9 @@ std::optional<Bytes> cache_lookup(const std::string& root, const Hash& hash, std
 // The index as the cache stores it: with the file identifier "OVTI" (chapter 06 §6.1.1; ovt_stream_build_index
 // finishes without one). FlatBuffers offsets are relative and alignment counts from the buffer's end, so eight bytes
 // in front (the new root offset and the identifier; the old root offset becomes padding) keep the rest valid.
-Bytes with_identifier(const Bytes& index) {
-  if (flatbuffers::BufferHasIdentifier(index.data(), "OVTI")) {
-    return index;
-  }
+// Returns the one copy this needs (nothing when the buffer has the identifier already; #2072 keeps the stream's own
+// buffer as the only other copy of the index).
+Bytes with_identifier(std::span<const std::uint8_t> index) {
   const flatbuffers::uoffset_t root = flatbuffers::ReadScalar<flatbuffers::uoffset_t>(index.data()) + 8;
   Bytes out(8);
   flatbuffers::WriteScalar(out.data(), root);
@@ -192,8 +191,13 @@ Bytes with_identifier(const Bytes& index) {
   return out;
 }
 
-void cache_store(const std::string& root, const Bytes& unmarked) {
-  const Bytes index = with_identifier(unmarked);
+void cache_store(const std::string& root, std::span<const std::uint8_t> unmarked) {
+  Bytes marked;
+  std::span<const std::uint8_t> index = unmarked;
+  if (!flatbuffers::BufferHasIdentifier(unmarked.data(), "OVTI")) {
+    marked = with_identifier(unmarked);
+    index = marked;
+  }
   const fb::StreamIndex& idx = *flatbuffers::GetRoot<fb::StreamIndex>(index.data());
   if (idx.source_hash() == nullptr || idx.source_hash()->size() != Hash{}.size()) {
     return;
@@ -382,7 +386,7 @@ Summary summarize(const fb::StreamIndex& idx, const std::vector<Gop>& gops) {
 
 // --validate: the §6.9 findings, as envelope diagnostics.
 // A failed validator call is a CLI-0012 finding and an error exit, never "no violations".
-std::vector<Diagnostic> validate(const Bytes& index, bool& has_error, ovt_status& st) {
+std::vector<Diagnostic> validate(std::span<const std::uint8_t> index, bool& has_error, ovt_status& st) {
   std::vector<Diagnostic> out;
   ovt_Buffer b{nullptr, 0};
   st = ovt_validate_stream_index(index.data(), index.size(), &b);
@@ -525,7 +529,7 @@ struct View {
   const IndexArgs* args = nullptr;
   bool with_units = false;
   const fb::StreamIndex* idx = nullptr;
-  const Bytes* buf = nullptr;
+  std::span<const std::uint8_t> buf;
   std::vector<Gop> gops;
   Summary summary;
   std::vector<Diagnostic> findings;  // --validate
@@ -544,7 +548,7 @@ void write_json_result(JsonWriter& w, const View& v) {
     }
     return type != "ovt.fb.Unit" || field != "header" || a.with_headers;
   };
-  FbJson(FbSchema::Model, {}, keep).write_root(w, v.buf->data(), "ovt.fb.StreamIndex", [&](JsonWriter& jw) {
+  FbJson(FbSchema::Model, {}, keep).write_root(w, v.buf.data(), "ovt.fb.StreamIndex", [&](JsonWriter& jw) {
     if (a.summary) {
       write_summary(jw, v.summary);
     }
@@ -782,7 +786,7 @@ std::optional<Bytes> try_cache(const std::string& file, const Globals& g, ovt_St
 
 // Builds the index with progress and cancellation. Returns false when there is nothing to print.
 bool build_fresh(const std::string& file, const Globals& g, IndexStderr err, ovt_Stream* stream, bool cacheable,
-                 Bytes& index, IndexOutcome& o) {
+                 std::span<const std::uint8_t>& index, IndexOutcome& o) {
   log_message(OVT_LOG_DEBUG, "index", cacheable ? "cache miss" : "cache bypassed");
   ovt_Job* j = nullptr;
   if (ovt_job_create(&j) != OVT_OK) {
@@ -796,9 +800,11 @@ bool build_fresh(const std::string& file, const Globals& g, IndexStderr err, ovt
   ovt_job_set_progress_callback(job.get(), &on_progress, &progress);
   // §12.1.3: a cancelled build still prints what it indexed (exit 7).
   static_cast<void>(ovt_stream_set_index_flags(stream, OVT_INDEX_ALLOW_PARTIAL));
-  ovt_Buffer b{nullptr, 0};
-  const ovt_status st = ovt_stream_build_index(stream, job.get(), &b);
-  index = take(b);
+  // #2072: no caller copy; the index is read from the stream's own buffer (valid until the stream closes).
+  const ovt_status st = ovt_stream_build_index(stream, job.get(), nullptr);
+  const ovt_Buffer built = ovt_stream_index(stream);
+  index =
+      built.data == nullptr ? std::span<const std::uint8_t>() : std::span<const std::uint8_t>(built.data, built.size);
   if (g.progress) {
     reporter.finish();
   }
@@ -816,11 +822,11 @@ bool build_fresh(const std::string& file, const Globals& g, IndexStderr err, ovt
   return true;
 }
 
-View make_view(const IndexArgs& args, const Globals& g, const Bytes& index, IndexOutcome& o) {
+View make_view(const IndexArgs& args, const Globals& g, std::span<const std::uint8_t> index, IndexOutcome& o) {
   View v;
   v.args = &args;
   v.with_units = args.with_units_opt->count() > 0 ? args.with_units : g.format == Format::Fb;
-  v.buf = &index;
+  v.buf = index;
   v.idx = flatbuffers::GetRoot<fb::StreamIndex>(index.data());
   v.gops = gops_of(*v.idx);
   v.summary = summarize(*v.idx, v.gops);
@@ -860,12 +866,15 @@ void timing_footer(std::FILE* err, const Timing& t, bool hit) {
 }  // namespace
 
 bool load_index(const std::string& file, int track, bool rebuild, const Globals& g, IndexStderr err, LoadedIndex& out,
-                IndexOutcome& o) {
-  Opened in;
+                IndexOutcome& o, bool keep_stream) {
+  // The stream stays open in `out`: a fresh index is read from its buffer, not copied (#2072).
+  auto opened = std::make_shared<Opened>();
+  Opened& in = *opened;
   if (const ovt_status st = open_input(file, track, in); st != OVT_OK) {
     o.code = open_failure(st, file, o.diagnostics);
     return false;
   }
+  out.owner = opened;
   out.file_size = ovt_container_size(in.container.get());
 
   // Cache lookup (§6.7; FR-CLI-006). §12.2.4: only the default track is cached.
@@ -874,11 +883,17 @@ bool load_index(const std::string& file, int track, bool rebuild, const Globals&
   if (cacheable && !rebuild) {
     if (auto cached = try_cache(file, g, in.stream.get())) {
       out.bytes = std::move(*cached);
+      out.view = out.bytes;
       out.cache_hit = true;
     }
   }
-  if (!out.cache_hit && !build_fresh(file, g, err, in.stream.get(), cacheable, out.bytes, o)) {
+  if (!out.cache_hit && !build_fresh(file, g, err, in.stream.get(), cacheable, out.view, o)) {
     return false;
+  }
+  if (!keep_stream && !out.cache_hit) {
+    out.bytes.assign(out.view.begin(), out.view.end());
+    out.view = out.bytes;
+    out.owner.reset();
   }
   out.index_ms = ms_since(t_index);
   return true;
@@ -908,10 +923,10 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
     return o;
   }
   LoadedIndex li;
-  if (!load_index(args.file, args.track, args.rebuild, g, err, li, o)) {
+  if (!load_index(args.file, args.track, args.rebuild, g, err, li, o, true)) {
     return o;
   }
-  const Bytes& index = li.bytes;
+  const std::span<const std::uint8_t> index = li.view;
   const bool hit = li.cache_hit;
   const double index_ms = li.index_ms;
 
