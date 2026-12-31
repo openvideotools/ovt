@@ -142,8 +142,9 @@ class SiblingSurfaceTest {
 
         // #1968 (Reviewer D): libovt-render reads every NATIVE frame back at the screenshot's sample points.
         val points = samplePoints(main)
-        // #1989 (log only): the first NATIVE draw adds its passes, source planes and offscreen twins to the readback
-        // line (render/src/surface/native_diag.h), so CI's failure message says where patches drop out of the draw.
+        // #1989 (log only): the first NATIVE draw after frame 1 adds its passes, source planes and offscreen twins to
+        // the readback lines from then on (render/src/surface/native_diag.h), so CI's failure message ("last frame")
+        // says where patches drop out of the draw. Frame 1 itself is never delayed by it (Reviewer D).
         shellOutput("setprop $NATIVE_DIAG_PROP 1")
         onMain { OvtNativeTest.nativeReadbackPointsForTest(points.window) }
         pointsSize = "size=${points.sibling[2]}x${points.sibling[3]} " // the window the points are for (#1989)

@@ -876,11 +876,13 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
 #if OVT_RENDER_GL_NATIVE
-  // #1989 (debug tests, log only): the first slot-A draw on a window surface records its passes (from here on) and,
-  // in finish_diag(), its source planes and offscreen twins for the readback line (native_diag.h).
+  // #1989 (debug tests, log only): the first slot-A draw on a window surface AFTER its frame 1 was swapped records its
+  // passes (from here on) and, in finish_diag(), its source planes and offscreen twins for the readback line
+  // (native_diag.h). Reviewer D: frame 1 is never delayed by the diagnostic, so a race on the first buffer stays
+  // visible; the #1989 fault is sticky for the whole start, so a later frame still shows it.
   bool begin_diag(struct pl_render_params& params, bool with_overlays, bool linear) {
-    if (!with_overlays || linear || !gl_native() || diag_done_ || !detail::native_readback_on() ||
-        !detail::native_diag_switch_on()) {
+    if (!with_overlays || linear || !gl_native() || diag_done_ || readback_frames_ < 1 ||
+        !detail::native_readback_on() || !detail::native_diag_switch_on()) {
       return false;
     }
     diag_passes_.attach(params);
@@ -904,8 +906,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     draw.src = src;
     draw.width = target_.width;
     draw.height = target_.height;
-    diag_words_ = "gl=" + gl_renderer_ + " " + diag_passes_.words() + " " +
-                  detail::native_diag_run(draw, detail::native_readback_points(), diag_twin_);
+    const auto started = std::chrono::steady_clock::now();
+    const std::string run = detail::native_diag_run(draw, detail::native_readback_points(), diag_twin_);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    // frame= is the readback frame this draw belongs to; ms= is the diagnostic's own time (twins, downloads).
+    diag_words_ = "frame=" + std::to_string(readback_frames_ + 1) + " ms=" + std::to_string(ms.count()) +
+                  " gl=" + gl_renderer_ + " " + diag_passes_.words() + " " + run;
   }
 #endif
 
@@ -1522,7 +1528,8 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     gl_out_ = std::move(out);
     readback_frames_ = 0;  // #1968: frame=1 is the first frame on this window surface
-    diag_done_ = false;    // #1989: its first draw is recorded again
+    diag_done_ = false;    // #1989: recorded again on this window surface
+    diag_words_.clear();
     struct pl_opengl_params params = pl_opengl_default_params;
     params.get_proc_addr = eglGetProcAddress;
     params.egl_display = gl_out_->egl_display();
@@ -1660,6 +1667,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (points.empty()) {
       readback_frames_ = 0;
       diag_done_ = false;
+      diag_words_.clear();
       return;
     }
     const int w = gl_out_->width();
@@ -1691,7 +1699,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_fbo));
     gl_out_->release_current();
     if (!diag_words_.empty()) {
-      line += " diag{" + std::exchange(diag_words_, {}) + "}";  // #1989: after the points (the test reads six)
+      // #1989: after the points (the test reads six); kept on every later line of this window surface, so the last
+      // frame's line that AT1's failure message carries has it too.
+      line += " diag{" + diag_words_ + "}";
     }
     gl_out_->log_info("NATIVE readback " + line);
     detail::set_native_readback(line);

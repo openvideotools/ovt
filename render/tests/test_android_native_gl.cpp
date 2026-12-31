@@ -593,8 +593,9 @@ TEST_CASE("render_android_native_gl: the debug readback reports what each NATIVE
   CHECK(d::native_readback_for_test().empty());
 }
 
-// #1989 (debug tests, log only): with the switch set, the first NATIVE draw on a window surface adds its passes, the
-// source planes and its offscreen twins at the points to the readback line, once; the twins draw what the window drew.
+// #1989 (debug tests, log only): with the switch set, the first NATIVE draw after frame 1 on a window surface adds its
+// passes, the source planes and its offscreen twins at the points to the readback line, once, and keeps them on the
+// later lines (Reviewer D: frame 1 is never delayed by it); the twins draw what the window drew.
 TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw's planes, passes and twins",
           "[fast][render][gles]") {
   const WindowScope w;
@@ -607,6 +608,8 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   d::native_readback_points_for_test({{kW / 2, kCentreY}, {kW, 0}});
   set_grey(*surface, pic, 1);
   surface->render(view());
+  const std::string frame1 = d::native_readback_for_test();
+  surface->render(view());
   const std::string first = d::native_readback_for_test();
   surface->render(view());
   const std::string second = d::native_readback_for_test();
@@ -615,12 +618,18 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   INFO("first: " << first);
   INFO("second: " << second);
 
-  const std::string::size_type at = first.find(" diag{gl=");
+  CHECK(frame1.find(" diag{") == std::string::npos);  // frame 1 is never delayed by the diagnostic
+  const std::string::size_type at = first.find(" diag{frame=2 ms=");
   REQUIRE(at != std::string::npos);
+  CHECK(first.find(" gl=", at) != std::string::npos);
   CHECK(first.back() == '}');
-  CHECK(second.find(" diag{") == std::string::npos);  // once per window surface
+  // Recorded once per window surface and kept on its later lines (AT1's failure message carries the last frame's).
+  CHECK(second.rfind("frame=3 ", 0) == 0);
+  CHECK(second.substr(second.find(" diag{")) == first.substr(at));
   const std::string diag = first.substr(at);
   CHECK(diag.find(" passes=") != std::string::npos);
+  CHECK(frame1.rfind("frame=1 ", 0) == 0);
+  CHECK(first.rfind("frame=2 ", 0) == 0);
   CHECK(diag.find(" passes=0[") == std::string::npos);
   CHECK(diag.find("planes[") != std::string::npos);
   CHECK(diag.find(" out]") != std::string::npos);  // the point outside the window

@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// #1989 (debug tests only, log only): what the first NATIVE GL draw on a window surface did, step by step, so that
-// CI's emulator GL can say where whole patches of the picture drop out of the draw. Remove it once #1989 is fixed.
+// #1989 (debug tests only, log only): what a NATIVE GL draw on a window surface did, step by step, so that CI's
+// emulator GL can say where whole patches of the picture drop out of the draw. It records the first draw after frame 1
+// has been swapped (Reviewer D: frame 1 is never delayed by it; the fault is sticky for the whole start) and reports
+// its own time as ms=. Remove it once #1989 is fixed.
 //
 // It runs only while the #1968 readback is on (native_readback_points_for_test()) and the switch is set: the
 // property debug.ovt.native_diag=1 on Android, OVT_RENDER_NATIVE_DIAG=1 elsewhere (the host tests). Its words go at
