@@ -148,7 +148,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M3.1** | Metrics core: normalisation, alignment, kernels | weeks 1–2 | WI-3.300, WI-3.301, WI-3.302, WI-3.303, WI-3.303b, WI-3.303c, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.314, WI-3.322, WI-3.323, WI-1.516b, WI-1.132, WI-1.132b, WI-3.590, WI-3.592 |
-| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.313, WI-3.315, WI-3.316, WI-3.316b, WI-3.318, WI-3.530, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
+| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.313, WI-3.315, WI-3.316, WI-3.316b, WI-3.318, WI-3.530, WI-3.530d, WI-3.530e, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
 | **M3.3** | Metrics GUI, documentation, phase-3 gate | weeks 5–6 | WI-3.450, WI-3.451, WI-3.452, WI-3.319, WI-3.320 |
 
 ### 16.1.5 Phase 4 — Deepen & extend
@@ -433,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 185, 2 → 76, 3 → 49, 4 → 97, A → 58 (total 557 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 185, 2 → 76, 3 → 51, 4 → 97, A → 58 (total 559 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -852,7 +852,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-3.450 | 11 §11.10 | Metrics job dialog and results model | L | 3 | M3.3 | WI-3.316, WI-3.300, WI-1.455, WI-3.323 | FR-GUI-028 |
 | WI-3.451 | 11 §11.10 | Metrics plot linked to the timeline and heatmap overlay | M | 3 | M3.3 | WI-3.450, WI-2.481 | FR-VQ-016, FR-VQ-022 |
 | WI-3.452 | 11 §11.10 | BD-rate tab and run sets | S | 3 | M3.3 | WI-3.450, WI-3.313 | FR-VQ-018 |
-| WI-3.530 | 12 §12.6 | `ovt metrics` and `ovt compare` | L | 3 | M3.2 | WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.316, WI-1.500, WI-3.321, WI-3.322, WI-3.323 | FR-CLI-009, FR-CLI-016 |
+| WI-3.530 | 12 §12.6 | `ovt metrics` and `ovt compare` (maps, `--csv` side file, templates, `--display-model` and shorthands split to WI-3.530d, #2110) | L | 3 | M3.2 | WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.316, WI-1.500, WI-3.321, WI-3.322, WI-3.323 | FR-CLI-009, FR-CLI-016 |
+| WI-3.530d | 12 §12.6 | `ovt metrics` maps, `--csv` side file, path templates, `--display-model` and shorthands (part d of WI-3.530, §16.2.6, #2110) | S | 3 | M3.2 | WI-3.530 | — |
+| WI-3.530e | 12 §12.6 | `ovt scenes` and `ovt models` (part e of WI-3.530, §16.2.6, #2130) | S | 3 | M3.2 | WI-3.530, WI-3.311, WI-3.315 | — |
 | WI-3.531 | 12 §12.6 | `ovt bdrate` and `ovt_bdrate` (reduced, §16.3) | M | 3 | M3.2 | WI-3.530, WI-3.313 | — |
 | WI-3.532 | 12 §12.6 | `ovt hdr` (reduced, §16.3) (part a, §16.2.6, #1295) | S | 3 | M3.2 | WI-1.507, WI-1.402, WI-1.223 | FR-HDR-006 |
 | WI-3.532b | 12 §12.6 | `ovt hdr` command (part b of WI-3.532, §16.2.6, #1295) | M | 3 | M3.2 | WI-3.532, WI-1.507, WI-1.223, WI-1.402 | FR-HDR-006 |
@@ -947,7 +949,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.540c | 12 §12.6 | Wheels workflow (`wheels.yml`, cibuildwheel, repair) (part c of WI-4.540, §16.2.6) | M | 4 | M4.3 | WI-4.540b | FR-API-001, FR-API-007, FR-API-008, FR-API-010, FR-API-101, FR-API-103, FR-API-106 |
 | WI-4.541 | 12 §12.6 | Python analysis bindings: `Analysis`, `Stream.analyze/analyze_range`, `FrameAnalysis`, planes (part a, §16.2.6, PR #1246) | M | 4 | M4.3 | WI-4.540, WI-2.523 | FR-API-002, FR-API-102 |
 | WI-4.541b | 12 §12.6 | Python analysis bindings: `block_at`, YUView export and examples (part b of WI-4.541, §16.2.6) | S | 4 | M4.3 | WI-4.541, WI-2.584 | FR-API-002, FR-API-102 |
-| WI-4.542 | 12 §12.6 | Python metrics and BD-rate bindings | M | 4 | M4.3 | WI-4.540, WI-3.530, WI-3.533, WI-3.531, WI-3.532, WI-3.532b | FR-API-004, FR-API-007, FR-API-104 |
+| WI-4.542 | 12 §12.6 | Python metrics and BD-rate bindings | M | 4 | M4.3 | WI-4.540, WI-3.530, WI-3.530d, WI-3.530e, WI-3.533, WI-3.531, WI-3.532, WI-3.532b | FR-API-004, FR-API-007, FR-API-104 |
 | WI-4.543 | 12 §12.6 | `ovt verify` (and the phase-4 `ovt hrd` wrapper) | M | 4 | M4.1 | WI-2.521, WI-2.521d, WI-4.105, WI-4.106, WI-4.112 | FR-CLI-014, FR-SYN-019, FR-SYN-020 |
 | WI-4.544 | 12 §12.6 | `ovt doctor` | M | 4 | M4.3 | WI-2.520, WI-1.407, WI-1.400, WI-2.171 | — |
 | WI-4.545 | 12 §12.6 | Python docs, examples CI and typing gate | S | 4 | M4.3 | WI-4.541, WI-4.542 | FR-API-105 |

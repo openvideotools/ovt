@@ -118,6 +118,39 @@ TEST_CASE("ovt_metrics_job_* runs the skeleton job and returns an OVTR report", 
   ovt_metrics_job_release(nullptr);
 }
 
+// WI-4.309: the override through the C API, before run() and after Done (the module test covers the cancel → set →
+// run sequence of §9.10 item 2).
+TEST_CASE("ovt_metrics_job_set_alignment fixes the alignment of a job and the alignment JSON lists segments",
+          "[metrics][c_api][fast]") {
+  point_registry_at_example_plugin();
+  CHECK(ovt_metrics_job_set_alignment(nullptr, 1, 0, 0) == OVT_E_INVALID_ARG);
+  Events events;
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(R"({"reference":"/tmp/ref.y4m","distorted":["/tmp/dist.mp4"],"metrics":[],)"
+                                 R"("normalize":{"temporal":{"search_frames":12}}})",
+                                 &Events::on_event, &events, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_set_alignment(job, 5, 1, -1) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  CHECK(events.states == std::vector<std::string>{"Probing", "Aligning", "Scoring", "Pooling", "Done"});
+  ovt_Buffer alignment{};
+  REQUIRE(ovt_metrics_job_alignment(job, &alignment) == OVT_OK);
+  const std::string text(reinterpret_cast<const char*>(alignment.data), alignment.size);
+  CHECK(text == R"({"confidence":0.0,"offset_frames":5,"segments":[],"shift_x":1,"shift_y":-1,"status":"fixed"})");
+  ovt_buffer_free(&alignment);
+  // After Done the override re-arms the job for one more run (ruling on #2141, item 3); results are gone meanwhile.
+  CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_INVALID_ARG);
+  REQUIRE(ovt_metrics_job_set_alignment(job, 2, 0, 0) == OVT_OK);
+  ovt_Buffer report{};
+  CHECK(ovt_metrics_job_results(job, &report) == OVT_E_INVALID_ARG);  // back in Created
+  CHECK(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  ovt_buffer_free(&report);
+  REQUIRE(ovt_metrics_job_alignment(job, &alignment) == OVT_OK);
+  CHECK(nlohmann::json::parse(reinterpret_cast<const char*>(alignment.data)).at("offset_frames") == 2);
+  ovt_buffer_free(&alignment);
+  ovt_metrics_job_release(job);
+}
+
 TEST_CASE("ovt_metrics_job_create rejects bad specs and run reports probing failures", "[metrics][c_api][fast]") {
   point_registry_at_example_plugin();
   ovt_MetricsJob* job = nullptr;
