@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc158 — 2026-12-31
+
+PATCH-level: spec-amendment pass 116 records the Fable reviewer's API ruling on #2072 (`ovt_stream_build_index(stream, job, NULL)` builds and installs the index on the handle for `ovt_stream_index()` without a caller copy; `stream == NULL` stays `OVT_E_INVALID_ARG`; implemented by PR #2097) and folds the accepted spec-question answer #2090 (WI-1.461 acceptance test 1 names the pinned fixture's real level, `Main 10 @ L4 Main tier`) and #2092 (script 3 of §14.10.3 compares the CU on the clicked leaf's path) into the specification. The §14.9.3 `bench_index` budget key stays on the current series until the owner decides.
+
+- `12-cli-and-api.md` §12.3.8 `ovt_stream_build_index` and `07-bitstream-and-decoders.md` §7.4.6 (Fable reviewer's ruling on #2072, comment 8254436104; implementing PR #2097): `out_index` may be NULL, in which case the index is kept only on the handle for `ovt_stream_index()` and no copy is made; `stream == NULL` stays `OVT_E_INVALID_ARG`; the partial-index and error paths are unchanged. A non-NULL `out_index` keeps its signature, ownership and bytes.
+- `11-gui.md` WI-1.461 acceptance test 1 (Reviewer D ruling on `spec-question` #2090): the panel shows `Main 10 @ L4 Main tier` for `syn_h265_main10_pq_hdr.mp4`, whose pinned `general_level_idc` is 120 (Level 4) in both the FFmpeg and GStreamer oracles; the `L5.1` was never derived from the file; the §11.3 format example is unchanged and the check stays an exact string match.
+- `14-testing.md` §14.10.3 item 3 and WI-2.584b acceptance test 1, `11-gui.md` §11.4.1 block selection (Reviewer D ruling on `spec-question` #2092, wording only): script 3 repeats the click at the same spot until `selectionInfoModel.levels` marks the CU as current; `Selection.blockId` is the leaf under the click and the compared block is the shown CU, which must be on the leaf's `parent` path in the `ovt analyze` blocks; §11.4.1 says a left click sets `Selection.block_id` to the smallest block under the click and `Selection.level` to the cycle level (§11.3.9), which is what `SelectionModel` already does.
+
+
 ## 1.0.0-rc157 — 2026-12-31
 
 PATCH-level: spec-amendment pass 115 folds the accepted spec-question answers #2062 (the JSON parser of WI-3.313's `compute_bd_json` is reachable through WI-3.531's `ovt_metrics_bd`, so WI-3.531 delivers its fuzz target) #2063 (the example metric plugin is built as `libovt_metric_msad.so`, since the file-name id must equal the descriptor id) and #2081 (Reviewer D's addendum to #2055 that pass 114 left out: a WI-A.464 patch that reads 250 or more without the sheet may be clipped, so only the lower bound applies to it) into the specification, and clarifies WI-1.577b's read-outs after Reviewer D's ruling on #2053 (live panels of the panel layout, selection through the same `Selection` call a tap makes, read-outs absent from release builds).
