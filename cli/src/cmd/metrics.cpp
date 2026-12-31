@@ -679,7 +679,7 @@ void check_threshold(const FailBelow& f, const Run& run, const fb::MetricsResult
     return;
   }
   const std::string name = f.output.empty() ? f.metric : fmt::format("{}.{}", f.metric, f.output);
-  // SPEC-ASSUMPTION(#2110): CLI-0015 (pass 118), Error, one per failing distorted and threshold; exit 9 wins over 8.
+  // CLI-0015 (§12.1.3): Error, one per failing distorted and threshold; exit 9 wins over 8.
   o.diagnostics.push_back(make_diag(
       "Error", "CLI-0015",
       fmt::format("threshold not met: {} pooled mean {:.6f} < {} for '{}'", name, mean, f.value, run.distorted)));
