@@ -826,7 +826,7 @@ class SiblingSurfaceTest {
             if (luma.max() < BLACK_LUMA) {
                 save(shot, "black-${++blackShots}")
                 throw AssertionError(
-                    "$what: the picture area is black in capture $shots (screencap; " +
+                    "$what: the picture area is ${blackOrTorn(main, shot, row, area)} in capture $shots (screencap; " +
                         "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
                         state(main),
                 )
@@ -919,6 +919,41 @@ class SiblingSurfaceTest {
             val fd = instrumentation.uiAutomation.executeShellCommand("screencap -p")
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { BitmapFactory.decodeStream(it) }
         }.getOrNull()
+
+    /**
+     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn": in the rows within
+     * [TORN_BAND] of the sampled one, at the x of patches 2 to 4 (clear of the label above and the debug button below
+     * right), some rows show a patch and others are black, as a half-drawn texture does (#2051's sibling-black-1.png).
+     * "black": none does. Only the words of the failure change; both fail.
+     */
+    private fun blackOrTorn(
+        main: MainActivity,
+        shot: Bitmap,
+        row: Double,
+        fixedArea: IntArray?,
+    ): String {
+        val area = fixedArea ?: siblingArea(main)
+        val (left, top, width, height) = area.toList()
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val x0 = left + (width - shown) / 2
+        val shownHeight = shown / CLIP_ASPECT
+        val y = (top + height * areaFraction(area, row)).toInt()
+        val band = (shownHeight * TORN_BAND).toInt().coerceAtLeast(1)
+        val xs = (1..3).map { i -> (x0 + shown * (2 * i + 1) / 12).toInt().coerceIn(0, shot.width - 1) }
+        var drawn = 0
+        var rows = 0
+        for (yy in (y - band)..(y + band)) {
+            if (yy < 0 || yy >= shot.height) continue
+            ++rows
+            val bright =
+                xs.any { x ->
+                    val p = shot.getPixel(x, yy)
+                    (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)) / 3 >= BLACK_LUMA
+                }
+            if (bright) ++drawn
+        }
+        return if (drawn > 0) "torn ($drawn of $rows rows near the sampled one show a patch, #2061)" else "black"
+    }
 
     /** The six patch centres of the fitted pq_patches_1000 picture in [shot], on the middle row, as (r, g, b). */
     private fun patchesIn(
@@ -1647,6 +1682,7 @@ class SiblingSurfaceTest {
         const val FRESH_PRESENTS = 2 // presented= is one frame late, so two make sure one came after the last change
         const val REDRAW_MS = 100L
         const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
+        const val TORN_BAND = 0.15 // #2061: rows looked at for a torn capture, each side, as a fraction of the shown height
         const val BLACK_LUMA = 8 // a black picture area: all six patches darker (the 1 cd/m² one is well above)
         const val ORDER_WAIT_MS = 1_000L // for the hole frame's present time to be known
         const val PENDING_PRESENT = Long.MAX_VALUE // SurfaceFlinger's "not presented yet"
