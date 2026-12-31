@@ -42,16 +42,21 @@ adb_retry() {
       { adb_link_fail "the emulator's adb went offline during 'adb $*' and stayed offline for 60 s (#1759; not an app result)"; } >&3 2>&1
     fi
   fi
-  if [ -n "$boot_id" ]; then
-    local now
-    now="$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" || now=""
-    if [ -z "$now" ]; then
-      { adb_link_fail "the guest's boot_id could not be read after 'adb $*' failed (#1759; not an app result)"; } >&3 2>&1
-    elif [ "$now" != "$boot_id" ]; then
-      { adb_link_fail "the guest rebooted during 'adb $*' (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
-    fi
-  fi
+  adb_boot_check "'adb $*' failed"
   adb "$@"
+}
+
+# adb_boot_check WHAT: with boot_id set, fails when the guest rebooted (its log is gone) or its boot_id can't be read
+# after WHAT.
+adb_boot_check() {
+  [ -n "$boot_id" ] || return 0
+  local now
+  now="$(adb shell cat /proc/sys/kernel/random/boot_id 2> /dev/null | tr -d '\r')" || now=""
+  if [ -z "$now" ]; then
+    { adb_link_fail "the guest's boot_id could not be read after $1 (#1759; not an app result)"; } >&3 2>&1
+  elif [ "$now" != "$boot_id" ]; then
+    { adb_link_fail "the guest rebooted after $1 (#1759; its log is gone, so this is not an app result)"; } >&3 2>&1
+  fi
 }
 
 # note_link: after an adb call that failed on its own (one that is never repeated, such as `am start`, or a poll),
@@ -61,6 +66,53 @@ note_link() {
   local state
   state="$(adb get-state 2> /dev/null)" || state=""
   if [ "$state" != device ]; then lost_links=$((lost_links + 1)); fi
+}
+
+# device_grep PATTERN (#1759): greps the device's whole log for PATTERN (grep -q, basic regex) on the device, so only a
+# status word crosses the link instead of the log. Returns 0 on a match and 1 on none. An adb call that fails, or
+# whose answer has no status word, is no "no match": it counts as a lost poll (lost_polls, and in lost_links, so the
+# start it belongs to is lost, see lost_start) and returns 2. PATTERN must not hold a double quote.
+lost_polls=0
+device_grep() {
+  local said
+  said="$(adb shell "logcat -d | grep -q \"$1\"; echo ovt-grep=\$?" 2> /dev/null | tr -d '\r')" || said=""
+  case "$said" in
+    *ovt-grep=0*) return 0 ;;
+    *ovt-grep=1*) return 1 ;;
+  esac
+  lost_polls=$((lost_polls + 1))
+  lost_links=$((lost_links + 1))
+  echo "$adb_link_name: a log poll got no answer from the device (lost poll $lost_polls; #1759)" >&3
+  return 2
+}
+
+# adb_steady (#1759): before a lost start is redone, waits until the link has answered 5 times in a row, 1 s apart,
+# within 90 s, asking the adb server to reconnect a device it holds offline. Drops come in bursts (job 164234029735:
+# four, 8 s apart, while the guest was still busy after its boot), so a redo right after the link came back ran into
+# the next drop. The guest must not have rebooted.
+adb_steady() {
+  local good=0
+  for _ in $(seq 1 90); do
+    if [ "$(adb get-state 2> /dev/null)" != device ]; then adb reconnect offline > /dev/null 2>&1 || true; fi
+    if adb shell true > /dev/null 2>&1; then good=$((good + 1)); else good=0; fi
+    if [ "$good" -ge 5 ]; then
+      adb_boot_check "the link dropped"
+      return 0
+    fi
+    sleep 1
+  done
+  adb devices >&3 2>&1 || true
+  { adb_link_fail "the emulator's adb link did not stay up for 5 s within 90 s (#1759; not an app result)"; } >&3 2>&1
+}
+
+# redo_backoff (#1759): the pause before the redo of lost start n in this step (5, 15, then 30 s), after adb_steady.
+# With at most 3 redos a step waits at most 50 s more, far inside the job's limit.
+redo_backoff() {
+  adb_steady
+  local wait=30
+  case "$lost_starts" in 1) wait=5 ;; 2) wait=15 ;; esac
+  echo "$adb_link_name: the link is steady again; waiting $wait s before the redo (#1759)"
+  sleep "$wait"
 }
 
 # A start during which the link dropped (any count in lost_links since its `am start`) proves nothing: its process may

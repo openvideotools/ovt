@@ -336,42 +336,60 @@ dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dr
     [ "$lost_links" != "$dropped_mark" ] || fail "am start (2c) failed"
   fi
 }
+# The start's whole log, read once when it ends (#1759: a full read once a second ran into a burst of link drops in
+# job 164234029735). A read that fails with the link lost during the start leaves only the crash buffer, which is small
+# and survives a drop; dropped_lost then judges the start on it.
 dropped_log() {
-  adb_retry logcat -d > "$out/dropped.txt" 2> /dev/null || fail "2c: logcat could not be read (#1759; not a #1386 result)"
+  if adb_retry logcat -d > "$out/dropped.txt" 2> "$out/dropped-adb.txt"; then return 0; fi
+  echo "2c: logcat could not be read: $(tr -d '\r' < "$out/dropped-adb.txt" | tail -n 3 | paste -sd' ')"
+  [ "$lost_links" != "$dropped_mark" ] ||
+    fail "2c: logcat could not be read with the device answering (#1759; not a #1386 result)"
+  : > "$out/dropped.txt"
 }
-# True when this start lost its link (see lost_start) and logged no crash, so the caller redoes it.
+# The polls grep on the device (device_grep): a status word crosses the link, not the log. A poll without an answer
+# counts as lost, never as "no match", and makes the start lost.
+dropped_wait() { # $1: pattern; sets seen=1 when the log shows it within 30 s
+  seen=0
+  for _ in $(seq 1 30); do
+    if device_grep "$1"; then seen=1; return 0; fi
+    sleep 1
+  done
+}
+# True when this start lost its link (see lost_start), so the caller redoes it. A crash still fails: the start's log
+# (when it could be read) and its crash buffer, read again once the link is steady, are both checked. A crash buffer
+# that can't be read either leaves the start lost, never clean.
 dropped_lost() { # $1: which start
   [ "$lost_links" != "$dropped_mark" ] || return 1
   if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/dropped.txt"; then fail "2c: the app crashed ($1)"; fi
+  adb_steady
+  if adb_retry logcat -d -b crash > "$out/dropped-crash.txt" 2> /dev/null; then
+    if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/dropped-crash.txt"; then fail "2c: the app crashed ($1)"; fi
+  else
+    echo "2c, $1: its crash buffer could not be read either"
+  fi
   lost_start "2c, $1"
+  redo_backoff
 }
 while :; do
   dropped_start "--ez ovt_no_qt_surface_recovery true"
-  seen=0
-  for _ in $(seq 1 30); do
-    dropped_log
-    if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
-    sleep 1
-  done
+  dropped_wait "no Qt frame .* recovery off"
   if [ "$seen" = 1 ]; then
     sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
-    dropped_log
   fi
+  dropped_log
   dropped_lost "start without the hand-over" || break
 done
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
+grep -q "no Qt frame .* recovery off" "$out/dropped.txt" ||
+  fail "2c: the device's log showed the watcher's line but its full read lacks it"
 if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
   fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
 fi
 echo "without the hand-over: no frame (the #1386 hang)"
 while :; do
   dropped_start ""
-  seen=0
-  for _ in $(seq 1 30); do
-    dropped_log
-    if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
-    sleep 1
-  done
+  dropped_wait "QML root ready, title '$APP_TEXT'"
+  dropped_log
   dropped_lost "start with the hand-over" || break
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
