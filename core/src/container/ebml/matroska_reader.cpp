@@ -145,6 +145,43 @@ std::vector<uint64_t> MatroskaReader::sample_positions(int track_index) const {
   return it != positions_.end() ? it->second : std::vector<uint64_t>{};
 }
 
+std::optional<SampleRead> MatroskaReader::read_sample(int track_index, uint64_t sample_index,
+                                                      std::vector<uint8_t>& bytes) const {
+  if (track_index < 0 || static_cast<size_t>(track_index) >= model_.tracks.size()) {
+    return std::nullopt;
+  }
+  const auto ordinal = static_cast<size_t>(track_index);
+  const ContentCompression* comp = ordinal < model_.compression.size() ? &model_.compression[ordinal] : nullptr;
+  if (comp != nullptr && comp->present && comp->algo != 3) {
+    return std::nullopt;  // zlib, bzlib and lzo frames are not reproduced
+  }
+  const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, jobs::Cancel::never());
+  if (!t || sample_index >= t->count || sample_index >= t->offset.size() || sample_index >= t->size.size()) {
+    return std::nullopt;
+  }
+  const uint64_t offset = t->offset[static_cast<size_t>(sample_index)];
+  const uint64_t size = t->size[static_cast<size_t>(sample_index)];
+  const uint64_t file_size = file_.size();
+  SampleRead r;
+  r.file_offset = offset;
+  const size_t prefix = comp != nullptr && comp->present ? comp->settings.size() : 0;
+  r.prefix_length = static_cast<uint32_t>(prefix);
+  // Both numbers come from the file: clamp to what it holds before allocating.
+  const uint64_t available = offset >= file_size ? 0 : std::min<uint64_t>(size, file_size - offset);
+  r.truncated = available < size;
+  bytes.clear();
+  bytes.resize(prefix + static_cast<size_t>(available));
+  if (prefix != 0) {
+    std::copy(comp->settings.begin(), comp->settings.end(), bytes.begin());
+  }
+  if (available != 0) {
+    const size_t got = file_.read(offset, static_cast<size_t>(available), bytes.data() + prefix);
+    bytes.resize(prefix + got);
+    r.truncated = r.truncated || got < available;
+  }
+  return r;
+}
+
 std::optional<uint64_t> MatroskaReader::sample_count(int track_index) const {
   if (track_index < 0) {
     return std::nullopt;

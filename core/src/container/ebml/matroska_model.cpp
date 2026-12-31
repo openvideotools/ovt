@@ -821,6 +821,22 @@ void decode_records(const io::RandomAccessFile& file, const Node& entry, const f
   }
 }
 
+ContentCompression build_compression(const io::RandomAccessFile& file, const Node& entry) {
+  ContentCompression c;
+  const Node* encodings = child(entry, "ContentEncodings");
+  const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
+  const Node* comp = encoding != nullptr ? child(*encoding, "ContentCompression") : nullptr;
+  if (comp == nullptr) {
+    return c;
+  }
+  c.present = true;
+  c.algo = uint_or(*comp, "ContentCompAlgo", 0);
+  if (const Node* s = child(*comp, "ContentCompSettings"); s != nullptr) {
+    c.settings = payload_bytes(file, *s);
+  }
+  return c;
+}
+
 std::unique_ptr<fb::EncryptionInfoT> build_encryption(const io::RandomAccessFile& file, const Node& entry) {
   const Node* encodings = child(entry, "ContentEncodings");
   const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
@@ -998,6 +1014,7 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
     if (uint_or(*entry, "TrackType", 0) == 1) {
       m.hdr.push_back(build_hdr(file, segment, *entry, uint_or(*entry, "TrackNumber", 0), cancel));
     }
+    m.compression.push_back(build_compression(file, *entry));
     if (auto e = build_encryption(file, *entry); e) {
       m.encryption.push_back(std::move(e));
     }

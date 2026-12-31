@@ -24,6 +24,20 @@
 
 namespace ovt::container {
 
+// Where the bytes of one sample came from (Reader::read_sample, WI-4.215b).
+struct SampleRead {
+  // File offset of the first stored byte of the sample (its SampleTable offset; for MPEG-TS the first payload byte).
+  uint64_t file_offset = 0;
+  // Bytes at the front of `bytes` that are not in the file: Matroska header stripping (ContentCompAlgo 3) re-inserted
+  // them, as libavformat does. `bytes` is prefix_length bytes of ContentCompSettings, then the stored bytes.
+  uint32_t prefix_length = 0;
+  // False when the stored bytes are not one run in the file (MPEG-TS: the PES payload crosses transport packet
+  // headers): unit file_spans then start at file_offset and a reader takes the units from a cursor (§8.7, #953).
+  bool contiguous = true;
+  // The stored bytes run past the end of the file (or the PES is cut): `bytes` holds what is there.
+  bool truncated = false;
+};
+
 // A format reader. The stub implements nothing beyond the defaults.
 class Reader {
  public:
@@ -78,6 +92,23 @@ class Reader {
     (void)track_index;
     return {};
   }
+  // The bytes of sample `sample_index` of the track as the unit splitter sees them (WI-4.215b, §8.1.1 rule 4): the
+  // stored bytes read through the file (MPEG-TS: reassembled from the PES), with the Matroska header-stripping bytes
+  // put back in front. Replaces `bytes`. nullopt when the reader does not serve samples, the track or the index does
+  // not exist, or the sample cannot be reproduced (a Matroska ContentCompAlgo other than 3, unsupported). Sizes and
+  // offsets come from the file and are checked against its size; throws io::IoError when the file fails.
+  [[nodiscard]] virtual std::optional<SampleRead> read_sample(int track_index, uint64_t sample_index,
+                                                              std::vector<uint8_t>& bytes) const {
+    (void)track_index;
+    (void)sample_index;
+    (void)bytes;
+    return std::nullopt;
+  }
+  // Seek for the own-reader analysis path (WI-4.215b step 4, §8.7.5): the last random-access sample at or before
+  // `sample_index` of the track, read from its SampleTable (Matroska: the keyframes its Cues list; MPEG-TS: the PES
+  // with random_access_indicator). nullopt when the track or the index does not exist, or no sample before it is
+  // a random-access point.
+  [[nodiscard]] virtual std::optional<uint64_t> seek_sample(int track_index, uint64_t sample_index) const;
   // FragmentTimeline FlatBuffer of one track (chapter 08 §8.4.3); empty when unsupported. Throws ovt::Cancelled when
   // `cancel` is requested.
   [[nodiscard]] virtual std::vector<uint8_t> fragments(int track_index, jobs::Cancel& cancel) const {

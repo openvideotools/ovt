@@ -332,6 +332,255 @@ ovt::Result<std::unique_ptr<UnitSource>> open_isobmff(ovt_Container& c, int trac
   return R::ok(std::make_unique<SampleTableSource>(c, track_index, ti.track_id(), std::move(*config)));
 }
 
+// ---- Role A over Reader::read_sample: Matroska and MPEG-TS (WI-4.215b) ---------------------------------------------
+
+// One sample of a Reader-served track, ready for feed_sample().
+struct ReaderSample {
+  std::vector<uint8_t> bytes;
+  uint64_t base = 0;    // file offset of bytes[0] (a prefix re-inserted in front of the file's bytes counts back)
+  bool located = true;  // the units' file_span is their place in the file
+  bool truncated = false;
+  uint64_t stored = 0;  // SampleTable size, for the IO-0001 message
+  SampleTiming timing;
+  bool timed = false;
+};
+
+// The SampleTable walk shared by ReaderSampleSource::run() and its cursor.
+class ReaderSamples {
+ public:
+  ReaderSamples(ovt_Container& c, int track, const SampleEntryConfig& config)
+      : container_(&c), track_(track), config_(&config), table_(c.reader->sample_table(track, 0, 0)) {
+    if (table_.empty()) {
+      return;
+    }
+    const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(table_.data());
+    if (t.offset() == nullptr || t.size() == nullptr) {
+      return;
+    }
+    count_ = std::min<uint64_t>({t.count(), t.offset()->size(), t.size()->size()});
+    timed_ = t.dts() != nullptr && t.dts()->size() >= count_ && t.timescale() != 0 &&
+             t.timescale() <= static_cast<uint32_t>(kMaxTimebase);
+    has_cts_ = t.cts_offset() != nullptr && t.cts_offset()->size() >= count_;
+  }
+
+  [[nodiscard]] uint64_t count() const noexcept { return count_; }
+
+  // False when the reader cannot serve sample `i` (an unsupported Matroska compression).
+  bool read(uint64_t i, ReaderSample& out) const {
+    const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(table_.data());
+    const auto k = static_cast<flatbuffers::uoffset_t>(i);
+    const std::optional<container::SampleRead> got = container_->reader->read_sample(track_, i, out.bytes);
+    if (!got.has_value()) {
+      return false;
+    }
+    out.stored = t.size()->Get(k);
+    out.truncated = got->truncated;
+    out.timed = timed_;
+    if (timed_) {
+      out.timing.dts = t.dts()->Get(k);
+      out.timing.pts = out.timing.dts + (has_cts_ ? t.cts_offset()->Get(k) : 0);
+      out.timing.timebase_num = 1;
+      out.timing.timebase_den = static_cast<int32_t>(t.timescale());
+    }
+    out.base = got->file_offset;
+    out.located = got->contiguous;
+    if (got->contiguous && got->prefix_length != 0) {
+      // Header stripping (the rule of locate_stripped): when the stripped bytes lie inside the first unit's length
+      // field every unit's bytes are in the file, and the sample is located at its offset minus the prefix.
+      const bool in_length_field = config_->framing == demux::Framing::LengthPrefixed &&
+                                   got->prefix_length <= config_->nal_length_size &&
+                                   got->file_offset >= got->prefix_length;
+      out.located = in_length_field;
+      if (in_length_field) {
+        out.base = got->file_offset - got->prefix_length;
+      }
+    }
+    return true;
+  }
+
+ private:
+  ovt_Container* container_;
+  int track_;
+  const SampleEntryConfig* config_;
+  std::vector<uint8_t> table_;
+  uint64_t count_ = 0;
+  bool timed_ = false;
+  bool has_cts_ = false;
+};
+
+demux::CodecPrivateBytes reader_codec_private(ovt_Container& c, int track, fb::Codec codec) {
+  demux::StreamInfo stream;
+  stream.codec = codec;
+  const std::vector<uint8_t> info = c.reader->track_info(track);
+  if (info.empty()) {
+    return {};
+  }
+  const std::unique_ptr<fb::TrackInfoT> ti(flatbuffers::GetRoot<fb::TrackInfo>(info.data())->UnPack());
+  return demux::resolve_codec_private(stream, ti.get());
+}
+
+class ReaderSampleCursor final : public UnitCursor {
+ public:
+  ReaderSampleCursor(ovt_Container& c, int track, const SampleEntryConfig& config)
+      : samples_(c, track, config), config_(&config) {}
+
+  bool next(std::vector<uint8_t>* bytes) override {
+    while (queue_.empty()) {
+      if (ordinal_ >= samples_.count()) {
+        return false;
+      }
+      ReaderSample s;
+      const uint64_t i = ordinal_++;
+      if (!samples_.read(i, s) || s.bytes.empty()) {
+        continue;
+      }
+      feed_sample(
+          s.bytes, s.base, static_cast<int64_t>(i), nullptr, *config_, i == 0, scratch_,
+          [this](const syntax::ScannedUnit& u, const SampleTiming*) {
+            queue_.emplace_back(u.bytes.begin(), u.bytes.end());
+          },
+          [](const SourceDiagnostic&) {});
+    }
+    *bytes = std::move(queue_.front());
+    queue_.pop_front();
+    return true;
+  }
+
+ private:
+  ReaderSamples samples_;
+  const SampleEntryConfig* config_;
+  std::deque<std::vector<uint8_t>> queue_;
+  std::vector<uint8_t> scratch_;
+  uint64_t ordinal_ = 0;
+};
+
+class ReaderSampleSource final : public UnitSource {
+ public:
+  ReaderSampleSource(ovt_Container& c, int track, uint32_t track_id, SampleEntryConfig config)
+      : container_(&c), track_(track), track_id_(track_id), config_(std::move(config)) {}
+
+  [[nodiscard]] fb::Codec codec() const noexcept override { return config_.codec; }
+  [[nodiscard]] int track_index() const noexcept override { return track_; }
+  [[nodiscard]] bool units_at_file_span() const noexcept override { return !unlocated_.load(); }
+  [[nodiscard]] std::unique_ptr<UnitCursor> cursor() const override {
+    return std::make_unique<ReaderSampleCursor>(*container_, track_, config_);
+  }
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    return reader_codec_private(*container_, track_, config_.codec);
+  }
+
+  void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
+    diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
+                          fmt::format("unit source: own reader ({} SampleTable of track {}, track_ID {})",
+                                      container::format_name(container_->format), track_, track_id_)});
+    const ReaderSamples samples(*container_, track_, config_);
+    std::vector<uint8_t> scratch;
+    uint64_t unlocated = 0;
+    ReaderSample s;
+    for (uint64_t i = 0; i < samples.count(); ++i) {
+      if (!samples.read(i, s)) {
+        diag(SourceDiagnostic{fb::Severity::Error, "CNT-0001",
+                              fmt::format("sample {} of track {} cannot be read by the own reader", i, track_)});
+        break;
+      }
+      if (s.truncated) {
+        diag(SourceDiagnostic{fb::Severity::Error, "IO-0001",
+                              fmt::format("unexpected end of file at offset {} ({} bytes requested) in sample {}",
+                                          container_->file->file->size(), s.stored, i)});
+      }
+      if (s.bytes.empty()) {
+        continue;
+      }
+      if (!s.located) {
+        ++unlocated;
+      }
+      feed_sample(s.bytes, s.base, static_cast<int64_t>(i), timing_or_null(s.timing, s.timed), config_, i == 0, scratch,
+                  unit, diag);
+    }
+    unlocated_.store(unlocated > 0);
+    if (unlocated > 0) {
+      diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
+                            fmt::format("{} of {} samples are not stored contiguously in the file: their units' "
+                                        "file_span starts at the sample position, not at the unit bytes",
+                                        unlocated, samples.count())});
+    }
+  }
+
+ private:
+  ovt_Container* container_;  // not owned; outlives the stream
+  int track_;
+  uint32_t track_id_;
+  SampleEntryConfig config_;
+  mutable std::atomic<bool> unlocated_{false};
+};
+
+// The offset at which `needle` starts within [from, from + window + needle.size()) of the file; nullopt if absent.
+std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, uint64_t window,
+                               std::span<const uint8_t> needle);
+
+ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, int track_index) {
+  using R = ovt::Result<std::unique_ptr<UnitSource>>;
+  const int count = c.reader ? c.reader->track_count() : 0;
+  if (track_index >= count) {
+    return R::error(OVT_E_INVALID_ARG, fmt::format("track {} does not exist ({} tracks)", track_index, count));
+  }
+  const std::vector<uint8_t> info_bytes =
+      track_index < 0 ? default_track(*c.reader, track_index) : c.reader->track_info(track_index);
+  if (info_bytes.empty()) {
+    return R::error(OVT_E_UNSUPPORTED, track_index < 0 ? std::string("no H264, H265 or AV1 video track (FR-GEN-005)")
+                                                       : fmt::format("track {} has no TrackInfo", track_index));
+  }
+  const fb::TrackInfo& ti = *flatbuffers::GetRoot<fb::TrackInfo>(info_bytes.data());
+  const bool ts = c.format == container::Format::Mpegts;
+  if (!is_video_codec(ti.codec()) || (ts && ti.codec() == fb::Codec::AV1)) {
+    return R::error(OVT_E_UNSUPPORTED, fmt::format("track {}: codec has no unit map", track_index));
+  }
+  if (ti.is_encrypted()) {
+    return R::error(OVT_E_UNSUPPORTED,
+                    fmt::format("CNT-0040: track {} is encrypted; slice/OBU payloads are not parsed and the stream is "
+                                "not decodable",
+                                ti.track_id()));
+  }
+  SampleEntryConfig config;
+  config.codec = ti.codec();
+  if (ti.codec() == fb::Codec::AV1) {
+    config.framing = demux::Framing::Av1Obu;
+  } else if (ts) {
+    config.framing = demux::Framing::AnnexB;  // parameter sets are in-band
+  } else {
+    using namespace std::string_view_literals;
+    const std::string_view wanted = ti.codec() == fb::Codec::H264 ? "avcC"sv : "hvcC"sv;
+    const fb::CodecPrivate* record = record_of(ti, wanted);
+    if (record == nullptr) {
+      config.framing = demux::Framing::AnnexB;  // no CodecPrivate: the frames carry their own start codes
+    } else {
+      const std::span<const uint8_t> bytes(record->bytes()->data(), record->bytes()->size());
+      // box_offset is the CodecPrivate element: its record starts a few bytes in (id and size).
+      const std::optional<uint64_t> payload = locate(*c.file->file, record->box_offset(), 16, bytes);
+      std::optional<SampleEntryConfig> parsed;
+      if (payload.has_value()) {
+        parsed =
+            parse_sample_entry_config(ti.codec(), ti.codec() == fb::Codec::H264 ? "avc1" : "hvc1", bytes, *payload);
+      }
+      if (!parsed.has_value()) {
+        return R::error(OVT_E_CORRUPT,
+                        fmt::format("track {}: no usable {} record in the CodecPrivate", track_index, wanted));
+      }
+      config = std::move(*parsed);
+    }
+  }
+  // A sample the reader cannot reproduce (Matroska ContentCompAlgo other than 3) is not silently read another way
+  // (#1358): the stream does not open.
+  const ReaderSamples probe(c, track_index, config);
+  ReaderSample first;
+  if (probe.count() != 0 && !probe.read(0, first)) {
+    return R::error(
+        OVT_E_UNSUPPORTED,
+        fmt::format("track {}: the content compression of its frames is not supported (CNT-0001)", track_index));
+  }
+  return R::ok(std::make_unique<ReaderSampleSource>(c, track_index, ti.track_id(), std::move(config)));
+}
+
 // ---- Role B: libavformat packets ------------------------------------------------------------------------------
 
 // The demuxer wants shared ownership; the container lends the file for the lifetime of the stream. Demuxer only calls
@@ -686,10 +935,22 @@ ovt::Result<std::unique_ptr<UnitSource>> open_unit_source(ovt_Container& contain
   if (container.format == container::Format::Isobmff) {
     return open_isobmff(container, track_index);
   }
+  if (policy == container::UnitSourcePolicy::OwnReader &&
+      (container.format == container::Format::Ebml || container.format == container::Format::Mpegts)) {
+    return open_reader_samples(container, track_index);  // WI-4.215b
+  }
   if (policy == container::UnitSourcePolicy::Libavformat) {
     return open_packets(container, track_index);
   }
   return R::error(OVT_E_UNSUPPORTED, "no container unit source for this format");
+}
+
+ovt::Result<std::unique_ptr<UnitSource>> open_libavformat_unit_source(ovt_Container& container, int stream_index) {
+  using R = ovt::Result<std::unique_ptr<UnitSource>>;
+  if (container.file == nullptr || container.file->file == nullptr || stream_index < -1) {
+    return R::error(OVT_E_INVALID_ARG, "no file or a negative stream index");
+  }
+  return open_packets(container, stream_index);
 }
 
 }  // namespace ovt::index

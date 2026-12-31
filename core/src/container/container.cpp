@@ -232,6 +232,31 @@ std::optional<uint64_t> Reader::sample_count(int track_index) const {
   return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
 }
 
+std::optional<uint64_t> Reader::seek_sample(int track_index, uint64_t sample_index) const {
+  const std::vector<uint8_t> bytes = sample_table(track_index, 0, 0);
+  if (bytes.empty()) {
+    return std::nullopt;
+  }
+  flatbuffers::Verifier v(bytes.data(), bytes.size());
+  if (!v.VerifyBuffer<fb::SampleTable>(nullptr)) {
+    return std::nullopt;
+  }
+  const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(bytes.data());
+  const uint64_t n = t.count();
+  if (sample_index >= n) {
+    return std::nullopt;
+  }
+  if (t.is_sync() == nullptr || t.is_sync()->size() < n) {
+    return sample_index;  // no sync flags: every sample is a random-access point
+  }
+  for (uint64_t i = sample_index + 1; i-- > 0;) {
+    if (t.is_sync()->Get(static_cast<flatbuffers::uoffset_t>(i)) != 0) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 // The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (Spec rc129 (#1671), ruled
 // option A): `first` > the track's sample count is OVT_E_INVALID_ARG with the last error naming both numbers;
 // `first` == the count is an empty view and OVT_OK; `count` past the end is clamped by the reader. Checked once,
