@@ -332,9 +332,11 @@ std::vector<int32_t> inverse_display_order(const fb::StreamIndex& index) {
 }
 
 ovt_status install(ovt_Stream& stream, flatbuffers::DetachedBuffer index, ovt_Buffer* out_index) {
-  const ovt_status st = ovt::api::make_buffer(index.data(), index.size(), out_index);
-  if (st != OVT_OK) {
-    return st;
+  if (out_index != nullptr) {  // a NULL out_index asks for no caller copy: the stream's own buffer is the only one
+    const ovt_status st = ovt::api::make_buffer(index.data(), index.size(), out_index);
+    if (st != OVT_OK) {
+      return st;
+    }
   }
   const auto& root = *flatbuffers::GetRoot<fb::StreamIndex>(index.data());
   idx::RapMap raps(root);
@@ -390,7 +392,7 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   if (out_index != nullptr) {
     *out_index = ovt_Buffer{nullptr, 0};
   }
-  if (stream == nullptr || out_index == nullptr) {
+  if (stream == nullptr) {
     return OVT_E_INVALID_ARG;
   }
   if (stream->framing == Framing::Raw) {

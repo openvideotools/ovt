@@ -291,7 +291,7 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   REQUIRE(o.stream_status == OVT_OK);
   CHECK(ovt_stream_open(o.container, 1, &stream) == OVT_E_INVALID_ARG);  // one track
   CHECK(ovt_stream_open(o.container, 0, nullptr) == OVT_E_INVALID_ARG);
-  CHECK(ovt_stream_build_index(o.stream, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_stream_build_index(nullptr, nullptr, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_stream_index(o.stream).data == nullptr);  // before build_index
   CHECK(ovt_stream_rap_before(o.stream, 0) == -1);
   ovt_ColorDescription color{};
@@ -327,6 +327,28 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(ovt_stream_frame_count(raw.stream) == -1);
   CHECK(ovt_stream_rap_before(raw.stream, 0) == -1);
   CHECK(ovt_stream_open(raw.container, 1, &stream) == OVT_E_INVALID_ARG);
+}
+
+TEST_CASE("stream C API: a build without out_index keeps the same bytes as a copying build (#2072)",
+          "[index][api][fast]") {
+  const Bytes obu = seed("seed_0_altref_gop.bin");
+  Opened copying(obu, "stream.obu");
+  Opened plain(obu, "stream.obu");
+  REQUIRE(copying.stream_status == OVT_OK);
+  REQUIRE(plain.stream_status == OVT_OK);
+
+  ovt_Buffer copy{nullptr, 0};
+  REQUIRE(ovt_stream_build_index(copying.stream, nullptr, &copy) == OVT_OK);
+  const std::unique_ptr<const uint8_t[]> owner(copy.data);  // NOLINT(*-avoid-c-arrays): as ovt_buffer_free()
+  REQUIRE(ovt_stream_build_index(plain.stream, nullptr, nullptr) == OVT_OK);
+  const ovt_Buffer kept = ovt_stream_index(plain.stream);
+  const ovt_Buffer own = ovt_stream_index(copying.stream);
+  REQUIRE(kept.data != nullptr);
+  REQUIRE(kept.size == own.size);
+  CHECK(std::equal(kept.data, kept.data + kept.size, own.data));
+  CHECK(copy.data != own.data);  // the caller's buffer is a copy of the stream's
+  CHECK(std::equal(copy.data, copy.data + copy.size, kept.data));
+  CHECK(ovt_stream_frame_count(plain.stream) == ovt_stream_frame_count(copying.stream));
 }
 
 TEST_CASE("stream C API: Annex B and OBU streams are indexed with their codec, hash and RAP map",
