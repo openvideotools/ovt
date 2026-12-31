@@ -157,6 +157,8 @@ class AndroidGlInterop {  // never created off Android
 
 class EmbeddedProbe {  // Android only
  public:
+  // Members, as on Android, so that picture_host.cpp calls both the same way.
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] int level(QRhi* /*rhi*/) const { return 0; }
   void note(QRhi* /*rhi*/, const EmbeddedProbeFrame& /*frame*/) const {}
 };
