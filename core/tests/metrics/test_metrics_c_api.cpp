@@ -639,16 +639,14 @@ TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)"
 
 // WI-4.311 (accepted spec-question #2145): VQ-HDR-0005 is raised once per job for a `cambi` request without `eotf` on
 // a PQ reference, not when `eotf` is given or the stream is SDR, and not twice when set_alignment() re-runs the job;
-// the warning changes neither the options record nor the scores.
+// the warning changes neither the options record nor the scores. libvmaf's cambi refuses pictures below 320 in both
+// dimensions (cambi.c init, CAMBI_MIN_WIDTH_HEIGHT), so the in-tree 64x48 hdr_pq.265 cannot be scored: the PQ stream
+// is a raw clip that colour.assume_unknown_as tags as PQ, which is the transfer the reference is decoded with.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
 TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI-4.311)",
           "[metrics][c_api][cambi][fast]") {
   point_registry_at_example_plugin();
-  const auto fixture = [](const char* name) {
-    const auto path = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/hdr" / name;
-    REQUIRE(std::filesystem::exists(path));  // a missing fixture fails the test
-    return path.string();
-  };
+  const RawInput clip(352, 288, 2, 3, 40);
   struct Seen {
     size_t warnings = 0;
     std::string message;
@@ -673,14 +671,19 @@ TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI
     ovt_buffer_free(&report);
     return seen;
   };
-  const auto create = [](const std::string& path, const nlohmann::json& options) {
-    const nlohmann::json spec = {{"distorted", path}, {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
+  const auto create = [&clip](const nlohmann::json& options, bool pq) {
+    nlohmann::json spec = {{"distorted", clip.path()},
+                           {"dist_raw_format", "352x288:yuv420p:25"},
+                           {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
+    if (pq) {
+      spec["normalize"] = {{"colour", {{"assume_unknown_as", {{"transfer", 16}}}}}};
+    }
     ovt_MetricsJob* job = nullptr;
     REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
     return job;
   };
 
-  ovt_MetricsJob* job = create(fixture("hdr_pq.265"), nlohmann::json::object());
+  ovt_MetricsJob* job = create(nlohmann::json::object(), true);
   REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
   const Seen first = read(job);
   CHECK(first.warnings == 1);
@@ -694,12 +697,12 @@ TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI
   CHECK(again.engine_options == "{}");
   ovt_metrics_job_release(job);
 
-  job = create(fixture("hdr_pq.265"), {{"eotf", "pq"}});
+  job = create({{"eotf", "pq"}}, true);
   REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
   CHECK(read(job).warnings == 0);
   ovt_metrics_job_release(job);
 
-  job = create(fixture("sdr_bars.265"), nlohmann::json::object());
+  job = create(nlohmann::json::object(), false);  // SDR: the default assumed transfer is BT.709
   REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
   CHECK(read(job).warnings == 0);
   ovt_metrics_job_release(job);
