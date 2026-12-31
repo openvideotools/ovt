@@ -61,6 +61,9 @@ class CoreApi final : public StreamCoreApi {
     return ovt_file_open(path.toUtf8().constData(), out);
   }
   ovt_status container_open(ovt_File* file, ovt_Container** out) override { return ovt_container_open(file, out); }
+  ovt_status container_open_raw(ovt_File* file, const QString& raw_format, ovt_Container** out) override {
+    return ovt_container_open_format(file, "raw", raw_format.toUtf8().constData(), nullptr, out);
+  }
   int track_count(ovt_Container* container) override { return ovt_container_track_count(container); }
   ovt_status track_info(ovt_Container* container, int track_index, std::vector<std::uint8_t>& out) override {
     ovt_Buffer buffer{nullptr, 0};
@@ -220,6 +223,11 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 }
 
 }  // namespace
+
+ovt_status StreamCoreApi::container_open_raw(ovt_File* /*file*/, const QString& /*raw_format*/,
+                                             ovt_Container** /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
                                                           const std::shared_ptr<std::timed_mutex>& /*stream_lock*/) {
@@ -405,6 +413,7 @@ struct StreamSession::Result {
   ContainerBrief brief;
   QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (Spec rc126 (#1623))
   QString error;
+  bool raw_video = false;  // a Y4M or raw YUV stream: no index, the decoder id "raw" (WI-1.132b)
 };
 
 namespace {
@@ -463,7 +472,7 @@ QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status 
 
 // Steps 1, 2 and the open half of step 4, on the job's worker thread.
 ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
-                    StreamSession::Result& result) {
+                    const QString& raw_format, StreamSession::Result& result) {
   const auto fail = [&](ovt_status status) {
     result.error = api.last_error();
     return status;
@@ -471,8 +480,10 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (const ovt_status status = api.file_open(path, &handles.file); status != OVT_OK) {
     return fail(status);
   }
-  if (const ovt_status status = api.container_open(handles.file, &handles.container); status != OVT_OK) {
-    return fail(status);
+  const ovt_status opened = raw_format.isEmpty() ? api.container_open(handles.file, &handles.container)
+                                                 : api.container_open_raw(handles.file, raw_format, &handles.container);
+  if (opened != OVT_OK) {
+    return fail(opened);
   }
   result.container_diagnostics = api.container_diagnostics(handles.container);
   (void)api.container_brief(handles.container, result.brief);
@@ -492,7 +503,21 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     entry.elementary = true;
     result.tracks.push_back(entry);
   }
-  result.track = chooseTrack(result.tracks, stored);
+  // §7.6.3 step 0 (WI-1.132, #1774): a Y4M or raw YUV stream has the single track 0, codec Unknown, no unit map and no
+  // StreamIndex; the decoder id "raw" reads its pictures by display index.
+  result.raw_video = !raw_format.isEmpty() || result.brief.format == QLatin1String("y4m") ||
+                     result.brief.format == QLatin1String("raw");
+  if (result.raw_video) {
+    if (result.tracks.empty() || result.tracks.front().index != 0) {
+      TrackEntry entry;
+      result.tracks.insert(result.tracks.begin(), entry);
+    }
+    result.tracks.front().video = true;
+    result.tracks.front().elementary = true;  // one track without a container clock
+    result.track = 0;
+  } else {
+    result.track = chooseTrack(result.tracks, stored);
+  }
   for (std::size_t k = 0; k < infos.size() && k < result.tracks.size(); ++k) {
     if (result.tracks[k].index == result.track) {
       result.track_info = std::move(infos[k]);
@@ -512,6 +537,13 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     if (entry.elementary) {
       entry.codec = api.stream_codec(handles.stream);
     }
+  }
+  if (result.raw_video) {
+    // No index to build (ovt_stream_build_index is OVT_E_UNSUPPORTED here), no HDR table and no analysis plugin: only
+    // the Picture panel's decoder, which opens on its first frame.
+    handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);
+    handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);
+    return ctx.cancelled() ? OVT_E_CANCELLED : OVT_OK;
   }
   if (const ovt_status status = api.build_index(handles.stream, ctx.handle(), result.index); status != OVT_OK) {
     return fail(status);
@@ -572,9 +604,8 @@ void StreamSession::open() {
   StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
   job_id_ = jobs_->enqueue(
       tr("Indexing"),
-      [api = api_, handles, path = path_, stored = stored_track_, result = result_](JobContext& ctx) {
-        return run_open(ctx, *api, *handles, path, stored, *result);
-      },
+      [api = api_, handles, path = path_, stored = stored_track_, raw = raw_format_,
+       result = result_](JobContext& ctx) { return run_open(ctx, *api, *handles, path, stored, raw, *result); },
       owner_);
 }
 
@@ -652,7 +683,8 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   tracks_ = result_->tracks;
   track_ = result_->track;
   container_diagnostics_ = std::move(result_->container_diagnostics);
-  if (status == OVT_OK) {
+  raw_video_ = result_->raw_video;
+  if (status == OVT_OK && !raw_video_) {
     index_ = StreamIndexHandle::adopt(std::move(result_->index));
     if (!index_) {
       status = OVT_E_CORRUPT;
@@ -667,8 +699,10 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
     Q_EMIT failed(file_id_, status);
     return;
   }
-  index_model_ = new StreamIndexModel(this);
-  index_model_->setIndex(index_);
+  if (!raw_video_) {  // a raw stream has no StreamIndex: no model, so the frame-list panels stay empty
+    index_model_ = new StreamIndexModel(this);
+    index_model_->setIndex(index_);
+  }
   container_guard_ = std::make_shared<ContainerGuard>(handles_->container, handles_->file);
   stream_guard_ = handles_->guard;
   stream_guard_->api = api_;
@@ -903,11 +937,20 @@ void StreamSessions::publish_container(const StreamSession* session) {
 
 void StreamSessions::on_file_opened(const QString& id) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
-  // Raw YUV has no coded stream to index; a missing file is already in its error state (GUI-PROJ-0003).
-  if (file == nullptr || file->raw_format.has_value() || !file->error_code.isEmpty() || sessions_.contains(id)) {
+  // A missing file is already in its error state (GUI-PROJ-0003).
+  if (file == nullptr || !file->error_code.isEmpty() || sessions_.contains(id)) {
     return;
   }
   auto* session = new StreamSession(id, file->path, file->track_index, jobs_, api_, this);
+  if (file->raw_format.has_value()) {
+    // A headerless file gets its session only now that the Raw format dialog has supplied the format (FR-CNT-105).
+    const QString format = file->raw_format->coreFormatString();
+    if (format.isEmpty()) {
+      delete session;
+      return;
+    }
+    session->setRawFormat(format);
+  }
   session->setCancelWait(cancel_wait_);
   connect(session, &StreamSession::indexReady, this, &StreamSessions::on_index_ready);
   connect(session, &StreamSession::failed, this, &StreamSessions::on_failed);
@@ -959,7 +1002,7 @@ void StreamSessions::on_index_ready(const QString& id) {
     return;
   }
   if (project_ != nullptr) {
-    const auto* hash = session->index()->index().source_hash();
+    const auto* hash = session->index() != nullptr ? session->index()->index().source_hash() : nullptr;
     if (hash != nullptr && !hash->empty()) {
       QString hex;
       for (const std::uint8_t byte : *hash) {
@@ -973,7 +1016,7 @@ void StreamSessions::on_index_ready(const QString& id) {
     }
   }
   publish_container(session);
-  if (diagnostics_ != nullptr) {
+  if (diagnostics_ != nullptr && session->index() != nullptr) {
     diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
   }
   // Spec rc126 (#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
@@ -1022,7 +1065,8 @@ void StreamSessions::update_active() {
   }
   active_ = wanted;
   if (selection_ != nullptr) {
-    selection_->setIndex(active_ != nullptr ? active_->indexModel()->selectionIndex() : nullptr);
+    selection_->setIndex(
+        active_ != nullptr && active_->indexModel() != nullptr ? active_->indexModel()->selectionIndex() : nullptr);
   }
   if (host_ != nullptr) {
     if (active_ != nullptr && active_->hasAnalysis()) {
@@ -1139,10 +1183,6 @@ QString StreamSessions::pictureUnavailable(const QString& file_id) const {
   }
   if (!file->error_code.isEmpty()) {
     return tr("No picture: %1").arg(file->error_message);  // GUI-PROJ-0003: the file is missing
-  }
-  if (file->raw_format.has_value()) {
-    // Placeholder text until the raw-video work item can show raw YUV files (#1771).
-    return tr("No picture: raw YUV files cannot be shown yet.");
   }
   return {};  // a session is about to open
 }
