@@ -18,7 +18,7 @@
 //      `has_hdr10plus`. Profile 5/8 RPUs are in-band NAL units: the §8.4.6 sync-sample probe of WI-4.217 (hdr_probe.h)
 //      reads the first sync frames of a video track (CodecPrivate parameter sets, SEI, NAL 62, AV1 metadata OBUs),
 //      adds its findings to the signals above and raises CNT-5011 when a dvcC / dvvC mapping finds no RPU. A track
-//      with ContentEncodings is not probed (#2113).
+//      with ContentEncodings is not probed (§8.4.6 rule 2).
 //   4. `dts` is ClusterTimestamp + the block's relative timestamp (a presentation time, not monotonic for B-frame
 //      video); `cts_offset` is 0. A lace whose sizes do not fit its Block gives no frames for that Block and
 //      CNT-EBML-0003 at the Block.
@@ -720,7 +720,7 @@ fb::SampleTableT scan_sync_frames(const io::RandomAccessFile& file, const Node* 
   return t;
 }
 
-// SPEC-ASSUMPTION(#2113): a track with ContentEncodings (header stripping, compression, encryption) is not probed.
+// §8.4.6 (#2113): a track with ContentEncodings (header stripping, compression, encryption) is not probed.
 void probe_inband(const io::RandomAccessFile& file, const Node* segment, const Node& entry, uint64_t track,
                   const jobs::Cancel& cancel, InbandProbe& r) {
   const std::optional<bitstream::Codec> codec = probe_codec(string_of(entry, "CodecID"));
@@ -818,7 +818,7 @@ std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, co
   probe_inband(file, segment, entry, track_number, cancel, inband);
   const FindingsSink& found = inband.findings;
   inband.findings.add_signals_to(*h);
-  // SPEC-ASSUMPTION(#2113): probed_samples is the larger of the BlockAdditions block count and the sync frames probed.
+  // §8.4.6: probed_samples is the larger of the BlockAdditions block count and the sync frames probed.
   h->probed_samples = std::max(h->probed_samples, inband.probed);
   apply_inband(found, colour);
   const bool hdr10plus = probe.hdr10plus_sample >= 0 || found.has_hdr10plus();

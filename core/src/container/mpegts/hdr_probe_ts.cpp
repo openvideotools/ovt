@@ -70,7 +70,7 @@ std::vector<uint8_t> build_hdr_metadata(const io::RandomAccessFile& file, const 
   }
   // The SampleTable the probe loop takes: one entry per PES. A stream that never sets random_access_indicator has no
   // sync samples to find, so its first PES packets stand in for them.
-  // SPEC-ASSUMPTION(#2113): no random_access_indicator on the PID means its first PES packets are probed; no DOVI
+  // §8.4.6: no random_access_indicator on the PID means its first PES packets are probed; no DOVI
   // descriptor is read, so an in-band RPU raises neither CNT-5010 nor CNT-5011.
   fb::SampleTableT table;
   const bool flagged = std::ranges::any_of(stream.packets, [](const PesPacket& p) { return p.random_access; });
