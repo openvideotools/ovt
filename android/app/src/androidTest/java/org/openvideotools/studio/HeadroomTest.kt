@@ -95,11 +95,14 @@ class HeadroomTest {
             onMain { a.writeShellForTest("layoutForTest", TestLaunch.PANELS) }
             expect(a, "panels", "AT4: no HDR content, panels again", DisplayCaps.HEADROOM_MIXED)
 
-            // A peak under SDR white: never below 1.0 (setDesiredHdrHeadroom throws between 0 and 1).
+            // A peak under SDR white: never below 1.0 (setDesiredHdrHeadroom throws between 0 and 1). The player
+            // layout is reached first, so that the 1.0 is asked with the picture filling the window.
             onMain { a.writeShellForTest("layoutForTest", TestLaunch.PLAYER) }
+            expect(a, "player", "AT4: no HDR content, player again", DisplayCaps.HEADROOM_FULL_WINDOW)
             inject(hdr = true, peakNits = 100.0f)
             expect(a, "player", "a 100 cd/m² peak asks for 1.0", DisplayCaps.HEADROOM_MIN)
-            result("AT4", "PASS none: panels=2.0 player=8.0 panels=2.0; peak=100 player=1.0")
+            assertTrue("the 1.0 is asked in the player layout", onMain { a.hdrSurfaceView.pictureFillsWindow })
+            result("AT4", "PASS none: panels=2.0 player=8.0 panels=2.0 player=8.0; peak=100 player=1.0")
         }
     }
 

@@ -43,9 +43,16 @@ on the SDR emulator. Each test logs `AT<n> PASS|SKIPPED …` under `OVT_HEADROOM
 Runs on the Mac Mini, 2026-12-31, patch 0001 (local e0e37e8) on main 9d17477:
 - Emulator: every AT1–AT4 PASS line printed in all 3 runs. `HdrHeadroomTest` and `PlayerLayoutTest` were OK. Runs 2
   and 3 failed only in teardown ("timed out waiting until the Activity finishes", 10 s) while the Mini's load was
-  about 78. 486f4dd (patch 0003) gives the teardown 60 s; the assertions are unchanged. **A rerun with 0003 is owed**
-  before the PR opens.
+  about 78. 486f4dd (patch 0003) gives the teardown 60 s; the assertions are unchanged. A rerun with 0003 followed (below).
 - Pixel Fold: `HeadroomTest` OK (3 tests).
+- Emulator rerun with 0001 + 0003 (load about 37): `HeadroomTest` OK (3 tests) in 3 of 3 runs, 27–31 s each, with
+  `AT1 PASS peak=1000 player=4.93 line="hdr: types=[] ratio=1.00 desiredHeadroom=4.93"` and AT2–AT4 PASS;
+  `HdrHeadroomTest` OK (2), `PlayerLayoutTest` OK (1). Full output: `/mnt/project-files/wi-A.404b-result.md`.
+- That rerun's log showed the 1.0 of AT4's `peak=100` step asked with `picture fills window: false`. The test had
+  written the player layout and injected the peak at once, so the request came before the layout change, and the
+  layout change kept 1.0 (min under either cap). The final state was checked in the player layout, but the step did
+  not show the request made there. The AT4 fix (patch 0004) waits for the player layout (8.0) first, then injects, and asserts
+  `pictureFillsWindow`. The clamp itself is also covered by `DesiredHeadroomTest` (JVM). **Rerun owed for 0004.**
 
 ## FR-AND-003 by hand on the Fold (View ▸ HDR output on, NATIVE)
 
