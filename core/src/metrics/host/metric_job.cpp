@@ -604,9 +604,10 @@ std::string MetricJob::resolve_map_dir() const {
   }
   // §9.9.4: `<cache>/metrics/<job_hash>/maps/`, beside `metrics/<job_hash>.fm.zst`, with job_hash the §6.7.1 run_id:
   // the first 16 hex digits of SHA-256(reference source_hash ∥ distorted source_hash ∥ canonical options JSON), the
-  // options being the JobSpec with sorted keys and no whitespace, without the file paths (the hashes identify the
-  // inputs, so a moved file keeps its maps). SPEC-ASSUMPTION(#2032): ruled so by the Fable reviewer; in-memory only
-  // when no cache root resolves.
+  // options being the scoring-relevant subset of the JobSpec (tracks, metric ids and options, the resolved
+  // normalisation, subsample, frame range) with sorted keys and no whitespace, without the file paths (the hashes
+  // identify the inputs, so a moved file keeps its maps). SPEC-ASSUMPTION(#2032): ruled so by the Fable reviewer;
+  // in-memory only when no cache root resolves.
   std::filesystem::path root;
   try {
     root = cache::default_root();
