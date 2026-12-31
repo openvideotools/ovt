@@ -101,7 +101,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingShellDocument: String? = null
     private var shellDocumentSeq = 0
     private val headroomListener =
-        Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
+        Consumer<Display> { changed ->
+            OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio)
+            hdrSurface.onHdrSdrRatio(changed.hdrSdrRatio) // WI-A.404b: the `hdr:` line
+        }
     private var headroomDisplay: Display? = null
 
     // Spec rc124 (#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
@@ -643,6 +646,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var testPopupWritesForTest = 0
+
+    /**
+     * Test hook (SiblingSurfaceTest AT1, #1968): HdrView's tone mapping (§10.2.3 ToneMap: 0 Auto ... 3 Spline), so a
+     * pixel check can run with peak detection off (§10.3.4 R-TM-1: off in tests). Not kept: the app starts with Auto.
+     * Debuggable builds only.
+     */
+    @VisibleForTesting
+    internal fun setToneMapForTest(toneMap: Int) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            shell.write(SHELL_TONE_MAP_FOR_TEST, "$toneMap:${++toneMapWritesForTest}")
+        }
+    }
+
+    private var toneMapWritesForTest = 0
 
     /**
      * Test hook (HdrSurfaceTest, WI-A.454 part b, D's P6): the main Picture panel shows the WI-0.052 PQ (or HLG) test
@@ -1247,6 +1264,7 @@ class MainActivity : AppCompatActivity() {
             display.registerHdrSdrRatioChangedListener(mainExecutor, headroomListener)
             headroomDisplay = display
             OvtNative.setHeadroom(hdrSurface.session, display.hdrSdrRatio)
+            hdrSurface.onHdrSdrRatio(display.hdrSdrRatio)
         }
     }
 
@@ -1772,6 +1790,9 @@ class MainActivity : AppCompatActivity() {
         /** Root property of AndroidShell.qml: one more Picture frame per change (HdrSurfaceTest). */
         const val SHELL_REDRAW_FOR_TEST = "redrawForTest"
         const val SHELL_TEST_POPUP_FOR_TEST = "testPopupForTest"
+
+        /** Root property of AndroidShell.qml: HdrView.toneMap as "<ToneMap>:<seq>" (SiblingSurfaceTest, #1968). */
+        const val SHELL_TONE_MAP_FOR_TEST = "toneMapRequestForTest"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

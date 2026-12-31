@@ -14,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -61,6 +62,15 @@ class HdrSurfaceView
             private set
 
         private val onClaim: (Boolean) -> Unit = { claim -> claimChanged(claim) }
+        private val onContent: () -> Unit = { applyDesiredHeadroom() }
+
+        // WI-A.404b step 3: the figures of the `hdr:` line (UI thread).
+        private var hdrTypes = IntArray(0)
+        private var hdrSdrRatio = 1.0f
+
+        /** WI-A.404b test hook: the last `hdr:` line logged (FR-AND-003), "" before the first (UI thread). */
+        var hdrLine = ""
+            private set
 
         init {
             // Below the Qt UI at the default z-order (§13.4.4, FR-AND-002; #436, #849): no setZOrderOnTop.
@@ -79,12 +89,22 @@ class HdrSurfaceView
         /**
          * Sets the buffer format for [caps] (RGBA_1010102 on an HDR display, RGBA_8888 otherwise), hands the display
          * figures to native code and asks the compositor for the headroom of the layout ([setPictureFillsWindow]) on
-         * API 35+ (§10.4.3; SPEC-ASSUMPTION(#436): the API is 35, not 34).
+         * API 35+ (§10.4.3, #436).
          */
         fun configure(caps: DisplayCaps) {
             holder.setFormat(if (caps.hdrCapable) PixelFormat.RGBA_1010102 else PixelFormat.RGBA_8888)
             caps.pushToNative(session)
+            hdrTypes = caps.hdrTypes
+            hdrSdrRatio = caps.hdrSdrRatio
             applyDesiredHeadroom()
+            logHdrLine()
+        }
+
+        /** WI-A.404b: the display's live `hdrSdrRatio` (API 34+ listener), logged next to the request (UI thread). */
+        fun onHdrSdrRatio(ratio: Float) {
+            if (ratio == hdrSdrRatio) return
+            hdrSdrRatio = ratio
+            logHdrLine()
         }
 
         /**
@@ -106,13 +126,39 @@ class HdrSurfaceView
          */
         private fun applyDesiredHeadroom() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-            val headroom = DisplayCaps.desiredHeadroom(pictureFillsWindow)
+            // WI-A.404b: min(content peak / 203, layout cap) while an HDR picture is presented, else the cap.
+            val headroom =
+                DisplayCaps.desiredHeadroom(pictureFillsWindow, SiblingWindow.contentHdr, SiblingWindow.contentPeakNits)
             if (headroom == desiredHeadroomApplied) return
             setDesiredHdrHeadroom(headroom)
-            // SPEC-ASSUMPTION(#2022): the window asks too; §10.4.3 names only the SurfaceView.
+            // §10.4.3 (#2022): the window asks for the same value as the SurfaceView.
             (context as? Activity)?.window?.setDesiredHdrHeadroom(headroom)
             desiredHeadroomApplied = headroom
-            Log.i(TAG, "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow)")
+            Log.i(
+                TAG,
+                "OVT: desired HDR headroom $headroom (picture fills window: $pictureFillsWindow, " +
+                    "content hdr=${SiblingWindow.contentHdr} peak=${SiblingWindow.contentPeakNits})",
+            )
+            logHdrLine()
+        }
+
+        /**
+         * FR-AND-003's line, `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=<v>` on the tag OVT (WI-A.404b step 3),
+         * at every change of the request or of the display's ratio, so that the ratio the display reports sits next
+         * to the request (and to dumpsys SurfaceFlinger in a device record). desiredHeadroom is 0.00 below API 35.
+         */
+        private fun logHdrLine() {
+            val line =
+                String.format(
+                    Locale.ROOT,
+                    "hdr: types=%s ratio=%.2f desiredHeadroom=%.2f",
+                    DisplayCaps.hdrTypeNames(hdrTypes),
+                    hdrSdrRatio,
+                    desiredHeadroomApplied,
+                )
+            if (line == hdrLine) return
+            hdrLine = line
+            Log.i(TAG, line)
         }
 
         /** WI-A.400: the picture area in window pixels (`mapToItem(null)` × DPR); any thread, next frame. */
@@ -184,10 +230,13 @@ class HdrSurfaceView
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             SiblingWindow.claimListener = onClaim // the newest view of the process takes the claims (#1464)
+            SiblingWindow.contentListener = onContent // and the content light (WI-A.404b)
+            applyDesiredHeadroom() // the content may have changed while no view listened
         }
 
         override fun onDetachedFromWindow() {
             if (SiblingWindow.claimListener === onClaim) SiblingWindow.claimListener = null
+            if (SiblingWindow.contentListener === onContent) SiblingWindow.contentListener = null
             super.onDetachedFromWindow()
         }
 

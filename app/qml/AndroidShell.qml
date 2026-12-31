@@ -176,7 +176,128 @@ Page {
         dim: false
         closePolicy: Popup.NoAutoClose
     }
+    // WI-A.464 (SiblingSurfaceTest): the player's chrome without touch input, "<state>:<sequence>". The states:
+    // "hidden" (no sheet, controls hidden), "controls", "info", "layers", "more" (that sheet open over the controls),
+    // "infofull" (the Info sheet at its full height),
+    // "cards" (every card on and pinned, no sheet, controls hidden) and "restore" (the cards and pins settings as they
+    // were before the first "cards", then "hidden"). Debug builds only: in a release build the handler returns before it
+    // reads the value (Platform.isDebugBuild is the APK's debuggable flag), so nothing a release build does changes it.
+    property string playerRequestForTest: ""
+    property var playerCardsBeforeTest: null
+    onPlayerRequestForTestChanged: {
+        if (!Platform.isDebugBuild || playerRequestForTest.indexOf(":") < 0)
+            return
+        const what = playerRequestForTest.split(":")[0]
+        const cards = player.cards
+        if (what === "cards") {
+            if (playerCardsBeforeTest === null)
+                playerCardsBeforeTest = { "cards": cards.enabled.slice(), "pins": cards.pinned.slice() }
+            for (const name of cards.names)
+                cards.setPinned(name, true)
+        } else if (what === "restore" && playerCardsBeforeTest !== null) {
+            Settings.setValue("android", "player_cards", playerCardsBeforeTest.cards)
+            Settings.setValue("android", "player_pins", playerCardsBeforeTest.pins)
+            playerCardsBeforeTest = null
+        }
+        if (what === "info" || what === "infofull" || what === "layers" || what === "more") {
+            const name = what === "infofull" ? "info" : what
+            player.showControls()
+            if (player.openSheet !== name)
+                player.openSheetNamed(name)
+            // "infofull": the Info sheet dragged to its full height (a bottom sheet's 274 dp peek may leave the picture).
+            if (player.sheetItem !== null && player.sheetItem.expanded !== undefined)
+                player.sheetItem.expanded = what === "infofull"
+        } else {
+            player.closeSheet()
+            if (what === "controls")
+                player.showControls()
+            else
+                player.hideControls()
+        }
+        console.info("OVT: player for test " + playerRequestForTest + " sheet=" + player.openSheet + " controls="
+                     + player.controlsVisible + " cards=" + cards.enabled + " pins=" + cards.pinned + " "
+                     + pictureStateForTest)
+    }
+    // WI-A.464: the open sheet's rectangle in the Picture panel's item (the sibling's area), then that item's size,
+    // "x,y,width,height,panelWidth,panelHeight" in dp ("" with no sheet): the test scales it by the sibling's size in px.
+    readonly property string playerSheetRectForTest: {
+        const s = player.sheetItem
+        const pic = player.picture
+        if (!playerActive || s === null || pic === null || !s.visible || player.openSheet.length === 0)
+            return ""
+        // The sheet item sits at (0, 0) in its Loader, which PlayerShell places: the Loader's geometry is what moves
+        // when a sheet opens, changes or is expanded (the Mini's first run read a stale y from the sheet before).
+        const l = s.parent
+        void (width + height + l.x + l.y + l.width + l.height + s.width + s.height + pic.x + pic.y + pic.width + pic.height
+              + player.openSheet)
+        const p = s.mapToItem(pic, 0, 0)
+        return [p.x, p.y, s.width, s.height, pic.width, pic.height].map(v => v.toFixed(1)).join(",")
+    }
+    // WI-A.464: what the open sheet draws besides its fill, for AT2's sample points (only the fill may lie between a
+    // sample and the picture). Writing "<sequence>" to sheetMeasureForTest sets sheetOccupiedForTest to
+    // "<sequence>|x,y,w,h;…" in dp in the Picture panel's item: each visible text's painted lines, each control (Button,
+    // Switch, …) and each opaque Rectangle that is not the sheet's own fill. Debug builds only, like playerRequestForTest.
+    property string sheetMeasureForTest: ""
+    property string sheetOccupiedForTest: ""
+    onSheetMeasureForTestChanged: {
+        if (!Platform.isDebugBuild)
+            return
+        const s = player.sheetItem
+        const pic = player.picture
+        const out = []
+        function rect(item, x, y, w, h) {
+            const p = item.mapToItem(pic, x, y)
+            out.push([p.x, p.y, w, h].map(v => v.toFixed(1)).join(","))
+        }
+        function walk(item) {
+            for (const c of item.children) {
+                if (!c.visible || c.opacity === 0 || c.width <= 0 || c.height <= 0)
+                    continue
+                if (c.font !== undefined && c.contentWidth !== undefined && c.text !== undefined) {  // Text, Label
+                    if (String(c.text).length > 0) {
+                        const lp = c.leftPadding || 0, rp = c.rightPadding || 0, tp = c.topPadding || 0
+                        const bp = c.bottomPadding || 0
+                        const cw = Math.min(c.contentWidth, c.width - lp - rp)
+                        const ch = Math.min(c.contentHeight, c.height - tp - bp)
+                        const fx = c.horizontalAlignment === Text.AlignHCenter ? (c.width - lp - rp - cw) / 2
+                                 : c.horizontalAlignment === Text.AlignRight ? c.width - lp - rp - cw : 0
+                        const fy = c.verticalAlignment === Text.AlignVCenter ? (c.height - tp - bp - ch) / 2
+                                 : c.verticalAlignment === Text.AlignBottom ? c.height - tp - bp - ch : 0
+                        rect(c, lp + fx, tp + fy, cw, ch)
+                    }
+                    continue
+                }
+                if (c.background !== undefined) {  // a Control draws its whole box
+                    rect(c, 0, 0, c.width, c.height)
+                    continue
+                }
+                if (c.radius !== undefined && c.border !== undefined && c.color !== undefined && c.color.a > 0) {
+                    const p = c.mapToItem(s, 0, 0)
+                    const fill = Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(c.width - s.width) < 1
+                                 && Math.abs(c.height - s.height) < 1
+                    if (!fill)
+                        rect(c, 0, 0, c.width, c.height)
+                }
+                walk(c)
+            }
+        }
+        if (playerActive && s !== null && pic !== null)
+            walk(s)
+        sheetOccupiedForTest = sheetMeasureForTest + "|" + out.join(";")
+    }
+    // And whether the controls and each card show (the test waits for them before its screenshot).
+    readonly property string playerChromeForTest: "sheet=" + player.openSheet + " controls=" + player.controlsVisible
+                                                  + " cards=" + player.cards.names.filter(n => player.cards.shows(n))
     property int redrawForTest: 0
+    // SiblingSurfaceTest AT1 (#1968): HdrView's tone mapping as "<ToneMap>:<seq>", peak detection off for the check.
+    property string toneMapRequestForTest: ""
+    onToneMapRequestForTestChanged: {
+        if (toneMapRequestForTest.indexOf(":") > 0)
+            HdrView.toneMap = parseInt(toneMapRequestForTest.split(":")[0])
+    }
+    // HdrView's tone mapping as it is now, also before a file is open (no PictureHost yet: pictureStateForTest is
+    // "no host" then).
+    readonly property int toneMapForTest: HdrView.toneMap
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
@@ -185,7 +306,9 @@ Page {
           + " picture=" + ExportActions.pictureHost.pictureGenerationForTest
           + " nativePicture=" + ExportActions.pictureHost.nativePictureGenerationForTest
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
-          + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
+          + ExportActions.pictureHost.framesRendered + " presented=" + ExportActions.pictureHost.nativeFramesPresented
+          + " activeAt=" + ExportActions.pictureHost.nativeActiveAtNs
+          + " toneMap=" + HdrView.toneMap + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError
     // SiblingSurfaceTest AT2 (WI-A.454): the selected frame and the main Picture panel's zoom (0 = fit), which a
     // rotation must keep.

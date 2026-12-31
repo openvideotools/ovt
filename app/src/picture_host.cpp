@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -326,9 +327,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     // (also on every early return), so that surfaceDestroyed waits for at most this frame.
     const ExternalFrame external(state_.target.handover, this);
     const bool was_native = native_;
+    ++qt_frames_;
     if (goes_to_android_window(external.frame)) {
       hold_embedded_picture(cb);  // #1986: in Qt's context, before the retarget frees the surface's texture
     }
+    stage("retarget");
     {
       const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
       apply_target(external.frame);
@@ -363,8 +366,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       src = held_.get();  // #1986: the last EMBEDDED picture until the hole is cut over a shown frame
     }
     if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
+      stage("EMBEDDED render");
       src = render_surface(updates);
     }
+    probe_sampled(src);
+    stage("picks, exports and the item's pass");
     pick_luminance();  // before the exports, which may leave another picture in slot A
     run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
@@ -723,8 +729,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
   // One NATIVE frame: uploads a new picture, then renders and presents to the host's window. Returns nullptr: the
   // item draws nothing over its background.
+  // #2049: what this frame does now, for the line of a surfaceDestroyed that waited out the handover's bound.
+  void stage(const char* what) const {
+    if (state_.target.handover != nullptr) {
+      state_.target.handover->mark_stage(what);
+    }
+  }
+
   QRhiTexture* render_native() {
     if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
+      stage("native upload");
       surface_->set_frame(state_.frame->picture);
       uploaded_generation_ = state_.frame->picture.generation;
       a_changed_ = true;
@@ -733,7 +747,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_compare();
       apply_marks();
     }
+    stage("native render (draw + swap)");
     surface_->render(view_for(state_, native_size_.width(), native_size_.height()));
+    stage("after the native render");
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     if (err.empty()) {
@@ -792,12 +808,39 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     return QStringLiteral("shown");
   }
 
+  // #2061 (Reviewer D): what the item samples this frame, for the debug-only EmbeddedProbe (picture_host_android.h).
+  // Nothing unless debug.ovt.embedded_probe is set in a debuggable APK; never on other platforms.
+  void probe_sampled(QRhiTexture* src) {
+    void* const sync = waited_sync_;
+    waited_sync_ = nullptr;
+    if (src != nullptr && src != held_.get()) {
+      sampled_render_ = embedded_renders_;  // the texture the next hold copies came from this render
+    }
+    if (src == nullptr || interop_ != DisplayTarget::Interop::GlTexture || probe_.level(rhi_) == 0) {
+      return;
+    }
+    const bool held = src == held_.get();
+    EmbeddedProbeFrame f;
+    f.source = held ? "held" : "surface";
+    f.qt_frame = qt_frames_;
+    f.surface_render = embedded_renders_;
+    f.texture_render = held ? held_from_render_ : embedded_renders_;
+    f.generation = uploaded_generation_;
+    f.texture = src->nativeTexture().object;
+    f.width = src->pixelSize().width();
+    f.height = src->pixelSize().height();
+    f.rgba8 = src->format() == QRhiTexture::RGBA8;
+    f.gl_sync = held ? nullptr : sync;
+    probe_.note(rhi_, f);
+  }
+
   // #1986 (the coordinator's case): an EMBEDDED -> NATIVE switch keeps what the item showed. The surface's offscreen
   // texture goes with its GPU state at the retarget, so the item copies it first and draws the copy until the hole is
   // cut (and a little after, PictureHost::native_active() reaches QML one synchronize() late), instead of its
   // background. Android windows only. Runs before the retarget, outside the surface's GL scope (Qt's context).
   void hold_embedded_picture(QRhiCommandBuffer* cb) {
     hole_syncs_ = 0;
+    held_from_render_ = src_texture_ == held_.get() ? held_from_render_ : sampled_render_;  // #2061's probe
     if (!hold_texture_copy(rhi_, cb, src_texture_, held_)) {
       held_.reset();
     }
@@ -1013,6 +1056,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_compare();
       apply_marks();
       surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
+      ++embedded_renders_;
       const std::string_view err = surface_->last_error();
       if (!state_.native_requested) {
         native_fallback_error_.clear();
@@ -1033,6 +1077,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         // §10.2.2 fence rule: Qt's context waits for the surface's GLsync before it samples the texture.
         if (gl_ != nullptr) {
           gl_->wait(rhi_, ext.handle2);
+          waited_sync_ = ext.handle2;  // #2061's probe asks for its status once the wait is queued
         }
         [[fallthrough]];
       case DisplayTarget::Interop::VulkanSharedDevice:
@@ -1187,6 +1232,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   ovt::render::VulkanDeviceInfo vk_info_{};  // the device Qt shares with libplacebo (VulkanSharedDevice)
 #endif
   std::unique_ptr<AndroidGlInterop> gl_;  // the context shared with Qt's (GlTexture, Android only)
+  // #2061: EmbeddedProbe and its counters (EmbeddedProbeFrame).
+  EmbeddedProbe probe_;
+  std::uint64_t qt_frames_ = 0;
+  std::uint64_t embedded_renders_ = 0;
+  std::uint64_t sampled_render_ = 0;    // the render whose texture the item last sampled
+  std::uint64_t held_from_render_ = 0;  // the render the held copy was taken from
+  void* waited_sync_ = nullptr;         // the GLsync Qt's context waited on this frame
   bool init_failed_ = false;
   // #1501: what leaves the panel with nothing drawn (§10.2.7 error state) rather than a picture with an error badge.
   bool pipeline_failed_ = false;  // the picture shaders, bindings or pipeline, until one is created
@@ -1488,6 +1540,7 @@ void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
   source_ = std::move(frame);
   frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
+  push_content_light();
   update();
 }
 
@@ -1507,7 +1560,22 @@ void PictureHost::apply_override() {
   // A new view also when the override was cleared: the generation never goes back (§10.2.1).
   frame_ = with_color_override(source_, override_);
   Q_EMIT pictureChanged();
+  push_content_light();
   update();
+}
+
+// WI-A.404b step 1: the shown picture's content light (its effective transfer, the file's static metadata) goes to
+// the NativeSurfaceHost, which passes it on while it presents NATIVE (Android: the desired headroom, §10.4.3).
+void PictureHost::push_content_light() {
+  if (native_host_ == nullptr) {
+    return;
+  }
+  if (frame_ == nullptr) {
+    native_host_->set_content_light({});
+    return;
+  }
+  const ovt_ColorDescription& c = frame_->picture.color;
+  native_host_->set_content_light(content_light_of(static_cast<int>(c.transfer), c.max_cll, c.mdcv_max_luminance));
 }
 
 QVariantMap PictureHost::file_color() const {
@@ -1576,6 +1644,7 @@ void PictureHost::swapAB() {
   }
   frame_ = frame_ != nullptr && frame_->color_overridden ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
+  push_content_light();
   Q_EMIT compareChanged();
   update();
 }
@@ -1792,6 +1861,7 @@ void PictureHost::set_native_host(NativeSurfaceHost* host) {
     native_target_connection_ = connect(host, &NativeSurfaceHost::targetChanged, this, &QQuickItem::update);
     native_refresh_connection_ = connect(host, &NativeSurfaceHost::refreshRequested, this, &QQuickItem::update);
   }
+  push_content_light();
   Q_EMIT nativeHostChanged();
   update();
 }
@@ -2001,7 +2071,7 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
   const bool changed =
       stats.interop != stats_.interop || stats.error != stats_.error || stats.no_picture != stats_.no_picture ||
       stats.surface_resizes != stats_.surface_resizes || stats.frames_rendered != stats_.frames_rendered ||
-      stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
+      stats.native != stats_.native || stats.native_presented != stats_.native_presented ||
       stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
       stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
       stats.hole_off_while_native != stats_.hole_off_while_native || stats.native_picture != stats_.native_picture ||
@@ -2015,7 +2085,16 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
                               Q_ARG(QString, stats.error));
     QMetaObject::invokeMethod(this, "nativeFellBack", Qt::QueuedConnection);
   }
+  const bool was_active = native_active();
   stats_ = stats;
+  if (!native_active()) {
+    native_active_at_ns_ = 0;
+  } else if (!was_active) {
+    // steady_clock is CLOCK_MONOTONIC on Android and Linux, the clock of SurfaceFlinger's frame timestamps.
+    native_active_at_ns_ = static_cast<qint64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+  }
   if (changed) {
     // By name: the functor overload trips clang-analyzer's NewDeleteLeaks inside Qt's header.
     QMetaObject::invokeMethod(this, "statsChanged", Qt::QueuedConnection);

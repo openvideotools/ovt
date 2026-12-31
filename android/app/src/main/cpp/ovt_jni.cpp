@@ -36,6 +36,7 @@
 #include <span>
 
 #include "ovt/render/display_caps.h"
+#include "platform/android_egl_rules.h"
 #include "platform/display_caps_android_rules.h"
 #endif
 
@@ -463,6 +464,74 @@ static jstring ovt_jni_display_caps(JNIEnv* /*env*/, jclass /*clazz*/) noexcept 
 }
 #endif
 
+// #1968 (Reviewer D): libovt-render's readback of each NATIVE frame at window points (x, y pairs from the top left;
+// null or empty: off), and the last frame's line ("" before one; null without libovt-render).
+static void ovt_jni_native_readback_points(JNIEnv* env, jclass /*clazz*/, jintArray xy) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  try {
+    std::vector<jint> values;
+    if (xy != nullptr) {
+      values.resize(static_cast<std::size_t>(env->GetArrayLength(xy)));
+      env->GetIntArrayRegion(xy, 0, static_cast<jsize>(values.size()), values.data());
+    }
+    std::vector<ovt::render::detail::ReadbackPoint> points;
+    for (std::size_t i = 0; i + 1 < values.size(); i += 2) {
+      points.push_back({values[i], values[i + 1]});
+    }
+    ovt::render::detail::native_readback_points_for_test(std::move(points));
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_native_readback_points: %s", error.what());
+  }
+#else
+  static_cast<void>(env);
+  static_cast<void>(xy);
+#endif
+}
+
+static jlong ovt_jni_native_first_composition(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return static_cast<jlong>(ovt::render::detail::native_first_composition_ns_for_test());
+#else
+  return 0;
+#endif
+}
+
+static jlong ovt_jni_native_first_present(JNIEnv* /*env*/, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  return static_cast<jlong>(ovt::render::detail::native_first_present_ns_for_test());
+#else
+  return 0;
+#endif
+}
+
+static jstring ovt_jni_native_readback(JNIEnv* env, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  try {
+    return env->NewStringUTF(ovt::render::detail::native_readback_for_test().c_str());
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_native_readback: %s", error.what());
+    return nullptr;
+  }
+#else
+  static_cast<void>(env);
+  return nullptr;
+#endif
+}
+
+static jstring ovt_jni_native_first_readback(JNIEnv* env, jclass /*clazz*/) noexcept {
+#if OVT_HDR_SURFACE_NATIVE
+  try {
+    return env->NewStringUTF(ovt::render::detail::native_first_readback_for_test().c_str());
+  } catch (const std::exception& error) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni_native_first_readback: %s", error.what());
+    return nullptr;
+  }
+#else
+  static_cast<void>(env);
+  return nullptr;
+#endif
+}
+
 static jstring ovt_jni_hdr_surface_state(JNIEnv* env, jclass /*clazz*/) noexcept {
   return env->NewStringUTF(ovt::android_shell::hdr_surface_test_state().c_str());
 }
@@ -488,8 +557,8 @@ static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*sess
 #endif
 }
 
-// SPEC-ASSUMPTION(#436): the JNI block of §13.4.4 has no way to tell native code which HDR types the display has,
-// which the §10.4.3 encoding rule needs. This entry takes the arguments of WI-4.458's nativeSetDisplayCaps.
+// §13.4.4 JNI block (#436): tells native code which HDR types the display has, which the §10.4.3 encoding rule
+// needs. This entry takes the arguments of WI-4.458's nativeSetDisplayCaps.
 // The entry is here, registered with the other OvtNative methods (WI-4.458, #1770), and forwards the report to
 // libovt-render's display probe (set_android_display(), display_caps_android_rules.h), so libovt-render has no JNI.
 static void ovt_jni_set_display_caps(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jintArray hdr_types,
@@ -552,7 +621,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (test_class == nullptr) {
     env->ExceptionClear();  // a release build: no test hooks
   } else {
-    const std::array<JNINativeMethod, 11> test_methods{{
+    const std::array<JNINativeMethod, 16> test_methods{{
         {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
         {"forceHdrTypes", "([I)V", reinterpret_cast<void*>(&ovt_jni_force_hdr_types)},
         {"failHdr", "(IZ)V", reinterpret_cast<void*>(&ovt_jni_fail_hdr)},
@@ -564,6 +633,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         {"forceHalfPlanes", "(Z)V", reinterpret_cast<void*>(&ovt_jni_force_half_planes)},
         {"allowSdrNativeForTest", "(Z)V", reinterpret_cast<void*>(&ovt_jni_allow_sdr_native)},
         {"sdrNativeAllowedForTest", "()Z", reinterpret_cast<void*>(&ovt_jni_sdr_native_allowed)},
+        {"nativeReadbackPointsForTest", "([I)V", reinterpret_cast<void*>(&ovt_jni_native_readback_points)},
+        {"nativeReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_readback)},
+        {"nativeFirstReadbackForTest", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_native_first_readback)},
+        {"nativeFirstCompositionNsForTest", "()J", reinterpret_cast<void*>(&ovt_jni_native_first_composition)},
+        {"nativeFirstPresentNsForTest", "()J", reinterpret_cast<void*>(&ovt_jni_native_first_present)},
     }};
     const jint test_registered =
         env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));

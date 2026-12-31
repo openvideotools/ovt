@@ -134,6 +134,19 @@ Bytes split_tu_frame() {
   return pack(fa);
 }
 
+// CTU 0 > CU 1 (32x32 @ 1056,480) with an asymmetric split: PU 2 (8x32) and PU 3 (24x32), and a TU 4 (16x32) over the
+// PU edge at x = 1064. The smallest block at (1068, 490) is the TU, whose origin lies in PU 2 but the click in PU 3.
+Bytes amp_frame() {
+  ovt::fb::FrameAnalysisT fa;
+  fa.schema_version = 1;
+  fa.blocks.push_back(make_block(0, -1, ovt::fb::BlockKind::CTU, 1024, 448, 64, 64, {1}));
+  fa.blocks.push_back(make_block(1, 0, ovt::fb::BlockKind::CU, 1056, 480, 32, 32, {2, 3, 4}));
+  fa.blocks.push_back(make_block(2, 1, ovt::fb::BlockKind::PU, 1056, 480, 8, 32));
+  fa.blocks.push_back(make_block(3, 1, ovt::fb::BlockKind::PU, 1064, 480, 24, 32));
+  fa.blocks.push_back(make_block(4, 1, ovt::fb::BlockKind::TU, 1056, 480, 16, 32));
+  return pack(fa);
+}
+
 // SB 0 > Block 1 (64x64) > TXB 2 (AV1): no PU level.
 Bytes av1_frame() {
   ovt::fb::FrameAnalysisT fa;
@@ -261,6 +274,80 @@ TEST_CASE("SelectionInfo: selectBlockAt picks the smallest block containing the 
   CHECK(f.selection.block_id() == 5U);
   CHECK(f.model.selectBlockAt(1030, 450));  // inside the CTU only
   CHECK(f.selection.block_id() == 0U);
+}
+
+// FR-GUI-009 (#2043): the desktop Picture's left click. The first click takes the coarsest level, a repeat goes one
+// level down and wraps, and the level carries over to a click on another block.
+TEST_CASE("SelectionInfo: clickBlockAt cycles the levels on repeated clicks", "[fast][gui][selection]") {
+  Fixture f(split_tu_frame());
+  CHECK_FALSE(f.model.clickBlockAt(10, 10, false));  // outside every block
+  CHECK(f.selection.block_id() == SelectionModel::kNoBlock);
+  CHECK(f.model.clickBlockAt(1060, 490, false));
+  CHECK(f.selection.block_id() == 4U);  // the leaf, the TU
+  CHECK(f.selection.level() == 0);
+  CHECK(f.model.levelName() == QStringLiteral("CTU"));
+  for (const char* expected : {"CU", "PU", "TU", "CTU"}) {  // descends and wraps after the leaf
+    CHECK(f.model.clickBlockAt(1060, 490, true));
+    CHECK(f.model.levelName() == QString::fromLatin1(expected));
+  }
+  // The level carries over to a click on another block; it is not reset to the coarsest.
+  CHECK(f.model.clickBlockAt(1060, 490, true));
+  CHECK(f.selection.level() == 1);
+  CHECK(f.model.clickBlockAt(1080, 490, false));
+  CHECK(f.selection.block_id() == 5U);
+  CHECK(f.selection.level() == 1);
+  // A repeat on a different block is a first click there.
+  CHECK(f.model.clickBlockAt(1030, 450, true));
+  CHECK(f.selection.block_id() == 0U);
+}
+
+// #2043 (Reviewer D): the click position lives in the SelectionModel, so a second Selection Info model on it (the
+// panel next to the Picture's own) builds the same chain, and picks the PU the click is in, not the one at the leaf
+// origin.
+TEST_CASE("SelectionInfo: two models on one selection pick the PU of the click, not of the leaf origin",
+          "[fast][gui][selection]") {
+  Fixture f(amp_frame());
+  SelectionInfoModel panel;  // the Selection Info panel's model
+  panel.setStore(f.store.get());
+  panel.setSelection(&f.selection);
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));  // the Picture's model takes the click
+  CHECK(f.selection.block_id() == 4U);              // the TU is the smallest block there
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  CHECK(f.selection.level() == 2);  // CTU, CU, then the PU
+  for (const SelectionInfoModel* m : {&f.model, &panel}) {
+    CHECK(m->levelName() == QStringLiteral("PU"));
+    CHECK(m->breadcrumb().contains(QStringLiteral("PU 3")));
+    CHECK_FALSE(m->breadcrumb().contains(QStringLiteral("PU 2")));
+  }
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  CHECK(panel.levelName() == QStringLiteral("TU"));
+}
+
+// #2043 (Reviewer D): the stored click point is void for another block, another frame and another source.
+TEST_CASE("SelectionInfo: the stored click point does not outlive its block or frame", "[fast][gui][selection]") {
+  Fixture f(amp_frame());
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  f.selection.selectBlock(4, 1, QStringLiteral("test"));  // the same block at another level (Tab, chips): kept
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  f.selection.setBlock(2, 0, QStringLiteral("test"));  // another block chosen without a click
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  f.selection.setFrame(FrameId{6, 6}, QStringLiteral("test"));  // block ids are per frame
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  f.selection.setFrame(FrameId{5, 5}, QStringLiteral("test"));  // back to the analysed frame (frame 6 has none)
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  f.selection.clearBlock(QStringLiteral("test"));
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  // Back / Forward and undo restore a snapshot: block 4 of another frame is not the clicked block 4.
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  auto other = f.selection.snapshot();
+  other.frame = FrameId{6, 6};
+  f.selection.restore(other, QStringLiteral("test"));
+  CHECK(f.selection.block_id() == 4U);
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
 }
 
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {

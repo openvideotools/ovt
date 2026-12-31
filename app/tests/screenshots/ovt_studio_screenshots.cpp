@@ -50,10 +50,16 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/selection_model.h"
+#include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "settings.h"
 #include "testipc/command_dispatch.h"
@@ -63,6 +69,7 @@ namespace {
 constexpr int kExitOk = 0;
 constexpr int kExitFailure = 1;
 constexpr int kExitUsage = 2;
+constexpr int kExitSkipped = 4;  // the scene needs an analysis plugin this build does not have; CTest SKIP_RETURN_CODE
 
 // §14.10.2: fixed window size in device-independent pixels at 96 DPI and scale factor 1.
 constexpr int kWindowWidth = 1600;
@@ -90,13 +97,18 @@ constexpr std::string_view kBundledFont = "app/resources/fonts/Inter-Variable.tt
 // then U and V), so one reference per theme holds every plane. The image widens when the strip is wider.
 // §14.10.2 (#1973): the window keeps the fixed 1600x1000 size, and a picture scene's reference is the larger
 // composite, because the plane selector shows one plane at a time.
+// What a picture scene's analysed frame must hold, so that a nearly empty overlay cannot pass (WI-2.584, review of
+// #2033).
+enum class OverlayCheck : std::uint8_t { None, Partitions, MotionVectors };
+
 struct Scene {
   std::string_view name;
   const char* url;
-  const char* layout;                   // JSON of layouts.json, or nullptr for the default layout
-  std::array<const char*, 8> script{};  // JSON requests, run in order; nullptr ends the list
+  const char* layout;                    // JSON of layouts.json, or nullptr for the default layout
+  std::array<const char*, 16> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
+  OverlayCheck overlay = OverlayCheck::None;
 };
 
 constexpr const char* kMain = "qrc:/qt/qml/OvtStudio/Main.qml";
@@ -124,6 +136,15 @@ constexpr const char* kContainerLayout =
     R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
     R"({"area":"left","panelIds":["container"],"currentIndex":0,"sizeFraction":1}]}})";
 
+// The overlay scenes (WI-2.584) show the Picture panel alone: the overlay is what they check. The side and bottom
+// panels (Hex, Syntax, Selection Info, Timeline) are left out because they settle at runner-dependent moments (the Hex
+// view scrolls twice to a revealed row, #2070) and are not part of what these scenes are about.
+constexpr const char* kPictureOnlyLayout =
+    R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+    R"("leftVisible":false,"rightVisible":false,"bottomVisible":false,)"
+    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
+    R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1}]}})";
+
 constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"Analyze",)"
                                    R"("leftVisible":false,"rightVisible":true,"bottomVisible":false,)"
                                    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
@@ -132,7 +153,7 @@ constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"
 
 // `welcome` (WI-1.464): a fresh profile (the harness uses an empty config directory), so the window shows the Welcome
 // page and the privacy banner.
-constexpr std::array<Scene, 7> kScenes{{
+constexpr std::array<Scene, 9> kScenes{{
     {"main_window", kMain, nullptr, {}},
     {"welcome", kMain, nullptr, {}},
     // The SPS field of script 1 (§14.10.3) selected: its row in the Syntax tree and its bits in the Hex view.
@@ -176,6 +197,34 @@ constexpr std::array<Scene, 7> kScenes{{
       R"({"cmd":"key","args":["2"]})"},
      true,
      {"3", "4"}},
+    // WI-2.584, overlay scenes (picture scenes: they need the renderer and the analysis plugin of the codec). F2 is the
+    // Prediction mode, whose grids are the CU/PU partitions (§11.4.2); F3 shows the motion vectors. The streams are the
+    // in-tree stand-ins of syn_h265_amp_sao_on / the AV1 inter stream; the overlay appears
+    // when the frame's analysis arrives, which the second wait-idle covers. The AV1 scene steps to decode frame 52, an
+    // inter frame with several long vectors.
+    {"picture_overlay_partitions_h265",
+     kMain,
+     kPictureOnlyLayout,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/hevc.265"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["F2"]})",
+      R"({"cmd":"wait-idle","args":[20000]})"},
+     true,
+     {},
+     OverlayCheck::Partitions},
+    {"picture_overlay_mv_av1",
+     kMain,
+     kPictureOnlyLayout,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
+      R"({"cmd":"wait-idle","args":[20000]})"},
+     true,
+     {},
+     OverlayCheck::MotionVectors},
 }};
 
 const Scene* find_scene(const QString& name) {
@@ -313,6 +362,85 @@ QQuickItem* shown_picture(QQuickWindow* window) {
     return nullptr;
   }
   return host;
+}
+
+// Decode frame 52 of hidden_altref_64x48.ivf (the Studio steps in decode order here) has 5 vectors of 3 to 4 luma
+// samples; frames 1 and 2 have none, which made the first reference a picture without arrows. The motion scene
+// therefore requires several vectors of at least 2 samples.
+constexpr int kMinMvLen16 = 32;  // 1/16 luma sample units
+constexpr std::size_t kMinLongMvs = 3;
+
+std::size_t count_long_mvs(const ovt::fb::FrameAnalysis& fa) {
+  std::size_t count = 0;
+  if (fa.mvs() != nullptr) {
+    for (const auto* mv : *fa.mvs()) {
+      const int len = std::max(std::abs(static_cast<int>(mv->mv_x())), std::abs(static_cast<int>(mv->mv_y())));
+      count += len >= kMinMvLen16 ? 1U : 0U;
+    }
+  }
+  return count;
+}
+
+std::size_t count_partition_blocks(const ovt::fb::FrameAnalysis& fa) {
+  std::size_t count = 0;
+  if (fa.blocks() != nullptr) {
+    for (const auto* block : *fa.blocks()) {
+      count += block->kind() == ovt::fb::BlockKind::CU || block->kind() == ovt::fb::BlockKind::PU ? 1U : 0U;
+    }
+  }
+  return count;
+}
+
+// Waits for the analysis of the selected frame and fails unless it holds what the scene's overlay draws: more than
+// one block and a CU or PU for Partitions (H.265), at least one motion vector for MotionVectors (AV1).
+bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, int* exit_code) {
+  if (check == OverlayCheck::None) {
+    return true;
+  }
+  auto* host = engine->singletonInstance<ovt::app::AnalysisHost*>(qmlTypeId("OvtStudio", 1, 0, "AnalysisHost"));
+  auto* selection = engine->singletonInstance<ovt::app::SelectionModel*>(qmlTypeId("OvtStudio", 1, 0, "Selection"));
+  if (host == nullptr || selection == nullptr) {
+    report(QStringLiteral("the AnalysisHost or Selection singleton is not available"));
+    return false;
+  }
+  QElapsedTimer clock;
+  clock.start();
+  const ovt::fb::FrameAnalysis* fa = nullptr;
+  while (clock.elapsed() < kPictureWaitMs) {
+    if (host->store() != nullptr) {
+      fa = host->store()->get(selection->frame());
+    }
+    if (fa != nullptr) {
+      break;
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, kPicturePollMs);
+  }
+  if (fa == nullptr) {
+    report(QStringLiteral("the shown frame has no analysis (is the analysis plugin of the codec installed?)"));
+    // OVT_REQUIRE_ANALYSIS=1 (CI jobs that build the plugins) turns the skip into a failure.
+    *exit_code = qEnvironmentVariableIntValue("OVT_REQUIRE_ANALYSIS") != 0 ? kExitFailure : kExitSkipped;
+    return false;
+  }
+  if (check == OverlayCheck::MotionVectors) {
+    const std::size_t long_mvs = count_long_mvs(*fa);
+    if (long_mvs < kMinLongMvs) {
+      report(QStringLiteral("frame decode %1 display %2 has %3 motion vector(s) of 2 samples or more (need %4): the "
+                            "overlay would show no arrows")
+                 .arg(selection->frame().decode_index)
+                 .arg(selection->frame().display_index)
+                 .arg(long_mvs)
+                 .arg(kMinLongMvs));
+      return false;
+    }
+    return true;
+  }
+  const std::size_t partitions = count_partition_blocks(*fa);
+  if (partitions < 2) {
+    report(
+        QStringLiteral("the shown frame has %1 CU/PU block(s): the partition overlay would be empty").arg(partitions));
+    return false;
+  }
+  return true;
 }
 
 // Puts the pointer at a fixed place before the grab, never wherever the display server left it: a hovered control
@@ -486,8 +614,14 @@ int main(int argc, char* argv[]) {
   // Wait for a few swapped frames (the scene graph is then up to date), run the script, and wait again.
   window->show();
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
+  int failure = kExitFailure;
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
-      !wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
+      !wait_frames(window, kSettleFrames)) {
+    return failure;
+  }
+  // A failed content check still saves the picture (a red run then leaves the render to look at) and fails at the end.
+  const bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
+  if (!wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }
 
@@ -507,5 +641,5 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
   static_cast<void>(std::printf("%s %dx%d\n", path.toLocal8Bit().constData(), image.width(), image.height()));
-  return kExitOk;
+  return content_ok ? kExitOk : failure;
 }

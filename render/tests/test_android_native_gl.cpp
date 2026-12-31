@@ -14,6 +14,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <libplacebo/colorspace.h>
 
 #include <algorithm>
 #include <array>
@@ -529,6 +530,69 @@ TEST_CASE("render_android_native_gl: the NATIVE GL line reaches the platform log
   }
 }
 
+// #1968 (Reviewer D): the debug readback of a NATIVE frame reads what the frame drew before the swap, as the pbuffer
+// window itself does at its centre, logs it, and stops when the points are cleared.
+TEST_CASE("render_android_native_gl: the debug readback reports what each NATIVE frame drew (#1968)",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 8, 1, 1);
+  auto surface = surface_or_skip(kW, kH);
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  CHECK(d::native_readback_for_test().empty());
+
+  // The pbuffer reads GL's (kW / 2, kH / 2), which is (kW / 2, kH - 1 - kH / 2) from the top left.
+  constexpr int kCentreY = kH - 1 - (kH / 2);
+  d::native_readback_points_for_test({{kW / 2, kCentreY}, {kW, 0}});
+  surface->render(view());  // the new pl_gpu has no picture yet (#1630)
+  const std::string empty = d::native_readback_for_test();
+  CHECK(empty.rfind("frame=1 picture=0 size=64x48 ", 0) == 0);
+  CHECK(d::native_first_readback_for_test() == empty);
+  set_grey(*surface, pic, 1);
+  surface->render(view());
+  const std::string drawn = d::native_readback_for_test();
+  INFO("readback: " << drawn);
+  const std::string centre = std::to_string(kW / 2) + "," + std::to_string(kCentreY) + "=" +
+                             std::to_string(w->centre[0]) + "," + std::to_string(w->centre[1]) + "," +
+                             std::to_string(w->centre[2]);
+  // Slot A's tone-mapping inputs come first (Reviewer D), then the points.
+  const std::string::size_type inputs = drawn.find(" in{src=");
+  const std::string::size_type inputs_end = drawn.find("} ");
+  REQUIRE(inputs != std::string::npos);
+  REQUIRE(inputs_end != std::string::npos);
+  CHECK(drawn.substr(0, inputs) == "frame=2 picture=1 size=64x48");
+  CHECK(drawn.substr(inputs_end + 2) == centre + " 64,0=out");
+  const std::string in = drawn.substr(inputs, inputs_end - inputs);
+  const std::string bt709_srgb = std::to_string(static_cast<int>(PL_COLOR_PRIM_BT_709)) + "/" +
+                                 std::to_string(static_cast<int>(PL_COLOR_TRC_SRGB));
+  CHECK(in.find(" tgt=" + bt709_srgb + " ") != std::string::npos);
+  CHECK(in.find(" peak=") != std::string::npos);
+  CHECK(in.find(" cll=") != std::string::npos);
+  CHECK(in.find(" mdl=") != std::string::npos);
+  CHECK(in.find(" tm=") != std::string::npos);
+  CHECK(in.find(" enc=Srgb8") != std::string::npos);
+  CHECK(empty.find(" in{} ") != std::string::npos);  // no picture drawn on frame 1
+  CHECK(w->centre[0] > 100);                         // the grey picture, not the empty frame
+  const auto logged = std::count(w->log.begin(), w->log.end(), "OVT: NATIVE readback " + drawn);
+  CHECK(logged == 1);
+  CHECK(d::native_first_readback_for_test() == empty);  // frame=1 is kept beside the last line
+
+  // A retarget to a window starts the count again: its first frame is frame=1.
+  surface->retarget(embedded_target());
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  set_grey(*surface, pic, 2);
+  surface->render(view());
+  CHECK(d::native_first_readback_for_test().rfind("frame=1 ", 0) == 0);
+  CHECK(d::native_first_readback_for_test() == d::native_readback_for_test());
+
+  d::native_readback_points_for_test({});
+  CHECK(d::native_readback_for_test().empty());
+  CHECK(d::native_first_readback_for_test().empty());
+  surface->render(view());
+  CHECK(d::native_readback_for_test().empty());
+}
+
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",
           "[fast][render][gles]") {
   const WindowScope w;
@@ -543,6 +607,59 @@ TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init()
   auto direct = VideoSurface::create("render-test");
   CHECK_FALSE(direct->init(window_target(Enc::Pq10)));
   CHECK(std::string(direct->last_error()).find("retarget()") != std::string::npos);
+}
+
+// #1985 (§10.3.4 rule R-TM-1, FR-PLN-101): ToneMap::Auto uses no peak detection, on screen too, so a given HDR frame
+// draws the same whatever was shown before it. A PQ picture without brightness metadata, tone-mapped to a 400 cd/m²
+// target on the NATIVE window, is drawn after eight dark frames on one surface and after eight bright frames on
+// another; its two frames must be byte-identical. Peak detection would make the detected peak follow the frames
+// before. On GLES libplacebo has no compute shaders (#1534), so it never ran there even before #1985; the case guards
+// the rule on the path Android uses, and test_render_params.cpp pins the parameter for every tone map.
+TEST_CASE("render_android_native_gl: Auto draws an HDR frame the same after different frames before it (#1985)",
+          "[fast][render][gles]") {
+  constexpr std::array<std::uint32_t, 2> kBefore{300, 940};  // about 40 and 10000 cd/m² (10-bit limited PQ)
+  constexpr int kBeforeFrames = 8;
+  std::array<std::vector<std::uint32_t>, 2> drawn;
+  for (std::size_t k = 0; k < kBefore.size(); ++k) {
+    const WindowScope w;
+    OwnedPicture pic(kW, kH, 10, 1, 2);
+    pic.pic.color.primaries = 9;  // BT.2020
+    pic.pic.color.transfer = 16;  // PQ, no MaxCLL / mastering metadata
+    pic.pic.color.matrix = 9;     // BT.2020 NCL
+    pic.pic.color.full_range = 0;
+    auto surface = surface_or_skip(kW, kH);
+    surface->retarget(window_target(Enc::Pq10));
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(w->bits == 10);
+    ViewState v = view();
+    v.tone_map = ovt::render::ToneMap::Auto;
+    v.target_peak_override = 400.0F;  // below the source's 10000 cd/m²: Auto tone-maps
+    std::uint64_t generation = 1;
+    pic.fill_plane(1, 512);
+    pic.fill_plane(2, 512);
+    for (int f = 0; f < kBeforeFrames; ++f) {
+      pic.fill_plane(0, kBefore.at(k));
+      pic.pic.generation = generation++;
+      surface->set_frame(pic.pic);
+      surface->render(v);
+    }
+    // The frame compared: a dark left half and a 10000 cd/m² right half.
+    for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(kH); ++y) {
+      for (std::uint32_t x = 0; x < static_cast<std::uint32_t>(kW); ++x) {
+        pic.set(0, x, y, x < static_cast<std::uint32_t>(kW) / 2 ? 450U : 940U);
+      }
+    }
+    pic.pic.generation = generation;
+    surface->set_frame(pic.pic);
+    surface->render(v);
+    INFO("after code " << kBefore.at(k) << ": last_error " << surface->last_error());
+    REQUIRE(std::string(surface->last_error()).empty());
+    REQUIRE(w->swaps == kBeforeFrames + 1);
+    drawn.at(k) = w->frame;
+  }
+  REQUIRE(drawn[0].size() == static_cast<std::size_t>(kW) * kH);
+  CHECK(drawn[0].front() != drawn[0].back());  // both halves were drawn, apart
+  CHECK(drawn[0] == drawn[1]);
 }
 
 #endif  // defined(__linux__) && !defined(__ANDROID__)

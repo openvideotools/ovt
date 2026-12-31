@@ -62,6 +62,7 @@
 class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   std::atomic<bool> hold{false};
+  std::atomic<bool> with_blocks{false};     // add the small block tree of add_blocks() (tst_FrameAnalysisModel.qml)
   std::atomic<int> calls{0};                // analyses started (tst_block_samples.qml)
   std::atomic<std::uint32_t> last_mask{0};  // the plane_stage_mask of the last one
 
@@ -90,11 +91,48 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
     for (int i = 0; i < 16; ++i) {
       fa.grid->pred.push_back(i <= decode_index % 16 ? 1 : 2);
     }
+    if (with_blocks.load()) {
+      add_blocks(fa);
+    }
     flatbuffers::FlatBufferBuilder builder;
     builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
     const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
     out.assign(bytes.begin(), bytes.end());
     return OVT_OK;
+  }
+
+ private:
+  static std::unique_ptr<ovt::fb::BlockT> make_block(std::uint32_t id, int parent, ovt::fb::BlockKind kind, int x,
+                                                     int y, int w, int h, std::vector<std::uint32_t> children) {
+    auto block = std::make_unique<ovt::fb::BlockT>();
+    block->id = id;
+    block->parent = parent;
+    block->kind = kind;
+    block->rect = std::make_unique<ovt::fb::Rect>(x, y, w, h);
+    block->children = std::move(children);
+    return block;
+  }
+
+  // CTU 0 (64x64) > CU 1 (32x32 at 0,0; HevcCu ext), CU 2 (32x32 at 32,0; no ext) and CU 3 (64x32 at 0,32).
+  static void add_blocks(ovt::fb::FrameAnalysisT& fa) {
+    fa.blocks.push_back(make_block(0, -1, ovt::fb::BlockKind::CTU, 0, 0, 64, 64, {1, 2, 3}));
+    auto cu = make_block(1, 0, ovt::fb::BlockKind::CU, 0, 0, 32, 32, {});
+    cu->pred = ovt::fb::PredKind::Inter;
+    cu->qp = 27;
+    cu->bits_x8 = 800;
+    cu->ext_type = "HevcCu";
+    ovt::fb::HevcCuT ext;
+    ext.CtDepth = 1;
+    ext.log2CbSize = 5;
+    ext.part_mode = ovt::fb::HevcPartMode::PART_2Nx2N;
+    ext.QpY = 27;
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(ovt::fb::HevcCu::Pack(builder, &ext));
+    const std::span<const std::uint8_t> packed(builder.GetBufferPointer(), builder.GetSize());
+    cu->ext.assign(packed.begin(), packed.end());
+    fa.blocks.push_back(std::move(cu));
+    fa.blocks.push_back(make_block(2, 0, ovt::fb::BlockKind::CU, 32, 0, 32, 32, {}));
+    fa.blocks.push_back(make_block(3, 0, ovt::fb::BlockKind::CU, 0, 32, 64, 32, {}));
   }
 };
 
@@ -234,6 +272,11 @@ class Setup : public QObject {
     }
   }
   void releaseAnalysis() { analyzer_.hold = false; }
+  // Called by tst_FrameAnalysisModel.qml: attachAnalysis(false) over an analyzer that also delivers a block tree.
+  void attachBlockAnalysis() {
+    analyzer_.with_blocks = true;
+    attachAnalysis(false);
+  }
   int analysisCalls() const { return analyzer_.calls; }
   int lastPlaneMask() const { return static_cast<int>(analyzer_.last_mask.load()); }
   // Called by tst_block_samples.qml: the store of the B side (Dual view), over its own fake analyzer.
@@ -247,6 +290,7 @@ class Setup : public QObject {
   void detachAnalysis() {
     b_store_.reset();
     analyzer_.hold = false;
+    analyzer_.with_blocks = false;
     const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
     const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
     if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
@@ -256,6 +300,27 @@ class Setup : public QObject {
       jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
   }
+
+  // Called by tst_more_sheet.qml (WI-A.463): a job that runs until it is cancelled or stopJobWaiting() is called, so
+  // the Jobs rows show a running job with a Cancel button. QML has no way to enqueue a job of its own.
+  // The job ends at cancel(), at stopJobWaiting() (tst_more_sheet.qml's cleanup() calls it after every test function, a
+  // failed one too) or when the engine's destruction deletes the JobsModel, which cancels its jobs and waits a bounded
+  // time.
+  void startWaitingJob(const QString& name) {
+    auto* jobs = jobsModel();
+    if (jobs == nullptr) {
+      return;
+    }
+    job_stop_->store(false);
+    jobs->enqueue(name, [stop = job_stop_](ovt::app::JobContext& ctx) {
+      while (!ctx.cancelled() && !stop->load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      return OVT_E_CANCELLED;
+    });
+  }
+  // Ends every waiting job at once, cancelled or not; a test that fails halfway calls it from cleanup().
+  void stopJobWaiting() { job_stop_->store(true); }
 
   // Called by tst_diagnostics_panel.qml (WI-1.453b): the in-tree h264_frag.mp4 cut off in the middle of its last mdat
   // with a stray 4-byte tail or, with `text` set, a text file named .mp4 that the core refuses. Returns its path.
@@ -591,6 +656,13 @@ class Setup : public QObject {
     return {span.begin(), span.end()};
   }
 
+  ovt::app::JobsModel* jobsModel() {
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    return engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+  }
+
+  // The stop flag of the waiting jobs; shared with their bodies, which can outlive this object at shutdown.
+  std::shared_ptr<std::atomic<bool>> job_stop_ = std::make_shared<std::atomic<bool>>(false);
   FakeAnalyzer analyzer_;
   FakeAnalyzer b_analyzer_;
   std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;

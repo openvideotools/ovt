@@ -67,6 +67,66 @@ struct ArenaRange {
   uint32_t size = 0;
 };
 
+/// One picture of an H.265 RPS subset (WI-4.113, §7.4.4): `decode_index` is -1 for "no reference picture". `msb`
+/// is delta_poc_msb_present_flag of a long-term entry, 255 for a short-term one.
+struct RpsPicRec {
+  int32_t decode_index = -1;
+  int32_t poc = 0;
+  bool used_by_curr = false;
+  bool long_term = false;
+  uint8_t msb = 255;
+};
+
+/// One frame store of the H.264 DPB after the marking of a picture (WI-4.113, AvcRefPic). `decode_index` is -1 for a
+/// non-existing frame; `structure` says which fields are decoded (Frame = both).
+struct StoreRec {
+  int32_t decode_index = -1;
+  int32_t frame_num = 0;
+  int32_t frame_num_wrap = 0;
+  int32_t pic_num = -1;
+  int32_t long_term_pic_num = -1;
+  int32_t top_poc = 0;
+  int32_t bottom_poc = 0;
+  fb::PictureStructure structure = fb::PictureStructure::Frame;
+  bool long_term = false;
+  bool reference = true;
+};
+
+/// One memory_management_control_operation of the first slice's dec_ref_pic_marking() (WI-4.113).
+struct MmcoRec {
+  uint32_t op = 0;
+  uint32_t difference_of_pic_nums_minus1 = 0;
+  uint32_t long_term_pic_num = 0;
+  uint32_t long_term_frame_idx = 0;
+  uint32_t max_long_term_frame_idx_plus1 = 0;
+};
+
+/// The part of FrameInfo.ref_state beyond the first slice's lists (WI-4.113, §7.4.4): the H.265 RPS subsets and
+/// DPB counters, or the H.264 marking operations and frame stores. Unset values keep the schema defaults.
+struct RefStateRec {
+  // H.265 (HevcRps)
+  std::array<ArenaRange, 5> rps{};  // StCurrBefore, StCurrAfter, StFoll, LtCurr, LtFoll (RefArena::rps)
+  uint8_t st_rps_sps_flag = 255;
+  uint8_t st_rps_idx = 255;
+  uint8_t collocated_from_l0 = 255;
+  uint8_t collocated_ref_idx = 255;
+  uint8_t no_rasl_output = 255;
+  uint8_t pic_output = 255;
+  uint8_t dpb_fullness = 0;
+  uint8_t max_dec_pic_buffering_minus1 = 0;
+  uint8_t max_num_reorder = 0;
+  uint32_t max_latency_increase_plus1 = 0;
+  // H.264 (AvcRefMarking)
+  int32_t idr_pic_id = -1;
+  uint8_t no_output_of_prior_pics = 255;
+  uint8_t long_term_reference = 255;
+  uint8_t adaptive_marking = 255;
+  uint8_t max_num_ref_frames = 0;
+  bool gaps_in_frame_num = false;
+  ArenaRange mmco;    // RefArena::mmcos
+  ArenaRange stores;  // RefArena::stores, in the order of FrameInfo.dpb_after
+};
+
 /// The per-frame reference data of all frames (declared_refs, dpb_after, the H.264 reference lists), kept in two
 /// shared vectors instead of four vectors per FrameRec: a frame costs no heap allocation of its own once the arena
 /// has grown (§7.4.6 audit), and the FrameRec shrinks by four vector headers. A range is written once, while its
@@ -74,6 +134,10 @@ struct ArenaRange {
 struct RefArena {
   std::vector<int32_t> ints;
   std::vector<RefSlotRec> slots;
+  std::vector<RpsPicRec> rps;       // WI-4.113
+  std::vector<StoreRec> stores;     // WI-4.113
+  std::vector<MmcoRec> mmcos;       // WI-4.113
+  std::vector<RefStateRec> states;  // WI-4.113: FrameRec::ref_state indexes it
 
   ArenaRange add(std::span<const int32_t> v) {
     const ArenaRange r{static_cast<uint32_t>(ints.size()), static_cast<uint32_t>(v.size())};
@@ -119,6 +183,7 @@ struct FrameRec {
   // ---- §7.4.4 per-frame reference lists (serialised as FrameInfo.ref_state, §7.5 A6; #1599) ----
   std::array<ArenaRange, 2> ref_lists;  // H.264 / H.265: RefPicList0 / RefPicList1 of the first slice (RefArena::slots)
   uint8_t num_pic_total_curr = 0;       // H.265: NumPicTotalCurr of the first slice segment (7.4.7.2)
+  int32_t ref_state = -1;               // WI-4.113: RefArena::states index; -1 = none (first slice not parsed)
 };
 
 /// The memory of the index under construction: uninitialised blocks, so that only the pages the builder has
@@ -207,6 +272,9 @@ class BuilderCore {
   [[nodiscard]] flatbuffers::Offset<fb::SyntaxNode> copy_tree(flatbuffers::FlatBufferBuilder& dst, uint32_t unit) const;
   /// `unit`'s recorded tree as a standalone SyntaxNode FlatBuffer; empty when none is recorded.
   [[nodiscard]] std::vector<uint8_t> tree_bytes(uint32_t unit) const;
+  /// The recorded header tree of `unit` inside the index under construction (WI-4.113); null for none. The pointer
+  /// holds until the next write to index().
+  [[nodiscard]] const fb::SyntaxNode* recorded_tree(uint32_t unit) const;
 
   [[nodiscard]] bool frame_open() const noexcept { return open_.has_value(); }
   /// The open frame, or null when none is open.

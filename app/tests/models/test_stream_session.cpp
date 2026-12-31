@@ -44,6 +44,7 @@
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "picture_decode_feed.h"
+#include "picture_frame.h"
 #include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
@@ -523,25 +524,110 @@ TEST_CASE("PictureDecodeFeed #1771: a file that can give no picture says why ins
   CHECK(feed.unavailable() == QStringLiteral("No picture: ") + missing);
   fx.project.closeAll();
 
-  fx.project.addRaw(fx.file("frames.yuv"), 16, 16, QStringLiteral("420"), 8, 25.0);
-  CHECK(feed.unavailable() == QStringLiteral("No picture: raw YUV files cannot be shown yet."));
-  fx.project.closeAll();
-
   REQUIRE(fx.open_ready(fx.file("clip.265")) != nullptr);
   CHECK(feed.unavailable().isEmpty());  // ready: the decode jobs report their own errors
   fx.project.closeAll();
 }
 
-// #1771 over the library: a Y4M file has no H.264, H.265 or AV1 track, so its session fails and the panel says so.
-TEST_CASE("PictureDecodeFeed #1771: a Y4M file says it has no decodable video track", "[fast][gui][open][picture]") {
+// WI-1.132b over the library: Y4M and headerless raw YUV files get a stream session without a StreamIndex, and the
+// Picture feed's first picture is frame 0 read through the decoder id "raw" (§7.6.3 step 0).
+std::vector<std::uint8_t> raw_frame_bytes(int frame, int width, int height) {
+  const std::size_t luma = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+  std::vector<std::uint8_t> bytes(luma + (2 * (luma / 4)));
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<std::uint8_t>((i * 7U) + (static_cast<std::size_t>(frame) * 31U));
+  }
+  return bytes;
+}
+
+QString write_raw_file(const QTemporaryDir& dir, const char* name, bool y4m, int frames) {
+  const QString path = dir.filePath(QString::fromLatin1(name));
+  QFile out(path);
+  REQUIRE(out.open(QIODevice::WriteOnly));
+  if (y4m) {
+    out.write("YUV4MPEG2 W16 H16 F25:1 Ip A1:1 C420jpeg\n");
+  }
+  for (int f = 0; f < frames; ++f) {
+    if (y4m) {
+      out.write("FRAME\n");
+    }
+    const auto bytes = raw_frame_bytes(f, 16, 16);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto* chars = reinterpret_cast<const char*>(bytes.data());
+    out.write(chars, static_cast<qint64>(bytes.size()));
+  }
+  return path;
+}
+
+TEST_CASE("StreamSession WI-1.132b AT1: a Y4M file opens a session without an index and shows frame 0",
+          "[fast][gui][open][picture]") {
   Fixture fx(ovt::app::coreStreamApi());
   ovt::app::PictureDecodeFeed feed;
+  std::shared_ptr<const ovt::app::PictureFrame> shown;
+  feed.setSink([&shown](const std::shared_ptr<const ovt::app::PictureFrame>& frame) {
+    if (frame != nullptr) {
+      shown = frame;
+    }
+  });
   feed.set_jobs(&fx.jobs);
   feed.set_sessions(fx.sessions.get());
-  CHECK(fx.open_ready(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/fuzz/corpus/y4m/seed_0_420.y4m"), 10s) ==
-        nullptr);
-  CHECK(feed.unavailable().startsWith(QStringLiteral("No picture: ")));
-  CHECK(feed.unavailable().contains(QStringLiteral("FR-GEN-005")));
+  const QString y4m = write_raw_file(fx.dir, "clip.y4m", true, 3);
+  QElapsedTimer open_clock;
+  open_clock.start();
+  StreamSession* session = fx.open_ready(y4m, 10s);
+  REQUIRE(session != nullptr);
+  CHECK(session->isRawVideo());
+  CHECK(session->index() == nullptr);  // ovt_stream_build_index stays OVT_E_UNSUPPORTED: it is never called
+  CHECK(session->indexModel() == nullptr);
+  CHECK(session->trackIndex() == 0);
+  REQUIRE(spin_until([&] { return shown != nullptr; }, 10s));
+  // Only the 2 s sanity bound the sibling AT1 cases use (loaded runners): the 500 ms NFR-002 budget is enforced by
+  // bench_gui_open_first_frame on the perf machine (tests/perf/budgets.json), not by this host test.
+  CHECK(open_clock.elapsed() < 2000);
+  CHECK(feed.unavailable().isEmpty());
+  CHECK(feed.error().isEmpty());
+  REQUIRE(shown->picture.num_planes == 3);
+  CHECK(shown->picture.planes[0].width == 16);
+  CHECK(shown->picture.planes[0].height == 16);
+  const auto expected = raw_frame_bytes(0, 16, 16);
+  REQUIRE(shown->planes[0].size() == 256);
+  CHECK(std::equal(shown->planes[0].begin(), shown->planes[0].end(), expected.begin()));
+  CHECK(fx.project.files().constFirst().error_code.isEmpty());  // the status bar reports no error
+  fx.project.closeAll();
+}
+
+TEST_CASE("StreamSession WI-1.132b AT2: a headerless raw file has no session until the format is confirmed",
+          "[fast][gui][open][picture]") {
+  Fixture fx(ovt::app::coreStreamApi());
+  ovt::app::PictureDecodeFeed feed;
+  std::shared_ptr<const ovt::app::PictureFrame> shown;
+  feed.setSink([&shown](const std::shared_ptr<const ovt::app::PictureFrame>& frame) {
+    if (frame != nullptr) {
+      shown = frame;
+    }
+  });
+  feed.set_jobs(&fx.jobs);
+  feed.set_sessions(fx.sessions.get());
+  const QString path = write_raw_file(fx.dir, "frames_16x16.yuv", false, 2);
+  CHECK(fx.project.fileCount() == 0);  // the dialog is open: nothing is in the project, so no session exists
+  CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
+
+  fx.project.addRaw(path, 16, 16, QStringLiteral("420"), 8, 25.0);  // the dialog's OK
+  StreamSession* session = fx.sessions->session(fx.project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 10s));
+  REQUIRE(session->state() == StreamSession::State::Ready);
+  CHECK(session->isRawVideo());
+  REQUIRE(spin_until([&] { return shown != nullptr; }, 10s));
+  CHECK(shown->picture.planes[0].width == 16);  // frame 0 at the chosen parameters
+  const auto expected = raw_frame_bytes(0, 16, 16);
+  CHECK(std::equal(shown->planes[0].begin(), shown->planes[0].end(), expected.begin()));
+  CHECK(feed.unavailable().isEmpty());
+  fx.project.closeAll();
+
+  // A format that does not fit the file is the dialog's GUI-RAW-0001; a session still opens only for what core accepts.
+  fx.project.addRaw(path, 0, 16, QStringLiteral("420"), 8, 25.0);
+  CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
   fx.project.closeAll();
 }
 
@@ -720,14 +806,10 @@ TEST_CASE("StreamSession: WI-1.453b AT6 a project file that is missing raises GU
   CHECK(diagnostics.errorCount() == 1);
 }
 
-TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active file feeds the host",
-          "[fast][gui][open]") {
+TEST_CASE("StreamSession: no session for a missing file; the active file feeds the host", "[fast][gui][open]") {
   Fixture fx;
   fx.core->analysis_available = false;
   fx.project.openFile(fx.dir.filePath(QStringLiteral("missing.mp4")));
-  CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
-  fx.project.closeAll();
-  fx.project.addRaw(fx.file("frames.yuv"), 16, 16, QStringLiteral("420"), 8, 25.0);
   CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
   fx.project.closeAll();
 

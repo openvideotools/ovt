@@ -256,6 +256,12 @@ class PictureHost : public QQuickRhiItem {
   // drew, so that a test can tell a stale NATIVE frame (the renderer drew an old picture) from an early sample.
   Q_PROPERTY(QString pictureGenerationForTest READ picture_generation_for_test NOTIFY pictureChanged)
   Q_PROPERTY(QString nativePictureGenerationForTest READ native_picture_generation_for_test NOTIFY statsChanged)
+  // NATIVE presents without an error since the last retarget to NATIVE, as the renderer last reported them (one
+  // frame late). SiblingSurfaceTest waits for it to grow before a screenshot (#1968).
+  Q_PROPERTY(int nativeFramesPresented READ native_frames_presented NOTIFY statsChanged)
+  // CLOCK_MONOTONIC nanoseconds of the synchronize() in which nativeActive last turned true (0 while it is false):
+  // SiblingSurfaceTest finds the window frame that cuts the hole in SurfaceFlinger's timestamps from it (#1968).
+  Q_PROPERTY(qint64 nativeActiveAtNs READ native_active_at_ns NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -463,6 +469,8 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] QString native_leaves() const {
     return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
   }
+  [[nodiscard]] int native_frames_presented() const noexcept { return stats_.native_presented; }
+  [[nodiscard]] qint64 native_active_at_ns() const noexcept { return native_active_at_ns_; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
   void set_native_host(NativeSurfaceHost* host);
   // WI-A.454 (D's M1), #1986: NATIVE, at least one frame presented without an error since the retarget, and the first
@@ -525,6 +533,7 @@ class PictureHost : public QQuickRhiItem {
   void set_override(ColorField field, int& slot, int code);
   // frame_ from source_ and override_; a view under a new generation whenever an override is or was applied.
   void apply_override();
+  void push_content_light();  // WI-A.404b
 
   std::shared_ptr<const PictureFrame> source_;  // the picture set (set_picture, the A/B swap)
   std::shared_ptr<const PictureFrame> frame_;   // the picture shown: source_ or its colour-override view
@@ -559,6 +568,7 @@ class PictureHost : public QQuickRhiItem {
   QPoint luminance_wanted_{-1, -1};  // WI-1.474b: the sample the renderer picks after each frame
   LuminancePick luminance_;          // its last pick, as synchronize() reported it
   PictureHostStats stats_;
+  qint64 native_active_at_ns_ = 0;   // see nativeActiveAtNs
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
   QString render_error_for_test_;                                // setRenderErrorForTest()

@@ -133,6 +133,11 @@ void SelectionModel::commit(State next, const QString& origin) {
   if (mask == ChangeNone && !source_changed) {
     return;
   }
+  // The click point belongs to one block of one frame of one source (block ids are per frame): every writer of the
+  // selection, restore() included, ends here, so any change of those voids it. A new level of the same block keeps it.
+  if (source_changed || next.frame != s_.frame || next.block_id != click_block_) {
+    click_block_ = kNoBlock;
+  }
   next.origin = origin;
   s_ = std::move(next);
   // A source change with no other difference still tells the panels to reload; Frame is the closest bit.
@@ -176,6 +181,13 @@ void SelectionModel::setFrame(FrameId frame, const QString& origin) {
 }
 
 void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& origin) {
+  if (block_id != s_.block_id) {
+    click_block_ = kNoBlock;  // another block, chosen without a click: ids are per frame, an old click point is void
+  }
+  set_block(block_id, level, origin);
+}
+
+void SelectionModel::set_block(std::uint32_t block_id, int level, const QString& origin) {
   if (block_id == kNoBlock) {
     clearBlock(origin);
     return;
@@ -197,6 +209,12 @@ void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& 
   next.block_id = block_id;
   next.mv_index = -1;  // setting a block clears the motion vector
   commit(std::move(next), origin);
+}
+
+void SelectionModel::setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin) {
+  click_block_ = block_id;
+  click_pos_ = click;
+  set_block(block_id, level, origin);
 }
 
 void SelectionModel::setMv(int mv_index, const QString& origin) {
