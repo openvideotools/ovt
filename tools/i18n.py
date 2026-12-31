@@ -143,7 +143,11 @@ Entry = tuple[str, str, str]  # (context, source, disambiguation comment)
 def read_entries(path: Path, problems: list[str]) -> dict[Entry, list[str]]:
     """The catalogue as {(context, source, comment): [translation forms]}; unfinished entries are reported."""
     entries: dict[Entry, list[str]] = {}
-    root = ET.parse(path).getroot()
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as err:  # typically merge-conflict markers
+        problems.append(f"{path.name} is not well-formed XML ({err}); resolve a merge conflict by regenerating it")
+        return entries
     for context in root.findall("context"):
         name = context.findtext("name", "")
         for msg in context.findall("message"):

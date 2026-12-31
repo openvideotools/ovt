@@ -27,6 +27,18 @@ python3 tools/i18n.py update        # needs Qt's lupdate on PATH, or --lupdate <
 On Ubuntu `lupdate` comes with `qt6-tools-dev-tools` (`/usr/lib/qt6/bin/lupdate`); the Qt kit of
 `tools/install_qt.py` has it in `bin/`. `python3 tools/i18n.py check [--lupdate <path>]` runs the same check as CI.
 
-When two pull requests both add strings, the second to merge regenerates after merging `main`: run the command again
-and commit the result. The catalogues are rewritten from scratch each time, so there is no merge conflict to resolve by
-hand.
+When two pull requests both add strings, the second to merge has to regenerate after merging `main` if `main` gained a
+string meanwhile: run the command again and commit the result. The catalogues are rewritten from scratch each time, in
+a fixed order, with no line numbers. Checked locally (WI-1.476a, two branches off one commit, each regenerated):
+
+| Two branches add | `git merge` | Freshness check afterwards |
+|---|---|---|
+| a string each in different QML files | merges cleanly | passes |
+| a string each in the same file, at different places | merges cleanly | passes |
+| a string each in new files that sort next to each other | conflict in both `.ts` files | fails until regenerated |
+
+So most merges need nothing. After a conflict, never edit the markers: take either side of the `.ts` files,
+run `python3 tools/i18n.py update`, and `git add app/i18n`. The check names a file that is not well-formed XML and
+this command.
+
+With CI set, a Qt without LinguistTools registers the failing test `i18n:linguist_tools_missing`.

@@ -676,6 +676,13 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
     ovt_studio_self_test
     PROPERTIES LABELS "fast;gui" TIMEOUT ${_ovt_self_test_timeout} RUN_SERIAL TRUE ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;OVT_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/self_test_config")
+  # Fail, don't vanish (as #1875): on a CI runner Qt must bring LinguistTools, or the catalogues would not be built and
+  # the language tests and the freshness check would silently not exist. Locally they stay optional.
+  if(NOT COMMAND qt_add_lrelease AND DEFINED ENV{CI})
+    message(WARNING "Qt LinguistTools not found on a CI runner: the UI catalogues (WI-1.476) are not built")
+    add_test(NAME "i18n:linguist_tools_missing" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("i18n:linguist_tools_missing" PROPERTIES LABELS "fast;gui")
+  endif()
   # WI-1.476: with general.language "pseudo" in settings.json the start-up applies the pseudo-locale catalogue, and the
   # self-test says so (needs the catalogues, so Qt LinguistTools).
   if(COMMAND qt_add_lrelease)
