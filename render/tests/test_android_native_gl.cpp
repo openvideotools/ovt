@@ -643,6 +643,75 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   }
 }
 
+// #1995: right after a file opens on the Android emulator, the EMBEDDED picture read (0, 56, 38, 0, 0, 0) at the six
+// patch centres of pq_patches_1000.mp4 for about 300 ms. The same shape here (10-bit 4:2:0 limited-range BT.2020 PQ,
+// six vertical patches rising left to right) on the GLES 3.0 lane, which has no EXT_texture_norm16 and so takes
+// WI-A.411's R16F upload as the emulator does: every EMBEDDED frame before the first picture draws only the
+// background, and the first frame with the picture already has the six rising levels and equals the later frames.
+TEST_CASE("render_android_native_gl: the first EMBEDDED frame after a PQ picture arrives is already right (#1995)",
+          "[fast][render][gles]") {
+  constexpr int kPatches = 6;
+  OwnedPicture pic(kW, kH, 10, 1, 2);
+  pic.pic.color.primaries = 9;  // BT.2020
+  pic.pic.color.transfer = 16;  // PQ
+  pic.pic.color.matrix = 9;     // BT.2020 NCL
+  pic.pic.color.full_range = 0;
+  pic.pic.color.chroma_siting = 1;
+  for (uint32_t y = 0; y < static_cast<uint32_t>(kH); ++y) {
+    for (uint32_t x = 0; x < static_cast<uint32_t>(kW); ++x) {
+      const uint32_t patch = x * kPatches / static_cast<uint32_t>(kW);
+      pic.set(0, x, y, 64 + ((patch + 1) * (940 - 64) / (kPatches + 1)));  // limited-range luma, rising
+    }
+  }
+  pic.fill_plane(1, 512);
+  pic.fill_plane(2, 512);
+  auto surface = surface_or_skip(kW, kH);
+
+  const auto frame = [&surface]() {
+    surface->render(view());
+    INFO("last_error: " << surface->last_error());
+    REQUIRE(std::string(surface->last_error()).empty());
+    ovt::render::detail::OutputPixels px;
+    REQUIRE(ovt::render::detail::download_output(*surface, px));
+    return px;
+  };
+  const auto luma_at = [](const ovt::render::detail::OutputPixels& px, int x) {
+    const size_t at = ((static_cast<size_t>(kH / 2) * static_cast<size_t>(px.width)) + static_cast<size_t>(x)) * 4;
+    return (int{px.bytes.at(at)} + int{px.bytes.at(at + 1)} + int{px.bytes.at(at + 2)}) / 3;
+  };
+  const auto patches = [&luma_at](const ovt::render::detail::OutputPixels& px) {
+    std::array<int, kPatches> l{};
+    for (int i = 0; i < kPatches; ++i) {
+      l.at(static_cast<size_t>(i)) = luma_at(px, ((2 * i) + 1) * kW / (2 * kPatches));
+    }
+    return l;
+  };
+
+  // Before the first picture: the background only, the same everywhere.
+  for (int i = 0; i < 3; ++i) {
+    const ovt::render::detail::OutputPixels empty = frame();
+    const std::array<int, kPatches> l = patches(empty);
+    INFO("frame " << i << " before the picture: " << l[0] << " " << l[1] << " " << l[2] << " " << l[3] << " " << l[4]
+                  << " " << l[5]);
+    CHECK(std::all_of(l.begin(), l.end(), [&l](int v) { return v == l[0]; }));
+  }
+
+  pic.pic.generation = 1;
+  surface->set_frame(pic.pic);
+  const ovt::render::detail::OutputPixels first = frame();
+  const std::array<int, kPatches> f = patches(first);
+  INFO("first frame with the picture: " << f[0] << " " << f[1] << " " << f[2] << " " << f[3] << " " << f[4] << " "
+                                        << f[5]);
+  for (int i = 1; i < kPatches; ++i) {
+    CHECK(f.at(static_cast<size_t>(i)) > f.at(static_cast<size_t>(i - 1)));
+  }
+  CHECK(f[0] > 0);
+  for (int i = 0; i < 5; ++i) {
+    const ovt::render::detail::OutputPixels later = frame();
+    CHECK(later.bytes == first.bytes);  // no later frame differs from the first (no peak detection: #1985)
+  }
+}
+
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",
           "[fast][render][gles]") {
   const WindowScope w;
