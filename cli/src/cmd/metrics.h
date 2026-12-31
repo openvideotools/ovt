@@ -48,7 +48,6 @@ struct MetricsArgs {
   bool quick = false;
   std::vector<std::string> opts;  // <id>.<key>=<json>
   std::string group_by;
-  std::string display_model;
   std::string frames;
   int max_frames = 0;
   bool list = false;

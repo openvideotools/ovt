@@ -154,9 +154,9 @@ struct Descriptor {
   std::vector<std::string> outputs;
 };
 
-std::optional<std::vector<Descriptor>> list_descriptors(std::string& error) {
+std::optional<std::vector<Descriptor>> list_descriptors(std::string& error, ovt_status& st) {
   ovt_Buffer b{};
-  if (const ovt_status st = ovt_metrics_list_descriptors(&b); st != OVT_OK) {
+  if (st = ovt_metrics_list_descriptors(&b); st != OVT_OK) {
     error = fmt::format("ovt_metrics_list_descriptors: {}", ovt_status_string(st));
     return std::nullopt;
   }
@@ -164,6 +164,7 @@ std::optional<std::vector<Descriptor>> list_descriptors(std::string& error) {
   const json doc = json::parse(text.begin(), text.end(), nullptr, false);
   if (!doc.is_array()) {
     error = "ovt_metrics_list_descriptors: not a JSON array";
+    st = OVT_E_CORRUPT;
     return std::nullopt;
   }
   std::vector<Descriptor> out;
@@ -321,22 +322,9 @@ std::optional<UsageIssue> read_normalize(const std::string& arg, json& out) {
   return std::nullopt;
 }
 
-// The NormalizationConfig shorthands of §12.2.9 written into p.normalize.
+// --normalize into p.normalize (the §12.2.9 shorthands, --display-model included, are WI-3.530d).
 std::optional<UsageIssue> resolve_normalize(const MetricsArgs& a, Plan& p) {
-  if (auto bad = read_normalize(a.normalize, p.normalize)) {
-    return bad;
-  }
-  const auto object_at = [&](const char* key) -> json& {
-    json& v = p.normalize[key];
-    if (!v.is_object()) {
-      v = json::object();
-    }
-    return v;
-  };
-  if (!a.display_model.empty()) {
-    object_at("display_model")["preset"] = a.display_model;
-  }
-  return std::nullopt;
+  return read_normalize(a.normalize, p.normalize);
 }
 
 std::optional<UsageIssue> resolve_align(const MetricsArgs& a, Plan& p) {
@@ -449,6 +437,12 @@ std::optional<UsageIssue> resolve_plan(const MetricsArgs& a, const std::vector<D
   }
   if (p.needs_reference && a.reference.empty()) {
     return usage("CLI-0001", "--reference is required for full-reference metrics");
+  }
+  for (const FailBelow& f : p.fail_below) {  // an unknown output would gate nothing: refuse it before any job runs
+    const std::vector<std::string>& outs = find_descriptor(ds, f.metric)->outputs;
+    if (!f.output.empty() && std::find(outs.begin(), outs.end(), f.output) == outs.end()) {
+      return usage("CLI-0001", fmt::format("--fail-below: metric '{}' has no output '{}'", f.metric, f.output));
+    }
   }
   return std::nullopt;
 }
@@ -677,9 +671,7 @@ void check_threshold(const FailBelow& f, const Run& run, const fb::MetricsResult
   if (!f.output.empty()) {
     const auto it = std::find(outputs.begin(), outputs.end(), f.output);
     if (it == outputs.end()) {
-      o.diagnostics.push_back(make_diag(
-          "Warning", "CLI-0001", fmt::format("--fail-below: metric '{}' has no output '{}'", f.metric, f.output)));
-      return;
+      return;  // refused by resolve_plan
     }
     k = static_cast<std::size_t>(std::distance(outputs.begin(), it));
   }
@@ -1002,8 +994,6 @@ void add_metrics_command(Cli& cli, MetricsArgs& args) {
   a.add_flag("--quick", args.quick, "Alias of --subsample 5")->group("Aliases");
   a.add_option("--opt", args.opts, "Per-metric option <id>.<key>=<json>, repeatable");
   a.add_option("--group-by", args.group_by, "Pooled rows per frame type / temporal layer / scene: type,tid,scene");
-  cli.add_choice(a, "--display-model", args.display_model, "Display model of HDR-aware metrics",
-                 {"pq_1000", "pq_4000", "pq_10000", "hlg_1000", "bt1886_100"});
   a.add_option("--frames", args.frames, "Reference display indices to score: N or A-B (§12.1.5)");
   a.add_option("--max-frames", args.max_frames, "Stop after n scored frames (0 = all)");
   a.add_flag("--list", args.list, "List the available metric ids and exit");
@@ -1049,10 +1039,11 @@ std::vector<Run> run_all(const MetricsArgs& args, const Globals& g, const Plan& 
 MetricsOutcome run_metrics(const MetricsArgs& args, const Globals& g, std::FILE* out) {
   MetricsOutcome o;
   std::string error;
-  const std::optional<std::vector<Descriptor>> ds = list_descriptors(error);
+  ovt_status st = OVT_OK;
+  const std::optional<std::vector<Descriptor>> ds = list_descriptors(error, st);
   if (!ds) {
-    o.code = ExitCode::Error;
-    o.diagnostics.push_back(make_diag("Error", "CLI-0010", error));
+    o.code = from_status(st);
+    o.diagnostics.push_back(make_diag("Error", "CLI-0009", error));
     return o;
   }
   if (args.list) {

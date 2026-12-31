@@ -83,8 +83,7 @@ class MetricsCli(unittest.TestCase):
     # ---- the acceptance tests --------------------------------------------------------------------------------
 
     def test_at2_fail_below_exits_8(self) -> None:
-        if "vmaf" not in self.metric_ids():
-            self.skipTest("this build has no libvmaf host")
+        self.assertIn("vmaf", self.metric_ids())  # libvmaf is a required dependency: AT2 never skips
         p = self.ovt(
             "-r", "ref.y4m", "-d", "dist.y4m", "-m", "vmaf", "--align", "none", "--fail-below", "vmaf=99", "-f", "text"
         )
@@ -191,6 +190,7 @@ class MetricsCli(unittest.TestCase):
             (("-r", "ref.y4m", "-d", "dist.y4m", "--vmaf-json", "x.json"), b"CLI-0006"),
             (("-r", "ref.y4m", "-d", "dist.y4m", "--fail-below", "vmaf"), b"--fail-below"),
             (("-r", "ref.y4m", "-d", "dist.y4m", "-m", "psnr", "--fail-below", "ssim=0.5"), b"not requested"),
+            (("-r", "ref.y4m", "-d", "dist.y4m", "-m", "vmaf", "--fail-below", "vmaf.typo=93"), b"no output 'typo'"),
             (("-r", "ref.y4m", "-d", "dist.y4m", "--opt", "psnr.x"), b"--opt"),
             (("-r", "ref.y4m", "-d", "dist.y4m", "--frames", "1,3"), b"--frames"),
             (("-r", "ref.y4m", "-d", "dist.y4m", "--model", "path=/m.json"), b"--model"),
