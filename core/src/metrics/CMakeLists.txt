@@ -78,6 +78,7 @@ target_sources(
           pool/grouping.cpp
           pool/pooling.cpp
           pool/scene_cut.cpp
+          vmaf/cambi_maps.cpp
           vmaf/vmaf_host.cpp)
 # The ssim kernels promise bit-identical scalar and SIMD results: no fused multiply-add (WI-3.307). ssim_x264's float
 # branch (bit depth > 9) must be bit-identical across architectures (chapter 9 §9.4.1, WI-3.590 acceptance test 4):
