@@ -41,6 +41,8 @@ PANELS = [
     },
 ]
 NOT_SIGNALLED = "—"
+MAX_SCALAR_ELEMENTS = 16  # fb_reflection.cpp kMaxScalarElements
+MAX_TABLE_ELEMENTS = 8  # kMaxTableElements
 
 
 @pytest.fixture(scope="module")
@@ -57,21 +59,39 @@ def ovt_cli() -> str:
 
 
 def flatten(value: object, prefix: str = "") -> dict[str, object]:
-    """The scalar leaves of a JSON ext table as the model names them: ``a.b`` for nested tables, ``name[i]`` for vectors."""
+    """The rows of a JSON ext table as the model names them: ``a.b`` for nested tables; a vector of scalars is one row
+    (its list), a vector of tables a count row and ``name[i].field`` rows for the first entries (fb_reflection.cpp)."""
     if isinstance(value, dict):
         out: dict[str, object] = {}
         for key, child in value.items():
             out.update(flatten(child, f"{prefix}.{key}" if prefix else key))
         return out
-    if isinstance(value, list):
-        out = {}
-        for i, child in enumerate(value):
+    if isinstance(value, list) and value and all(isinstance(child, dict) for child in value):
+        out = {prefix: f"[{len(value)} entries]"}
+        for i, child in enumerate(value[:MAX_TABLE_ELEMENTS]):
             out.update(flatten(child, f"{prefix}[{i}]"))
         return out
     return {prefix: value}
 
 
+def same_list(shown: str, exported: list) -> bool:
+    """A scalar vector row: ``[a, b]`` (at most 16 entries, then `` … (n)``), ``[]`` when empty or absent."""
+    if shown == "[]":
+        return not exported
+    if shown.endswith(" bytes]"):  # a nested buffer shows its size only
+        return shown == f"[{len(exported)} bytes]"
+    if not (shown.startswith("[") and shown.endswith("]")):
+        return False
+    inner = shown[1:-1].split(" … (")[0]
+    items = inner.split(", ")
+    return len(items) == min(len(exported), MAX_SCALAR_ELEMENTS) and all(
+        same_value(item, exported[i]) for i, item in enumerate(items)
+    )
+
+
 def same_value(shown: str, exported: object) -> bool:
+    if isinstance(exported, list):
+        return same_list(shown, exported)
     if shown == NOT_SIGNALLED:
         return exported == 255
     if shown.endswith(")") and " (" in shown:
@@ -153,6 +173,10 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
     assert block.get("ext_type") == "HevcCu", f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
     exported = flatten(block["ext"])
     assert exported, "ovt analyze lists no HevcCu field for the block"
+    # ovt analyze leaves an empty vector out; Selection Info lists it as "[]" (a vector row of the schema).
+    absent = {n for n in set(shown) - set(exported) if shown[n] == "[]"}
+    for name in absent:
+        exported[name] = []
     assert set(shown) == set(exported), f"field names differ: {sorted(set(shown) ^ set(exported))}"
     wrong = {n: (shown[n], exported[n]) for n in shown if not same_value(shown[n], exported[n])}
     assert not wrong, f"values differ (Selection Info, ovt analyze): {wrong}"
