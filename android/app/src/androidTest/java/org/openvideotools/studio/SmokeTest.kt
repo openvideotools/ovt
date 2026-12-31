@@ -16,6 +16,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -71,6 +73,15 @@ class SmokeTest {
             activity?.isShellReady == true
         }
         try {
+            // HDR output is asked for before the file opens, so that step 5 shows the SDR fallback and not only a
+            // default SDR start (HdrSurfaceTest AT2 does the same).
+            val claimsBefore = onMain { SiblingWindow.claimsForTest }
+            onMain { activity!!.setHdrOutputForTest(true) }
+            val asked = SystemClock.uptimeMillis() + SHELL_TIMEOUT_MS
+            while (activity!!.shellValueNow("hdrOutputForTest") != true) { // off the main thread: it waits for Qt's
+                if (SystemClock.uptimeMillis() > asked) throw AssertionError("timed out waiting until HDR output is asked for")
+                SystemClock.sleep(POLL_MS)
+            }
             val opensBefore = onMain { OvtSession.openCount }
             context.startActivity(viewIntent(file).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitUntil("$clip is open", OPEN_TIMEOUT_MS) {
@@ -93,13 +104,29 @@ class SmokeTest {
             assertTrue("$clip: $colours distinct colours in the picture area, need $MIN_COLOURS", colours >= MIN_COLOURS)
             last?.recycle()
 
-            // Step 5 on an SDR panel. Chapter 13 §13.4.4 as #1845 reworded it: nothing logs `OVT_HDR dataspace=SRGB` on an
-            // SDR display any more (HdrSurfaceTest AT2), so the SDR assertion is that no HDR dataspace is ever claimed.
-            val lines = shell("logcat -d -s OVT_HDR").lines().filter { "dataspace=" in it }
-            assertTrue("an SDR device logged a BT2020 dataspace: $lines", lines.none { "dataspace=BT2020" in it })
+            // Step 5 on an SDR panel (this test runs on the emulator and the pixel-tablet, which are SDR). Chapter 13
+            // §13.4.4 as #1845 reworded it: nothing logs `OVT_HDR dataspace=SRGB` on an SDR display any more. The
+            // evidence is HdrSurfaceTest AT2's: the display reports no HDR type, the app's own state says HDR output
+            // is unavailable, and the log has no HDR dataspace, no RND-0050 and no NATIVE GL line.
+            val display = context.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0)
+            val caps = onMain { DisplayCaps.query(display) }
+            assertFalse("the display reports HDR (this test needs an SDR one): $caps", caps.hdrCapable)
+            assertEquals("hdrCapable in the app state", false, activity!!.shellValueNow("hdrCapable"))
+            // Positive evidence of the fallback: EMBEDDED Srgb8, and the sibling's window never claimed.
+            val picture = activity!!.shellValueNow("pictureStateForTest").toString()
+            assertTrue(
+                "the picture is not EMBEDDED Srgb8: $picture",
+                "nativeActive=false" in picture && "encoding=Srgb8" in picture,
+            )
+            assertEquals("PictureHost claimed the sibling's window", claimsBefore, onMain { SiblingWindow.claimsForTest })
+            val log = shell("logcat -d -s OVT_HDR:I OVT:I")
+            assertFalse("an SDR display logged a BT2020 dataspace:\n$log", log.contains("dataspace=BT2020"))
+            assertFalse("RND-0050 on an SDR display:\n$log", log.contains("RND-0050"))
+            assertFalse("NATIVE output requested on an SDR display:\n$log", log.contains("NATIVE GL:"))
         } finally {
             val shown = activity
             if (shown != null) {
+                onMain { shown.setHdrOutputForTest(false) } // HdrView outlives the Activity
                 onMain { shown.finish() }
                 waitUntil("the MainActivity is destroyed", SHELL_TIMEOUT_MS) { shown.isDestroyed }
             }
