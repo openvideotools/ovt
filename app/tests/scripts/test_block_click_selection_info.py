@@ -10,8 +10,8 @@ block (``Selection.blockId``) in ``ovt analyze --frame N --order decode -f json`
 The comparison is by field name: Selection Info shows ``"0 (PART_2Nx2N)"`` for an enum, ``"—"`` for the schema's
 255 "not signalled" sentinel and decimal text otherwise; the JSON export has the enum name or the raw integer.
 
-SPEC-ASSUMPTION(#2033): the spec's ``selectionInfo.fields`` is the ``extRows`` list of the Selection Info model
-(``selectionInfoModel``), the click target ``picture`` is ``pictureCanvas``, and "enable partitions overlay" is the F2
+Spec (folded in by pass 113, #2033): the spec's ``selectionInfo.fields`` is the ``extRows`` list of the Selection Info
+model (``selectionInfoModel``), the click target ``picture`` is ``pictureCanvas``, and "enable partitions overlay" is the F2
 mode key. The script runs on the in-tree ``hevc.265`` always and on the corpus file ``syn_h265_amp_sao_on`` where it is
 fetched.
 """
