@@ -272,6 +272,80 @@ class SafFlowsTest {
         assertEquals(-1, ContentFds.openWriteFd("content://${authority()}/document/does-not-exist"))
     }
 
+    // WI-A.452c AT1 through the real path: a clip opened from the test provider, File ▸ Export ▸ Container as JSON…
+    // (MainActivity → the shell → ExportActions → ContentFds.openWriteFd over JNI), the picker answered with a provider
+    // document, and the bytes the provider holds afterwards. The expected tree is the one `ovt probe` writes for the
+    // same clip (cli/tests/golden/cases/probe_h264_mp4_json.stdout, its `result`): same ContainerTree, compared as
+    // JSON values because the CLI's envelope is compact and the export is pretty-printed (the byte identity with the
+    // desktop export is the by-hand record in docs/acceptance/wi/WI-A.452c.md).
+    @Test
+    fun containerJsonExportWritesTheTreeThroughTheWriteDescriptor() {
+        val assets = instrumentation.context.assets
+        File(documents, "h264.mp4").outputStream().use { out -> assets.open("h264.mp4").use { it.copyTo(out) } }
+        val clip = DocumentsContract.buildDocumentUri(authority(), "h264.mp4")
+        val target =
+            DocumentsContract.createDocument(
+                context.contentResolver,
+                DocumentsContract.buildDocumentUri(authority(), TestDocumentsProvider.ROOT_DOCUMENT_ID),
+                "application/json",
+                "h264_container.json",
+            )!!
+        val exported = File(documents, "h264_container.json")
+        val create = ActionMonitor(Intent.ACTION_CREATE_DOCUMENT, Intent().setData(target)).also { instrumentation.addMonitor(it) }
+        try {
+            TestLaunch.scenario().use { scenario ->
+                val activity = activityOf(scenario)
+                waitUntil("the shell is ready") { activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY) != null }
+                onMain { activity.filePicker.open(clip, persist = true) }
+                // The file is indexed in the background; an export before that finds no stream and writes nothing, so
+                // ask again until the document has bytes.
+                val deadline = System.nanoTime() + EXPORT_TIMEOUT_NS
+                while (exported.length() == 0L) {
+                    check(System.nanoTime() < deadline) { "timed out waiting for the exported container JSON" }
+                    onMain { activity.onExportRequested("h264_container.json") }
+                    Thread.sleep(EXPORT_RETRY_MS)
+                }
+                assertTrue("the picker was answered", create.started > 0)
+            }
+        } finally {
+            instrumentation.removeMonitor(create)
+        }
+        val tree = JSONObject(exported.readText())
+        val golden = JSONObject(assets.open("probe_h264_mp4_json.stdout").bufferedReader().use { it.readText() })
+        val expected = golden.getJSONObject("result")
+        val difference = firstDifference("", expected, tree)
+        assertEquals("the exported tree differs from ovt probe's: $difference", null, difference)
+    }
+
+    /** The path of the first difference between two JSON values, or null when they are equal (numbers by value). */
+    private fun firstDifference(
+        path: String,
+        expected: Any?,
+        actual: Any?,
+    ): String? =
+        when {
+            expected is JSONObject && actual is JSONObject -> {
+                val keys = expected.keys().asSequence().toSet() + actual.keys().asSequence().toSet()
+                keys.sorted().firstNotNullOfOrNull { key ->
+                    when {
+                        !actual.has(key) -> "$path/$key missing in the export"
+                        !expected.has(key) -> "$path/$key not in ovt probe"
+                        else -> firstDifference("$path/$key", expected.get(key), actual.get(key))
+                    }
+                }
+            }
+            expected is JSONArray && actual is JSONArray ->
+                if (expected.length() != actual.length()) {
+                    "$path has ${actual.length()} entries, ovt probe ${expected.length()}"
+                } else {
+                    (0 until expected.length()).firstNotNullOfOrNull { firstDifference("$path[$it]", expected.get(it), actual.get(it)) }
+                }
+            expected is Number && actual is Number ->
+                if (expected.toDouble() == actual.toDouble()) null else "$path: export $actual, ovt probe $expected"
+            expected == actual -> null
+            else -> "$path: export $actual, ovt probe $expected"
+        }
+
     // WI-A.452b acceptance tests 1-3: the bridge between the Kotlin flows and the QML shell. The QML side (the Welcome
     // row, File ▸ Open…, the export action raising the root signals) is tst_android_shell.qml; here the Activity's
     // half: an opened document and the recent list reach the root properties, and the signals' handlers run the
@@ -329,13 +403,19 @@ class SafFlowsTest {
      */
     private class ActionMonitor(
         private val action: String,
+        private val answer: Intent? = null,
     ) : Instrumentation.ActivityMonitor() {
         @Volatile var started = 0
 
+        // Cancelled, or, with an [answer], the picker's "document chosen" result.
         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
             if (intent.action != action) return null
             started += 1
-            return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            return if (answer == null) {
+                Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            } else {
+                Instrumentation.ActivityResult(Activity.RESULT_OK, answer)
+            }
         }
     }
 
@@ -374,5 +454,7 @@ class SafFlowsTest {
     private companion object {
         const val TIMEOUT_NS = 10_000_000_000L
         const val POLL_MS = 50L
+        const val EXPORT_TIMEOUT_NS = 90_000_000_000L
+        const val EXPORT_RETRY_MS = 1_000L
     }
 }
