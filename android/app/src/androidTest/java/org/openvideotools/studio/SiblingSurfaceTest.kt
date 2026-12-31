@@ -60,12 +60,14 @@ class SiblingSurfaceTest {
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
+    private val referenceReadbacks = mutableMapOf<Int, String>() // nativeReference's readback per code (#2051's red)
     private var startedAt = 0L // #2061: when watchForBlack's start ran, for requireFirstFrameKnown's failure
     private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
     private var firstFrameChecks = 0 // requireFirstFrameKnown calls where the extension is listed
 
     @Before
     fun setUp() {
+        shellOutput("setprop $EMBEDDED_PROBE_PROP 0") // #2061: a probe left on by a test that died (Reviewer D)
         FirstQtActivity.ensureClosed() // Qt keeps the first Activity for good (#1622, #1647)
         keys.wakeScreen()
         onMain { OvtSession.close() }
@@ -91,6 +93,11 @@ class SiblingSurfaceTest {
             PackageManager.DONT_KILL_APP,
         )
         documents.deleteRecursively()
+        // #2061 (Reviewer D): debug.* properties last until the device reboots, so the probe is off after every test.
+        shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
+        val probe = shellOutput("getprop $EMBEDDED_PROBE_PROP").trim()
+        Log.i(TAG, "OVT: SiblingSurfaceTest $EMBEDDED_PROBE_PROP=$probe after the test (#2061)")
+        if (probe != "0") throw AssertionError("$EMBEDDED_PROBE_PROP is '$probe' after the test, not 0 (#2061)")
     }
 
     /**
@@ -589,7 +596,8 @@ class SiblingSurfaceTest {
             keys.awaitFocus(main)
             requireHdrOutput(main, on = false)
             // #2061: the renderer reads every NATIVE frame back at the sibling's centre (centreLuma's point), so a
-            // wrong level in the check below says whether it was drawn so or shown so.
+            // wrong level in the check below says whether it was drawn so or shown so. Each NATIVE frame waits for its
+            // readback (debug-only and synchronous, as in AT1); resetHdr() in tearDown clears the points (Reviewer D).
             val centre = onMain { intArrayOf(main.hdrSurfaceView.width / 2, main.hdrSurfaceView.height / 2) }
             onMain { OvtNativeTest.nativeReadbackPointsForTest(centre) }
 
@@ -602,11 +610,16 @@ class SiblingSurfaceTest {
             if (maxOf(oldLuma, newLuma) >= CLIP_LUMA) {
                 throw AssertionError(
                     "a NATIVE reference clips (old $oldLuma new $newLuma, limit $CLIP_LUMA): a stale picture could " +
-                        "hide there; pick lower test levels ${state(main)}",
+                        "hide there; pick lower test levels; the renderer read back old " +
+                        "'${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' ${state(main)}",
                 )
             }
             if (abs(newLuma - oldLuma) < LEVEL_GAP) {
-                throw AssertionError("the two levels are too close NATIVE: old $oldLuma new $newLuma ${state(main)}")
+                throw AssertionError(
+                    "the two levels are too close NATIVE: old $oldLuma new $newLuma; the renderer read back " +
+                        "old '${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' (#2051's red) " +
+                        state(main),
+                )
             }
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // EMBEDDED again
             waitUntil("the claim is dropped (references)", detail = { state(main) }) {
@@ -679,7 +692,14 @@ class SiblingSurfaceTest {
                 val start = SystemClock.uptimeMillis()
                 centreLuma(main).also { took += SystemClock.uptimeMillis() - start }
             }
-        Log.i(TAG, "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms")
+        // #2051's red (old 142 against the usual 60): what the renderer drew for this reference, next to what was shown.
+        val drawn = OvtNativeTest.nativeReadbackForTest().orEmpty()
+        referenceReadbacks[code] = drawn
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms, " +
+                "the renderer read back '$drawn'",
+        )
         return lumas.sorted()[REFERENCE_CAPTURES / 2]
     }
 
@@ -780,6 +800,10 @@ class SiblingSurfaceTest {
     // lets the window go, and stays so.
     @Test
     fun m1ARenderErrorNeverCutsTheHoleAndGoesBackToEmbedded() {
+        // As AT1 and AT2: on a GPU without a 10-bit window config (the emulators) the Srgb8 fallback (RND-0051) could
+        // come before the first NATIVE render, and the r16 error would never happen (#2084). With SDR NATIVE allowed
+        // the 12-bit picture always reaches NATIVE and is refused; tearDown's resetHdr() clears the switch.
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
         TestLaunch.scenario().use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
@@ -1161,43 +1185,55 @@ class SiblingSurfaceTest {
         area: IntArray? = null,
         settled: () -> Boolean,
     ) {
-        start()
-        startedAt = SystemClock.uptimeMillis()
-        val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
-        var settledAt = 0L
-        var shots = 0
-        var before = 0
-        while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
-            if (SystemClock.uptimeMillis() > timeout) {
-                throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+        // #2061 (Reviewer D): the renderer logs what the item samples in every frame of this watch (debug APKs only).
+        shellOutput("setprop $EMBEDDED_PROBE_PROP $EMBEDDED_PROBE_LEVEL")
+        try {
+            start()
+            startedAt = SystemClock.uptimeMillis()
+            val timeout = SystemClock.uptimeMillis() + TIMEOUT_MS
+            var settledAt = 0L
+            var shots = 0
+            var before = 0
+            while (settledAt == 0L || SystemClock.uptimeMillis() < settledAt + NO_BLACK_WATCH_MS) {
+                if (SystemClock.uptimeMillis() > timeout) {
+                    throw AssertionError("timed out waiting until $settledName ($what) ${state(main)}")
+                }
+                val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
+                ++shots
+                if (settledAt == 0L) ++before
+                val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
+                if (luma.max() < BLACK_LUMA) {
+                    val n = ++blackShots
+                    save(shot, "black-$n")
+                    val look = blackOrTorn(main, shot, row, area)
+                    // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
+                    // shown before its drawing had finished. Evidence only; this capture already fails.
+                    val again = screencap()
+                    if (again != null) save(again, "black-$n-again")
+                    val next =
+                        if (again == null) {
+                            "no second capture"
+                        } else {
+                            "a capture right after: ${blackOrTorn(main, again, row, area)}"
+                        }
+                    throw AssertionError(
+                        "$what: the picture area is $look in capture $shots ($next; screencap; " +
+                            "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
+                            state(main),
+                    )
+                }
+                if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
             }
-            val shot = screencap() ?: throw AssertionError("screencap gave no picture ($what)")
-            ++shots
-            if (settledAt == 0L) ++before
-            val luma = patchesIn(main, shot, row, area).map { (r, g, b) -> (r + g + b) / 3 }
-            if (luma.max() < BLACK_LUMA) {
-                val n = ++blackShots
-                save(shot, "black-$n")
-                val look = blackOrTorn(main, shot, row, area)
-                // #2061: one more capture at once. Still torn or black: the texture itself is; clean: a buffer was
-                // shown before its drawing had finished. Evidence only; this capture already fails.
-                val again = screencap()
-                if (again != null) save(again, "black-$n-again")
-                val next =
-                    if (again == null) "no second capture" else "a capture right after: ${blackOrTorn(main, again, row, area)}"
-                throw AssertionError(
-                    "$what: the picture area is $look in capture $shots ($next; screencap; " +
-                        "${if (settledAt == 0L) "before" else "after"} $settledName, #1986): luma $luma " +
-                        state(main),
-                )
-            }
-            if (settledAt == 0L && settled()) settledAt = SystemClock.uptimeMillis()
+            Log.i(
+                TAG,
+                "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
+                    "none black",
+            )
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}; ${embeddedProbeLines()}", e)
+        } finally {
+            shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
         }
-        Log.i(
-            TAG,
-            "OVT: SiblingSurfaceTest $what: $shots captures (screencap, row $row), $before before $settledName, " +
-                "none black",
-        )
     }
 
     /**
@@ -1283,7 +1319,8 @@ class SiblingSurfaceTest {
         }.getOrNull()
 
     /**
-     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn": in the rows within
+     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn" (partly drawn, or a
+     * whole picture shifted vertically: the saved -again capture tells them apart): in the rows within
      * [TORN_BAND] of the sampled one, at the x of patches 2 to 4 (clear of the label above and the debug button below
      * right), some rows show a patch and others are black, as a half-drawn texture does (#2051's sibling-black-1.png).
      * "black": none does. Only the words of the failure change; both fail.
@@ -1314,7 +1351,11 @@ class SiblingSurfaceTest {
                 }
             if (bright) ++drawn
         }
-        return if (drawn > 0) "torn ($drawn of $rows rows near the sampled one show a patch, #2061)" else "black"
+        return if (drawn > 0) {
+            "torn or shifted ($drawn of $rows rows near the sampled one show a patch, #2061)"
+        } else {
+            "black"
+        }
     }
 
     /** The six patch centres of the fitted pq_patches_1000 picture in [shot], on the middle row, as (r, g, b). */
@@ -1632,6 +1673,24 @@ class SiblingSurfaceTest {
         val trimmed = line.trim()
         if (!trimmed.startsWith("RequestedLayerState{")) return trimmed
         return trimmed.removePrefix("RequestedLayerState{").substringBeforeLast(" parentId=").removeSuffix("}")
+    }
+
+    /**
+     * #2061: the last [EMBEDDED_PROBE_TAIL] "OVT: embedded probe" lines of the log (picture_host_android.h's
+     * EmbeddedProbe), for a failure message; all of them stay in the job's logcat.
+     */
+    private fun embeddedProbeLines(): String {
+        val lines =
+            runCatching { shellOutput("logcat -d -v brief -s OVT:I").lines() }
+                .getOrDefault(emptyList())
+                .filter { "embedded probe" in it }
+                .map { it.substringAfter("OVT: embedded probe") }
+        return if (lines.isEmpty()) {
+            "no embedded probe lines (#2061)"
+        } else {
+            "embedded probe, last ${minOf(lines.size, EMBEDDED_PROBE_TAIL)} of ${lines.size} (#2061):" +
+                lines.takeLast(EMBEDDED_PROBE_TAIL).joinToString(" |")
+        }
     }
 
     private fun shellOutput(command: String): String {
@@ -2044,6 +2103,9 @@ class SiblingSurfaceTest {
         const val FRESH_PRESENTS = 2 // presented= is one frame late, so two make sure one came after the last change
         const val REDRAW_MS = 100L
         const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
+        const val EMBEDDED_PROBE_PROP = "debug.ovt.embedded_probe" // #2061: picture_host_android.h's EmbeddedProbe
+        const val EMBEDDED_PROBE_LEVEL = 2 // counters, sync status and the readback of the sampled texture
+        const val EMBEDDED_PROBE_TAIL = 12 // probe lines in a failure message
         const val TORN_BAND = 0.15 // #2061: rows looked at for a torn capture, each side, as a fraction of the shown height
         const val BLACK_LUMA = 8 // a black picture area: all six patches darker (the 1 cd/m² one is well above)
         const val ORDER_WAIT_MS = 1_000L // for the hole frame's present time to be known
