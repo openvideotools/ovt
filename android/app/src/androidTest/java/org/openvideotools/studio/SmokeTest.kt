@@ -170,6 +170,13 @@ class SmokeTest {
 
             onMain { activity!!.writeShellForTest("debugHookRequest", "selectFirstSps:${SystemClock.uptimeMillis()}") }
             val node = hookValueUntil(activity!!, "spsNode") { it.isNotEmpty() && !it.startsWith("-") }
+            val nodePath = node.substringAfter(':').substringBeforeLast(':')
+            // The unit is the first one typed seq_parameter_set_rbsp (the hook matches that name exactly); its first node
+            // is the unit's NAL header or the RBSP's root.
+            assertTrue(
+                "the selected node is not at the start of an SPS: $node",
+                nodePath.startsWith("seq_parameter_set") || nodePath.startsWith("nal_unit_header"),
+            )
             val bitOffset = node.substringAfterLast(':').toLong()
             val wanted = spsOffset + bitOffset / 8
             val highlight = hookValueUntil(activity!!, "hexHighlight") { it.isNotEmpty() }.toLong()
