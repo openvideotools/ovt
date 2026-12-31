@@ -43,4 +43,31 @@ TestCase {
         panel.sampleText = "Y 723 U 512 V 512"
         compare(panel.model.sampleText, "Y 723 U 512 V 512")
     }
+
+    // WI-1.475b (#1956): the pinned probe's block shows without analysis data and without a selected block.
+    function test_probe_block_without_analysis() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel)
+        compare(panel.model.state, "none")
+        compare(panel.model.probePinned, false)
+        const block = findChild(panel, "probeBlock")
+        verify(block)
+        compare(block.visible, false)
+        panel.previousText = "Y 44 U 128 V 200"
+        panel.deltaText = "Y +3 U 0 V -1"
+        Selection.selectProbe(10, 12, "test")
+        compare(panel.model.probePinned, true)
+        compare(panel.model.state, "none")
+        compare(block.visible, true)
+        compare(findChild(panel, "probeLabel").visible, true)
+        compare(findChild(panel, "probePreviousLabel").visible, true)
+        compare(findChild(panel, "probeDeltaLabel").visible, true)
+        compare(findChild(panel, "probeHintLabel").visible, false)
+        panel.previousText = ""
+        panel.deltaText = ""
+        panel.previousPending = true
+        compare(findChild(panel, "probeHintLabel").text, "Previous frame: decoding…")
+        Selection.selectProbe(-1, -1, "test")
+        compare(block.visible, false)
+    }
 }

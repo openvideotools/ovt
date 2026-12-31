@@ -181,6 +181,22 @@ class PictureDecodeFeed : public QObject {
   // until the jobs of `owner` have returned), the session's JobsModel owner and its index (decode -> display order).
   void setSource(FrameDecoder* decoder, const QString& owner, std::shared_ptr<const StreamIndexHandle> index = {});
 
+  // WI-1.475b (FR-PLN-004): while a probe is pinned the feed also decodes frame n−1 (the frame before the shown one in
+  // the current order) when the host does not hold it, and hands it to PictureHost::set_previous_picture(). These
+  // hooks stand in for the host (tests): `deliver` receives the frame, `present(displayOrder)` says whether it is
+  // already held, `pending(on)` reports the decode running.
+  struct PreviousHooks {
+    std::function<void(std::shared_ptr<const PictureFrame>)> deliver;
+    std::function<bool(bool)> present;
+    std::function<void(bool)> pending;
+  };
+  void setPreviousHooks(PreviousHooks hooks) { previous_hooks_ = std::move(hooks); }
+  // Decode order needs the index (decode index → display index); tests supply it here (-1 = never shown).
+  void setDisplayOfDecode(std::function<int(int)> map) { display_of_decode_ = std::move(map); }
+  [[nodiscard]] bool previousRunning() const { return previous_running_ != 0; }
+  // Decode jobs started for frame n−1 (acceptance test 2: none while the probe is unpinned).
+  [[nodiscard]] int previousJobsStarted() const { return previous_jobs_started_; }
+
   // frameWanted(decode_index, display_index). A display index < 0 is looked up in the index by decode index.
   Q_INVOKABLE void request(int decode_index, int display_index);
 
@@ -210,6 +226,13 @@ class PictureDecodeFeed : public QObject {
   };
 
   void start(int display_index);
+  // WI-1.475b: start, restart or cancel the decode of frame n−1 for the shown picture and the pinned probe.
+  void update_previous();
+  void start_previous(int display_index);
+  [[nodiscard]] int previous_target(bool display_order) const;
+  [[nodiscard]] bool previous_present(bool display_order) const;
+  void deliver_previous(std::shared_ptr<const PictureFrame> frame) const;
+  void report_previous_pending(bool pending);
   void on_job_finished(quint64 job_id, int status);
   void update_source();
   void deliver(std::shared_ptr<const PictureFrame> frame);
@@ -230,7 +253,16 @@ class PictureDecodeFeed : public QObject {
   int pending_ = -1;  // display index waiting for the job in flight; -1 = none
   int wanted_ = -1;   // the last display index requested
   int shown_display_ = -1;
+  int shown_decode_ = -1;
   int jobs_started_ = 0;
+  PreviousHooks previous_hooks_;
+  std::function<int(int)> display_of_decode_;
+  quint64 previous_running_ = 0;  // the frame n−1 job in flight (0 = none)
+  std::shared_ptr<Result> previous_result_;
+  int previous_failed_ = -1;  // display index whose decode failed for the picture shown; not retried until it changes
+  int previous_jobs_started_ = 0;
+  bool previous_pending_reported_ = false;
+  std::shared_ptr<Stats> previous_stats_ = std::make_shared<Stats>();
   // Drop accounting for the log line of report_flow() (WI-1.470): requests that waited in the one pending slot and
   // were replaced, how long the others waited, and how long a job took from enqueue until the GUI thread handled it.
   void report_flow();

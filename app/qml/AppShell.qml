@@ -23,6 +23,7 @@ Item {
     // The pinned probe's previous-frame values and difference (WI-1.475), for the same row.
     property string pictureProbePrevious: ""
     property string pictureProbeDelta: ""
+    property bool pictureProbePending: false
     // The Picture panel's cursor read-out and zoom, for the status bar (§11.2.4, WI-1.474).
     property string pictureCursor: ""
     property string pictureZoom: ""
@@ -212,6 +213,7 @@ Item {
             onReadoutChanged: shell.pictureReadout = readout
             onProbePreviousChanged: shell.pictureProbePrevious = probePrevious
             onProbeDeltaChanged: shell.pictureProbeDelta = probeDelta
+            onProbePreviousPendingChanged: shell.pictureProbePending = probePreviousPending
             onCursorTextChanged: shell.pictureCursor = cursorText
             onZoomTextChanged: shell.pictureZoom = zoomText
         }
@@ -293,6 +295,7 @@ Item {
             sampleText: shell.pictureReadout
             previousText: shell.pictureProbePrevious
             deltaText: shell.pictureProbeDelta
+            previousPending: shell.pictureProbePending
         }
     }
 
