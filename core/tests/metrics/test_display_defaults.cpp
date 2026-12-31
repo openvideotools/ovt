@@ -55,3 +55,16 @@ TEST_CASE("WI-4.311 AT3: no named PQ or BT.1886 preset, another metric or anothe
   CHECK(with_display_model_defaults("cambi", "[1]", preset("pq_1000")) == "[1]");
   CHECK(with_display_model_defaults("cambi", "not json", preset("pq_1000")) == "not json");
 }
+
+TEST_CASE("WI-4.311 VQ-HDR-0005: cambi without eotf on a PQ or HLG reference warns, nothing else does",
+          "[metrics][display_defaults][fast]") {
+  using ovt::metrics::cambi_missing_eotf_warning;
+  CHECK(
+      cambi_missing_eotf_warning("cambi", "{}", 16).value() ==
+      R"(cambi: no eotf given; libvmaf's bt1886 is used on a smpte2084 stream (set "eotf" or a named display_model preset))");
+  CHECK(cambi_missing_eotf_warning("cambi", R"({"topk":0.5})", 18).value().find("arib-std-b67") != std::string::npos);
+  CHECK_FALSE(cambi_missing_eotf_warning("cambi", R"({"eotf":"pq"})", 16).has_value());  // eotf given or defaulted
+  CHECK_FALSE(cambi_missing_eotf_warning("cambi", "{}", 1).has_value());                 // SDR
+  CHECK_FALSE(cambi_missing_eotf_warning("cambi", "{}", 2).has_value());                 // unspecified
+  CHECK_FALSE(cambi_missing_eotf_warning("psnr", "{}", 16).has_value());
+}

@@ -7,6 +7,8 @@
 #ifndef OVT_SRC_METRICS_HOST_DISPLAY_DEFAULTS_H
 #define OVT_SRC_METRICS_HOST_DISPLAY_DEFAULTS_H
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -21,6 +23,13 @@ namespace ovt::metrics {
 // `engine_options_json`; a string that gets no default is returned byte for byte, so its `job_hash` is unchanged.
 [[nodiscard]] std::string with_display_model_defaults(std::string_view metric_id, const std::string& options_json,
                                                       const DisplayModelConfig& display_model);
+
+// VQ-HDR-0005 (accepted spec-question #2145): the message of the warning for a `cambi` request whose effective options
+// have no `eotf`, when the reference's transfer is PQ (16) or HLG (18); nullopt otherwise. It only reports: the
+// options, the hash and the scores are unchanged.
+[[nodiscard]] std::optional<std::string> cambi_missing_eotf_warning(std::string_view metric_id,
+                                                                    const std::string& effective_options_json,
+                                                                    uint8_t reference_transfer);
 
 }  // namespace ovt::metrics
 

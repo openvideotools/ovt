@@ -251,6 +251,8 @@ class NormalizationPipeline {
   // #1314). Leaves it untouched when no RGB-like domain is requested.
   void echo_display_model(nlohmann::json& normalization) const;
   void record_frame_rates(const PairingPlan& plan);
+  // The transfer (H.273) the reference's first picture signalled; 2 when it states none (VQ-HDR-0005, WI-4.311).
+  [[nodiscard]] uint8_t reference_transfer() const noexcept { return ref_first_.color.transfer; }
 
   // Diagnostics of the set-up (VQ-NORM-0001 for a stream whose colour description was unspecified, VQ-NORM-0002 for
   // an area upscale, VQ-HDR-0003 for a preset whose EOTF family differs from the stream's).

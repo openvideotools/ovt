@@ -568,6 +568,14 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
   scenes_ = std::move(out.value().scenes);
   pipeline = std::move(out.value().pipeline);
   scored = std::move(out.value().metrics);
+  if (pipeline.has_value()) {
+    for (const ScoredMetric& m : scored) {  // WI-4.311 VQ-HDR-0005: once per job, no extra decode
+      if (auto warning = cambi_missing_eotf_warning(m.plugin->id, m.options_json, pipeline->reference_transfer())) {
+        add_diagnostic(ovt::fb::Severity::Warning, "VQ-HDR-0005", std::move(*warning));
+        break;
+      }
+    }
+  }
   for (ScoredMetric& m : scored) {
     // The in-tree sequence scores are always the host's, from the kept per-frame values (pass 92, #1394); a loaded
     // plugin's own is kept (it always runs as one chunk).

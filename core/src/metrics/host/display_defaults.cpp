@@ -27,8 +27,9 @@ std::string with_display_model_defaults(std::string_view metric_id, const std::s
   if (metric_id != "cambi") {
     return options_json;
   }
-  // SPEC-ASSUMPTION(#2145): `auto` resolves from the stream's transfer, which the host knows only after the first
-  // picture is decoded; until that ruling only a named preset gives a default.
+  // Accepted spec-question #2145: `auto` resolves from the stream's transfer, which is not known when the options are
+  // built (and they must exist before they are hashed), so only a named preset gives a default; resolving `auto` is
+  // a separate work item.
   const std::string_view eotf = cambi_eotf_of(display_model.preset);
   if (eotf.empty()) {
     return options_json;
@@ -39,6 +40,21 @@ std::string with_display_model_defaults(std::string_view metric_id, const std::s
   }
   options["eotf"] = std::string(eotf);
   return options.dump();  // sorted keys, no whitespace
+}
+
+std::optional<std::string> cambi_missing_eotf_warning(std::string_view metric_id,
+                                                      const std::string& effective_options_json,
+                                                      uint8_t reference_transfer) {
+  if (metric_id != "cambi" || (reference_transfer != 16 && reference_transfer != 18)) {
+    return std::nullopt;
+  }
+  const nlohmann::json options = nlohmann::json::parse(effective_options_json, nullptr, /*allow_exceptions=*/false);
+  if (!options.is_object() || options.contains("eotf")) {
+    return std::nullopt;
+  }
+  const char* name = reference_transfer == 16 ? "smpte2084" : "arib-std-b67";  // H.273 names
+  return std::string("cambi: no eotf given; libvmaf's bt1886 is used on a ") + name +
+         " stream (set \"eotf\" or a named display_model preset)";
 }
 
 }  // namespace ovt::metrics
