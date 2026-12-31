@@ -263,6 +263,26 @@ flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fb::AvcMmco>>> avc_m
   return nb.CreateVector(mmco);
 }
 
+// The snapshot of store `decode_index` in the closest earlier picture (at most 16 back) whose marking held it, or null.
+const StoreRec* last_snapshot_of(const RefArena& refs, std::span<const FrameRec> frames, const FrameRec& f,
+                                 int32_t decode_index) {
+  constexpr int32_t kLookBack = 16;
+  for (int32_t back = 1; back <= kLookBack && f.decode_index - back >= 0; ++back) {
+    const auto k = static_cast<size_t>(f.decode_index - back);
+    if (k >= frames.size() || frames[k].ref_state < 0) {
+      continue;
+    }
+    const RefStateRec& st = refs.states[static_cast<size_t>(frames[k].ref_state)];
+    const std::span<const StoreRec> snap =
+        std::span<const StoreRec>(refs.stores).subspan(st.stores.begin, st.stores.size);
+    const auto it = std::ranges::find(snap, decode_index, &StoreRec::decode_index);
+    if (it != snap.end()) {
+      return &*it;
+    }
+  }
+  return nullptr;
+}
+
 // One AvcRefPic of `stores[i]`: the DPB's own state for a store that survived the marking (the first `kept` ones),
 // else what the index keeps of its frame.
 flatbuffers::Offset<fb::AvcRefPic> avc_ref_pic(flatbuffers::FlatBufferBuilder& nb, const RefArena& refs,
@@ -283,6 +303,14 @@ flatbuffers::Offset<fb::AvcRefPic> avc_ref_pic(flatbuffers::FlatBufferBuilder& n
   }
   const auto d = static_cast<size_t>(stores[i]);
   const bool known = stores[i] >= 0 && d < frames.size();
+  // The dropped store's own state is the DPB's last record of it: the snapshot of the closest earlier picture that held
+  // it. That record has the values the DPB stored, which differ from the frame's own FrameInfo.poc / frame_num after a
+  // memory_management_control_operation 5 (8.2.1: the picture's order counts become tempPicOrderCnt-relative and its
+  // frame_num 0, and later pictures see it that way; #2060). Without one, the frame's own values.
+  if (const StoreRec* last = last_snapshot_of(refs, frames, f, stores[i]); last != nullptr) {
+    return fb::CreateAvcRefPic(nb, &id, last->frame_num, 0, -1, -1, long_term, i < kept, false, last->structure,
+                               last->top_poc, last->bottom_poc);
+  }
   const int32_t poc = known ? static_cast<int32_t>(frames[d].poc) : 0;
   const int32_t frame_num = known ? std::max(0, frames[d].frame_num) : 0;
   return fb::CreateAvcRefPic(nb, &id, frame_num, 0, -1, -1, long_term, i < kept, false, fb::PictureStructure::Frame,
