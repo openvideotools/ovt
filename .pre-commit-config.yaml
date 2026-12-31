@@ -113,6 +113,15 @@ repos:
         entry: python3 -I tools/check_patches.py
         language: system
         files: (^|/)patches/.*\.patch$
+      # Translation catalogues (WI-1.476): a qsTr("...") in app/qml without an entry in app/i18n fails here; the failure
+      # prints the update command (`python3 tools/i18n.py update`). The full lupdate comparison is the CTest entry
+      # ovt_i18n_catalogues_fresh, because the lint job has no Qt.
+      - id: check-i18n
+        name: translation catalogues are up to date (tools/i18n.py)
+        entry: python3 -I tools/i18n.py check
+        language: system
+        files: ^(app/(qml|src|i18n)/|tools/i18n\.py$)
+        pass_filenames: false
       - id: check-wi-refs
         name: commit message references a WI id or an issue
         entry: python3 -I tools/check_wi_refs.py --commit-msg

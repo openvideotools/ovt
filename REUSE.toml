@@ -44,6 +44,13 @@ path = ["tests/golden/**", "core/tests/golden/**", "**/tests/data/**"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
+# Translation catalogues of OVT Studio (WI-1.476): written by tools/i18n.py from the strings of app/, so they carry the
+# licence of app/ and cannot hold a header (XML written by lupdate).
+[[annotations]]
+path = ["app/i18n/*.ts"]
+SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Golden outputs of the CLI harness (WI-1.510) are the exact bytes of `ovt` output, so they cannot carry a header;
 # they are test data of the CLI, which is GPL-3.0-or-later.
 [[annotations]]

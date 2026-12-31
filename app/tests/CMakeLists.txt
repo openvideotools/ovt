@@ -454,6 +454,15 @@ add_subdirectory(screenshots)
 # ---- Interaction-script lane (chapter 14 §14.10.3): app/tests/scripts/test_*.py via pytest --------------------
 # The IPC client fixtures and the harness tests live here (WI-0.568); WI-1.576 adds the required scripts.
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+
+# The translation catalogues are fresh (WI-1.476, FR-GUI-023): tools/i18n.py check runs Qt's lupdate over app/qml and
+# app/src and fails on a missing or obsolete entry, an unfinished translation or a pseudo text that is not the generated
+# one. Its message names the command that updates them. Needs Qt LinguistTools (lupdate) and Python.
+if(TARGET Qt6::lupdate AND Python3_Interpreter_FOUND)
+  add_test(NAME ovt_i18n_catalogues_fresh COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/i18n.py"
+                                                  check --lupdate "$<TARGET_FILE:Qt6::lupdate>")
+  set_tests_properties(ovt_i18n_catalogues_fresh PROPERTIES LABELS "fast" TIMEOUT 120)
+endif()
 # Fail, don't vanish (as #1875): on a Linux CI runner the screenshot tests of WI-1.576 must register; if xvfb-run or
 # the Python test modules are missing there, a failing entry names the cause instead of the tests silently dropping out.
 # Locally they stay optional. GitHub Actions sets CI=true.
