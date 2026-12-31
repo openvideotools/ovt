@@ -9,10 +9,11 @@ import kotlin.math.roundToInt
  * WI-A.464 acceptance test 2 (SiblingSurfaceTest): does a player sheet blend over the live NATIVE picture under it?
  * Debug builds only (this source set), so that the JVM tests (SheetBlendTest) can feed it broken screenshots too.
  *
- * The wording is Reviewer D's accepted answer of spec-question #2055 (SPEC-ASSUMPTION(#2055) until a spec pass folds
- * it in). A sheet is a plain Qt Item filled with [fill] at [alpha] (§11.5.8 item 4: `#181D24` at 90 % in the dark
- * theme the test sets); the hardware composer blends the Qt window over the sibling, so in a screenshot a patch under
- * the sheet reads alpha·fill + (1 − alpha)·P, P being the same patch without the sheet. The check:
+ * The wording is WI-A.464's acceptance test 2 (§11.10, from spec-question #2055); the clipped-patch rule below is
+ * Reviewer D's addendum on #2055, SPEC-ASSUMPTION(#2081) until a spec pass folds it in. A sheet is a plain Qt Item
+ * filled with [fill] at [alpha] (§11.5.8 item 4: `#181D24` at 90 % in the dark theme the test sets); the hardware
+ * composer blends the Qt window over the sibling, so in a screenshot a patch under the sheet reads alpha·fill + (1 −
+ * alpha)·P, P being the same patch without the sheet. The check:
  *
  * - each channel of each covered patch within [TOLERANCE] of that blend. A patch at or above [CLIP] without the sheet
  *   may be clipped in the capture (the Fold's 4000 and 10000 cd/m² patches read 255 without a band and 198 and 223
