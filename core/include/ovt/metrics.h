@@ -174,7 +174,7 @@ typedef struct ovt_MapBlobHeader {
 } ovt_MapBlobHeader;
 /* NOLINTEND(modernize-avoid-c-arrays) */
 /* The layout is the §9.4.7 file header, versioned by its magic (a future layout gets "OVTMAP02"), so it carries no
- * struct_size: a §12.3.1 rule-7 exception recorded in #2032. SPEC-ASSUMPTION(#2032). */
+ * struct_size: a §12.3.1 rule-7 exception recorded in #2032 (spec pass 113). */
 #ifdef __cplusplus
 static_assert(sizeof(ovt_MapBlobHeader) == 32, "ovt_MapBlobHeader is the 32-byte .ovtmap header");
 #else
@@ -214,7 +214,7 @@ OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_bl
  * documents it: integer code values are 8-bit bytes or little-endian 16-bit words (@c sample_bytes 1 or 2,
  * @c is_signed 0); the float32 domains (linear light, PU21, ICtCp, model RGB) have @c sample_bytes 4,
  * @c bit_depth 32 and @c is_signed 1. @c plane is 0, 1, 2 and @c stage 0 (a reconstructed picture).
- * SPEC-ASSUMPTION(#2032): this shape (ruling 5) replaces the one-plane pair of §9.10 and §12.3.13.
+ * This shape is the #2032 ruling 5 (spec pass 113), replacing the one-plane pair first drafted in §9.10.
  */
 /* NOLINTBEGIN(modernize-avoid-c-arrays): a C11 header */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */

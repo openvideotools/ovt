@@ -161,10 +161,12 @@ namespace {
 // A raw yuv420p file of `frames` W×H pictures of pseudo-random samples (seed `seed`, spread `amplitude`).
 class RawInput {
  public:
-  RawInput(uint32_t w, uint32_t h, uint32_t frames, uint32_t seed, uint32_t amplitude) {
+  // 8-bit 4:2:0 frames, or 4:0:0 (one plane) with `gray`.
+  RawInput(uint32_t w, uint32_t h, uint32_t frames, uint32_t seed, uint32_t amplitude, bool gray = false) {
     path_ = std::filesystem::temp_directory_path() /
             ("ovt_metrics_c_api_" + std::to_string(std::random_device{}()) + ".yuv");
-    std::vector<uint8_t> bytes(static_cast<size_t>(w) * h * 3 / 2 * frames);
+    std::vector<uint8_t> bytes(gray ? static_cast<size_t>(w) * h * frames
+                                    : static_cast<size_t>(w) * h * 3 / 2 * frames);
     uint32_t x = seed;
     for (uint8_t& b : bytes) {
       x = (x * 1664525U) + 1013904223U;
@@ -381,6 +383,64 @@ TEST_CASE("ovt_metrics_job_planes returns the normalised planes of frame 10 in o
     REQUIRE(err.data != nullptr);
     CHECK(std::string_view(reinterpret_cast<const char*>(err.data), err.size).find("not a scored pair") !=
           std::string_view::npos);
+  }
+  ovt_metrics_job_release(job);
+}
+
+// WI-3.316b: a 4:0:0 input has one plane a side; the other two views are NULL (ovt_PlanePair.planes == 1).
+TEST_CASE("ovt_metrics_job_planes of a 4:0:0 input reports one plane a side (WI-3.316b)",
+          "[metrics][c_api][planes][fast]") {
+  point_registry_at_example_plugin();
+  constexpr uint32_t kW = 48;
+  constexpr uint32_t kH = 16;
+  const RawInput ref(kW, kH, 12, 11, 40, /*gray=*/true);
+  const RawInput dist(kW, kH, 12, 11, 52, /*gray=*/true);
+  const nlohmann::json spec = {
+      {"reference", ref.path()},
+      {"distorted", dist.path()},
+      {"ref_raw_format", "48x16:gray:25"},
+      {"dist_raw_format", "48x16:gray:25"},
+      {"metrics", {"psnr"}},
+      {"normalize", {{"temporal", {{"mode", "fixed"}}}, {"display_model", {{"preset", "bt1886_100"}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_PlanePair pair{};
+  ovt_Buffer storage{};
+  SECTION("CodeValue: one 8-bit plane a side") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_CODE_VALUE, &pair, &storage) == OVT_OK);
+    CHECK(pair.planes == 1);
+    CHECK(storage.size == size_t{2} * kW * kH);
+    CHECK(pair.ref[0].data == storage.data);
+    CHECK(pair.dist[0].data ==
+          storage.data + (size_t{kW} * kH));  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    CHECK(pair.dist[0].width == kW);
+    CHECK(pair.dist[0].height == kH);
+    CHECK(pair.dist[0].sample_bytes == 1);
+    const std::vector<uint8_t> dist_file = read_file(dist.path());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the tenth frame of the raw file
+    const std::vector<uint8_t> frame10(dist_file.data() + (10 * size_t{kW} * kH),
+                                       dist_file.data() + (11 * size_t{kW} * kH));
+    CHECK(view_bytes(pair.dist[0]) == frame10);
+    // The absent planes: NULL data, numbered, zero-sized, struct_size set.
+    for (const uint8_t i : {uint8_t{1}, uint8_t{2}}) {
+      CHECK(pair.ref[i].data == nullptr);
+      CHECK(pair.dist[i].data == nullptr);
+      CHECK(pair.ref[i].struct_size == sizeof(ovt_PlaneView));
+      CHECK(pair.dist[i].plane == i);
+      CHECK(pair.dist[i].width == 0);
+      CHECK(pair.dist[i].height == 0);
+    }
+    ovt_buffer_free(&storage);
+  }
+  SECTION("LinearLight: the RGB-like domains are three float32 planes even from 4:0:0 (ovt_MetricPlanes)") {
+    REQUIRE(ovt_metrics_job_planes(job, 10, OVT_METRIC_DOMAIN_LINEAR_LIGHT, &pair, &storage) == OVT_OK);
+    CHECK(pair.planes == 3);
+    CHECK(storage.size == size_t{2} * 3 * kW * kH * 4);
+    CHECK(pair.dist[2].sample_bytes == 4);
+    CHECK(pair.dist[2].is_signed == 1);
+    CHECK(pair.dist[2].data != nullptr);
+    ovt_buffer_free(&storage);
   }
   ovt_metrics_job_release(job);
 }

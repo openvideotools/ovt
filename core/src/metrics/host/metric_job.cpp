@@ -607,8 +607,8 @@ std::string MetricJob::resolve_map_dir() const {
   // the first 16 hex digits of SHA-256(reference source_hash ∥ distorted source_hash ∥ canonical options JSON), the
   // options being the scoring-relevant subset of the JobSpec (tracks, metric ids and options, the resolved
   // normalisation, subsample, frame range) with sorted keys and no whitespace, without the file paths (the hashes
-  // identify the inputs, so a moved file keeps its maps). SPEC-ASSUMPTION(#2032): ruled so by the Fable reviewer;
-  // in-memory only when no cache root resolves.
+  // identify the inputs, so a moved file keeps its maps; #2032, spec pass 113). In-memory only when no cache root
+  // resolves.
   std::filesystem::path root;
   try {
     root = cache::default_root();
@@ -652,8 +652,8 @@ void MetricJob::describe_maps(ovt::fb::MetricsResultT& r) const {
     const int32_t pair = f->ref_frame ? f->ref_frame->display_index() : f->frame->display_index();
     frame_of_pair.emplace(pair, *f->frame);
   }
-  // SPEC-ASSUMPTION(#2032): MapBlob.blob_id is the §9.4.7 key (= FrameScore.map_blob_id, as V-030 requires), not the
-  // §6.6.2 hash form the schema comment names; plane 255 = the combined component 3 of the .ovtmap header.
+  // MapBlob.blob_id is the §9.4.7 key (= FrameScore.map_blob_id, as V-030 requires; #2032, spec pass 113);
+  // plane 255 = the combined component 3 of the .ovtmap header.
   for (const std::string& key : maps_->keys()) {
     const std::optional<MapKey> k = parse_map_key(key);
     const std::optional<OvtMapHeader> h = maps_->header(key);
