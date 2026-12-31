@@ -617,7 +617,7 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 150 # all cold (2026-12-25): setup ~31 + third_party ~23 + build up to 90 + test ~20
+    timeout-minutes: 165 # all cold: setup ~31 + third_party ~23 + build up to 90 + test up to 30 (2026-12-25, -31)
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -671,7 +671,7 @@ jobs:
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)
-        timeout-minutes: 30
+        timeout-minutes: 45 # 30 cut #2074 off with every test passed; 14-30 min on 2026-12-31 (sanitizers preset)
         run: ctest --preset sanitizers
 
       - name: Slowest tests
