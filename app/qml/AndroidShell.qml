@@ -115,6 +115,11 @@ Page {
     // {"uri", "name", "seq"}. The app's export job writes the desktop's ContainerTree JSON to it through a write
     // descriptor (ContentFds.openWriteFd); the result shows in the status bar note.
     property string exportTarget: ""
+    // For SafFlowsTest: whether Container as JSON… is enabled (the opened file's session is ready), and the last
+    // export's result as JSON {"ok", "message", "seq"}, set when the export has finished (the document is complete).
+    readonly property bool containerJsonReady: shell.actions.isEnabled("file.export.containerJson")
+    property string exportResult: ""
+    property int exportResultSeq: 0
     onExportTargetChanged: {
         if (exportTarget === "")
             return
@@ -125,6 +130,10 @@ Page {
     Connections {
         target: ExportActions
         function onFinished(id, path, ok, message) {
+            if (id === "file.export.containerJson") {
+                root.exportResultSeq += 1
+                root.exportResult = JSON.stringify({"ok": ok, "message": message, "seq": root.exportResultSeq})
+            }
             if (id === "file.export.containerJson")
                 shell.actions.showNote(ok ? qsTr("Exported container JSON") : qsTr("Container export failed: %1").arg(message))
         }

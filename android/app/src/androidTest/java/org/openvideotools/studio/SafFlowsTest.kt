@@ -297,14 +297,17 @@ class SafFlowsTest {
                 val activity = activityOf(scenario)
                 waitUntil("the shell is ready") { activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY) != null }
                 onMain { activity.filePicker.open(clip, persist = true) }
-                // The file is indexed in the background; an export before that finds no stream and writes nothing, so
-                // ask again until the document has bytes.
-                val deadline = System.nanoTime() + EXPORT_TIMEOUT_NS
-                while (exported.length() == 0L) {
-                    check(System.nanoTime() < deadline) { "timed out waiting for the exported container JSON" }
-                    onMain { activity.onExportRequested("h264_container.json") }
-                    Thread.sleep(EXPORT_RETRY_MS)
+                // The file is indexed in the background and the export entry stays disabled until its session is ready:
+                // export once then, and read the document after the export has reported that it finished.
+                waitUntil("Container as JSON… is enabled", EXPORT_TIMEOUT_NS) {
+                    activity.shellValue("containerJsonReady") == true
                 }
+                onMain { activity.onExportRequested("h264_container.json") }
+                waitUntil("the export finished", EXPORT_TIMEOUT_NS) {
+                    activity.shellProperty("exportResult")?.isNotEmpty() == true
+                }
+                val result = JSONObject(activity.shellProperty("exportResult")!!)
+                assertTrue("the export failed: ${result.optString("message")}", result.getBoolean("ok"))
                 assertTrue("the picker was answered", create.started > 0)
             }
         } finally {
@@ -442,9 +445,10 @@ class SafFlowsTest {
 
     private fun waitUntil(
         what: String,
+        timeoutNs: Long = TIMEOUT_NS,
         condition: () -> Boolean,
     ) {
-        val deadline = System.nanoTime() + TIMEOUT_NS
+        val deadline = System.nanoTime() + timeoutNs
         while (!onMain(condition)) {
             check(System.nanoTime() < deadline) { "timed out waiting until $what" }
             Thread.sleep(POLL_MS)
@@ -455,6 +459,5 @@ class SafFlowsTest {
         const val TIMEOUT_NS = 10_000_000_000L
         const val POLL_MS = 50L
         const val EXPORT_TIMEOUT_NS = 90_000_000_000L
-        const val EXPORT_RETRY_MS = 1_000L
     }
 }
