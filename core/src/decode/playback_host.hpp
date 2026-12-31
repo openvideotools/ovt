@@ -145,6 +145,11 @@ class PlaybackHost {
 void deinterleave_semi_planar(const uint8_t* interleaved, size_t stride, uint32_t width, uint32_t rows,
                               uint32_t sample_bytes, std::vector<uint8_t>* out);
 
+// A picture with one reference that owns `storage` and has no decoder frame behind it: the raw path's (WI-1.132,
+// raw_decoder.h). struct_size and opaque are set and *base is the first byte of the kept storage, for the plane
+// pointers; the caller fills every other field. Released by picture_release like a table picture.
+ovt_Picture* new_owned_picture(std::vector<uint8_t> storage, const uint8_t** base);
+
 // The reference count of an ovt_Picture handed out by a host (ovt_picture_ref / ovt_picture_release).
 void picture_ref(ovt_Picture* picture) noexcept;
 void picture_release(ovt_Picture* picture) noexcept;
