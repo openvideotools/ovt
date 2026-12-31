@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -41,6 +42,7 @@
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/host/sequence_combine.h"
+#include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_metric.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
@@ -1285,6 +1287,114 @@ TEST_CASE("WI-3.321 AT4: a linear_light metric's job echoes display_model and ap
   const double mean_r = job->results().front().frames.front()->values.at(0);
   CHECK(mean_r > 0.0);
   CHECK(mean_r <= 100.0);
+}
+
+namespace {
+
+// A CodeValue test metric that names a map for every frame (as cambi does, before it can read libvmaf's files) but
+// delivers the map of the even decode indices only: the value is the decode index.
+struct GhostMetric {
+  std::unique_ptr<flatbuffers::FlatBufferBuilder> last;
+};
+
+ovt_Buffer ghost_descriptor() noexcept {
+  try {
+    static const std::vector<uint8_t> bytes = [] {
+      flatbuffers::FlatBufferBuilder fbb;
+      const auto id = fbb.CreateString("test_ghostmap");
+      const auto outputs = fbb.CreateVectorOfStrings(std::vector<std::string>{"index"});
+      ovt::fb::MetricDescriptorBuilder d(fbb);
+      d.add_id(id);
+      d.add_kind(ovt::fb::MetricKind::FullReference);
+      d.add_domain(ovt::fb::WorkingDomain::CodeValue);
+      d.add_temporal_unit_frames(1);
+      d.add_outputs(outputs);
+      fbb.Finish(d.Finish());
+      return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+    }();
+    return ovt_Buffer{bytes.data(), bytes.size()};
+  } catch (...) {
+    return ovt_Buffer{nullptr, 0};
+  }
+}
+
+ovt_status ghost_create(const char* /*options*/, ovt_Metric** out) noexcept {
+  *out = reinterpret_cast<ovt_Metric*>(new (std::nothrow) GhostMetric());  // NOLINT(*-reinterpret-cast,*-owning-memory)
+  return *out == nullptr ? OVT_E_NOMEM : OVT_OK;
+}
+
+void ghost_destroy(ovt_Metric* m) noexcept {
+  delete reinterpret_cast<GhostMetric*>(m);  // NOLINT(*-reinterpret-cast,*-owning-memory)
+}
+
+ovt_status ghost_score(ovt_Metric* m, const ovt_MetricPlanes* /*ref*/, const ovt_MetricPlanes* /*dist*/, ovt_FrameId id,
+                       ovt_Buffer* out) noexcept {
+  try {
+    std::array<char, 48> digits{};
+    (void)std::snprintf(digits.data(), digits.size(), "test_ghostmap/all/%06d/16", id.decode_index);
+    const std::string key = digits.data();
+    if (id.decode_index % 2 == 0) {
+      ovt::metrics::MapSink* sink = ovt::metrics::map_sink();
+      if (sink != nullptr) {
+        sink->put(key, ovt::metrics::encode_ovtmap(1, 1, 16, 3, 0, 0.0F, 1.0F, std::vector<float>{0.5F}));
+      }
+    }
+    auto* self = reinterpret_cast<GhostMetric*>(m);  // NOLINT(*-reinterpret-cast)
+    self->last = std::make_unique<flatbuffers::FlatBufferBuilder>();
+    const ovt::fb::FrameId fid(id.decode_index, id.display_index);
+    const auto values = self->last->CreateVector(std::vector<double>{static_cast<double>(id.decode_index)});
+    const auto blob = self->last->CreateString(key);
+    self->last->Finish(ovt::fb::CreateFrameScore(*self->last, &fid, values, blob, 16));
+    *out = ovt_Buffer{self->last->GetBufferPointer(), self->last->GetSize()};
+    return OVT_OK;
+  } catch (...) {
+    return OVT_E_PLUGIN;
+  }
+}
+
+ovt_status ghost_finish(ovt_Metric* /*m*/, ovt_Buffer* out) noexcept {
+  *out = ovt_Buffer{nullptr, 0};
+  return OVT_OK;
+}
+
+constexpr ovt_MetricApi kGhostApi = {sizeof(ovt_MetricApi), OVT_METRIC_ABI_VERSION, ghost_descriptor,
+                                     ghost_create,          ghost_destroy,          ghost_score,
+                                     ghost_finish};
+
+}  // namespace
+
+// WI-4.307 (Reviewer C, #2117): a score that names a map the store never received gets an empty map_blob_id and a
+// map_block_size of 0, with its values unchanged; a frame whose map was stored keeps both.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("WI-4.307: a map_blob_id whose map never reached the store is cleared, valid ones are kept",
+          "[metrics][job][run][maps][fast]") {
+  Fixture f;
+  REQUIRE(f.registry.register_builtin(&kGhostApi, "(test)") == OVT_OK);
+  auto job = f.make(pair_spec("test_ghostmap"));
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  REQUIRE(job->results().size() == 1);
+  const auto& r = job->results().front();
+  REQUIRE(r.frames.size() == kFrames);
+  size_t kept = 0;
+  size_t cleared = 0;
+  for (const auto& fs : r.frames) {
+    const int32_t index = fs->frame->decode_index();
+    INFO("decode index " << index);
+    CHECK(fs->values.at(0) == static_cast<double>(index));  // the score is untouched
+    if (index % 2 == 0) {
+      REQUIRE_FALSE(fs->map_blob_id.empty());
+      CHECK(job->maps().contains(fs->map_blob_id));
+      CHECK(fs->map_block_size == 16);
+      ++kept;
+    } else {
+      CHECK(fs->map_blob_id.empty());
+      CHECK(fs->map_block_size == 0);
+      ++cleared;
+    }
+  }
+  CHECK(kept > 0);
+  CHECK(cleared > 0);
+  CHECK(r.maps.size() == kept);  // MetricsResult.maps lists only what the store holds
 }
 
 namespace {
