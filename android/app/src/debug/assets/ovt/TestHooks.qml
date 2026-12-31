@@ -56,7 +56,7 @@ Item {
         const count = tree.unitCount
         for (let unit = 0; unit < count; ++unit) {
             tree.unitIndex = unit
-            if (/SPS/.test(tree.unitLabel) && !/SUBSET/.test(tree.unitLabel))
+            if (/^#\d+ seq_parameter_set_rbsp$/.test(tree.unitLabel)) // H.264 NAL type 7, core/src/syntax/h264/nal_header.cpp
                 return unit
         }
         return -1
