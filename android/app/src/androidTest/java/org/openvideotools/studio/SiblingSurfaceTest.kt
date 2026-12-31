@@ -23,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,6 +176,287 @@ class SiblingSurfaceTest {
         keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
         waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
         onMain { main.forceHdrDisplayForTest(false) }
+    }
+
+    /**
+     * WI-A.464 (§11.5.5 item 2, §11.5.8): in the player layout with NATIVE HDR on, the controls, each sheet (Info, Layers,
+     * More) and the pinned cards are plain Qt Items over the sibling, so the sibling stays shown, PictureHost keeps
+     * NATIVE (no leave), and on HDR hardware the output stays Pq10. AT2: each patch under a sheet is the sheet's blend
+     * over the live picture ([SheetBlend], Reviewer D's accepted answer of #2055). Each state is held for the
+     * `a464HoldMs` instrumentation argument (default 0) after its "OVT: A464 HOLD <state> start" line, for the device
+     * run's `dumpsys SurfaceFlinger` (AT1's manual record, docs/acceptance/wi/WI-A.464.md). The emulator runs it with
+     * allowSdrNativeForTest (SDR NATIVE, Srgb8).
+     */
+    @Test
+    fun a464PlayerChromeKeepsNative() {
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
+        TestLaunch.scenario(TestLaunch.PLAYER).use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            withoutDebugOverlay(main) { withSplineToneMap(main) { withDarkTheme(main) { a464(main, broken = false) } } }
+        }
+    }
+
+    /**
+     * WI-A.464 (coordinator): AT2's checks must fail when the picture under a sheet is not the live sibling. Runs only
+     * when asked (`-e a464Broken 1`), see [brokenVariants]. Logs "OVT: A464 BROKEN <variant> caught: <reason>".
+     */
+    @Test
+    fun a464BrokenSheetIsCaught() {
+        assumeTrue(
+            "only with -e a464Broken 1",
+            InstrumentationRegistry.getArguments().getString("a464Broken") == "1",
+        )
+        onMain { OvtNativeTest.allowSdrNativeForTest(true) }
+        TestLaunch.scenario(TestLaunch.PLAYER).use { scenario ->
+            var activity: MainActivity? = null
+            scenario.onActivity { activity = it }
+            val main = activity!!
+            withoutDebugOverlay(main) { withSplineToneMap(main) { withDarkTheme(main) { a464(main, broken = true) } } }
+        }
+    }
+
+    private fun a464(
+        main: MainActivity,
+        broken: Boolean,
+    ) {
+        val widthDp = onMain { main.resources.configuration.screenWidthDp }
+        assumeTrue("the player layout applies below 1200 dp (window $widthDp dp)", widthDp < TestLaunch.PLAYER_MAX_DP)
+        openDecoded(main, PQ_CLIP)
+        waitUntil("the player holds the Picture panel", detail = { state(main) }) {
+            main.shellValueNow("playerActive") == true
+        }
+        forceHdrDisplay(main)
+        requireHdrOutput(main, on = false)
+        onMain { main.setHdrOutputForTest(true) } // no key: the player's chrome is what this test is about
+        waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
+        val expectPq = !isEmulator() // the Pixel Fold's real HDR panel; the emulator's SDR NATIVE is Srgb8
+        val hold = InstrumentationRegistry.getArguments().getString("a464HoldMs")?.toLongOrNull() ?: 0L
+        try {
+            player(main, "hidden")
+            awaitNative(main, "in the player")
+            requireNativeKept(main, "hidden", expectPq, leaves(main).second)
+            val leavesBefore = leaves(main).second
+            val clean = screenshot("a464-hidden") ?: throw AssertionError("no screenshot without the chrome")
+            Log.i(TAG, "OVT: A464 patches without the chrome ${patchesIn(main, clean)}")
+            if (broken) {
+                brokenVariants(main, clean, expectPq, leavesBefore)
+                return
+            }
+            val judged = mutableListOf<String>()
+            for (s in A464_STATES) {
+                player(main, s)
+                judgeState(main, s, clean, expectPq, leavesBefore, judged)
+                Log.i(TAG, "OVT: A464 HOLD $s start ${state(main)}")
+                if (hold > 0) {
+                    SystemClock.sleep(hold)
+                    requireNativeKept(main, "$s, after the hold", expectPq, leavesBefore)
+                }
+                Log.i(TAG, "OVT: A464 HOLD $s end")
+            }
+            if (judged.isEmpty()) throw AssertionError("A464 AT2: no sheet covered a patch of the picture")
+            player(main, "hidden")
+            requireNativeKept(main, "after the sheets", expectPq, leavesBefore)
+            Log.i(TAG, "OVT: SiblingSurfaceTest A464 PASS (AT2 judged: $judged) ${state(main)}")
+        } finally {
+            runCatching { player(main, "restore") }
+            onMain { main.setHdrOutputForTest(false) }
+            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+            onMain { main.forceHdrDisplayForTest(false) }
+        }
+    }
+
+    /**
+     * The coordinator's and Reviewer D's proof (#2055) that AT2 fails on a picture that is not live under the sheet,
+     * with the Layers sheet open: "black", the sibling shows a flat black PQ picture (10-bit code 64) through the real
+     * NATIVE path, and the blend check must fail; "hidden", the sibling is made INVISIBLE behind PictureHost's back, and
+     * the NATIVE checks or the blend check must fail.
+     */
+    private fun brokenVariants(
+        main: MainActivity,
+        clean: Bitmap,
+        expectPq: Boolean,
+        leavesBefore: Int,
+    ) {
+        player(main, "layers")
+        val judged = mutableListOf<String>()
+        judgeState(main, "layers", clean, expectPq, leavesBefore, judged) // the real picture passes first
+        if (judged.isEmpty()) throw AssertionError("A464: the Layers sheet covers no patch here; run this unfolded")
+
+        fun generation() = Regex(" picture=(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())?.groupValues?.get(1)
+        val before = generation()
+        onMain { main.showTestPictureForTest(10, BLACK_CODE) }
+        waitUntil("the black test picture is shown", detail = { state(main) }) { generation() != before && hasPicture(main) }
+        SystemClock.sleep(2 * SETTLE_MS)
+        onMain { main.redrawPictureForTest() }
+        val black = screenshot("a464-broken-black") ?: throw AssertionError("no screenshot of the black variant")
+        val blackVerdict = sheetBlend(main, "layers (black picture)", clean, black)
+        if (blackVerdict.isNullOrEmpty()) throw AssertionError("A464: a black picture under the Layers sheet passed AT2")
+        Log.i(TAG, "OVT: A464 BROKEN black caught: $blackVerdict")
+
+        onMain { main.hdrSurfaceView.visibility = View.INVISIBLE }
+        try {
+            SystemClock.sleep(2 * SETTLE_MS)
+            val hidden = screenshot("a464-broken-hidden") ?: throw AssertionError("no screenshot of the hidden variant")
+            val reasons =
+                listOfNotNull(
+                    runCatching { requireNativeKept(main, "layers (hidden sibling)", expectPq, leavesBefore) }
+                        .exceptionOrNull()
+                        ?.message,
+                    sheetBlend(main, "layers (hidden sibling)", clean, hidden)?.takeIf { it.isNotEmpty() },
+                )
+            if (reasons.isEmpty()) throw AssertionError("A464: a hidden sibling under the Layers sheet passed")
+            Log.i(TAG, "OVT: A464 BROKEN hidden caught: $reasons")
+        } finally {
+            onMain { main.hdrSurfaceView.visibility = View.VISIBLE }
+        }
+        Log.i(TAG, "OVT: SiblingSurfaceTest A464 BROKEN PASS (both variants caught)")
+    }
+
+    /** One chrome state: NATIVE kept (AT1's automated half), a screenshot, and for a sheet AT2's blend check. */
+    private fun judgeState(
+        main: MainActivity,
+        s: String,
+        clean: Bitmap,
+        expectPq: Boolean,
+        leavesBefore: Int,
+        judged: MutableList<String>,
+    ) {
+        SystemClock.sleep(2 * SETTLE_MS) // the chrome's 150 ms fade, then a frame or two
+        onMain { main.redrawPictureForTest() }
+        val shot = screenshot("a464-$s") ?: throw AssertionError("no screenshot with $s")
+        requireNativeKept(main, s, expectPq, leavesBefore)
+        if (s !in A464_SHEETS) return
+        val verdict = sheetBlend(main, s, clean, shot) ?: return
+        judged += s
+        if (verdict.isNotEmpty()) throw AssertionError("A464 AT2, $s sheet: $verdict ${state(main)}")
+    }
+
+    /** "<state>:<seq>" into AndroidShell.playerRequestForTest, then waits until the chrome shows that state. */
+    private fun player(
+        main: MainActivity,
+        s: String,
+    ) {
+        onMain { main.writeShellForTest("playerRequestForTest", "$s:${++playerRequests}") }
+        val sheet = if (s in A464_SHEETS) s else ""
+        waitUntil("the player shows $s", detail = { "${main.shellValueNow("playerChromeForTest")} ${state(main)}" }) {
+            val chrome = main.shellValueNow("playerChromeForTest").toString()
+            chrome.startsWith("sheet=$sheet ") &&
+                when (s) {
+                    "hidden", "restore" -> chrome.contains("controls=false")
+                    "cards" -> chrome.contains("controls=false") && chrome.endsWith("cards=frame,bitrate,issues,probe")
+                    else -> chrome.contains("controls=true")
+                } &&
+                (sheet.isEmpty() || main.shellValueNow("playerSheetRectForTest").toString().isNotEmpty())
+        }
+    }
+
+    private var playerRequests = 0
+
+    /** AT1 (automated half): the sibling shown and held, the renderer presenting, the hole cut, no leave, Pq10. */
+    private fun requireNativeKept(
+        main: MainActivity,
+        what: String,
+        expectPq: Boolean,
+        leavesBefore: Int,
+    ) {
+        val shown = onMain { main.hdrSurfaceView.visibility == View.VISIBLE && main.hdrSurfaceView.hostHoldsWindow }
+        if (!shown) throw AssertionError("A464 $what: the sibling is not shown and held ${state(main)}")
+        if (!SiblingWindow.claimed || !SiblingWindow.nativeRendererHoldsWindow() || !SiblingWindow.nativeRendererPresented()) {
+            throw AssertionError("A464 $what: the renderer does not present to the sibling ${state(main)}")
+        }
+        val picture = main.shellValueNow("pictureStateForTest").toString()
+        if (!picture.contains("nativeActive=true")) throw AssertionError("A464 $what: NATIVE is off ${state(main)}")
+        if (expectPq && !picture.contains("encoding=Pq10")) throw AssertionError("A464 $what: not Pq10 ${state(main)}")
+        val left = leavesIn(picture)?.second ?: -1
+        if (left != leavesBefore) {
+            throw AssertionError("A464 $what: NATIVE left and came back ($leavesBefore → $left leaves) ${state(main)}")
+        }
+    }
+
+    /**
+     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet covers
+     * no patch column of the picture, "" when the blend holds, else why not. Each patch is read as the median of a
+     * vertical run at its centre column, inside the sheet (24 dp in from its edges) and inside the picture (10 % in),
+     * in [shot] and at the same pixels in [clean].
+     */
+    private fun sheetBlend(
+        main: MainActivity,
+        s: String,
+        clean: Bitmap,
+        shot: Bitmap,
+    ): String? {
+        val rect =
+            main
+                .shellValueNow("playerSheetRectForTest")
+                .toString()
+                .split(",")
+                .mapNotNull { it.toDoubleOrNull() }
+        if (rect.size != 6) throw AssertionError("A464 $s: no sheet rect (${main.shellValueNow("playerSheetRectForTest")})")
+        val (left, top, width, height) = siblingArea(main).toList()
+        val k = width / rect[4] // px per dp of the Picture panel's item
+        val margin = SHEET_MARGIN_DP * k
+        val sx0 = left + rect[0] * k + margin
+        val sx1 = left + (rect[0] + rect[2]) * k - margin
+        val sy0 = top + rect[1] * k + margin
+        val sy1 = top + (rect[1] + rect[3]) * k - margin
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val x0 = left + (width - shown) / 2
+        val clipTop = top + (height - shown / CLIP_ASPECT) / 2
+        val clipBottom = clipTop + shown / CLIP_ASPECT
+        val inset = (clipBottom - clipTop) * 0.1
+
+        fun sampleRun(
+            bitmap: Bitmap,
+            x: Int,
+            from: Double,
+            to: Double,
+        ): SheetBlend.Rgb? {
+            if (to - from < RUN_MIN_PX) return null
+            val samples =
+                generateSequence(from) { it + RUN_STEP_PX }
+                    .takeWhile { it <= to }
+                    .map { y ->
+                        val p = bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.toInt().coerceIn(0, bitmap.height - 1))
+                        SheetBlend.Rgb((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+                    }.toList()
+            return SheetBlend.median(samples)
+        }
+        val y0 = maxOf(sy0, clipTop + inset)
+        val y1 = minOf(sy1, clipBottom - inset)
+        val columns =
+            (0 until 6)
+                .map { i -> i to (x0 + shown * (2 * i + 1) / 12).toInt() }
+                .filter { (_, x) -> x >= sx0 && x <= sx1 }
+        val covered = columns.mapNotNull { (i, x) -> sampleRun(shot, x, y0, y1)?.let { Triple(i, x, it) } }
+        if (covered.isEmpty()) {
+            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch (sheet $rect dp, picture y $clipTop..$clipBottom px)")
+            return null
+        }
+        val uncovered = covered.map { (_, x, _) -> sampleRun(clean, x, y0, y1)!! }
+        val verdict = SheetBlend.verdict(uncovered, covered.map { it.third })
+        Log.i(
+            TAG,
+            "OVT: A464 AT2 $s patches ${covered.map { it.first + 1 }} without the sheet $uncovered, under it " +
+                "${covered.map { it.third }}, expected ${uncovered.map { SheetBlend.blend(it) }}: " + (verdict ?: "blend OK"),
+        )
+        return verdict ?: ""
+    }
+
+    /** Runs [block] in the dark theme (the sheets' fill AT2 assumes), the System theme again afterwards. */
+    private fun withDarkTheme(
+        main: MainActivity,
+        block: () -> Unit,
+    ) {
+        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValueNow("dialogOpen") == false }
+        try {
+            onMain { main.setThemeForTest("dark") }
+            waitUntil("the dark theme") { main.shellValueNow("darkTheme") == true }
+            block()
+        } finally {
+            onMain { main.setThemeForTest("system") } // the default (Settings "theme"), as WindowInsetsTest leaves it
+        }
     }
 
     /**
@@ -1657,6 +1939,12 @@ class SiblingSurfaceTest {
 
         var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
+        val A464_STATES = listOf("controls", "info", "layers", "more", "cards") // WI-A.464, in AT1's order
+        val A464_SHEETS = setOf("info", "layers", "more")
+        const val SHEET_MARGIN_DP = 24.0 // in from a sheet's edges: its rounded corners and border
+        const val RUN_MIN_PX = 16.0
+        const val RUN_STEP_PX = 3.0
+        const val BLACK_CODE = 64 // 10-bit limited-range black, for a464BrokenSheetIsCaught
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
         const val QUICK_POPUP_GAP_MS = 150L

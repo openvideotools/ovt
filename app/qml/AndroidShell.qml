@@ -176,6 +176,57 @@ Page {
         dim: false
         closePolicy: Popup.NoAutoClose
     }
+    // WI-A.464 (SiblingSurfaceTest): the player's chrome without touch input, "<state>:<sequence>". The states:
+    // "hidden" (no sheet, controls hidden), "controls", "info", "layers", "more" (that sheet open over the controls),
+    // "cards" (every card on and pinned, no sheet, controls hidden) and "restore" (the cards and pins settings as they
+    // were before the first "cards", then "hidden"). Debug builds only: in a release build the handler returns before it
+    // reads the value (Platform.isDebugBuild is the APK's debuggable flag), so nothing a release build does changes it.
+    property string playerRequestForTest: ""
+    property var playerCardsBeforeTest: null
+    onPlayerRequestForTestChanged: {
+        if (!Platform.isDebugBuild || playerRequestForTest.indexOf(":") < 0)
+            return
+        const what = playerRequestForTest.split(":")[0]
+        const cards = player.cards
+        if (what === "cards") {
+            if (playerCardsBeforeTest === null)
+                playerCardsBeforeTest = { "cards": cards.enabled.slice(), "pins": cards.pinned.slice() }
+            for (const name of cards.names)
+                cards.setPinned(name, true)
+        } else if (what === "restore" && playerCardsBeforeTest !== null) {
+            Settings.setValue("android", "player_cards", playerCardsBeforeTest.cards)
+            Settings.setValue("android", "player_pins", playerCardsBeforeTest.pins)
+            playerCardsBeforeTest = null
+        }
+        if (what === "info" || what === "layers" || what === "more") {
+            player.showControls()
+            if (player.openSheet !== what)
+                player.openSheetNamed(what)
+        } else {
+            player.closeSheet()
+            if (what === "controls")
+                player.showControls()
+            else
+                player.hideControls()
+        }
+        console.info("OVT: player for test " + playerRequestForTest + " sheet=" + player.openSheet + " controls="
+                     + player.controlsVisible + " cards=" + cards.enabled + " pins=" + cards.pinned + " "
+                     + pictureStateForTest)
+    }
+    // WI-A.464: the open sheet's rectangle in the Picture panel's item (the sibling's area), then that item's size,
+    // "x,y,width,height,panelWidth,panelHeight" in dp ("" with no sheet): the test scales it by the sibling's size in px.
+    readonly property string playerSheetRectForTest: {
+        const s = player.sheetItem
+        const pic = player.picture
+        if (!playerActive || s === null || pic === null || !s.visible || player.openSheet.length === 0)
+            return ""
+        void (width + height + s.x + s.y + s.width + s.height + pic.width + pic.height + player.openSheet)
+        const p = s.mapToItem(pic, 0, 0)
+        return [p.x, p.y, s.width, s.height, pic.width, pic.height].map(v => v.toFixed(1)).join(",")
+    }
+    // And whether the controls and each card show (the test waits for them before its screenshot).
+    readonly property string playerChromeForTest: "sheet=" + player.openSheet + " controls=" + player.controlsVisible
+                                                  + " cards=" + player.cards.names.filter(n => player.cards.shows(n))
     property int redrawForTest: 0
     // SiblingSurfaceTest AT1 (#1968): HdrView's tone mapping as "<ToneMap>:<seq>", peak detection off for the check.
     property string toneMapRequestForTest: ""

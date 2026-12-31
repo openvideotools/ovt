@@ -7,6 +7,7 @@
 # must open the process's first MainActivity itself (#1646).
 # A line <class>#<method> runs that one test in an instrumentation call (an app process) of its own, before the rest,
 # which leave it out; its class stays listed too (#1989: SiblingSurfaceTest's AT1, see its comment).
+# WI-A.464 checks pixels under the player sheets, so it also runs alone, out of reach of the #1989 rotation fault.
 org.openvideotools.studio.ActivityReleaseTest
 org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.StartupRecreationTest
@@ -27,3 +28,4 @@ org.openvideotools.studio.PlayerLayoutTest
 org.openvideotools.studio.HdrHeadroomTest
 org.openvideotools.studio.ProbeCodesTest
 org.openvideotools.studio.SiblingSurfaceTest#at1PopupHidesTheSiblingAndClosingItBringsNativeBack
+org.openvideotools.studio.SiblingSurfaceTest#a464PlayerChromeKeepsNative
