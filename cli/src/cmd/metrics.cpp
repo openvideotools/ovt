@@ -621,7 +621,7 @@ std::int32_t pair_index(const fb::FrameScore& f) {
   return f.frame() != nullptr ? f.frame()->display_index() : 0;
 }
 
-// ---- csv (SPEC-ASSUMPTION(#2110): the chapter 12 single-file layout) --------------------------------------------
+// ---- csv (§12.2.9: the chapter 12 single-file layout, #2110) ---------------------------------------------
 
 void csv_result(CsvWriter& w, const std::string& distorted, const fb::MetricsResult& r, const Plan& p) {
   const std::string id(r.descriptor() != nullptr ? sv(r.descriptor()->id()) : std::string_view());
@@ -680,7 +680,7 @@ void check_threshold(const FailBelow& f, const Run& run, const fb::MetricsResult
     return;
   }
   const std::string name = f.output.empty() ? f.metric : fmt::format("{}.{}", f.metric, f.output);
-  // SPEC-ASSUMPTION(#2110): CLI-0015, Error, one per failing distorted and threshold; exit 9 wins over 8.
+  // SPEC-ASSUMPTION(#2110): CLI-0015 (pass 118), Error, one per failing distorted and threshold; exit 9 wins over 8.
   o.diagnostics.push_back(make_diag(
       "Error", "CLI-0015",
       fmt::format("threshold not met: {} pooled mean {:.6f} < {} for '{}'", name, mean, f.value, run.distorted)));
@@ -730,7 +730,7 @@ Envelope envelope_of(const MetricsArgs& a, const std::vector<Run>& runs, const M
   return env;
 }
 
-// SPEC-ASSUMPTION(#2110): `result` = one {distorted, status, report} per --distorted; report = §9.9.2 unchanged.
+// §12.2.9 (#2110): `result` = one {distorted, status, report} per --distorted; report = §9.9.2 unchanged.
 bool write_json(std::FILE* out, bool pretty, const Envelope& env, const std::vector<Run>& runs,
                 const std::vector<std::string>& documents) {
   return write_json_envelope(out, pretty, env, [&](JsonWriter& w) {
@@ -751,7 +751,7 @@ bool write_json(std::FILE* out, bool pretty, const Envelope& env, const std::vec
   });
 }
 
-// SPEC-ASSUMPTION(#2110): the envelope record, then one OVTR record per successful path; record_count counts them.
+// §12.1.4 (#2110): the envelope record, then one OVTR record per successful path; record_count counts them.
 bool write_fb(std::FILE* out, const Envelope& env, const std::vector<Bytes>& records) {
   FbStreamWriter w(out);
   const flatbuffers::DetachedBuffer rec = build_envelope_record(env, static_cast<std::uint32_t>(records.size()));
