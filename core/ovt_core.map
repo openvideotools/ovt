@@ -110,6 +110,7 @@ OVT_1.0 {
     ovt_metrics_export_json;
     ovt_metrics_job_alignment;
     ovt_metrics_job_create;
+    ovt_metrics_job_planes;
     ovt_metrics_job_release;
     ovt_metrics_job_results;
     ovt_metrics_job_run;
