@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -823,6 +824,11 @@ class VideoSurfaceImpl final : public VideoSurface {
     ViewState plane_view = view;
     plane_view.raw_code_values = view.raw_code_values && !linear;
     plane_views_.apply(plane_view, image, params, target);
+#if OVT_RENDER_GL_NATIVE
+    if (with_overlays && !linear && gl_native()) {
+      note_render_inputs(image.color, target.color, params);  // #1968: the readback line names them
+    }
+#endif
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
     // WI-1.409: the 1-px sample grid of R-ZOOM-4 goes first, under the overlay layer.
@@ -1225,6 +1231,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       measurer_.run(slot_a_);
     }
     end_ids(view);
+#if OVT_RENDER_GL_NATIVE
+    if (gl_native()) {
+      read_back_native();
+    }
+#endif
     const bool submitted = pl_swapchain_submit_frame(sw_);
     if (host_textures) {
       offscreen_.end_frame();
@@ -1458,6 +1469,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       return fail("native target", why);
     }
     gl_out_ = std::move(out);
+    readback_frames_ = 0;  // #1968: frame=1 is the first frame on this window surface
     struct pl_opengl_params params = pl_opengl_default_params;
     params.get_proc_addr = eglGetProcAddress;
     params.egl_display = gl_out_->egl_display();
@@ -1549,6 +1561,83 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     gl_metadata_ = hdr;
     gl_out_->set_content_metadata(detail::hdr_static_metadata(hdr));
+  }
+
+  [[nodiscard]] static const char* encoding_word(DisplayTarget::OutputEncoding e) {
+    switch (e) {
+      case DisplayTarget::OutputEncoding::Srgb8:
+        return "Srgb8";
+      case DisplayTarget::OutputEncoding::ScRgbLinear16F:
+        return "ScRgbLinear16F";
+      case DisplayTarget::OutputEncoding::Pq10:
+        return "Pq10";
+      case DisplayTarget::OutputEncoding::Hlg10:
+        return "Hlg10";
+    }
+    return "?";
+  }
+
+  // #1968 (Reviewer D): the tone-mapping inputs of slot A's draw on this frame, for the readback line: the source's
+  // colour space and HDR metadata, the target's, the tone-mapping function, contrast recovery and peak detection.
+  // Primaries and transfer are libplacebo's enum pl_color_primaries / pl_color_transfer values (no spaces).
+  void note_render_inputs(const pl_color_space& src, const pl_color_space& tgt, const pl_render_params& params) {
+    if (!detail::native_readback_on()) {
+      return;
+    }
+    const pl_color_map_params* cmap = params.color_map_params;
+    const char* tm =
+        cmap != nullptr && cmap->tone_mapping_function != nullptr ? cmap->tone_mapping_function->name : "-";
+    std::array<char, 512> buf{};
+    static_cast<void>(std::snprintf(
+        buf.data(), buf.size(),
+        "in{src=%d/%d cll=%.6g fall=%.6g mdl=%.6g..%.6g tgt=%d/%d peak=%.6g min=%.6g tm=%s cr=%.3g pd=%d enc=%s}",
+        static_cast<int>(src.primaries), static_cast<int>(src.transfer), static_cast<double>(src.hdr.max_cll),
+        static_cast<double>(src.hdr.max_fall), static_cast<double>(src.hdr.min_luma),
+        static_cast<double>(src.hdr.max_luma), static_cast<int>(tgt.primaries), static_cast<int>(tgt.transfer),
+        static_cast<double>(tgt.hdr.max_luma), static_cast<double>(tgt.hdr.min_luma), tm,
+        cmap != nullptr ? static_cast<double>(cmap->contrast_recovery) : 0.0,
+        params.peak_detect_params != nullptr ? 1 : 0, encoding_word(active_)));
+    render_inputs_ = buf.data();
+  }
+
+  // #1968: the readback of the frame just drawn, before the swap (detail::native_readback_points_for_test()). Debug
+  // tests only: nothing is read while no points are set.
+  void read_back_native() {
+    const std::vector<detail::ReadbackPoint> points = detail::native_readback_points();
+    if (points.empty()) {
+      readback_frames_ = 0;
+      return;
+    }
+    const int w = gl_out_->width();
+    const int h = gl_out_->height();
+    std::string line = "frame=" + std::to_string(++readback_frames_) + " picture=" + (slot_a_.valid ? "1" : "0") +
+                       " size=" + std::to_string(w) + "x" + std::to_string(h) + " " +
+                       (render_inputs_.empty() ? std::string("in{}") : std::exchange(render_inputs_, {}));
+    if (!gl_out_->make_current()) {
+      detail::set_native_readback(line + " no context");
+      return;
+    }
+    GLint read_fbo = 0;
+    GLint pack_buffer = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);  // the window (libplacebo's swapchain draws to framebuffer 0)
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    for (const detail::ReadbackPoint& p : points) {
+      line += " " + std::to_string(p.x) + "," + std::to_string(p.y) + "=";
+      if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h) {
+        line += "out";
+        continue;
+      }
+      std::array<GLubyte, 4> px{};
+      glReadPixels(p.x, h - 1 - p.y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px.data());  // GL's origin is bottom left
+      line += std::to_string(px[0]) + "," + std::to_string(px[1]) + "," + std::to_string(px[2]);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_fbo));
+    gl_out_->release_current();
+    gl_out_->log_info("NATIVE readback " + line);
+    detail::set_native_readback(line);
   }
 
   // #1630 point 4: GL_VERSION and compute support are logged, not required.
@@ -1832,6 +1921,8 @@ class VideoSurfaceImpl final : public VideoSurface {
 #if OVT_RENDER_GL_NATIVE
   pl_opengl gl_ = nullptr;
   pl_hdr_metadata gl_metadata_{};  // the static metadata last handed to gl_out_
+  int readback_frames_ = 0;        // #1968: frames read back on gl_out_ (from 1)
+  std::string render_inputs_;      // #1968: note_render_inputs() of this frame, "" when slot A was not drawn
   bool gl_info_logged_ = false;
 #endif
 };

@@ -15,7 +15,8 @@
 //    and subsample;
 //  - Scoring splits the pairs into ceil(pairs / 240) chunks scored in parallel (chunked_scoring.h, pass 92), each
 //    with score_loop.h; the host combines the sequence scores of psnr, identity and si_ti (sequence_combine.h) and
-//    keys every map by its pair (job_maps.h). Pooling fills the fixed §9.8.1 statistics and the MetricsResult fields.
+//    keeps every map in the job's MapStore under its pair key (job_maps.h, map_store.h; WI-3.316). Pooling fills the
+//    fixed §9.8.1 statistics and the MetricsResult fields, MetricsResult.maps included.
 // A job without metrics opens nothing and ends in Done with no results.
 
 #ifndef OVT_SRC_METRICS_HOST_METRIC_JOB_H
@@ -43,10 +44,12 @@
 namespace ovt::metrics {
 
 struct ClampCounts;
+class MapStore;
 class FrameSource;
 class PluginRegistry;
 struct MetricPlugin;
 struct NormalizeConfig;
+struct FramePlanes;
 struct PairingPlan;
 struct ScoredMetric;
 class NormalizationPipeline;
@@ -77,7 +80,9 @@ struct JobSpec {
   int subsample = 1;                      // score every Nth frame pair (1 = all)
   std::optional<int> frame_begin;         // display indices [begin, end) on the reference
   std::optional<int> frame_end;
-  std::string map_dir;  // where map blobs are written; empty = in-memory only
+  // Where the MapStore spills maps over its budget (§9.9.4 layout below it); empty = the §9.9.4 default
+  // `<cache>/metrics/<job_hash>/maps/`, or in-memory only when no cache root resolves (WI-3.316).
+  std::string map_dir;
   // §9.8.3 `--group-by` selection: pool::kGroupByType | kGroupByTid | kGroupByScene bits (grouping.h); 0 = no
   // MetricsReport.groups rows (WI-3.312, Spec rc130 (#1621) 3a).
   uint32_t group_by = 0;
@@ -145,8 +150,9 @@ class MetricJob {
   [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& groups() const noexcept;
 
   // The map blobs (.ovtmap images, §9.4.7) the kernels wrote in Scoring, keyed by their pair key
-  // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c; storing them is WI-3.316's MapStore).
-  [[nodiscard]] const std::map<std::string, std::vector<uint8_t>>& maps() const noexcept;
+  // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c), in the job's MapStore (WI-3.316): resident up to the
+  // store's budget, spilled below spill_dir() beyond it, read back by get(). Empty before Scoring.
+  [[nodiscard]] const MapStore& maps() const noexcept;
   [[nodiscard]] JobState state() const noexcept;
   // The status run() returned (OVT_OK before run()).
   [[nodiscard]] ovt_status status() const noexcept;
@@ -156,6 +162,14 @@ class MetricJob {
   // The working domains the job's metrics declare (bit 1 << OVT_METRIC_DOMAIN_* per descriptor.domain), set in
   // Probing: the scoring loop passes it as NormalizeConfig::domains (§9.2.4 step 7, WI-3.303b). 0 before Probing.
   [[nodiscard]] uint32_t domains() const noexcept { return domains_; }
+
+  // The normalised planes of the scored pair whose reference display index (the distorted one without a reference,
+  // §9.4.7) is `display_index`, in working domain `domain` (OVT_METRIC_DOMAIN_*), as the kernels saw them (§9.10
+  // item 5; WI-3.316b, planes_for_frame.cpp): the normaliser of the run is re-created from the job's resolved
+  // configuration and run for that one pair. Valid once state() == Done; OVT_E_INVALID_ARG before, for a domain
+  // above OVT_METRIC_DOMAIN_MODEL_RGB or an index that is not a scored pair. Reads the pair again from the inputs
+  // (they are reopened when the run released them), so the call takes a decode, not a lookup.
+  [[nodiscard]] Result<FramePlanes> planes_for_frame(uint32_t display_index, uint8_t domain);
 
  private:
   MetricJob(JobSpec spec, jobs::Pool& pool, EventFn on_event, PluginRegistry& registry);
@@ -180,6 +194,10 @@ class MetricJob {
   [[nodiscard]] static std::string engine_of(const MetricPlugin& plugin);
   void build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
                      nlohmann::json& resolved);
+  // The MapBlob descriptors (§6.5) of every map of metric `r` in the store (WI-3.316).
+  void describe_maps(ovt::fb::MetricsResultT& r) const;
+  // JobSpec.map_dir, or the §9.9.4 default; empty when no cache root resolves.
+  [[nodiscard]] std::string resolve_map_dir() const;
   [[nodiscard]] ovt_status walk_without_metrics(ovt_Job* cancel);
   [[nodiscard]] ovt_status cancel_now();
 
@@ -201,7 +219,8 @@ class MetricJob {
   std::vector<std::pair<uint32_t, uint32_t>> pairs_;
   std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> scenes_;  // §9.8.2, filled after Scoring
   std::vector<uint8_t> ref_hash_, dist_hash_;                    // §6.2.8 source_hash of each input file
-  std::map<std::string, std::vector<uint8_t>> maps_;             // §9.4.7, by pair key
+  std::unique_ptr<MapStore> maps_;                               // §9.4.7, by pair key (WI-3.316)
+  std::unique_ptr<NormalizeConfig> cfg_;                         // the run's pipeline configuration (WI-3.316b)
   std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
 };
 

@@ -1130,6 +1130,9 @@ jobs:
           sudo chown "$USER" /dev/kvm || true
 
       - name: Smoke test on the emulator
+        # #1759: after a failed script the action's own `adb emu kill` can leave qemu running, and the step then waited
+        # until the job's limit (job 163710894746: 73 min). Green runs take 13 to 17 min here.
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
         env:
           OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
@@ -1168,6 +1171,10 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/sibling-*.png
+            build/smoke-out/alone-*/instrumentation.txt
+            build/smoke-out/alone-*/instrumentation-logcat.txt
+            build/smoke-out/alone-*/sibling-*.png
             build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt

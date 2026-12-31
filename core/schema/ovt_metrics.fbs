@@ -78,11 +78,11 @@ table NormalizationConfig {
   zimg_version:string; engine_options_json:string;   // the plugin's options_json as passed to ovt_MetricApi.create (canonicalised: sorted keys, no whitespace)
 }
 
-// Descriptor of a per-frame quality map stored as a plane blob (§6.6.2 blob_id grammar, stage "map-<metric_id>").
+// Descriptor of a per-frame quality map (the chapter 09 §9.4.7 .ovtmap image; #2032).
 enum MapSampleType : ubyte { U8 = 0, U16 = 1, F32 = 2 }
 table MapBlob {
-  blob_id:string;                              // "<source_hash>/<decode_index>/map-<metric_id>/<plane>"
-  frame:FrameId; metric_id:string; plane:ubyte;   // plane 0 = luma / combined; 1,2 chroma; 255 = combined-from-all-planes
+  blob_id:string;                              // FrameScore.map_blob_id of chapter 09 §9.4.7 (`<metric_id>/<component>/<pair_index:06>/<B|grid4>`), not the §6.6.2 grammar
+  frame:FrameId; metric_id:string; plane:ubyte;   // 0 = Y, 1 = U, 2 = V, 255 = combined (header `component` 3)
   width:uint; height:uint;                     // map grid size (= ceil(frame_w / block_size) x ceil(frame_h / block_size))
   block_size:ushort;                           // samples per map cell on the normalised frame (1 = per pixel; 4 = per cell; 16 = x264 SSIM grid)
   sample_type:MapSampleType; stride_bytes:uint;
