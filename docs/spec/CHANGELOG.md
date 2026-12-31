@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc153 — 2026-12-31
+
+PATCH-level: WI-3.316 part a lands the first part of the Fable reviewer's ruling on `spec-question` #2032 (point 1), the part that CI's `tools/check_schema_in_spec.py` ties to `core/schema/ovt_metrics.fbs`; the rest of the ruling follows in spec pass 113.
+
+- `06-data-model.md` §6.5 `ovt_metrics.fbs` mirror, `MapBlob` (Fable ruling on `spec-question` #2032, point 1; comment-only, no field or generated-code change): `blob_id` is `FrameScore.map_blob_id` of chapter 09 §9.4.7 (`<metric_id>/<component>/<pair_index:06>/<B|grid4>`), not the §6.6.2 grammar; `plane` is 0 = Y, 1 = U, 2 = V, 255 = combined (header `component` 3). The same two lines change in `core/schema/ovt_metrics.fbs` in the same PR.
+
 ## 1.0.0-rc150 — 2026-12-30
 
 PATCH-level: spec-amendment pass 111 folds the accepted spec-question answer #2014 (WI-A.451b's Produces: a regression test plus the Fold record, no layout change, since #1251 was not reproducible) and #1985 (owner decision: a given HDR frame always draws the same way, so `ToneMap::Auto` never uses peak detection; contrast recovery 0.3 stays) into the specification.

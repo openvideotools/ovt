@@ -87,7 +87,8 @@ def main():
     if mode == "stubborn":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     descriptor = {
-        "id": "fake_mse",
+        # $OVT_FAKE_ID (a manifest "env" entry) lets one process register two fakes under different ids (WI-3.316 AT4).
+        "id": os.environ.get("OVT_FAKE_ID", "fake_mse"),
         "display_name": "Fake MSE",
         "kind": "FullReference",
         "domain": "CodeValue",

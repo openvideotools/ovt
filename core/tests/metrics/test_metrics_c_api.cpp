@@ -9,9 +9,17 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <random>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "ovt/jobs.h"
@@ -144,4 +152,106 @@ TEST_CASE("ovt_metrics_job_create rejects bad specs and run reports probing fail
     ovt_metrics_job_release(job);
     ovt_job_free(cancel);
   }
+}
+
+namespace {
+
+// A raw yuv420p file of `frames` W×H pictures of pseudo-random samples (seed `seed`, spread `amplitude`).
+class RawInput {
+ public:
+  RawInput(uint32_t w, uint32_t h, uint32_t frames, uint32_t seed, uint32_t amplitude) {
+    path_ = std::filesystem::temp_directory_path() /
+            ("ovt_metrics_c_api_" + std::to_string(std::random_device{}()) + ".yuv");
+    std::vector<uint8_t> bytes(static_cast<size_t>(w) * h * 3 / 2 * frames);
+    uint32_t x = seed;
+    for (uint8_t& b : bytes) {
+      x = (x * 1664525U) + 1013904223U;
+      b = static_cast<uint8_t>(60 + ((x >> 24U) % amplitude));
+    }
+    std::ofstream out(path_, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  }
+  RawInput(const RawInput&) = delete;
+  RawInput& operator=(const RawInput&) = delete;
+  RawInput(RawInput&&) = delete;
+  RawInput& operator=(RawInput&&) = delete;
+  ~RawInput() {
+    std::error_code ec;
+    std::filesystem::remove(path_, ec);
+  }
+  [[nodiscard]] std::string path() const { return path_.string(); }
+
+ private:
+  std::filesystem::path path_;
+};
+
+}  // namespace
+
+static_assert(sizeof(ovt_MapBlobHeader) == 32, "the §9.4.7 header layout");
+static_assert(offsetof(ovt_MapBlobHeader, blocks_w) == 8);
+static_assert(offsetof(ovt_MapBlobHeader, block_size) == 16);
+static_assert(offsetof(ovt_MapBlobHeader, value_min) == 20);
+static_assert(offsetof(ovt_MapBlobHeader, reserved) == 28);
+
+// WI-3.316 acceptance test 1: a 1080p pair scored with map_block = 16 gives a 120 × 68 map through ovt_metrics_map.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("ovt_metrics_map returns the 120 x 68 psnr map of a 1080p frame at map_block 16 (WI-3.316 AT1)",
+          "[metrics][c_api][maps][fast]") {
+  point_registry_at_example_plugin();
+  const RawInput ref(1920, 1080, 1, 1, 40);
+  const RawInput dist(1920, 1080, 1, 1, 52);
+  const nlohmann::json spec = {{"reference", ref.path()},
+                               {"distorted", dist.path()},
+                               {"ref_raw_format", "1920x1080:yuv420p:25"},
+                               {"dist_raw_format", "1920x1080:yuv420p:25"},
+                               {"metrics", {{{"id", "psnr"}, {"options", {{"map_block", 16}}}}}},
+                               {"normalize", {{"temporal", {{"mode", "fixed"}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  flatbuffers::Verifier verifier(report.data, report.size);
+  REQUIRE(ovt::fb::VerifySizePrefixedMetricsReportBuffer(verifier));
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == 1);
+  const auto* f = r->frames()->Get(0);
+  REQUIRE(f->map_blob_id() != nullptr);
+  CHECK(f->map_blob_id()->str() == "psnr/y/000000/16");
+  CHECK(f->map_block_size() == 16);
+  REQUIRE(r->maps() != nullptr);
+  CHECK(r->maps()->size() == 3);  // y, u, v
+
+  ovt_MapView view{};
+  ovt_Buffer storage{};
+  REQUIRE(ovt_metrics_map(job, f->map_blob_id()->c_str(), &view, &storage) == OVT_OK);
+  CHECK(view.struct_size == sizeof(ovt_MapView));
+  REQUIRE(view.header != nullptr);
+  CHECK(std::string_view(static_cast<const char*>(view.header->magic), 8) == "OVTMAP01");
+  CHECK(view.header->blocks_w == 120);
+  CHECK(view.header->blocks_h == 68);
+  CHECK(view.header->block_size == 16);
+  CHECK(view.header->component == 0);
+  CHECK(view.header->value_kind == 0);                                      // PSNR: higher is better
+  CHECK(view.values == reinterpret_cast<const float*>(storage.data + 32));  // NOLINT(*-pointer-arithmetic)
+  constexpr size_t kBlocks = size_t{120} * 68;
+  CHECK(storage.size == 32 + (kBlocks * sizeof(float)));
+  // Every block of a full-picture pair holds a finite PSNR (no edge block is outside the picture at 1920 × 1080 / 16
+  // = 120 × 67.5: the last row covers 8 lines, still inside).
+  size_t finite = 0;
+  for (size_t b = 0; b < kBlocks; ++b) {
+    finite += std::isfinite(view.values[b]) ? 1 : 0;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  }
+  CHECK(finite == kBlocks);
+  // The chroma map of the same frame is under the same key with another component.
+  ovt_MapView u{};
+  ovt_Buffer u_storage{};
+  REQUIRE(ovt_metrics_map(job, "psnr/u/000000/16", &u, &u_storage) == OVT_OK);
+  CHECK(u.header->blocks_w == 120);
+  CHECK(u.header->blocks_h == 68);
+  CHECK(u.header->component == 1);
+  ovt_buffer_free(&u_storage);
+  ovt_buffer_free(&storage);
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
 }

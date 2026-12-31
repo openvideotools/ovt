@@ -114,6 +114,7 @@ OVT_1.0 {
     ovt_metrics_job_results;
     ovt_metrics_job_run;
     ovt_metrics_list_descriptors;
+    ovt_metrics_map;
     ovt_picture_export_plane;
     ovt_picture_ref;
     ovt_picture_release;

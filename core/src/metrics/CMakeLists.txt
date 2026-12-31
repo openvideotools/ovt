@@ -28,6 +28,7 @@ target_sources(
           host/coded_frame_source.cpp
           host/frame_source.cpp
           host/job_maps.cpp
+          host/map_store.cpp
           host/metric_job.cpp
           host/normalization_table.cpp
           host/plugin_registry.cpp

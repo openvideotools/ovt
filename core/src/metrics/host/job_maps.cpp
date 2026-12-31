@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The map blobs of a metrics job (see job_maps.h).
+// The map keys and kernel diagnostics of a metrics job (see job_maps.h).
 
 #include "metrics/host/job_maps.h"
 
@@ -37,17 +37,6 @@ CurrentMapPair::CurrentMapPair(int64_t pair_index) noexcept : previous_(std::exc
 
 CurrentMapPair::~CurrentMapPair() {
   t_current_pair = previous_;
-}
-
-void JobMaps::put(const std::string& blob_id, std::vector<uint8_t> ovtmap) {
-  std::string key = pair_map_key(blob_id, t_current_pair);
-  const std::scoped_lock lock(mu_);
-  maps_[std::move(key)] = std::move(ovtmap);
-}
-
-std::map<std::string, std::vector<uint8_t>> JobMaps::take() {
-  const std::scoped_lock lock(mu_);
-  return std::exchange(maps_, {});
 }
 
 void JobDiags::report(const KernelDiagnostic& diagnostic) {
