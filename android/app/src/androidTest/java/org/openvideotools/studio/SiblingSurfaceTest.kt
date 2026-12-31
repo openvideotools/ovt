@@ -60,6 +60,7 @@ class SiblingSurfaceTest {
     private val provider = ComponentName(context, TestDocumentsProvider::class.java)
     private val documents = File(context.cacheDir, TestDocumentsProvider.DIR_NAME)
     private var blackShots = 0
+    private val referenceReadbacks = mutableMapOf<Int, String>() // nativeReference's readback per code (#2051's red)
     private var startedAt = 0L // #2061: when watchForBlack's start ran, for requireFirstFrameKnown's failure
     private var invalidFirstFrames = 0 // first=assumed-invalid, counted in the log (Reviewer D)
     private var firstFrameChecks = 0 // requireFirstFrameKnown calls where the extension is listed
@@ -608,11 +609,16 @@ class SiblingSurfaceTest {
             if (maxOf(oldLuma, newLuma) >= CLIP_LUMA) {
                 throw AssertionError(
                     "a NATIVE reference clips (old $oldLuma new $newLuma, limit $CLIP_LUMA): a stale picture could " +
-                        "hide there; pick lower test levels ${state(main)}",
+                        "hide there; pick lower test levels; the renderer read back old " +
+                        "'${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' ${state(main)}",
                 )
             }
             if (abs(newLuma - oldLuma) < LEVEL_GAP) {
-                throw AssertionError("the two levels are too close NATIVE: old $oldLuma new $newLuma ${state(main)}")
+                throw AssertionError(
+                    "the two levels are too close NATIVE: old $oldLuma new $newLuma; the renderer read back " +
+                        "old '${referenceReadbacks[OLD_CODE]}' new '${referenceReadbacks[NEW_CODE]}' (#2051's red) " +
+                        state(main),
+                )
             }
             keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // EMBEDDED again
             waitUntil("the claim is dropped (references)", detail = { state(main) }) {
@@ -685,7 +691,14 @@ class SiblingSurfaceTest {
                 val start = SystemClock.uptimeMillis()
                 centreLuma(main).also { took += SystemClock.uptimeMillis() - start }
             }
-        Log.i(TAG, "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms")
+        // #2051's red (old 142 against the usual 60): what the renderer drew for this reference, next to what was shown.
+        val drawn = OvtNativeTest.nativeReadbackForTest().orEmpty()
+        referenceReadbacks[code] = drawn
+        Log.i(
+            TAG,
+            "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms, " +
+                "the renderer read back '$drawn'",
+        )
         return lumas.sorted()[REFERENCE_CAPTURES / 2]
     }
 
