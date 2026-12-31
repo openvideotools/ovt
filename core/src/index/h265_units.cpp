@@ -320,7 +320,8 @@ class H265Dispatch final : public CodecDispatch {
 
   // FrameInfo.ref_state beyond the lists (HevcRps, WI-4.113, §7.4.4): the five RPS subsets from the DPB step, the
   // slice header's RPS selection and collocated picture, NoRaslOutputFlag, PicOutputFlag and the C.5.2 counters.
-  // SPEC-ASSUMPTION(#2036): the 255 / PicOutputFlag / dpb_fullness_after conventions of point 5 of the issue.
+  // Ruled in #2036 (folded into the spec by rc153): the 255 / PicOutputFlag / dpb_fullness_after conventions of point 5
+  // of the issue.
   static void record_ref_state(BuilderCore& core, FrameRec& f, const NalHeader& h, const SliceSegmentHeader& sh,
                                const h265::PocResult& poc, const h265::DpbStepResult& step) {
     RefStateRec st;

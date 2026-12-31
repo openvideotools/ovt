@@ -182,7 +182,8 @@ std::vector<uint8_t> hevc_ref_state(const BuilderCore& core, const FrameRec& f, 
 // The parsed ref_pic_list_modification() node split into the two schema nodes: the children before
 // ref_pic_list_modification_flag_l1 (flag and operations of list 0) and from it on (list 1), each under a node named
 // like its list. A P slice has no list 1 (null); a slice without the node (I) has neither.
-// SPEC-ASSUMPTION(#2036): chapter 6 has one node per list, the syntax table one structure for both.
+// Ruled in #2036 (folded into the spec by rc153): chapter 6 has one node per list, the syntax table one structure for
+// both.
 std::pair<flatbuffers::Offset<fb::SyntaxNode>, flatbuffers::Offset<fb::SyntaxNode>> modification_nodes(
     flatbuffers::FlatBufferBuilder& nb, const BuilderCore& core, const FrameRec& f) {
   const fb::SyntaxNode* tree = first_slice_tree(core, f, fb::Codec::H264);
@@ -222,10 +223,10 @@ std::pair<flatbuffers::Offset<fb::SyntaxNode>, flatbuffers::Offset<fb::SyntaxNod
 // 16). A store that survives the marking carries the DPB's own state (FrameNum, FrameNumWrap, PicNum,
 // LongTermPicNum, long-term mark, decoded fields and both order counts); a dropped store only what the index
 // keeps of its frame (frame_num, POC, the long-term flag of the lists that named it).
-// SPEC-ASSUMPTION(#2036): the order counts of a surviving store are the DPB's own (#1599 wrote FrameInfo.poc into
-// both). SPEC-ASSUMPTION(#2036): is_output_needed is "not computed" (always false) for H.264 until an
-// output model for C.4 exists; H.265 follows C.5.2 (ruling on #2036 point 2).
-// The RefPicList0/1 bytes of `f`: indices into `stores`, which gains the referenced stores that the marking dropped.
+// Ruled in #2036 (folded into the spec by rc153): the order counts of a surviving store are the DPB's own (#1599 wrote
+// FrameInfo.poc into both). Ruled in #2036 (folded into the spec by rc153): is_output_needed is "not computed" (always
+// false) for H.264 until an output model for C.4 exists; H.265 follows C.5.2 (ruling on #2036 point 2). The
+// RefPicList0/1 bytes of `f`: indices into `stores`, which gains the referenced stores that the marking dropped.
 std::array<std::vector<int8_t>, 2> avc_list_bytes(const RefArena& refs, const FrameRec& f,
                                                   std::vector<int32_t>& stores) {
   constexpr int8_t kNoPic = -1;
@@ -326,7 +327,8 @@ flatbuffers::Offset<fb::FrameInfo> write_frame(flatbuffers::FlatBufferBuilder& f
   const auto dpb_after = after.empty() ? 0 : fbb.CreateVector(after.data(), after.size());
   // ref_state for every picture whose first slice was parsed, I pictures included (WI-4.113: the RPS and the
   // marking operations are there too); a picture without one (an unparsed or other-layer slice) carries none.
-  // SPEC-ASSUMPTION(#2036): §7.4.4 (#1599) wrote it only for a first slice with a non-empty list.
+  // Ruled in #2036 (folded into the spec by rc153): §7.4.4 (#1599) wrote it only for a first slice with a non-empty
+  // list.
   flatbuffers::Offset<flatbuffers::Vector<uint8_t>> ref_state;
   flatbuffers::Offset<flatbuffers::String> ref_state_type;
   if (f.ref_state >= 0 && (codec == fb::Codec::H264 || codec == fb::Codec::H265)) {

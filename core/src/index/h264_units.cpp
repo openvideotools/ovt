@@ -372,7 +372,7 @@ class H264Dispatch final : public CodecDispatch {
 
   // FrameInfo.ref_state beyond the lists (AvcRefMarking, WI-4.113, §7.4.4): the marking syntax of the first slice
   // and the frame stores after the marking. is_output_needed has no H.264 output model behind it and stays false.
-  // SPEC-ASSUMPTION(#2036): see the issue, points 2 and 4.
+  // Ruled in #2036 (folded into the spec by rc153): see the issue, points 2 and 4.
   static void record_ref_state(BuilderCore& core, FrameRec& f, const NalHeader& h, const SliceHeader& sh,
                                const Sps& sps, const h264::DpbStepResult& refs) {
     RefStateRec st;

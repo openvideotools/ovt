@@ -340,7 +340,23 @@ void GlNativeOutput::teardown() {
   publish_first_frame();
 }
 
+namespace {
+std::atomic<std::int64_t> g_first_composition_ns{0};
+std::atomic<std::int64_t> g_first_present_ns{0};
+}  // namespace
+
+std::int64_t native_first_composition_ns_for_test() {
+  return g_first_composition_ns.load();
+}
+
+std::int64_t native_first_present_ns_for_test() {
+  return g_first_present_ns.load();
+}
+
 void GlNativeOutput::start_first_frame() {
+  g_first_composition_ns.store(0);
+  g_first_present_ns.store(0);
+  first_present_done_ = false;
   first_ = FirstFrame::None;
   have_first_id_ = false;
   presents_ = 0;
@@ -365,8 +381,10 @@ void GlNativeOutput::follow_first_frame(bool have_id, std::uint64_t id) {
     const std::int64_t t = backend_->composition_start(first_id_);
     if (t > 0) {
       first_ = FirstFrame::Shown;
+      g_first_composition_ns.store(t);
       backend_->log(EglBackend::Level::Info, kLogTag,
-                    "NATIVE first frame shown: composed after " + std::to_string(presents_) + " present(s)");
+                    "NATIVE first frame shown: composed after " + std::to_string(presents_) + " present(s), at " +
+                        std::to_string(t));
       return;
     }
     if (t == EglBackend::kTimestampPending) {
@@ -487,8 +505,27 @@ bool GlNativeOutput::swap_buffers() {
   }
   ++presents_;
   follow_first_frame(have_id, id);
+  follow_first_present();
   publish_first_frame();
   return true;
+}
+
+// #1968 (debug tests): frame 1's display present time, asked on each present after frame 1 was composed until the
+// driver gives it or says it cannot (and within kFirstFramePresents), for the test's order check. Logged once.
+void GlNativeOutput::follow_first_present() {
+  if (first_present_done_ || first_ != FirstFrame::Shown) {
+    return;
+  }
+  const std::int64_t t = backend_->display_present(first_id_);
+  if (t == EglBackend::kTimestampPending && presents_ < kFirstFramePresents) {
+    return;
+  }
+  first_present_done_ = true;
+  if (t > 0) {
+    g_first_present_ns.store(t);
+  }
+  backend_->log(EglBackend::Level::Info, kLogTag,
+                "NATIVE first frame display present: " + (t > 0 ? "at " + std::to_string(t) : std::string("unknown")));
 }
 
 HdrStaticMetadata hdr_static_metadata(const struct pl_hdr_metadata& hdr) {
@@ -543,6 +580,56 @@ bool gl_native_available() {
 #else
   return static_cast<bool>(test_factory());
 #endif
+}
+
+namespace {
+
+std::atomic<bool> g_readback_on{false};
+std::mutex g_readback_mutex;
+std::vector<ReadbackPoint> g_readback_points;  // under g_readback_mutex
+std::string g_readback_line;                   // under g_readback_mutex
+std::string g_first_readback_line;             // under g_readback_mutex: the last "frame=1 ..." line
+
+}  // namespace
+
+void native_readback_points_for_test(std::vector<ReadbackPoint> points) {
+  const std::lock_guard<std::mutex> lock(g_readback_mutex);
+  g_readback_on.store(!points.empty());
+  g_readback_points = std::move(points);
+  g_readback_line.clear();
+  g_first_readback_line.clear();
+}
+
+bool native_readback_on() {
+  return g_readback_on.load();
+}
+
+std::vector<ReadbackPoint> native_readback_points() {
+  if (!g_readback_on.load()) {
+    return {};
+  }
+  const std::lock_guard<std::mutex> lock(g_readback_mutex);
+  return g_readback_points;
+}
+
+void set_native_readback(std::string line) {
+  const std::lock_guard<std::mutex> lock(g_readback_mutex);
+  if (!g_readback_points.empty()) {  // not after the points were cleared during the frame
+    if (line.rfind("frame=1 ", 0) == 0) {
+      g_first_readback_line = line;
+    }
+    g_readback_line = std::move(line);
+  }
+}
+
+std::string native_readback_for_test() {
+  const std::lock_guard<std::mutex> lock(g_readback_mutex);
+  return g_readback_line;
+}
+
+std::string native_first_readback_for_test() {
+  const std::lock_guard<std::mutex> lock(g_readback_mutex);
+  return g_first_readback_line;
 }
 
 void set_gl_native_factory_for_test(GlNativeFactory factory) {
