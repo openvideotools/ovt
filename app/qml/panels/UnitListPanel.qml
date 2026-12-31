@@ -186,6 +186,11 @@ Item {
                 copyBuffer.copy();
             }
         }
+        MenuItem {
+            objectName: "unitsCopyCommandItem"
+            text: "Copy as command"
+            onTriggered: CommandBuilder.copyCommand(panel.panelId, "syntax", {"unit": units.unitAt(rowMenu.row)})
+        }
     }
 
     TextEdit {

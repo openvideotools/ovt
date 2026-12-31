@@ -366,6 +366,11 @@ Item {
             onTriggered: panel.copy(syntaxTree.subtreeJson(panel.sourceAt(rowMenu.row)))
         }
         MenuItem {
+            objectName: "syntaxCopyCommandItem"
+            text: qsTr("Copy as command")
+            onTriggered: CommandBuilder.copyCommand(panel.panelId, "syntax")
+        }
+        MenuItem {
             text: qsTr("Show in Hex")
             onTriggered: syntaxTree.select(panel.sourceAt(rowMenu.row), panel.panelId)
         }
