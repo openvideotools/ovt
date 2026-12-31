@@ -170,7 +170,7 @@ typedef struct ovt_MapBlobHeader {
   uint8_t value_kind;  /**< 0 = higher is better, 1 = lower is better. */
   float value_min;     /**< Lower end of the colour-map scaling range; NaN when unknown. */
   float value_max;     /**< Upper end of the colour-map scaling range; NaN when unknown. */
-  uint32_t reserved; /**< Zero. */
+  uint32_t reserved;   /**< Zero. */
 } ovt_MapBlobHeader;
 /* NOLINTEND(modernize-avoid-c-arrays) */
 /* The layout is the §9.4.7 file header, versioned by its magic (a future layout gets "OVTMAP02"), so it carries no
