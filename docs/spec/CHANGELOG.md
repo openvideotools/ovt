@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc152 — 2026-12-31
+
+PATCH-level: WI-3.316 part a lands the first part of the Fable reviewer's ruling on `spec-question` #2032 (point 1), the part that CI's `tools/check_schema_in_spec.py` ties to `core/schema/ovt_metrics.fbs`; the rest of the ruling follows in spec pass 113.
+
+- `06-data-model.md` §6.5 `ovt_metrics.fbs` mirror, `MapBlob` (Fable ruling on `spec-question` #2032, point 1; comment-only, no field or generated-code change): `blob_id` is `FrameScore.map_blob_id` of chapter 09 §9.4.7 (`<metric_id>/<component>/<pair_index:06>/<B|grid4>`), not the §6.6.2 grammar; `plane` is 0 = Y, 1 = U, 2 = V, 255 = combined (header `component` 3). The same two lines change in `core/schema/ovt_metrics.fbs` in the same PR.
+
 ## 1.0.0-rc151 — 2026-12-31
 
 PATCH-level: spec-amendment pass 112 folds the accepted spec-question answer #2022 (the Activity's window is asked for the same HDR headroom as the SurfaceView, or its automatic request holds the display above the panel layout's ceiling) and #2028 (the Layers sheet's twelve shipped chip labels) and #2030 (BD-rate maths: no PCHIP fallback for Akima, oracle data, `ovt_metrics_bd` ownership, no-overlap result) into the specification.

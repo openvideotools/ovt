@@ -330,6 +330,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (goes_to_android_window(external.frame)) {
       hold_embedded_picture(cb);  // #1986: in Qt's context, before the retarget frees the surface's texture
     }
+    stage("retarget");
     {
       const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too
       apply_target(external.frame);
@@ -364,8 +365,10 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       src = held_.get();  // #1986: the last EMBEDDED picture until the hole is cut over a shown frame
     }
     if (!native_) {  // EMBEDDED, or a NATIVE frame that just went back to EMBEDDED: the item draws it this frame
+      stage("EMBEDDED render");
       src = render_surface(updates);
     }
+    stage("picks, exports and the item's pass");
     pick_luminance();  // before the exports, which may leave another picture in slot A
     run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
@@ -724,8 +727,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
   // One NATIVE frame: uploads a new picture, then renders and presents to the host's window. Returns nullptr: the
   // item draws nothing over its background.
+  // #2049: what this frame does now, for the line of a surfaceDestroyed that waited out the handover's bound.
+  void stage(const char* what) const {
+    if (state_.target.handover != nullptr) {
+      state_.target.handover->mark_stage(what);
+    }
+  }
+
   QRhiTexture* render_native() {
     if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
+      stage("native upload");
       surface_->set_frame(state_.frame->picture);
       uploaded_generation_ = state_.frame->picture.generation;
       a_changed_ = true;
@@ -734,7 +745,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       apply_compare();
       apply_marks();
     }
+    stage("native render (draw + swap)");
     surface_->render(view_for(state_, native_size_.width(), native_size_.height()));
+    stage("after the native render");
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
     if (err.empty()) {
