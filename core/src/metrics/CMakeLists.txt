@@ -24,6 +24,7 @@ target_sources(
           align/temporal.cpp
           bd/akima.cpp
           bd/bjontegaard.cpp
+          bd/convex_hull.cpp
           bd/cubic.cpp
           bd/pchip.cpp
           host/align_inputs.cpp
