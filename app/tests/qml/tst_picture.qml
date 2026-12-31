@@ -267,6 +267,17 @@ TestCase {
         verify(Selection.probe.x >= 0)
     }
 
+    function test_2043_playerLayoutClickDoesNotSelect() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const calls = recordClicks(panel)
+        panel.bare = true  // the player layout: its taps are for the player, its long-press selects
+        mouseClick(input, 250, 180)
+        compare(calls.length, 0)
+    }
+
     function test_2043_clickOutsideThePictureSelectsNothing() {
         const panel = openPanel()
         const input = findByName(panel, "pictureInput")

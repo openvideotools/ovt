@@ -100,10 +100,10 @@ class SelectionInfoModel : public QObject {
   // Selects the smallest block of the selected frame that contains the luma sample (x, y), at the deepest level of its
   // chain (WI-A.461: the player's long-press on a block); false, and nothing changes, when no block contains it.
   Q_INVOKABLE bool selectBlockAt(int x, int y);
-  // A left click of the desktop Picture on luma sample (x, y) (FR-GUI-009, §11.3.9, #2036): selects the smallest block there.
-  // The first click at a position takes the level the selection already has (the coarsest when none; the level carries
-  // over to other blocks); `repeat` (the same position within 2 device px, the same block) goes one level down and
-  // wraps. False, and nothing changes, when no block contains the sample.
+  // A left click of the desktop Picture on luma sample (x, y) (FR-GUI-009, §11.3.9, #2043): selects the smallest block
+  // there. The first click at a position takes the level the selection already has (the coarsest when none; the level
+  // carries over to other blocks); `repeat` (the same position within 2 device px, the same block) goes one level down
+  // and wraps. False, and nothing changes, when no block contains the sample.
   Q_INVOKABLE bool clickBlockAt(int x, int y, bool repeat);
   // Asks the store to analyse the selected frame (the "Analyse" button of the pending state).
   Q_INVOKABLE void analyse();
@@ -132,8 +132,6 @@ class SelectionInfoModel : public QObject {
 
   QPointer<FrameAnalysisStore> store_;
   QPointer<SelectionModel> selection_;
-  QPoint click_pos_{-1, -1};      // the last clickBlockAt() position and its leaf: picks the PU or TU sibling of the chain
-  std::uint32_t click_leaf_ = SelectionModel::kNoBlock;
   QString state_ = QStringLiteral("none");
   QString level_name_;
   QString breadcrumb_;

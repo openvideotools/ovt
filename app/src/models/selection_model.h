@@ -161,6 +161,13 @@ class SelectionModel : public QObject {
   // `level` >= 0 selects that level of the chain; -1 means "next": the level after the current one when the same leaf
   // is selected again (wrapping after the chain length), else 0. Setting a block clears mv_index.
   void setBlock(std::uint32_t block_id, int level, const QString& origin);
+  // setBlock() that also records the luma position of the click that chose the block. Every Selection Info model builds
+  // the cycle chain from it (§11.3.9, #1032: it picks the PU or TU sibling), not only the one that took the click.
+  void setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin);
+  // The click position recorded for `block_id` by setBlockAt(), or (-1, -1) when the block was chosen another way.
+  [[nodiscard]] QPoint clickPosition(std::uint32_t block_id) const {
+    return block_id == click_block_ ? click_pos_ : QPoint(-1, -1);
+  }
   void setMv(int mv_index, const QString& origin);
   void setUnit(int unit_index, const QString& origin);
   void setSample(int sample_index, const QString& origin);
@@ -273,6 +280,8 @@ class SelectionModel : public QObject {
 
   State s_;
   bool lock_pixel_ = false;
+  QPoint click_pos_{-1, -1};  // see setBlockAt(); not part of the snapshot
+  std::uint32_t click_block_ = kNoBlock;
   std::shared_ptr<const SelectionIndex> index_;
   std::vector<std::pair<const void*, ChainLength>> chain_lengths_;
 };

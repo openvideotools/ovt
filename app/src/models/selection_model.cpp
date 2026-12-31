@@ -199,6 +199,12 @@ void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& 
   commit(std::move(next), origin);
 }
 
+void SelectionModel::setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin) {
+  click_block_ = block_id;
+  click_pos_ = click;
+  setBlock(block_id, level, origin);
+}
+
 void SelectionModel::setMv(int mv_index, const QString& origin) {
   State next = s_;
   next.mv_index = mv_index;

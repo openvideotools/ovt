@@ -133,6 +133,19 @@ Bytes split_tu_frame() {
   return pack(fa);
 }
 
+// CTU 0 > CU 1 (32x32 @ 1056,480) with an asymmetric split: PU 2 (8x32) and PU 3 (24x32), and a TU 4 (16x32) over the
+// PU edge at x = 1064. The smallest block at (1068, 490) is the TU, whose origin lies in PU 2 but the click in PU 3.
+Bytes amp_frame() {
+  ovt::fb::FrameAnalysisT fa;
+  fa.schema_version = 1;
+  fa.blocks.push_back(make_block(0, -1, ovt::fb::BlockKind::CTU, 1024, 448, 64, 64, {1}));
+  fa.blocks.push_back(make_block(1, 0, ovt::fb::BlockKind::CU, 1056, 480, 32, 32, {2, 3, 4}));
+  fa.blocks.push_back(make_block(2, 1, ovt::fb::BlockKind::PU, 1056, 480, 8, 32));
+  fa.blocks.push_back(make_block(3, 1, ovt::fb::BlockKind::PU, 1064, 480, 24, 32));
+  fa.blocks.push_back(make_block(4, 1, ovt::fb::BlockKind::TU, 1056, 480, 16, 32));
+  return pack(fa);
+}
+
 // SB 0 > Block 1 (64x64) > TXB 2 (AV1): no PU level.
 Bytes av1_frame() {
   ovt::fb::FrameAnalysisT fa;
@@ -262,8 +275,8 @@ TEST_CASE("SelectionInfo: selectBlockAt picks the smallest block containing the 
   CHECK(f.selection.block_id() == 0U);
 }
 
-// FR-GUI-009 (#2043): the desktop Picture's left click. The first click takes the coarsest level, a repeat goes one level
-// down and wraps, and the level carries over to a click on another block.
+// FR-GUI-009 (#2043): the desktop Picture's left click. The first click takes the coarsest level, a repeat goes one
+// level down and wraps, and the level carries over to a click on another block.
 TEST_CASE("SelectionInfo: clickBlockAt cycles the levels on repeated clicks", "[fast][gui][selection]") {
   Fixture f(split_tu_frame());
   CHECK_FALSE(f.model.clickBlockAt(10, 10, false));  // outside every block
@@ -285,6 +298,30 @@ TEST_CASE("SelectionInfo: clickBlockAt cycles the levels on repeated clicks", "[
   // A repeat on a different block is a first click there.
   CHECK(f.model.clickBlockAt(1030, 450, true));
   CHECK(f.selection.block_id() == 0U);
+}
+
+// #2043 (Reviewer D): the click position lives in the SelectionModel, so a second Selection Info model on it (the
+// panel next to the Picture's own) builds the same chain, and picks the PU the click is in, not the one at the leaf
+// origin.
+TEST_CASE("SelectionInfo: two models on one selection pick the PU of the click, not of the leaf origin",
+          "[fast][gui][selection]") {
+  Fixture f(amp_frame());
+  SelectionInfoModel panel;  // the Selection Info panel's model
+  panel.setStore(f.store.get());
+  panel.setSelection(&f.selection);
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));  // the Picture's model takes the click
+  CHECK(f.selection.block_id() == 4U);              // the TU is the smallest block there
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  CHECK(f.selection.level() == 2);  // CTU, CU, then the PU
+  for (const SelectionInfoModel* m : {&f.model, &panel}) {
+    CHECK(m->levelName() == QStringLiteral("PU"));
+    CHECK(m->breadcrumb().contains(QStringLiteral("PU 3")));
+    CHECK_FALSE(m->breadcrumb().contains(QStringLiteral("PU 2")));
+  }
+  REQUIRE(f.model.clickBlockAt(1068, 490, true));
+  CHECK(panel.levelName() == QStringLiteral("TU"));
 }
 
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {

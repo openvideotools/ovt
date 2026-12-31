@@ -293,8 +293,9 @@ const fb::FrameAnalysis* SelectionInfoModel::analysis() const {
 }
 
 QPoint SelectionInfoModel::click_position(const fb::FrameAnalysis& a, std::uint32_t leaf) const {
-  if (leaf == click_leaf_ && click_pos_.x() >= 0) {
-    return click_pos_;
+  const QPoint click = selection_->clickPosition(leaf);  // from the SelectionModel: every model sees the same click
+  if (click.x() >= 0 && click.y() >= 0) {
+    return click;
   }
   const QPoint probe = selection_->probe();
   if (probe.x() >= 0 && probe.y() >= 0) {
@@ -405,14 +406,13 @@ bool SelectionInfoModel::clickBlockAt(int x, int y, bool repeat) {
   if (leaf == nullptr) {
     return false;
   }
-  click_leaf_ = leaf->id();
-  click_pos_ = pos;  // the chain picks its PU or TU sibling by this position (§11.3.9, #1032)
+  // The position goes to the SelectionModel: the chain picks its PU or TU sibling by it, in every Selection Info model.
   if (repeat && selection_->block_id() == leaf->id() && selection_->level() >= 0) {
-    selection_->setBlock(leaf->id(), -1, kOrigin);  // one level down; SelectionModel wraps after the leaf
+    selection_->setBlockAt(leaf->id(), -1, pos, kOrigin);  // one level down; SelectionModel wraps after the leaf
   } else {
     // The first click at a position takes the coarsest level; the level a selection already has carries over to a
     // click on another block (§11.3.9).
-    selection_->setBlock(leaf->id(), std::max(0, selection_->level()), kOrigin);
+    selection_->setBlockAt(leaf->id(), std::max(0, selection_->level()), pos, kOrigin);
   }
   return true;
 }
