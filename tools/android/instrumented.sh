@@ -121,8 +121,13 @@ if [ -n "$alone" ]; then
   while IFS= read -r m; do
     n=$((n + 1))
     echo "== #1989: $m alone, in its own instrumentation call (out: $out/alone-$n)"
-    "$0" "${orig_args[@]}" --method "$m" --out "$out/alone-$n" || alone_failed=1
+    # < /dev/null: the inner call's adb shell would otherwise read the rest of this loop's lines, and the loop ended
+    # after the first method (WI-A.464 added the second one).
+    "$0" "${orig_args[@]}" --method "$m" --out "$out/alone-$n" < /dev/null || alone_failed=1
   done <<< "$alone"
+  lines="$(printf '%s\n' "$alone" | grep -c . || true)"
+  [ "$n" -eq "$lines" ] ||
+    { echo "::error::#1989: $n of the $lines <class>#<method> lines ran in a call of their own"; exit 1; }
   not_args=(-e notClass "$(printf '%s\n' "$alone" | paste -sd, -)")
 fi
 

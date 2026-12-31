@@ -71,6 +71,7 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 | TAppDecoder | HM-18.0 | as TAppEncoder | BSD-3-Clause | `cat "$OVT_ORACLES_STAMPS/TAppDecoder.version"` | `HM-18.0` |
 | TAppDecoder_trace | HM-18.0 | as TAppEncoder, `ENC_DEC_TRACE 1` | BSD-3-Clause | `cat "$OVT_ORACLES_STAMPS/TAppDecoder_trace.version"` | `HM-18.0` |
 | hm_cu_dump | in-tree | [`hm_cu_dump.cpp`](hm_cu_dump.cpp), linked against the stock HM-18.0 libraries | BSD-3-Clause-Clear (links HM; oracle-only) | `cat "$OVT_ORACLES_STAMPS/hm_cu_dump.version"` | `hm_cu_dump (OVT tests/oracles) on HM-18.0` |
+| hm_rps_dump | in-tree | [`hm_rps_dump.cpp`](hm_rps_dump.cpp), linked against the stock HM-18.0 libraries | BSD-3-Clause-Clear (links HM; oracle-only) | `cat "$OVT_ORACLES_STAMPS/hm_rps_dump.version"` | `hm_rps_dump (OVT tests/oracles) on HM-18.0` |
 | dump_psnrhvs | 24f889aa | <https://gitlab.xiph.org/xiph/daala> `24f889aaabe33bc390b993d737d830b8dd367e61` (master; no releases) | BSD-2-Clause | `cat "$OVT_ORACLES_STAMPS/dump_psnrhvs.version"` | `Daala 24f889aaabe33bc390b993d737d830b8dd367e61` |
 | dump_ciede2000 | 24f889aa | as dump_psnrhvs | BSD-2-Clause | `cat "$OVT_ORACLES_STAMPS/dump_ciede2000.version"` | `Daala 24f889aaabe33bc390b993d737d830b8dd367e61` |
 | mpv | v0.39.0 | <https://github.com/mpv-player/mpv> `a0fba7be57f3822d967b04f0f6b6d6341e7516e7` | GPL-2.0-or-later (this build) | `mpv --no-config --version` | `mpv v0.39.0` |
@@ -86,7 +87,8 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 | flatbuffers | 25.12.19 | [`requirements.txt`](requirements.txt) (for `tools/gen_fixture_fb.py`) | Apache-2.0 | `python-package:flatbuffers` | `25.12.19` |
 <!-- oracle-versions:end -->
 
-`gst_parse_oracle` (WI-0.562), `hm_cu_dump` and `ffmpeg_mvs` (WI-0.563) are built from the sources in this directory.
+`gst_parse_oracle` (WI-0.562), `hm_cu_dump` and `ffmpeg_mvs` (WI-0.563) and `hm_rps_dump` (WI-4.113, #2042) are
+built from the sources in this directory.
 `x264_ssim` (WI-0.565) is built from `x264_ssim/` the same way; `mpv_capture.py` (WI-1.575) is copied into the
 image's `oracles` stage as `mpv_capture.py` on `PATH` and stamped with the mpv it drives.
 

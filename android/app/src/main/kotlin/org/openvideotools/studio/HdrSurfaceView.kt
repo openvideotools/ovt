@@ -89,7 +89,7 @@ class HdrSurfaceView
         /**
          * Sets the buffer format for [caps] (RGBA_1010102 on an HDR display, RGBA_8888 otherwise), hands the display
          * figures to native code and asks the compositor for the headroom of the layout ([setPictureFillsWindow]) on
-         * API 35+ (§10.4.3; SPEC-ASSUMPTION(#436): the API is 35, not 34).
+         * API 35+ (§10.4.3, #436).
          */
         fun configure(caps: DisplayCaps) {
             holder.setFormat(if (caps.hdrCapable) PixelFormat.RGBA_1010102 else PixelFormat.RGBA_8888)
@@ -131,7 +131,7 @@ class HdrSurfaceView
                 DisplayCaps.desiredHeadroom(pictureFillsWindow, SiblingWindow.contentHdr, SiblingWindow.contentPeakNits)
             if (headroom == desiredHeadroomApplied) return
             setDesiredHdrHeadroom(headroom)
-            // SPEC-ASSUMPTION(#2022): the window asks too; §10.4.3 names only the SurfaceView.
+            // §10.4.3 (#2022): the window asks for the same value as the SurfaceView.
             (context as? Activity)?.window?.setDesiredHdrHeadroom(headroom)
             desiredHeadroomApplied = headroom
             Log.i(

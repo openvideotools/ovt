@@ -321,7 +321,7 @@ table AvcMmco {
 table AvcRefPic {                                 // one DPB entry
   frame:FrameId;
   FrameNum:int; FrameNumWrap:int;                 // 8.2.4.1
-  PicNum:int = -1; LongTermPicNum:int = -1;       // 8.2.4.1 (field-aware when field decoding)
+  PicNum:int = -1; LongTermPicNum:int = -1;       // 8.2.4.1; when the current picture is a field: the number of the entry's field of the same parity as that picture (2*x+1)
   is_long_term:bool; is_reference:bool; is_output_needed:bool;   // is_output_needed: H.264 not computed (always false) until a C.4 output model exists
   structure:PictureStructure;                     // which fields are reference (Frame = both)
   TopFieldOrderCnt:int; BottomFieldOrderCnt:int;  // 8.2.1

@@ -568,15 +568,16 @@ if(Python3_Interpreter_FOUND)
     # label is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
     # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
     # The chrome scenes use the stub renderer. WI-1.576 part e: planes_y_u_v shows a decoded picture, so it runs with
-    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one.
+    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one. WI-2.584: the
+    # picture_overlay_* scenes are picture scenes too (they also need the analysis plugin of their codec).
     if(OVT_XVFB_RUN)
       set(_ovt_scenes container_tree_selected syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
       if(OVT_BUILD_RENDER)
-        list(APPEND _ovt_scenes planes_y_u_v)
+        list(APPEND _ovt_scenes planes_y_u_v picture_overlay_partitions_h265 picture_overlay_mv_av1)
       endif()
       foreach(_ovt_scene IN LISTS _ovt_scenes)
         set(_ovt_scene_env "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1")
-        if(NOT _ovt_scene STREQUAL "planes_y_u_v")
+        if(NOT _ovt_scene MATCHES "^(planes_y_u_v|picture_overlay_.*)$")
           list(PREPEND _ovt_scene_env "OVT_RENDER_STUB=1")
         endif()
         foreach(_ovt_theme IN ITEMS light dark)
@@ -589,6 +590,13 @@ if(Python3_Interpreter_FOUND)
               "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
           set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme}
                                PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT "${_ovt_scene_env}")
+          if(_ovt_scene MATCHES "^picture_overlay_")
+            # The analysis plugins of this build; a build without them skips (exit 4) unless OVT_REQUIRE_ANALYSIS=1.
+            set_tests_properties(
+              gui_screenshot_${_ovt_scene}_${_ovt_theme}
+              PROPERTIES SKIP_RETURN_CODE 4 ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+          endif()
         endforeach()
       endforeach()
       unset(_ovt_scenes)
