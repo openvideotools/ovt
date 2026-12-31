@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc154 — 2026-12-31
+
+PATCH-level (comment-only schema edits that come with WI-4.113, PR #2037; the remaining #2036 rulings were folded by spec pass 113, rc153):
+
+- `06-data-model.md` and `core/schema/ovt_model.fbs` (`AvcRefPic.is_output_needed`, `AvcRefMarking.ref_pic_list_modification_l0/_l1`; Reviewer C ruling on `spec-question` #2036 points 2 and 3): `is_output_needed` is "not computed" (always false) for H.264 until a C.4 output model exists, and the two modification nodes are the parsed node split per list, null when absent or when the unit's tree was not recorded. No field, type or value changes.
+
 ## 1.0.0-rc153 — 2026-12-31
 
 PATCH-level: spec-amendment pass 113 folds the accepted spec-question answer #2032 (metrics map store: `MapBlob.blob_id` is the §9.4.7 key, one `job_hash` = `run_id` recipe and the default `map_dir`, `ovt_MapBlobHeader` made a public definition, the WI-3.316 a/b split with new WI-3.316b and the `ovt_PlanePair` reshape) and #2033 (WI-2.584's object names, scene inputs and acceptance test 3), and #2036 points 1 to 5 and 7 (WI-4.113 `ref_state` field conventions; point 6, the acceptance-test oracles, stays open) and #2039 (the requested HDR headroom is rounded to 0.01 and never below 1.0) into the specification. The `MapBlob` comment in the chapter 06 §6.5 schema mirror changes with `core/schema/ovt_metrics.fbs` in the WI-3.316 part-a PR, since the mirror must stay byte-identical to the file.
@@ -24,7 +30,6 @@ PATCH-level: spec-amendment pass 112 folds the accepted spec-question answer #20
 - `10-rendering-and-hdr.md` §10.4.3, WI-A.404 Interface and acceptance test 1, WI-A.404b Steps (Reviewer C ruling on `spec-question` #2022): the Activity's `COLOR_MODE_HDR` window is asked for the same value with `Window.setDesiredHdrHeadroom` (API 35), since its automatic request otherwise holds the display above the panel layout's ceiling; in the player layout the platform caps the window at that automatic value (informative: `maxHdrHeadroomOn8bit`) and the higher value reaches the display through the SurfaceView; acceptance test 1 checks 8.0 on both in the player layout and 2.0 on both in the panel layout; WI-A.404b applies `min(content_peak / 203, cap)` to both requests.
 - `11-gui.md` §11.5.8 item 4 Layers (coordinator ruling on `spec-question` #2028, landed code of WI-A.462, PR #2018): the chip labels are Off, Partitions, Prediction, Motion, Residual, QP, Bits, References, Loop filter, In-loop, Metrics and HDR colour (F11, F1–F10, F12); the §11.4.2 names stay the modes' full names, shown under the chips.
 - `09-metrics.md` §9.8.4 steps 1 and 4, the Oracle paragraph, the `VQ-BD-0002` row and WI-3.313's Interface line, `12-cli-and-api.md` WI-3.531's Interface line (Reviewer C ruling on `spec-question` #2030): `akima` runs as Akima for n ≥ 3 with the FAU package's extrapolated end slopes (FR-VQ-017 precedence over the old PCHIP fallback; `VQ-BD-0002` stays a warning with `{fallback}` = `akima with extrapolated end slopes`); the 12 four-point oracle sets are synthesised in the shape of AWCY runs until real exports exist, the package README's example is a golden case compared with the oracle's values and Excel-sheet values are added only when someone supplies the sheet (amended point 2); when the bit rates do not overlap `bd_quality` is NaN with `VQ-BD-0001` (Error) and the call still succeeds; WI-3.313 delivers the C++ entry points in `core/src/metrics/bd/` and WI-3.531 declares and exports `ovt_metrics_bd` and `ovt_bdrate`.
-
 
 ## 1.0.0-rc150 — 2026-12-30
 
