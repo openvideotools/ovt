@@ -5,7 +5,8 @@
 // WI-3.313). Internal header of the metrics module (not installed). The C entry points `ovt_metrics_bd` and
 // `ovt_bdrate` (WI-3.531) and `ovt bdrate` wrap `compute_bd` and `compute_bd_json`.
 //
-// SPEC-ASSUMPTION(#2030): ovt_metrics_bd is not declared here; WI-3.531 declares and exports it over these functions.
+// SPEC-ASSUMPTION(#2030): ovt_metrics_bd is not declared here; WI-3.531 declares and exports it over these functions
+// (ruled by Reviewer C).
 //
 // The result mirrors ovt.fb.BdRateResult (chapter 06 §6.5) without the FlatBuffers dependency: the wrappers
 // copy the fields and the diagnostics into the table.
@@ -59,7 +60,7 @@ struct BdResult {
   // Negative: the test curve needs that percentage fewer bits at equal quality.
   double bd_rate_percent = 0.0;
   // The average quality difference (test − anchor) at equal bit rate, in the metric's unit; NaN when the bit-rate
-  // ranges of the two curves do not overlap (then a VQ-BD-0001 warning is added).
+  // ranges of the two curves do not overlap (then a VQ-BD-0001 Error diagnostic is added; the call still succeeds).
   double bd_quality = 0.0;
   // The integration interval of the bit-rate integral, on the quality axis; the `overlap` range policy gives the
   // quality overlap, `anchor` the anchor's quality span.
@@ -70,7 +71,7 @@ struct BdResult {
   double log_rate_high = 0.0;
   // (overlap_high − overlap_low) of the quality overlap over the span of the union of both curves' qualities.
   double overlap_fraction = 0.0;
-  // The interpolator that ran (Akima with fewer than five points runs as PCHIP, VQ-BD-0002).
+  // The interpolator that ran (as asked; a short Akima curve only adds the VQ-BD-0002 warning).
   Interpolator interpolator = Interpolator::Pchip;
   RangeMode range = RangeMode::Overlap;
   std::vector<BdDiagnostic> diagnostics;

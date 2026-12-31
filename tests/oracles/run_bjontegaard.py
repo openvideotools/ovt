@@ -8,11 +8,15 @@
 Runs ``bjontegaard.bd_rate`` and ``bjontegaard.bd_psnr`` (``min_overlap=0``, ``require_matching_points=False``) for
 the interpolators ``cubic``, ``pchip`` and ``akima`` over a fixed set of rate-distortion curve pairs and writes the
 inputs with the oracle's values. The curves are generated here from a seeded formula (no data files, so the run is
-repeatable): 12 four-point pairs in the shape of the AOM AWCY runs (4 quantisers, geometric bit rates, a quality that
-is concave in log-rate, a test curve with a gain of 0 to 12 %), 6 pairs of 5 to 8 points, a 3-point and a 2-point
-pair, and pairs of different lengths. The OVT code runs ``akima`` with fewer than five points as ``pchip`` (§9.8.4
-step 1), so a set of fewer than five points records only the interpolators OVT runs as themselves (``cubic`` needs
-four, ``pchip`` two).
+repeatable): 12 four-point pairs in the shape of AOM AWCY runs (``synth4_NN``: 4 quantisers, geometric bit rates, a
+quality that is concave in log-rate, a test curve with a gain of 0 to 12 %; no AWCY data is behind them), 6 pairs of
+5 to 8 points, a 3-point and a 2-point pair, and pairs of different lengths. One pair is the example of the oracle
+package's README (``fau_readme_example``: libx265 presets measured with ffmpeg, FAU-LMS/bjontegaard, BSD-3-Clause;
+only the 8 + 8 numbers are used). The README prints no result values, so the oracle's own are recorded. ``cubic``
+needs four points, ``akima`` three and ``pchip`` two (two points are a straight segment for every interpolator).
+
+The versions of bjontegaard, numpy and scipy are read from the installed distributions and must equal the pins of
+requirements.txt (the run fails otherwise), so the record in the golden is the pinned environment's.
 """
 
 from __future__ import annotations
@@ -22,13 +26,32 @@ import json
 import math
 import random
 import sys
+from importlib import metadata
 from pathlib import Path
 
 import bjontegaard as bd
 import numpy as np
-import scipy
 
+PINNED = ("bjontegaard", "numpy", "scipy")
 METHODS = ("cubic", "pchip", "akima")
+
+
+def installed_versions() -> dict[str, str]:
+    """The installed versions of PINNED, which must equal the pins of requirements.txt (else SystemExit)."""
+    pins = {}
+    for line in (Path(__file__).resolve().parent / "requirements.txt").read_text().splitlines():
+        name, sep, rest = line.partition("==")
+        if sep and name in PINNED:
+            pins[name] = rest.split()[0]
+    versions = {}
+    for name in PINNED:
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            raise SystemExit(f"{name} is not installed") from None
+        if pins.get(name) != versions[name]:
+            raise SystemExit(f"{name} {versions[name]} is installed but requirements.txt pins {pins.get(name)}")
+    return versions
 
 
 def curve(
@@ -62,7 +85,7 @@ def make_cases() -> list[dict]:
         gain = rng.uniform(0.0, 0.12)
         cases.append(
             {
-                "id": f"awcy4_{i:02d}",
+                "id": f"synth4_{i:02d}",
                 "anchor": curve(rng, 4, base, q0, slope, bend, 0.0),
                 "test": curve(rng, 4, base, q0 + rng.uniform(-0.1, 0.1), slope, bend, gain),
             }
@@ -108,6 +131,15 @@ def make_cases() -> list[dict]:
             "test": [[450.0, 33.2], [900.0, 36.6]],
         }
     )
+    # The example of the oracle package's README (https://github.com/FAU-LMS/bjontegaard, BSD-3-Clause); the rates
+    # are listed from high to low there, which also exercises the sorting.
+    cases.append(
+        {
+            "id": "fau_readme_example",
+            "anchor": [[9487.76, 40.037], [4593.60, 38.615], [2486.44, 36.845], [1358.24, 34.851]],
+            "test": [[9787.80, 40.121], [4469.00, 38.651], [2451.52, 36.970], [1356.24, 34.987]],
+        }
+    )
     # A curve whose PCHIP end rule clamps (a flat top: quality saturates).
     cases.append(
         {
@@ -139,8 +171,8 @@ def run(case: dict) -> dict:
     for m in METHODS:
         if m == "cubic" and n_min < 4:
             continue
-        if m == "akima" and n_min < 5:
-            continue  # OVT runs akima with fewer than five points as pchip
+        if m == "akima" and n_min < 3:
+            continue  # two points are a straight segment for every interpolator
         methods[m] = {
             "bd_rate_percent": float(bd.bd_rate(ra, da, rt, dt, m, require_matching_points=False, min_overlap=0)),
             "bd_quality": float(bd.bd_psnr(ra, da, rt, dt, m, require_matching_points=False, min_overlap=0)),
@@ -152,12 +184,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-o", "--output", required=True, type=Path)
     args = ap.parse_args()
+    versions = installed_versions()
     cases = [run(c) for c in make_cases()]
     doc = {
         "oracle": {
-            "bjontegaard": getattr(bd, "__version__", "1.3.0"),
-            "numpy": np.__version__,
-            "scipy": scipy.__version__,
+            **versions,
             "min_overlap": 0,
         },
         "cases": cases,

@@ -129,15 +129,14 @@ std::string range_text(double lo, double hi) {
 
 namespace {
 
-// §9.8.4 step 1: Akima with fewer than five points on a curve runs as PCHIP; the diagnostic names the curve.
-// SPEC-ASSUMPTION(#2030): kept although the FAU package runs a 3- or 4-point Akima; the oracle run records akima
-// only for sets of five or more points.
-void note_akima_fallback(const Prepared& curve, const char* name, BdResult& out) {
+// §9.8.4 step 1: Akima is run as Akima with fewer than five points too (its end slopes are extrapolated); the
+// warning names the curve.
+// SPEC-ASSUMPTION(#2030): ruled by Reviewer C (chapter 4 FR-VQ-017 wins over the PCHIP fallback of step 1).
+void note_short_akima(const Prepared& curve, const char* name, BdResult& out) {
   if (curve.points.size() < 5) {
-    out.interpolator = Interpolator::Pchip;
-    out.diagnostics.push_back(
-        diag("VQ-BD-0002", 1,
-             std::string(name) + ": " + std::to_string(curve.points.size()) + " points; akima needs 5; using pchip"));
+    out.diagnostics.push_back(diag("VQ-BD-0002", 1,
+                                   std::string(name) + ": " + std::to_string(curve.points.size()) +
+                                       " points; akima needs 5; using akima with extrapolated end slopes"));
   }
 }
 
@@ -213,7 +212,7 @@ void bd_quality_part(const Prepared& a, const Prepared& t, const BdOptions& opti
   out.log_rate_high = hi;
   if (hi <= lo) {
     out.bd_quality = kNaN;
-    out.diagnostics.push_back(diag("VQ-BD-0001", 1, "bit-rate ranges do not overlap: bd_quality not computed"));
+    out.diagnostics.push_back(diag("VQ-BD-0001", 2, "bit-rate ranges do not overlap: bd_quality not computed"));
     return;
   }
   const PiecewiseCubic ga = build(out.interpolator, a.rate_log, a.quality);
@@ -240,8 +239,8 @@ Result<BdResult> compute_bd(std::span<const RdPoint> anchor, std::span<const RdP
   Prepared& a = pa.value();
   Prepared& t = pt.value();
   if (options.interpolator == Interpolator::Akima) {
-    note_akima_fallback(a, "anchor", out);
-    note_akima_fallback(t, "test", out);
+    note_short_akima(a, "anchor", out);
+    note_short_akima(t, "test", out);
   }
   if (auto mono = check_monotonic(a, t, options, out); !mono) {
     return Result<BdResult>::error(mono.status(), mono.message());

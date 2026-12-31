@@ -19,11 +19,15 @@
      47.4884
     ]
    ],
-   "id": "awcy4_00",
+   "id": "synth4_00",
    "methods": {
+    "akima": {
+     "bd_quality": 0.10356861295468123,
+     "bd_rate_percent": -2.287793195419918
+    },
     "cubic": {
-     "bd_quality": 0.10354013001936922,
-     "bd_rate_percent": -2.3141416758012845
+     "bd_quality": 0.10354013001944407,
+     "bd_rate_percent": -2.3141416758044153
     },
     "pchip": {
      "bd_quality": 0.10352785662779729,
@@ -68,11 +72,15 @@
      45.3211
     ]
    ],
-   "id": "awcy4_01",
+   "id": "synth4_01",
    "methods": {
+    "akima": {
+     "bd_quality": 0.045189987937887074,
+     "bd_rate_percent": -0.8532663504019933
+    },
     "cubic": {
-     "bd_quality": 0.0453571953920284,
-     "bd_rate_percent": -0.8556564871133321
+     "bd_quality": 0.045357195391980125,
+     "bd_rate_percent": -0.8556564871109229
     },
     "pchip": {
      "bd_quality": 0.04513146206170814,
@@ -117,11 +125,15 @@
      40.7606
     ]
    ],
-   "id": "awcy4_02",
+   "id": "synth4_02",
    "methods": {
+    "akima": {
+     "bd_quality": -0.060638171128885816,
+     "bd_rate_percent": 1.4487711095415357
+    },
     "cubic": {
-     "bd_quality": -0.06049910492616897,
-     "bd_rate_percent": 1.4471186671603853
+     "bd_quality": -0.0604991049261,
+     "bd_rate_percent": 1.4471186671631164
     },
     "pchip": {
      "bd_quality": -0.06066647799989936,
@@ -166,11 +178,15 @@
      43.6708
     ]
    ],
-   "id": "awcy4_03",
+   "id": "synth4_03",
    "methods": {
+    "akima": {
+     "bd_quality": -0.06013019267732874,
+     "bd_rate_percent": 1.2491942260997924
+    },
     "cubic": {
      "bd_quality": -0.0602333942132,
-     "bd_rate_percent": 1.2660737916123432
+     "bd_rate_percent": 1.266073791633171
     },
     "pchip": {
      "bd_quality": -0.06010011036395963,
@@ -215,11 +231,15 @@
      44.7692
     ]
    ],
-   "id": "awcy4_04",
+   "id": "synth4_04",
    "methods": {
+    "akima": {
+     "bd_quality": -0.00015921201456232703,
+     "bd_rate_percent": 0.0008328928248646505
+    },
     "cubic": {
      "bd_quality": -8.287537977507862e-05,
-     "bd_rate_percent": -0.010526722604786709
+     "bd_rate_percent": -0.010526722602410832
     },
     "pchip": {
      "bd_quality": -0.00016944930515564078,
@@ -264,11 +284,15 @@
      44.5066
     ]
    ],
-   "id": "awcy4_05",
+   "id": "synth4_05",
    "methods": {
+    "akima": {
+     "bd_quality": -0.07374317558742809,
+     "bd_rate_percent": 1.6255675748225507
+    },
     "cubic": {
-     "bd_quality": -0.07395215875654944,
-     "bd_rate_percent": 1.625957431153524
+     "bd_quality": -0.07395215875652662,
+     "bd_rate_percent": 1.6259574311405345
     },
     "pchip": {
      "bd_quality": -0.0735868377697218,
@@ -313,11 +337,15 @@
      45.4331
     ]
    ],
-   "id": "awcy4_06",
+   "id": "synth4_06",
    "methods": {
+    "akima": {
+     "bd_quality": 0.05263526240628466,
+     "bd_rate_percent": -1.1387647700712322
+    },
     "cubic": {
-     "bd_quality": 0.0529958667931189,
-     "bd_rate_percent": -1.1446752620099976
+     "bd_quality": 0.05299586679316702,
+     "bd_rate_percent": -1.1446752620096867
     },
     "pchip": {
      "bd_quality": 0.05254652391729372,
@@ -362,11 +390,15 @@
      43.7378
     ]
    ],
-   "id": "awcy4_07",
+   "id": "synth4_07",
    "methods": {
+    "akima": {
+     "bd_quality": -0.05861858428507395,
+     "bd_rate_percent": 1.6421133169068902
+    },
     "cubic": {
-     "bd_quality": -0.05861131945916899,
-     "bd_rate_percent": 1.6562653480018508
+     "bd_quality": -0.0586113194591616,
+     "bd_rate_percent": 1.6562653480019396
     },
     "pchip": {
      "bd_quality": -0.05861908042083328,
@@ -411,11 +443,15 @@
      43.1774
     ]
    ],
-   "id": "awcy4_08",
+   "id": "synth4_08",
    "methods": {
+    "akima": {
+     "bd_quality": 0.0774930334421186,
+     "bd_rate_percent": -1.4196840653421083
+    },
     "cubic": {
-     "bd_quality": 0.07762667916317648,
-     "bd_rate_percent": -1.4257558033135886
+     "bd_quality": 0.07762667916318094,
+     "bd_rate_percent": -1.4257558033131112
     },
     "pchip": {
      "bd_quality": 0.07747903500320795,
@@ -460,11 +496,15 @@
      41.9492
     ]
    ],
-   "id": "awcy4_09",
+   "id": "synth4_09",
    "methods": {
+    "akima": {
+     "bd_quality": 0.13141820048690483,
+     "bd_rate_percent": -3.2034843434011306
+    },
     "cubic": {
-     "bd_quality": 0.1318567971911515,
-     "bd_rate_percent": -3.2251327014976683
+     "bd_quality": 0.13185679719108018,
+     "bd_rate_percent": -3.2251327014957143
     },
     "pchip": {
      "bd_quality": 0.13077079126877933,
@@ -509,11 +549,15 @@
      37.2026
     ]
    ],
-   "id": "awcy4_10",
+   "id": "synth4_10",
    "methods": {
+    "akima": {
+     "bd_quality": 0.0833090150047502,
+     "bd_rate_percent": -1.9941222946517567
+    },
     "cubic": {
-     "bd_quality": 0.08362121421809968,
-     "bd_rate_percent": -2.0078046632877378
+     "bd_quality": 0.08362121421808809,
+     "bd_rate_percent": -2.007804663295132
     },
     "pchip": {
      "bd_quality": 0.08317474980882666,
@@ -558,11 +602,15 @@
      40.994
     ]
    ],
-   "id": "awcy4_11",
+   "id": "synth4_11",
    "methods": {
+    "akima": {
+     "bd_quality": 0.03243005722673552,
+     "bd_rate_percent": -0.6615081817605839
+    },
     "cubic": {
-     "bd_quality": 0.03235445828622052,
-     "bd_rate_percent": -0.6927101006831582
+     "bd_quality": 0.03235445828614237,
+     "bd_rate_percent": -0.6927101006827141
     },
     "pchip": {
      "bd_quality": 0.03243443194642963,
@@ -618,8 +666,8 @@
      "bd_rate_percent": 0.011972946018845576
     },
     "cubic": {
-     "bd_quality": -0.001646717124598561,
-     "bd_rate_percent": 0.06706990134746071
+     "bd_quality": -0.0016467171246030419,
+     "bd_rate_percent": 0.0670699013488818
     },
     "pchip": {
      "bd_quality": 0.000430918322167919,
@@ -679,8 +727,8 @@
      "bd_rate_percent": -0.259732306583782
     },
     "cubic": {
-     "bd_quality": 0.012422733205609448,
-     "bd_rate_percent": -0.294675663575239
+     "bd_quality": 0.012422733205601794,
+     "bd_rate_percent": -0.2946756635758718
     },
     "pchip": {
      "bd_quality": 0.010852495516237688,
@@ -744,8 +792,8 @@
      "bd_rate_percent": 0.1460741199589055
     },
     "cubic": {
-     "bd_quality": -0.004957370561740888,
-     "bd_rate_percent": 0.19676446916481183
+     "bd_quality": -0.004957370561795076,
+     "bd_rate_percent": 0.1967644691651671
     },
     "pchip": {
      "bd_quality": -0.0044175008618490726,
@@ -817,8 +865,8 @@
      "bd_rate_percent": 0.4775742021665197
     },
     "cubic": {
-     "bd_quality": -0.02104982325639368,
-     "bd_rate_percent": 0.5106727706145398
+     "bd_quality": -0.02104982325641459,
+     "bd_rate_percent": 0.5106727706142733
     },
     "pchip": {
      "bd_quality": -0.019631479679216118,
@@ -898,8 +946,8 @@
      "bd_rate_percent": -0.46772048840263425
     },
     "cubic": {
-     "bd_quality": 0.015336454851105847,
-     "bd_rate_percent": -0.37746422777579225
+     "bd_quality": 0.015336454851116014,
+     "bd_rate_percent": -0.3774642277761808
     },
     "pchip": {
      "bd_quality": 0.018404958466499338,
@@ -983,8 +1031,8 @@
      "bd_rate_percent": -0.09326248090442135
     },
     "cubic": {
-     "bd_quality": 0.0038570342571820986,
-     "bd_rate_percent": -0.04314307200274925
+     "bd_quality": 0.003857034257205695,
+     "bd_rate_percent": -0.043143072002582716
     },
     "pchip": {
      "bd_quality": 0.0034302234972702836,
@@ -1057,7 +1105,7 @@
     },
     "cubic": {
      "bd_quality": 0.8068793382530023,
-     "bd_rate_percent": -18.765725331165527
+     "bd_rate_percent": -18.765725331165772
     },
     "pchip": {
      "bd_quality": 0.8104623749791902,
@@ -1116,9 +1164,13 @@
    ],
    "id": "unequal_4_6",
    "methods": {
+    "akima": {
+     "bd_quality": 0.12383073741069274,
+     "bd_rate_percent": -2.7795216558217373
+    },
     "cubic": {
-     "bd_quality": 0.12323081636493377,
-     "bd_rate_percent": -2.774000176791247
+     "bd_quality": 0.12323081636500002,
+     "bd_rate_percent": -2.7740001767933564
     },
     "pchip": {
      "bd_quality": 0.1230118866390872,
@@ -1169,6 +1221,10 @@
    ],
    "id": "three_points",
    "methods": {
+    "akima": {
+     "bd_quality": 0.010077599368695156,
+     "bd_rate_percent": -0.2666778114791324
+    },
     "pchip": {
      "bd_quality": 0.01007755812755442,
      "bd_rate_percent": -0.2666715605111447
@@ -1221,6 +1277,59 @@
   {
    "anchor": [
     [
+     9487.76,
+     40.037
+    ],
+    [
+     4593.6,
+     38.615
+    ],
+    [
+     2486.44,
+     36.845
+    ],
+    [
+     1358.24,
+     34.851
+    ]
+   ],
+   "id": "fau_readme_example",
+   "methods": {
+    "akima": {
+     "bd_quality": 0.11940927028529469,
+     "bd_rate_percent": -4.425245156997493
+    },
+    "cubic": {
+     "bd_quality": 0.12040941911451103,
+     "bd_rate_percent": -4.420462706125383
+    },
+    "pchip": {
+     "bd_quality": 0.11969278542479489,
+     "bd_rate_percent": -4.417485350589045
+    }
+   },
+   "test": [
+    [
+     9787.8,
+     40.121
+    ],
+    [
+     4469.0,
+     38.651
+    ],
+    [
+     2451.52,
+     36.97
+    ],
+    [
+     1356.24,
+     34.987
+    ]
+   ]
+  },
+  {
+   "anchor": [
+    [
      300.0,
      30.0
     ],
@@ -1248,8 +1357,8 @@
      "bd_rate_percent": -13.034217664499314
     },
     "cubic": {
-     "bd_quality": 0.32844492454621704,
-     "bd_rate_percent": -20.61110417878007
+     "bd_quality": 0.32844492454598556,
+     "bd_rate_percent": -20.611104178558392
     },
     "pchip": {
      "bd_quality": 0.3270544368151288,
@@ -1283,7 +1392,7 @@
  "oracle": {
   "bjontegaard": "1.3.0",
   "min_overlap": 0,
-  "numpy": "2.6.0",
+  "numpy": "2.1.2",
   "scipy": "1.18.1"
  }
 }

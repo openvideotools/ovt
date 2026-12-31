@@ -72,7 +72,7 @@ TEST_CASE("bd: every interpolator matches the FAU bjontegaard package within 1e-
       ++checked;
     }
   }
-  CHECK(checked >= 50);
+  CHECK(checked >= 60);
 }
 
 TEST_CASE("bd: curves that do not overlap in quality give VQ-BD-0001 (WI-3.313 AT2)", "[metrics][bd][fast]") {
@@ -160,7 +160,8 @@ TEST_CASE("bd: the input order of the points does not matter", "[metrics][bd][fa
   CHECK(r.value().anchor.front().bitrate_kbps == 100.0);
 }
 
-TEST_CASE("bd: akima with fewer than five points runs as pchip with VQ-BD-0002", "[metrics][bd][fast]") {
+TEST_CASE("bd: akima with fewer than five points still runs as akima and adds the VQ-BD-0002 warning",
+          "[metrics][bd][fast]") {
   bd::BdOptions pchip;
   pchip.interpolator = bd::Interpolator::Pchip;
   bd::BdOptions akima;
@@ -170,10 +171,52 @@ TEST_CASE("bd: akima with fewer than five points runs as pchip with VQ-BD-0002",
   const auto a = bd::compute_bd(kAnchor, test, akima);
   REQUIRE(p.has_value());
   REQUIRE(a.has_value());
-  CHECK(a.value().interpolator == bd::Interpolator::Pchip);
+  CHECK(a.value().interpolator == bd::Interpolator::Akima);
   CHECK(has_code(a.value(), "VQ-BD-0002"));
-  CHECK(a.value().bd_rate_percent == p.value().bd_rate_percent);
+  CHECK(a.value().bd_rate_percent != p.value().bd_rate_percent);
   CHECK_FALSE(has_code(p.value(), "VQ-BD-0002"));
+  // Five points: no warning.
+  const std::vector<bd::RdPoint> five = {{100, 30, {}}, {200, 34, {}}, {400, 37, {}}, {800, 39, {}}, {1600, 40.5, {}}};
+  CHECK_FALSE(has_code(bd::compute_bd(five, five, akima).value(), "VQ-BD-0002"));
+}
+
+TEST_CASE("bd: curves with disjoint bit-rate ranges give NaN bd_quality and a VQ-BD-0001 error diagnostic",
+          "[metrics][bd][fast]") {
+  // Same qualities, bit rates 1000 times apart: the BD-rate is defined (+99900 %), the BD-metric is not.
+  std::vector<bd::RdPoint> far;
+  far.reserve(kAnchor.size());
+  for (const auto& p : kAnchor) {
+    far.push_back({p.bitrate_kbps * 1000.0, p.quality, {}});
+  }
+  const auto r = bd::compute_bd(kAnchor, far, {});
+  REQUIRE(r.has_value());
+  CHECK(r.value().bd_rate_percent == Approx(99900.0).margin(1e-3));
+  CHECK(std::isnan(r.value().bd_quality));
+  REQUIRE(has_code(r.value(), "VQ-BD-0001"));
+  CHECK(r.value().diagnostics.back().severity == 2);
+}
+
+TEST_CASE("bd: the FAU README example (libx265 presets) gives the oracle's values for all three interpolators",
+          "[metrics][bd][fast]") {
+  // Rates are listed from high to low there. The README prints no results; these are the oracle's
+  // (bjontegaard 1.3.0, tests/oracles/run_bjontegaard.py, also in bd_cases.json as fau_readme_example).
+  const std::vector<bd::RdPoint> anchor = {
+      {9487.76, 40.037, {}}, {4593.60, 38.615, {}}, {2486.44, 36.845, {}}, {1358.24, 34.851, {}}};
+  const std::vector<bd::RdPoint> test = {
+      {9787.80, 40.121, {}}, {4469.00, 38.651, {}}, {2451.52, 36.970, {}}, {1356.24, 34.987, {}}};
+  // The README prints `BD-Rate: {:.4f} %` and `BD-PSNR: {:.4f} dB`; these are the oracle's values at that precision.
+  // Interpolator value, BD-rate %, BD-PSNR dB.
+  const std::array<std::array<double, 3>, 3> want = {
+      {{0.0, -4.4205, 0.1204}, {1.0, -4.4175, 0.1197}, {2.0, -4.4252, 0.1194}}};
+  for (const auto& w : want) {
+    bd::BdOptions opt;
+    opt.interpolator = static_cast<bd::Interpolator>(static_cast<int>(w[0]));
+    const auto r = bd::compute_bd(anchor, test, opt);
+    REQUIRE(r.has_value());
+    INFO(static_cast<int>(w[0]));
+    CHECK(r.value().bd_rate_percent == Approx(w[1]).margin(5e-5).epsilon(0));
+    CHECK(r.value().bd_quality == Approx(w[2]).margin(5e-5).epsilon(0));
+  }
 }
 
 TEST_CASE("bd: range policy anchor extrapolates the test curve and adds VQ-BD-0004", "[metrics][bd][fast]") {
