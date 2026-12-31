@@ -54,6 +54,7 @@
 #include "platform/android_egl_rules.h"
 #include "platform/native_target.h"
 #include "platform/offscreen.h"
+#include "surface/native_diag.h"
 #include "vk_no_timestamps.h"
 
 // §10.4.3, #1630: the Android NATIVE target presents through libplacebo's OpenGL swapchain on the EGL window
@@ -826,6 +827,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (with_overlays && !linear && gl_native()) {
       note_render_inputs(image.color, target.color, params);  // #1968: the readback line names them
     }
+    const bool diag = begin_diag(params, with_overlays, linear);  // #1989
 #endif
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
@@ -867,8 +869,45 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (!pl_render_image(renderer_, &image, &target, &params)) {
       error_ = "RND-0002 renderer init failed: render: pl_render_image failed";
     }
+#if OVT_RENDER_GL_NATIVE
+    finish_diag(diag, image, target, params, src);
+#endif
     report_contrast_recovery(params, image.color);
   }
+
+#if OVT_RENDER_GL_NATIVE
+  // #1989 (debug tests, log only): the first slot-A draw on a window surface records its passes (from here on) and,
+  // in finish_diag(), its source planes and offscreen twins for the readback line (native_diag.h).
+  bool begin_diag(struct pl_render_params& params, bool with_overlays, bool linear) {
+    if (!with_overlays || linear || !gl_native() || diag_done_ || !detail::native_readback_on() ||
+        !detail::native_diag_switch_on()) {
+      return false;
+    }
+    diag_passes_.attach(params);
+    return true;
+  }
+
+  void finish_diag(bool diag, const struct pl_frame& image, const struct pl_frame& target,
+                   struct pl_render_params& params, const pl_rect2df& src) {
+    if (!diag) {
+      return;
+    }
+    diag_done_ = true;
+    params.info_callback = nullptr;
+    params.info_priv = nullptr;
+    detail::NativeDiagDraw draw;
+    draw.gpu = gpu_;
+    draw.renderer = renderer_;
+    draw.image = &image;
+    draw.target = &target;
+    draw.params = &params;
+    draw.src = src;
+    draw.width = target_.width;
+    draw.height = target_.height;
+    diag_words_ = "gl=" + gl_renderer_ + " " + diag_passes_.words() + " " +
+                  detail::native_diag_run(draw, detail::native_readback_points(), diag_twin_);
+  }
+#endif
 
   // §10.3.4 (#1985, Reviewer D): one line per surface when ToneMap::Auto tone-maps an HDR picture but its contrast
   // recovery cannot apply on this GPU (GLES without a suitable texture format), so a flatter picture has a reason.
@@ -1483,6 +1522,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     gl_out_ = std::move(out);
     readback_frames_ = 0;  // #1968: frame=1 is the first frame on this window surface
+    diag_done_ = false;    // #1989: its first draw is recorded again
     struct pl_opengl_params params = pl_opengl_default_params;
     params.get_proc_addr = eglGetProcAddress;
     params.egl_display = gl_out_->egl_display();
@@ -1619,6 +1659,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     const std::vector<detail::ReadbackPoint> points = detail::native_readback_points();
     if (points.empty()) {
       readback_frames_ = 0;
+      diag_done_ = false;
       return;
     }
     const int w = gl_out_->width();
@@ -1649,6 +1690,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_fbo));
     gl_out_->release_current();
+    if (!diag_words_.empty()) {
+      line += " diag{" + std::exchange(diag_words_, {}) + "}";  // #1989: after the points (the test reads six)
+    }
     gl_out_->log_info("NATIVE readback " + line);
     detail::set_native_readback(line);
   }
@@ -1667,6 +1711,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       if (v != nullptr) {
         version = v;
       }
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      const auto* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+      gl_renderer_ = r != nullptr ? r : "unknown";  // #1989's diag line
+      std::replace(gl_renderer_.begin(), gl_renderer_.end(), ' ', '_');
+      std::replace(gl_renderer_.begin(), gl_renderer_.end(), ',', '+');
       gl_out_->release_current();
     }
     // r16: 10- to 16-bit planes upload only where libplacebo offers a sampleable R16 (GLES 3.0: EXT_texture_norm16).
@@ -1854,6 +1903,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     windows_a_.reset();  // also without a pl_gpu
     windows_b_.reset();
     compare_.destroy();
+#if OVT_RENDER_GL_NATIVE
+    if (gpu_ != nullptr) {
+      pl_tex_destroy(gpu_, &diag_twin_);  // #1989
+    }
+    diag_twin_ = nullptr;
+#endif
     pl_renderer_destroy(&renderer_);
   }
 
@@ -1938,6 +1993,12 @@ class VideoSurfaceImpl final : public VideoSurface {
   int readback_frames_ = 0;        // #1968: frames read back on gl_out_ (from 1)
   std::string render_inputs_;      // #1968: note_render_inputs() of this frame, "" when slot A was not drawn
   bool gl_info_logged_ = false;
+  // #1989 (debug tests): the first draw's diagnostic on this window surface (native_diag.h).
+  bool diag_done_ = false;
+  std::string diag_words_;
+  std::string gl_renderer_ = "unknown";
+  detail::NativeDiagPasses diag_passes_;
+  pl_tex diag_twin_ = nullptr;
 #endif
 };
 

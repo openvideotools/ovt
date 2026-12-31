@@ -593,6 +593,47 @@ TEST_CASE("render_android_native_gl: the debug readback reports what each NATIVE
   CHECK(d::native_readback_for_test().empty());
 }
 
+// #1989 (debug tests, log only): with the switch set, the first NATIVE draw on a window surface adds its passes, the
+// source planes and its offscreen twins at the points to the readback line, once; the twins draw what the window drew.
+TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw's planes, passes and twins",
+          "[fast][render][gles]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 8, 1, 1);
+  auto surface = surface_or_skip(kW, kH);
+  REQUIRE(setenv("OVT_RENDER_NATIVE_DIAG", "1", 1) == 0);  // NOLINT(concurrency-mt-unsafe): single-threaded test
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  constexpr int kCentreY = kH - 1 - (kH / 2);
+  d::native_readback_points_for_test({{kW / 2, kCentreY}, {kW, 0}});
+  set_grey(*surface, pic, 1);
+  surface->render(view());
+  const std::string first = d::native_readback_for_test();
+  surface->render(view());
+  const std::string second = d::native_readback_for_test();
+  d::native_readback_points_for_test({});
+  REQUIRE(unsetenv("OVT_RENDER_NATIVE_DIAG") == 0);  // NOLINT(concurrency-mt-unsafe)
+  INFO("first: " << first);
+  INFO("second: " << second);
+
+  const std::string::size_type at = first.find(" diag{gl=");
+  REQUIRE(at != std::string::npos);
+  CHECK(first.back() == '}');
+  CHECK(second.find(" diag{") == std::string::npos);  // once per window surface
+  const std::string diag = first.substr(at);
+  CHECK(diag.find(" passes=") != std::string::npos);
+  CHECK(diag.find(" passes=0[") == std::string::npos);
+  CHECK(diag.find("planes[") != std::string::npos);
+  CHECK(diag.find(" out]") != std::string::npos);  // the point outside the window
+  // The six-value pattern the device test reads appears only in the points before diag{.
+  CHECK(diag.find(',') == std::string::npos);
+  // Every twin draws what the window drew at the centre (llvmpipe: no #1989 fault).
+  const std::string centre =
+      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out]";
+  for (const char* name : {"twin[", "nodither[", "nodeband[", "noscale[", "clip[", "nolut[", "fresh["}) {
+    CHECK(diag.find(std::string(name) + centre) != std::string::npos);
+  }
+}
+
 TEST_CASE("render_android_native_gl: overlay gaps survive the GPU change; init() on the window is refused",
           "[fast][render][gles]") {
   const WindowScope w;
