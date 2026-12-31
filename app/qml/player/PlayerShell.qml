@@ -43,6 +43,8 @@ Item {
     // The tab the Info sheet opens on ("" for its default, Frame); a long-press on a block opens it on "block" (WI-A.461).
     property string sheetTab: ""
     readonly property Item sheetItem: sheetLoader.item
+    // The over-video cards and their switches and pins (WI-A.462); the Layers sheet edits them.
+    readonly property alias cards: playerCards
     readonly property Item openButton: topBar.openButton
 
     // The Picture panel while the player holds it.
@@ -102,7 +104,7 @@ Item {
     // §11.5.8 item 4 Info: a long-press (FR-AND-011) on the picture selects the block under the finger and opens the
     // Info sheet on its Block tab. The Picture panel calls it with the luma sample; false (no sheet, no analysis, or
     // no block there) leaves the long-press to pin the probe.
-    // SPEC-ASSUMPTION(#1981): the Picture panel has no block hit test, so the player asks SelectionInfoModel.
+    // Accepted spec-question #1981 (§11.5.8 item 4): the Picture panel has no block hit test, so the player asks SelectionInfoModel.
     property var blockSelector: (x, y) => blockPicker.selectBlockAt(x, y)
     function blockLongPress(x, y) {
         if (!active || sheetComponents["info"] === undefined || !blockSelector(x, y))
@@ -133,6 +135,9 @@ Item {
         item.bare = true
         item.welcomeTopMargin = Qt.binding(() => topBar.height)
         item.longPressHandler = player.blockLongPress
+        // The tone-map badge sits below the top bar while it shows, else below the status bar or cutout (#2005).
+        item.badgeTopMargin = Qt.binding(() => controlsVisible ? topBar.height : insetTop)
+        item.badgeRightMargin = Qt.binding(() => insetRight)
         heldPicture = item
         console.log("OVT: player layout on")
     }
@@ -141,6 +146,8 @@ Item {
             heldPicture.bare = false
             heldPicture.welcomeTopMargin = 0
             heldPicture.longPressHandler = null
+            heldPicture.badgeTopMargin = 0
+            heldPicture.badgeRightMargin = 0
             heldPicture = null
         }
         openSheet = ""
@@ -231,6 +238,14 @@ Item {
             interval: 120
             onTriggered: if (!player.afterTouch()) player.showControls()
         }
+    }
+
+    // ---- Over-video cards (PlayerCards.qml, WI-A.462): pinned ones stay while the controls are hidden ----------------
+    PlayerCards {
+        id: playerCards
+
+        anchors.fill: parent
+        player: player
     }
 
     // ---- Top bar: file and codec, Open, Layers, Info, More (PlayerTopBar.qml, §11.5.8 item 3) ------------------------

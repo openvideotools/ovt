@@ -363,11 +363,62 @@ constexpr std::array<std::string_view, 41> kStreams = {
     "jctvc_ipcm_A_NEC_3",
 };
 
+// ASan runs of the whole list came close to ctest's 600 s budget per test (#2024), so the list runs as kParts test
+// cases of at most kPartSize streams, each with its own budget. part(k) cuts kStreams by index: a stream added to the
+// list lands in a part, and once the parts cannot hold it the static_assert below fails, so none is left out silently.
+constexpr size_t kPartSize = 10;
+constexpr size_t kParts = 5;
+static_assert(kStreams.size() <= kParts * kPartSize, "kStreams outgrew the parts: add a part test case");
+static_assert(kStreams.size() > (kParts - 1) * kPartSize, "the last part is empty: drop a part test case");
+
+std::vector<std::string_view> part(size_t k) {
+  const size_t first = std::min(k * kPartSize, kStreams.size());
+  const size_t last = std::min(first + kPartSize, kStreams.size());
+  return {kStreams.begin() + static_cast<std::ptrdiff_t>(first), kStreams.begin() + static_cast<std::ptrdiff_t>(last)};
+}
+
+void compare_part(size_t k) {
+  const std::vector<std::string_view> ids = part(k);
+  REQUIRE(!ids.empty());
+  const std::string_view id = GENERATE_COPY(from_range(ids));
+  compare_with_ffmpeg(id);
+}
+
 }  // namespace
 
-TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset", "[fast][third_party][needs-corpus][golden]") {
-  const std::string_view id = GENERATE(from_range(kStreams));
-  compare_with_ffmpeg(id);
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset, part 1 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  compare_part(0);
+}
+
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset, part 2 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  compare_part(1);
+}
+
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset, part 3 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  compare_part(2);
+}
+
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset, part 4 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  compare_part(3);
+}
+
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on the jctvc fast subset, part 5 of 5",
+          "[fast][third_party][needs-corpus][golden]") {
+  compare_part(4);
+}
+
+TEST_CASE("de265 plugin: the jctvc fast subset parts together are kStreams, in order", "[fast]") {
+  std::vector<std::string_view> all;
+  for (size_t k = 0; k < kParts; ++k) {
+    const std::vector<std::string_view> ids = part(k);
+    CHECK(!ids.empty());
+    all.insert(all.end(), ids.begin(), ids.end());
+  }
+  CHECK(all == std::vector<std::string_view>(kStreams.begin(), kStreams.end()));
 }
 
 TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on MVCLIP_A_qualcomm_3",

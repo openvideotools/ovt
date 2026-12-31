@@ -317,6 +317,7 @@ TestCase {
         compare(chart.selectedFrame, Selection.frameDecodeIndex)
         // The overlay chip opens the Layers sheet once there is one.
         const chip = findChild(player, "playerOverlayChip")
+        player.sheetComponents = {}  // the shell registers the real Layers sheet (WI-A.462); this tests the plumbing
         verify(!chip.enabled)
         player.sheetComponents = {"layers": testSheet}
         verify(chip.enabled)
@@ -416,5 +417,25 @@ TestCase {
             compare(triggered[triggered.length - 1], id)
         }
         compare(triggered.length, 5)
+    }
+
+    // #2005: the tone-map badge (FR-HDR-007, top right of the picture) keeps clear of the top bar while it shows,
+    // and of the status bar or cutout when it hides; the panel layout gives the badge its usual place back.
+    function test_toneMapBadgeClearsTheBars() {
+        Project.openFile(Qt.resolvedUrl("tst_player_shell.qml"))
+        const shell = createShell({ insetTop: 24, insetRight: 16 })
+        const player = shell.playerItem
+        const picture = shell.shellItem.dockWorkspace.panelItem("picture")
+        const bar = findChild(player, "playerTopBar")
+        player.showControls()
+        tryCompare(picture, "badgeTopMargin", bar.height)
+        compare(bar.height, player.topBarHeight + 24)
+        compare(picture.badgeRightMargin, 16)
+        player.hideControls()
+        tryCompare(picture, "badgeTopMargin", 24)
+        Settings.setValue("android", "layout", "panels")
+        tryVerify(function () { return !shell.playerActive })
+        compare(picture.badgeTopMargin, 0)
+        compare(picture.badgeRightMargin, 0)
     }
 }

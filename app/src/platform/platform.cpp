@@ -363,6 +363,25 @@ bool Platform::popupHidesPicture(QQuickItem* overlay, const QRectF& picture) {
   return popup_hides_picture(overlay, picture, /*any_popup=*/true);
 }
 
+void Platform::countFrameSwaps(QQuickWindow* window) {
+  if (window == swap_window_) {
+    return;
+  }
+  QObject::disconnect(swap_connection_);
+  swap_window_ = window;
+  if (window == nullptr) {
+    return;
+  }
+  // Queued: emitted on the render thread, counted here on the GUI thread, in the order the frames were swapped.
+  swap_connection_ = connect(
+      window, &QQuickWindow::frameSwapped, this,
+      [this] {
+        ++frames_swapped_;
+        Q_EMIT framesSwappedChanged();
+      },
+      Qt::QueuedConnection);
+}
+
 int Platform::closeOnReleaseOutside(QQuickItem* overlay) {
   int changed = 0;
   for (const auto& [popup, item] : shownPopups(overlay)) {

@@ -55,6 +55,9 @@ Rectangle {
     // The player's long-press on the picture (WI-A.461): called with the luma sample under the finger; true when the
     // player took it (opened Info on a block), false to pin the probe as on the desktop. Only used while `bare`.
     property var longPressHandler: null
+    // The tone-map badge (FR-HDR-007) keeps clear of the player's top bar and the system bars (#2005).
+    property real badgeTopMargin: 0
+    property real badgeRightMargin: 0
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
@@ -457,6 +460,8 @@ Rectangle {
                 item.monitor = panel.monitor
                 item.controller = controller
                 item.compare = compare
+                item.badgeTopMargin = Qt.binding(() => panel.badgeTopMargin)
+                item.badgeRightMargin = Qt.binding(() => panel.badgeRightMargin)
             }
         }
 

@@ -212,3 +212,33 @@ Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): t
 assertions); every scene renders, and two runs of each differ by at most 3/255 on a few anti-aliased pixels, which
 `imgdiff --mode ui` passes. With the old references, only the status-bar x/y read-out of `timeline_1000_frames` and
 `hdr_metadata_panel` differs.
+
+Mac Mini corpus record (the three [container] cases CI skips): CI has no generated `syn_*` streams in the `gui` job,
+so these cases show as Skipped there (#2023). They ran on the Mac Mini on 2026-12-30 (Wed Dec 30 12:12:05 PST),
+commit 0a21616fa92f7915e8ac32428b1c710670d27e95, macOS 15.8.2 (24H232), preset `macos-arm64-release`, after
+`cmake --build build/macos-arm64-release -j4 --target ovt_tests_app_models`. The tests read the cache only through
+`OVT_CORPORA_DIR`, and `OVT_REQUIRE_CORPORA=1` turns a missing file into a failure instead of a skip:
+
+```sh
+OVT_CORPORA_DIR=~/Library/Caches/org.openvideotools.ovt/corpora OVT_REQUIRE_CORPORA=1 \
+  ctest --preset macos-arm64-release --output-on-failure \
+  -R "Container acceptance (1: syn_mp4_frag_cmaf|d-1: syn_mp4_cenc|f-2: syn_mp4_broken_stco_beyond_eof)"
+```
+
+```text
+1/3 Test #3725: Container acceptance d-1: syn_mp4_cenc's Encryption tab equals its schm, tenc and pssh .......   Passed    0.06 sec
+2/3 Test #3852: Container acceptance 1: syn_mp4_frag_cmaf lists every moof with the right base decode time ...   Passed    0.06 sec
+3/3 Test #3548: Container acceptance f-2: syn_mp4_broken_stco_beyond_eof validates to CNT-2007 ...............   Passed    0.06 sec
+100% tests passed out of 3
+```
+
+The three files, each with sha256 equal to `tests/corpora/manifest.json` on 0a21616:
+
+| id | source | sha256 |
+|---|---|---|
+| `syn_mp4_broken_stco_beyond_eof` | generated on the Mini (recipe 34): `PYTHONPATH=tools python3 tools/make_broken.py --stco-beyond-eof -o syn_mp4_broken_stco_beyond_eof.mp4`, 19 865 bytes | `e753223342d2854964bdf098e011728cda54896cfca05182f2aedc42bc7700c8` |
+| `syn_mp4_frag_cmaf` | nightly run 52725277094, artifact `syn-streams` (recipe 21, oracle image), 535 654 bytes | `f54574dae10376b882f989017eb8219437a791a57757e4ff15edf62b108fe76a` |
+| `syn_mp4_cenc` | same artifact (recipe 68), 870 397 bytes | `a05a3cceda575c3e57b92d86193033efc4a4de461a3dc490e0d324a0e35e6d75` |
+
+The stco case also passed in the cloud container (Ubuntu, Qt 6.8.3, debug build of 0a21616, 2026-12-30) with a file
+generated the same way (same sha256).
