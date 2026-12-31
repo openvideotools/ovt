@@ -125,6 +125,8 @@ class UnitListModel : public QAbstractTableModel {
   Q_INVOKABLE void toggleSort(int column);
   // The tab-separated cells of a row ("Copy row").
   Q_INVOKABLE [[nodiscard]] QString rowText(int row) const;
+  // The StreamIndex `Unit` record of a row as JSON ("Copy as JSON", WI-2.488c); empty for a row out of range.
+  Q_INVOKABLE [[nodiscard]] QString rowJson(int row) const;
 
  Q_SIGNALS:
   void streamIndexChanged();

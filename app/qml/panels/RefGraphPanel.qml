@@ -241,4 +241,16 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the selected frame's `FrameInfo` plus the graph's view of it: its
+    // references (arrows leaving it) and the frames the window shows.
+    function copyJson() {
+        if (!index || index.frameCount <= 0)
+            return false
+        const frame = graph.selectedFrame
+        const refs = graph.arrows().filter(a => a.from === frame).map(a => a.to)
+        return CopyAsJson.copyRecord(panelId, index.frameJson(frame),
+                                     {"selected_frame": frame, "references": refs, "window_first": graph.windowFirst,
+                                      "node_count": graph.nodeCount, "arrow_count": graph.arrowCount})
+    }
 }

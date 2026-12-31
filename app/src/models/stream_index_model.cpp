@@ -3,6 +3,8 @@
 
 #include "models/stream_index_model.h"
 
+#include "copy_as_json.h"
+
 #include <QLocale>
 #include <QString>
 
@@ -91,6 +93,28 @@ QString StreamIndexModel::frameSummary(int decode_index) const {
       .arg(table_.qp_base(decode_index))
       .arg(table_.temporal_id(decode_index))
       .arg(table_.poc(decode_index));
+}
+
+QString StreamIndexModel::frameJson(int decode_index) const {
+  if (!handle_ || decode_index < 0) {
+    return {};
+  }
+  const auto* frames = handle_->index().frames();
+  if (frames == nullptr || static_cast<std::size_t>(decode_index) >= frames->size()) {
+    return {};
+  }
+  return fb_table_json(frames->Get(static_cast<flatbuffers::uoffset_t>(decode_index)), fb::FrameInfoTypeTable());
+}
+
+QString StreamIndexModel::unitJson(int unit_index) const {
+  if (!handle_ || unit_index < 0) {
+    return {};
+  }
+  const auto* units = handle_->index().units();
+  if (units == nullptr || static_cast<std::size_t>(unit_index) >= units->size()) {
+    return {};
+  }
+  return fb_table_json(units->Get(static_cast<flatbuffers::uoffset_t>(unit_index)), fb::UnitTypeTable());
 }
 
 int StreamIndexModel::displayIndexOf(int decode_index) const {

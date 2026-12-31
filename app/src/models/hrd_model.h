@@ -114,6 +114,9 @@ class HrdModel : public QObject {
   // Double-click on an event marker: selects its access unit (the Diagnostics entry is in the DiagnosticsModel).
   Q_INVOKABLE void activateEvent(int event_index);
   Q_INVOKABLE void refresh();
+  // The `HrdTrace` record of the trace on show as JSON, its `frame` list holding only the point under the cursor
+  // ("Copy as JSON", WI-2.488c); empty without a trace.
+  [[nodiscard]] Q_INVOKABLE QString recordJson() const;
 
  Q_SIGNALS:
   void sessionsChanged();
