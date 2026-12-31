@@ -17,9 +17,11 @@ add_executable(
   test_metrics_hdr.cpp
   test_metric_abi.cpp
   test_metrics_align.cpp
+  test_metrics_bd.cpp
   test_metric_job.cpp
   test_metric_job_run.cpp
   test_metrics_jobspec.cpp
+  test_metrics_map_store.cpp
   test_metrics_maps.cpp
   test_metrics_model_rgb.cpp
   test_metrics_normalize.cpp
