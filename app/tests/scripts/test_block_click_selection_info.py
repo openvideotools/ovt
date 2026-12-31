@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Script 3 of chapter 14 section 14.10.3 (WI-2.584 acceptance test 2): a click on a block fills Selection Info with the
+values `ovt analyze` reports for that block.
+
+Opens an H.265 stream, shows the Prediction overlay (F2: partition grids, chapter 11 section 11.4.2), clicks the
+picture, waits for the Selection Info model to be ready and compares its rows with the ``ext`` table of the clicked
+block (``Selection.blockId``) in ``ovt analyze --frame N --order decode -f json`` for the selected frame.
+
+The comparison is by field name: Selection Info shows ``"0 (PART_2Nx2N)"`` for an enum, ``"—"`` for the schema's
+255 "not signalled" sentinel and decimal text otherwise; the JSON export has the enum name or the raw integer.
+
+SPEC-ASSUMPTION(#2033): the spec's ``selectionInfo.fields`` is the ``extRows`` list of the Selection Info model
+(``selectionInfoModel``), the click target ``picture`` is ``pictureCanvas``, and "enable partitions overlay" is the F2
+mode key. The script runs on the in-tree ``hevc.265`` always and on the corpus file ``syn_h265_amp_sao_on`` where it is
+fetched.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import REPO
+from wi1576_support import DATA, fixture_or_skip, studio_with, wait_for
+
+IN_TREE = DATA / "container_stream" / "hevc.265"
+CORPUS_ID = "syn_h265_amp_sao_on"
+CLICK = (200, 120)
+PANELS = [
+    {"area": "center", "panelIds": ["picture"], "currentIndex": 0, "sizeFraction": 1},
+    {
+        "area": "right",
+        "panelIds": ["selection_info"],
+        "currentIndex": 0,
+        "sizeFraction": 1,
+    },
+]
+NOT_SIGNALLED = "—"
+
+
+@pytest.fixture(scope="module")
+def ovt_cli() -> str:
+    path = os.environ.get("OVT") or shutil.which("ovt")
+    if not path:
+        found = sorted(REPO.glob("build/*/cli/ovt"))
+        path = str(found[0]) if found else None
+    if not path or not Path(path).exists():
+        pytest.skip("ovt CLI not found (set OVT or build the CLI)")
+    return path
+
+
+def flatten(value: object, prefix: str = "") -> dict[str, object]:
+    """The scalar leaves of a JSON ext table as the model names them: ``a.b`` for nested tables, ``name[i]`` for vectors."""
+    if isinstance(value, dict):
+        out: dict[str, object] = {}
+        for key, child in value.items():
+            out.update(flatten(child, f"{prefix}.{key}" if prefix else key))
+        return out
+    if isinstance(value, list):
+        out = {}
+        for i, child in enumerate(value):
+            out.update(flatten(child, f"{prefix}[{i}]"))
+        return out
+    return {prefix: value}
+
+
+def same_value(shown: str, exported: object) -> bool:
+    if shown == NOT_SIGNALLED:
+        return exported == 255
+    if shown.endswith(")") and " (" in shown:
+        number, _, name = shown.partition(" (")
+        return (
+            exported in (name[:-1], int(number))
+            if number.lstrip("-").isdigit()
+            else exported == name[:-1]
+        )
+    if isinstance(exported, bool):
+        return shown in (str(int(exported)), str(exported).lower())
+    return shown == str(exported)
+
+
+@pytest.mark.parametrize("which", ["in-tree", "corpus"])
+def test_a_block_click_shows_the_values_of_ovt_analyze(
+    ovt_studio_exe: str, ovt_cli: str, which: str
+) -> None:
+    path = fixture_or_skip(IN_TREE, CORPUS_ID, which)
+    with studio_with(ovt_studio_exe, PANELS) as studio:
+        studio.open(path)
+        studio.wait_idle()
+        studio.key("F2")
+        studio.wait_idle()
+        studio.click("pictureCanvas", *CLICK)
+        studio.wait_idle()
+        wait_for(
+            studio, "selectionInfoModel.state", lambda v: v == "ready", timeout_s=60.0
+        )
+        block_id = studio.get("Selection.blockId")
+        decode = studio.get("Selection.frameDecodeIndex")
+        rows = wait_for(studio, "selectionInfoModel.extRows", lambda v: bool(v))
+    assert isinstance(rows, list)
+    shown = {r["name"]: r["value"] for r in rows if not r["name"].startswith("(")}
+    assert shown, "Selection Info lists no field"
+
+    out = subprocess.run(
+        [
+            ovt_cli,
+            "analyze",
+            str(path),
+            "--frame",
+            str(decode),
+            "--order",
+            "decode",
+            "-f",
+            "json",
+        ],
+        capture_output=True,
+        check=True,
+        timeout=300,
+    )
+    frames = json.loads(out.stdout)["result"]
+    block = next(b for b in frames[0]["blocks"] if b["id"] == block_id)
+    exported = flatten(block["ext"])
+    print(
+        f"{path.name}: frame {decode} block {block_id} {block['kind']} {len(shown)} fields"
+    )
+    assert set(shown) == set(exported), (
+        f"field names differ: {sorted(set(shown) ^ set(exported))}"
+    )
+    wrong = {
+        n: (shown[n], exported[n])
+        for n in shown
+        if not same_value(shown[n], exported[n])
+    }
+    assert not wrong, f"values differ (Selection Info, ovt analyze): {wrong}"

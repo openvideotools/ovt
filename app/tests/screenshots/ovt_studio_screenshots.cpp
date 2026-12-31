@@ -132,7 +132,7 @@ constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"
 
 // `welcome` (WI-1.464): a fresh profile (the harness uses an empty config directory), so the window shows the Welcome
 // page and the privacy banner.
-constexpr std::array<Scene, 7> kScenes{{
+constexpr std::array<Scene, 9> kScenes{{
     {"main_window", kMain, nullptr, {}},
     {"welcome", kMain, nullptr, {}},
     // The SPS field of script 1 (§14.10.3) selected: its row in the Syntax tree and its bits in the Hex view.
@@ -176,6 +176,25 @@ constexpr std::array<Scene, 7> kScenes{{
       R"({"cmd":"key","args":["2"]})"},
      true,
      {"3", "4"}},
+    // WI-2.584, overlay scenes (picture scenes: they need the renderer and the analysis plugin of the codec). F2 is the
+    // Prediction mode, whose grids are the CU/PU partitions (§11.4.2); F3 shows the motion vectors. The streams are the
+    // in-tree stand-ins of syn_h265_amp_sao_on / the AV1 inter stream (SPEC-ASSUMPTION(#2033)); the overlay appears
+    // when the frame's analysis arrives, which the second wait-idle covers. The AV1 scene steps to the third shown
+    // frame, an inter frame.
+    {"picture_overlay_partitions_h265",
+     kMain,
+     nullptr,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/hevc.265"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["F2"]})",
+      R"({"cmd":"wait-idle","args":[20000]})"},
+     true},
+    {"picture_overlay_mv_av1",
+     kMain,
+     nullptr,
+     {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["Right"]})",
+      R"({"cmd":"key","args":["F3"]})", R"({"cmd":"wait-idle","args":[20000]})"},
+     true},
 }};
 
 const Scene* find_scene(const QString& name) {
