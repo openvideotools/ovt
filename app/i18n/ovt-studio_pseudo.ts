@@ -2225,6 +2225,14 @@
         <translation>[Fõllõw mõtîõñ véçtõr tõ référéñçé fràmé ~~~~~~~~~~~~]</translation>
     </message>
     <message>
+        <source>Analysis pending</source>
+        <translation>[Àñàlýšîš péñdîñg ~~~~~]</translation>
+    </message>
+    <message>
+        <source>Analyse</source>
+        <translation>[Àñàlýšé ~~~]</translation>
+    </message>
+    <message>
         <source>Pixel probe (pinned) · %1</source>
         <translation>[Pîẍél prõbé (pîññéd) · %1 ~~~~~~~]</translation>
     </message>
@@ -2233,20 +2241,16 @@
         <translation>[Prévîõüš fràmé · %1 ~~~~~~]</translation>
     </message>
     <message>
-        <source>Previous frame: step forward (→) to compare</source>
-        <translation>[Prévîõüš fràmé: štép fõrwàrd (→) tõ çõmpàré ~~~~~~~~~~~~~]</translation>
+        <source>Previous frame: decoding…</source>
+        <translation>[Prévîõüš fràmé: déçõdîñg… ~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Previous frame: not available</source>
+        <translation>[Prévîõüš fràmé: ñõt àvàîlàblé ~~~~~~~~~]</translation>
     </message>
     <message>
         <source>Δ · %1</source>
         <translation>[Δ · %1 ~~]</translation>
-    </message>
-    <message>
-        <source>Analysis pending</source>
-        <translation>[Àñàlýšîš péñdîñg ~~~~~]</translation>
-    </message>
-    <message>
-        <source>Analyse</source>
-        <translation>[Àñàlýšé ~~~]</translation>
     </message>
 </context>
 <context>
@@ -3396,6 +3400,10 @@
     <message>
         <source>Decoding frame %1</source>
         <translation>[Déçõdîñg fràmé %1 ~~~~~]</translation>
+    </message>
+    <message>
+        <source>Decoding previous frame %1</source>
+        <translation>[Déçõdîñg prévîõüš fràmé %1 ~~~~~~~~]</translation>
     </message>
 </context>
 <context>

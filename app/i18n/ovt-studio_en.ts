@@ -2225,6 +2225,14 @@
         <translation>Follow motion vector to reference frame</translation>
     </message>
     <message>
+        <source>Analysis pending</source>
+        <translation>Analysis pending</translation>
+    </message>
+    <message>
+        <source>Analyse</source>
+        <translation>Analyse</translation>
+    </message>
+    <message>
         <source>Pixel probe (pinned) · %1</source>
         <translation>Pixel probe (pinned) · %1</translation>
     </message>
@@ -2233,20 +2241,16 @@
         <translation>Previous frame · %1</translation>
     </message>
     <message>
-        <source>Previous frame: step forward (→) to compare</source>
-        <translation>Previous frame: step forward (→) to compare</translation>
+        <source>Previous frame: decoding…</source>
+        <translation>Previous frame: decoding…</translation>
+    </message>
+    <message>
+        <source>Previous frame: not available</source>
+        <translation>Previous frame: not available</translation>
     </message>
     <message>
         <source>Δ · %1</source>
         <translation>Δ · %1</translation>
-    </message>
-    <message>
-        <source>Analysis pending</source>
-        <translation>Analysis pending</translation>
-    </message>
-    <message>
-        <source>Analyse</source>
-        <translation>Analyse</translation>
     </message>
 </context>
 <context>
@@ -3396,6 +3400,10 @@
     <message>
         <source>Decoding frame %1</source>
         <translation>Decoding frame %1</translation>
+    </message>
+    <message>
+        <source>Decoding previous frame %1</source>
+        <translation>Decoding previous frame %1</translation>
     </message>
 </context>
 <context>
