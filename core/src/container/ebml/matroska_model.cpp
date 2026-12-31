@@ -826,7 +826,9 @@ ContentCompression build_compression(const io::RandomAccessFile& file, const Nod
   const Node* encodings = child(entry, "ContentEncodings");
   const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
   const Node* comp = encoding != nullptr ? child(*encoding, "ContentCompression") : nullptr;
-  if (comp == nullptr) {
+  // ContentEncodingScope (default 1): the compression applies to the frames only with bit 0x1; a scope of CodecPrivate
+  // only (2) or of the next encoding (4) leaves them as stored, as libavformat reads it (#2115).
+  if (comp == nullptr || (uint_or(*encoding, "ContentEncodingScope", 1) & 1U) == 0) {
     return c;
   }
   c.present = true;

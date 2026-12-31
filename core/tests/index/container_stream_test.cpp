@@ -387,7 +387,7 @@ TEST_CASE("container stream: a NAL length that overruns its sample is CNT-9001",
 
 // ---- Matroska: the own reader (WI-4.215b) ---------------------------------------------------------------------
 
-TEST_CASE("container stream: Matroska goes through libavformat and equals its twin (acceptance test 3, fixture)",
+TEST_CASE("container stream: Matroska goes through its own reader and equals its twin (acceptance test 3, fixture)",
           "[index][container][fast]") {
   check_twins(fixture("h264.mkv"), fixture("h264.264"), fb::Codec::H264);
   const Indexed x(fixture("h264.mkv"), -1);

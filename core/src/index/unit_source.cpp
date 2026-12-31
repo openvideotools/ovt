@@ -558,6 +558,12 @@ ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, i
   if (track_index >= count) {
     return R::error(OVT_E_INVALID_ARG, fmt::format("track {} does not exist ({} tracks)", track_index, count));
   }
+  if (count == 0 && c.format == container::Format::Mpegts) {
+    // SPEC-ASSUMPTION(#2116): tracks come from the PMT; PES the file carries without one are not listed.
+    return R::error(OVT_E_UNSUPPORTED,
+                    "the transport stream lists no track: it has no PAT/PMT naming an elementary stream with PES "
+                    "packets (CNT-TS-1003), so its streams cannot be analysed");
+  }
   const std::vector<uint8_t> info_bytes =
       track_index < 0 ? default_track(*c.reader, track_index) : c.reader->track_info(track_index);
   if (info_bytes.empty()) {

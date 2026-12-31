@@ -26,6 +26,7 @@
 #include "container/ebml/ebml_walk.hpp"
 #include "index/unit_source.h"
 #include "io/ovt_file.hpp"
+#include "mkv_fixture.h"
 #include "ovt/container.h"
 #include "ovt/status.h"
 #include "ovt_container_generated.h"
@@ -283,4 +284,57 @@ TEST_CASE("track_info: an MPEG-TS track is built from the PMT", "[demux][equival
   CHECK(v.timescale() == 90000);
   CHECK(v.sample_count() == reader.sample_count(0).value_or(0));
   CHECK(reader.track_info(2).empty());
+}
+
+namespace {
+
+// A Matroska file whose one track carries a ContentEncoding (WI-4.215b, #2115), written to a temp file.
+struct CompressedMkv {
+  std::filesystem::path path;
+  explicit CompressedMkv(const ovt::test::demux_fixture::Compression& c, std::string_view tag) {
+    path = std::filesystem::temp_directory_path() / ("ovt_wi4215b_" + std::string(tag) + ".mkv");
+    const auto fx = ovt::test::demux_fixture::make_mkv(c);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(fx.bytes.data()),  // NOLINT(*-reinterpret-cast)
+              static_cast<std::streamsize>(fx.bytes.size()));
+  }
+  ~CompressedMkv() { std::filesystem::remove(path); }
+  CompressedMkv(const CompressedMkv&) = delete;
+  CompressedMkv& operator=(const CompressedMkv&) = delete;
+  CompressedMkv(CompressedMkv&&) = delete;
+  CompressedMkv& operator=(CompressedMkv&&) = delete;
+};
+
+}  // namespace
+
+TEST_CASE("read_sample: ContentCompression applies to frames only when ContentEncodingScope has bit 1",
+          "[demux][equivalence][fast]") {
+  using ovt::test::demux_fixture::Compression;
+  struct Case {
+    uint64_t algo;
+    uint64_t scope;
+    bool served;
+    uint32_t prefix;
+  };
+  const std::vector<Case> cases = {
+      {3, 1, true, 2},   // header stripping on the frames: the settings come back in front
+      {3, 3, true, 2},   // frames and CodecPrivate
+      {3, 2, true, 0},   // CodecPrivate only: the frames are stored as they are
+      {3, 4, true, 0},   // the next encoding only
+      {0, 1, false, 0},  // zlib on the frames: refused
+      {1, 1, false, 0}, {2, 1, false, 0}, {0, 2, true, 0},  // zlib on CodecPrivate only: the frames are readable
+  };
+  int n = 0;
+  for (const Case& c : cases) {
+    CAPTURE(c.algo, c.scope);
+    const CompressedMkv mkv(Compression{c.algo, c.scope, {0xAA, 0xBB}}, std::to_string(n++));
+    Opened o(mkv.path);
+    Bytes frame;
+    const auto got = o.container->reader->read_sample(0, 0, frame);
+    REQUIRE(got.has_value() == c.served);
+    if (c.served) {
+      CHECK(got->prefix_length == c.prefix);
+      CHECK((c.prefix == 0 || (frame.size() > 2 && frame[0] == 0xAA && frame[1] == 0xBB)));
+    }
+  }
 }
