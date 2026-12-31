@@ -369,6 +369,48 @@ TEST_CASE("handover: a hold another renderer continues on the same window is no 
   CHECK(ref_count(&w2) == 0);
 }
 
+// #2129: presented() describes the current hold only. A hold that changes hands (another renderer continues on the
+// same window, or a new claim begins) starts unpresented, so a frame presented under an earlier hold, for instance by
+// an earlier Activity's renderer whose late release was refused, never reads as this one's.
+TEST_CASE("handover: presented starts false when the hold changes hands (#2129)", "[fast][threads][handover]") {
+  FakeWindow w{5};
+  const int old_renderer = 1;
+  const int new_renderer = 2;
+  const int first_owner = 3;
+  const int second_owner = 4;
+  ExternalWindowHandover h(&acquire, &release);
+
+  SECTION("another renderer continues the hold on the same window") {
+    h.publish(&w, 64, 64);
+    const auto old_frame = h.begin_frame(&old_renderer);
+    h.set_presented(true);
+    h.end_frame();
+    REQUIRE(h.presented());
+    const auto new_frame = h.begin_frame(&new_renderer);  // the same window still published
+    REQUIRE(new_frame.window == &w);
+    CHECK_FALSE(h.presented());  // nothing presented by the new renderer yet
+    h.end_frame();
+    h.release_renderer(old_frame.take);  // the old renderer goes late: refused, the hold is the new one's
+    CHECK_FALSE(h.presented());
+    h.release_renderer(new_frame.take);
+  }
+
+  SECTION("a new claim of the window") {
+    CHECK(h.claim(&first_owner));
+    h.publish(&w, 64, 64);
+    const auto frame = h.begin_frame(&old_renderer);
+    h.set_presented(true);
+    h.end_frame();
+    CHECK(h.unclaim(&first_owner));
+    CHECK(h.presented());  // the renderer still holds the window it presented to
+    CHECK(h.claim(&second_owner));
+    CHECK_FALSE(h.presented());     // the new claim waits for its own present
+    CHECK(h.claim(&second_owner));  // claiming again as the owner keeps what was presented since
+    h.release_renderer(frame.take);
+  }
+  CHECK(ref_count(&w) == 0);
+}
+
 TEST_CASE("handover: renderer_holds_only_published tells a withdrawn window from the one published now",
           "[fast][threads][handover]") {
   FakeWindow old_window{1};
