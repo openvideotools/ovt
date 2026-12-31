@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "native_surface_host.h"
 #include "platform/external_window_handover.h"
@@ -42,6 +43,7 @@ class QQuickToolTip : public QObject {  // NOLINT(readability-identifier-naming)
 
 namespace {
 
+using ovt::app::ContentLight;
 using ovt::app::NativeSurfaceHost;
 using ovt::app::NativeWindowBackend;
 
@@ -495,6 +497,8 @@ struct ExternalBackend final : NativeWindowBackend {
   [[nodiscard]] bool display_hdr_capable() const override { return hdr; }
   [[nodiscard]] int display_encoding() const override { return encoding; }
   void set_listener(std::function<void()> changed) override { listener = std::move(changed); }
+  std::vector<ContentLight> lights;  // every set_content_light() (WI-A.404b)
+  void set_content_light(bool hdr_shown, float peak_nits) override { lights.push_back({hdr_shown, peak_nits}); }
 
   // The UI thread handed the window over (or took it back): the host hears it on the GUI thread.
   void window_changed(bool now_ready, int w, int h) {
@@ -721,3 +725,59 @@ TEST_CASE("WI-A.454 (D's M2): two hosts on the one sibling: the first that wants
 }
 
 #include "test_native_surface_host.moc"
+
+// ---- WI-A.404b: the content light of the shown picture, for the Android desired headroom -------------------------
+
+TEST_CASE("WI-A.404b step 1: content light is MaxCLL, else the mastering maximum, else unknown; HDR = PQ or HLG",
+          "[fast][native]") {
+  CHECK(ovt::app::content_light_of(16, 1000, 10000000) == ContentLight{true, 1000.0F});  // syn_h265_main10_pq_hdr
+  CHECK(ovt::app::content_light_of(16, 0, 10000000) == ContentLight{true, 1000.0F});     // ST 2086 only
+  CHECK(ovt::app::content_light_of(16, 0, 40000000) == ContentLight{true, 4000.0F});
+  CHECK(ovt::app::content_light_of(18, 0, 0) == ContentLight{true, 0.0F});  // HLG, no metadata: unknown peak
+  CHECK(ovt::app::content_light_of(1, 1000, 10000000) == ContentLight{});   // BT.709: no HDR content
+  CHECK(ovt::app::content_light_of(0, 0, 0) == ContentLight{});
+}
+
+TEST_CASE("WI-A.404b step 1: only the host presenting NATIVE forwards its content light, and {} once when it leaves",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  auto owned = std::make_unique<ExternalBackend>();
+  ExternalBackend* backend = owned.get();
+  NativeSurfaceHost host(std::move(owned), nullptr);
+  host.set_item(scene.picture);
+  host.set_overlay(scene.overlay);
+  const ContentLight pq{true, 1000.0F};
+
+  // EMBEDDED: the picture is tone-mapped in Qt, nothing is forwarded.
+  host.set_content_light(pq);
+  CHECK(backend->lights.empty());
+
+  host.set_requested(true);
+  backend->window_changed(true, 953, 537);
+  REQUIRE(host.native());
+  REQUIRE(backend->lights.size() == 1);
+  CHECK(backend->lights.back() == pq);
+
+  // A resize is a new target but the same content: nothing new.
+  backend->window_changed(true, 640, 360);
+  CHECK(backend->lights.size() == 1);
+
+  // Another picture: its light goes at once.
+  host.set_content_light(ContentLight{true, 0.0F});
+  REQUIRE(backend->lights.size() == 2);
+  CHECK(backend->lights.back() == ContentLight{true, 0.0F});
+
+  // Leaving NATIVE says "no HDR content" once; changes while EMBEDDED stay here.
+  host.set_requested(false);
+  REQUIRE(backend->lights.size() == 3);
+  CHECK(backend->lights.back() == ContentLight{});
+  host.set_content_light(pq);
+  CHECK(backend->lights.size() == 3);
+
+  // NATIVE again: the current light.
+  host.set_requested(true);
+  REQUIRE(host.native());
+  REQUIRE(backend->lights.size() == 4);
+  CHECK(backend->lights.back() == pq);
+}

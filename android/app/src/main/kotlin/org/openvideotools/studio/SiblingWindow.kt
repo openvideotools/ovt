@@ -56,6 +56,36 @@ object SiblingWindow {
         }
     }
 
+    /** WI-A.404b: an HDR picture is presented to the window (UI thread reads it). */
+    var contentHdr = false
+        private set
+
+    /** WI-A.404b: that picture's peak in cd/m² (MaxCLL, else the mastering maximum); 0 = unknown (UI thread). */
+    var contentPeakNits = 0.0f
+        private set
+
+    /** Called on the UI thread when [contentHdr] or [contentPeakNits] changes (HdrSurfaceView). */
+    var contentListener: (() -> Unit)? = null
+
+    /**
+     * WI-A.404b step 1 (FR-AND-003): libovt_studio's NativeSurfaceHost while it presents NATIVE (GUI thread), and
+     * HeadroomTest, which injects a peak through it on the SDR emulator. `hdr` false: no HDR content is shown.
+     */
+    @JvmStatic
+    fun setContentLight(
+        hdr: Boolean,
+        peakNits: Float,
+    ) {
+        val peak = if (hdr && peakNits > 0.0f) peakNits else 0.0f
+        main.post {
+            if (contentHdr != hdr || contentPeakNits != peak) {
+                contentHdr = hdr
+                contentPeakNits = peak
+                contentListener?.invoke()
+            }
+        }
+    }
+
     /** From libovt_studio's main(), once the natives below exist (Qt thread): pushes the display state it missed. */
     @JvmStatic
     fun onNativesRegistered() {

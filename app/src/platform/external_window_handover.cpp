@@ -3,6 +3,7 @@
 
 #include "platform/external_window_handover.h"
 
+#include <string>
 #include <utility>
 
 namespace ovt::app {
@@ -67,6 +68,9 @@ ExternalWindowHandover::Frame ExternalWindowHandover::begin_frame(const void* re
   withdrawn_ = false;
   in_frame_ = true;
   frame_window_ = renderer_window_;
+  frame_start_ = std::chrono::steady_clock::now();
+  stage_start_ = frame_start_;
+  stage_ = "begin";
   if (same_again) {
     const Frame leave{nullptr, 0, 0, published_.generation, 0};
     ++published_.generation;
@@ -159,6 +163,26 @@ bool ExternalWindowHandover::renderer_holds_only_published() const {
   }
   // withdrawn_: the window it holds was withdrawn since it took it (also when the same address came back).
   return !withdrawn_ && renderer_window_ == published_.window;
+}
+
+void ExternalWindowHandover::mark_stage(const char* stage) {
+  const std::scoped_lock lock(mutex_);
+  if (in_frame_) {
+    stage_ = stage;
+    stage_start_ = std::chrono::steady_clock::now();
+  }
+}
+
+std::string ExternalWindowHandover::frame_in_flight() const {
+  const std::scoped_lock lock(mutex_);
+  if (!in_frame_) {
+    return "the frame has ended since";
+  }
+  using std::chrono::duration_cast;
+  using std::chrono::milliseconds;
+  const auto now = std::chrono::steady_clock::now();
+  return "ran " + std::to_string(duration_cast<milliseconds>(now - frame_start_).count()) + " ms, in '" + stage_ +
+         "' for " + std::to_string(duration_cast<milliseconds>(now - stage_start_).count()) + " ms";
 }
 
 bool ExternalWindowHandover::in_frame() const {
