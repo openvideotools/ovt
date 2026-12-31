@@ -153,7 +153,9 @@ class HeadroomTest {
             block(a)
         } finally {
             instrumentation.runOnMainSync { a.finish() }
-            waitUntil("the Activity finishes") { a.isDestroyed }
+            // Teardown only: a finishing Activity is destroyed once the system sees the next one idle, or after its
+            // 10 s idle timeout; on a loaded emulator that took longer than the 10 s TIMEOUT_NS (Mini run, load ~78).
+            waitUntil("the Activity finishes", DESTROY_TIMEOUT_NS) { a.isDestroyed }
         }
     }
 
@@ -207,6 +209,7 @@ class HeadroomTest {
         const val MAX_CLL_PQ_HDR = 1000.0f // syn_h265_main10_pq_hdr (FR-AND-003)
         const val TIMEOUT_NS = 10_000_000_000L
         const val SHELL_TIMEOUT_NS = 60_000_000_000L // the first QML load on a cold emulator
+        const val DESTROY_TIMEOUT_NS = 60_000_000_000L // as DecodePictureTest: the system's 10 s idle timeout plus load
         const val POLL_MS = 20L
     }
 }
