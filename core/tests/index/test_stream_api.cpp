@@ -339,7 +339,8 @@ TEST_CASE("stream C API: a build without out_index keeps the same bytes as a cop
 
   ovt_Buffer copy{nullptr, 0};
   REQUIRE(ovt_stream_build_index(copying.stream, nullptr, &copy) == OVT_OK);
-  const std::unique_ptr<const uint8_t[]> owner(copy.data);  // NOLINT(*-avoid-c-arrays): as ovt_buffer_free()
+  const std::unique_ptr<const uint8_t[]> owner(
+      copy.data);  // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): as ovt_buffer_free()
   REQUIRE(ovt_stream_build_index(plain.stream, nullptr, nullptr) == OVT_OK);
   const ovt_Buffer kept = ovt_stream_index(plain.stream);
   const ovt_Buffer own = ovt_stream_index(copying.stream);

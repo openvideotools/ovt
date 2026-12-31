@@ -328,7 +328,8 @@ void run(benchmark::State& state, const std::string& path, uint32_t expected_fra
     }
     frames = flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data)->frames()->size();
     const std::unique_ptr<const uint8_t[]> owner(
-        index.data);  // NOLINT(*-avoid-c-arrays): new[] (core/src/api/buffer.cpp); null without a caller copy
+        index.data);  // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): new[]
+                      // (core/src/api/buffer.cpp); null without a caller copy
     ovt_stream_close(stream);
     ovt_container_close(container);
     ovt_file_close(file);
