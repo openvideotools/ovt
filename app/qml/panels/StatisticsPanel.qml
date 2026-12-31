@@ -294,4 +294,17 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the `FrameInfo` of the frame in scope plus the table the chart is drawn
+    // from (the bins are projections, §11.3.12).
+    function copyJson() {
+        if (!stats.available)
+            return false
+        const index = StreamSessions.activeIndex
+        return CopyAsJson.copyRecord(panelId, index ? index.frameJson(stats.frame) : "",
+                                     {"scope": stats.scope, "frame": stats.frame, "range_first": stats.rangeFirst,
+                                      "range_last": stats.rangeLast, "chart": stats.chart,
+                                      "normalisation": stats.normalisation, "frames_in_scope": stats.framesInScope,
+                                      "frames_analysed": stats.framesAnalysed, "rows": stats.rows})
+    }
 }

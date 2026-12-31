@@ -3,6 +3,9 @@
 
 #include "models/diagnostics_model.h"
 
+#include "copy_as_json.h"
+#include "ovt_model_generated.h"
+
 #include <QModelIndex>
 #include <QObject>
 #include <QStringList>
@@ -270,6 +273,25 @@ QString DiagnosticsFilterModel::allText() const {
     lines << rowText(row);
   }
   return lines.join(QLatin1Char('\n'));
+}
+
+QString DiagnosticsFilterModel::rowJson(int row) const {
+  if (row < 0 || row >= rowCount()) {
+    return {};
+  }
+  const DiagnosticEntry& e = source_->entry(mapToSource(index(row, 0)).row());
+  fb::DiagnosticT d;
+  d.severity = static_cast<fb::Severity>(static_cast<int>(e.severity));
+  d.code = e.code.toStdString();
+  d.message = e.message.toStdString();
+  d.spec_ref = e.spec_ref.toStdString();
+  // The span as the DiagnosticList exports write it (#1936): a unit's bit span, or the file offset times 8.
+  if (e.location.kind == DiagnosticLocation::Kind::UnitBits) {
+    d.span = std::make_unique<fb::BitSpan>(e.location.bit_offset, e.location.bit_length);
+  } else if (e.location.kind == DiagnosticLocation::Kind::FileOffset) {
+    d.span = std::make_unique<fb::BitSpan>(e.location.file_offset * 8U, 0U);
+  }
+  return fb_native_json<fb::Diagnostic>(d, fb::DiagnosticTypeTable());
 }
 
 }  // namespace ovt::app

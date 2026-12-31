@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "fb_reflection.h"
+#include "fb_round_trip.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
 #include "models/frame_analysis_store.h"
@@ -469,4 +470,35 @@ TEST_CASE("SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chai
     CHECK(model.extRows().at(i).toMap().value(QStringLiteral("name")).toString().toStdString() ==
           expected.rows[static_cast<std::size_t>(i)].name);
   }
+}
+
+TEST_CASE("SelectionInfo: Copy as JSON is the selected Block table and it round-trips",
+          "[fast][gui][selection][copyjson]") {
+  Fixture f(hevc_frame());
+  CHECK(f.model.blockTableJson().isEmpty());  // no block selected
+  f.selection.setBlock(1, 1, QStringLiteral("test"));
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  const auto* cu = ovt::app::find_block(*f.store->get(FrameId{5, 5}), 1);
+  REQUIRE(cu != nullptr);
+  const auto back = ovt::app::testing::parse_back<ovt::fb::Block>(f.model.blockTableJson(), ovt::model::SchemaId::Model,
+                                                                  "ovt.fb.Block");
+  CHECK(*back == *std::unique_ptr<ovt::fb::BlockT>(cu->UnPack()));
+}
+
+// A desktop click selects the leaf (a TU) while level 0 shows its CTU: the record copied is the block on show, never
+// the leaf behind it (#1991 review).
+TEST_CASE("SelectionInfo: Copy as JSON is the block at the current level, not the selected leaf",
+          "[fast][gui][selection][copyjson]") {
+  Fixture f(hevc_frame());
+  const auto id_of = [&](const QString& json) {
+    const auto back = ovt::app::testing::parse_back<ovt::fb::Block>(json, ovt::model::SchemaId::Model, "ovt.fb.Block");
+    return back->id;
+  };
+  f.selection.setBlock(3, 0, QStringLiteral("test"));  // the TU, shown at level 0
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  CHECK(f.model.levelName() == QStringLiteral("CTU"));
+  CHECK(id_of(f.model.blockTableJson()) == 0U);
+  f.selection.setBlock(3, 1, QStringLiteral("test"));  // the CU
+  CHECK(f.model.levelName() == QStringLiteral("CU"));
+  CHECK(id_of(f.model.blockTableJson()) == 1U);
 }

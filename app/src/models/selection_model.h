@@ -23,6 +23,7 @@
 #include <QPoint>
 #include <QRect>
 #include <QString>
+#include <QVariantMap>
 #include <QtGlobal>
 
 #include <cstdint>
@@ -251,6 +252,9 @@ class SelectionModel : public QObject {
   };
 
   [[nodiscard]] Snapshot snapshot() const { return static_cast<const Snapshot&>(s_); }
+  // The selection as plain fields (frame, unit, sample, block, byte and bit ranges, field path, probe, rectangle), the
+  // projection that Copy as JSON (WI-2.488c) puts beside the record of a panel; absent fields are left out.
+  [[nodiscard]] Q_INVOKABLE QVariantMap asMap() const;
   // Puts back a saved selection as it was, with no derivation (the index may not be loaded yet, and the saved
   // state is already consistent), and emits one `changed` for whatever differs.
   void restore(const Snapshot& snapshot, const QString& origin);

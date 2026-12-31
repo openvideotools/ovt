@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "fb_round_trip.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/diagnostics_model.h"
 #include "models/hrd_model.h"
@@ -448,4 +449,18 @@ TEST_CASE("HrdModel: AT3 over the library on the Fujitsu clip with a halved bit 
   CHECK(first.value(QStringLiteral("kind")).toString() == QStringLiteral("underflow"));
   CHECK(f.model.underflowCount() > 0);
   CHECK(f.diagnostics.rowCount() > 0);  // DEC-HRD-0011 reached the Diagnostics model
+}
+
+TEST_CASE("HrdModel: Copy as JSON is the HrdTrace with only the point under the cursor, and it round-trips",
+          "[fast][gui][hrd][copyjson]") {
+  Fixture f;
+  REQUIRE(f.show() == QStringLiteral("ready"));
+  f.selection.selectFrame(7, -1, QStringLiteral("timeline"));
+  REQUIRE(f.model.cursorPoint() == 7);
+  const auto back = ovt::app::testing::parse_back<ovt::fb::HrdTrace>(f.model.recordJson(), ovt::model::SchemaId::Model,
+                                                                     "ovt.fb.HrdTrace");
+  CHECK(back->cpb_size_bits == kCpbSize);
+  REQUIRE(back->frame.size() == 1);
+  CHECK(back->frame[0]->decode_index == 7);
+  CHECK(back->frame[0]->cpb_fullness_bits == fullness_of(7));
 }

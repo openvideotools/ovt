@@ -403,4 +403,16 @@ Item {
             Component.onCompleted: gridModel.source = BlockGridModel.SourceDiff
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the frame's `FrameInfo` plus the grid on show (stage, plane, size, the
+    // statistics line and the cells).
+    function copyJson() {
+        const grid = gridA.gridModel
+        const index = StreamSessions.activeIndex
+        const cells = grid.tsv().split("\n").filter(r => r.length > 0).map(r => r.split("\t"))
+        return CopyAsJson.copyRecord(panelId, index ? index.frameJson(Selection.frameDecodeIndex) : "",
+                                     {"state": grid.state, "stage": grid.stage, "plane": grid.plane, "hex": grid.hex,
+                                      "width": grid.gridWidth, "height": grid.gridHeight, "statistics": grid.statsText,
+                                      "cells": cells})
+    }
 }

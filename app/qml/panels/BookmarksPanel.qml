@@ -103,6 +103,8 @@ Item {
             clip: true
             model: Bookmarks.bookmarks
             Accessible.name: "Bookmarks"
+            keyNavigationEnabled: true
+            activeFocusOnTab: true
 
             delegate: ItemDelegate {
                 id: row
@@ -118,7 +120,11 @@ Item {
                 width: bookmarkList.width
                 height: 28
                 objectName: "bookmarkRow"
-                onClicked: Bookmarks.goToBookmark(id)
+                onClicked: {
+                    bookmarkList.currentIndex = index
+                    bookmarkList.forceActiveFocus()
+                    Bookmarks.goToBookmark(id)
+                }
                 onDoubleClicked: nameEdit.visible = true
                 ContextMenuArea {
                     onRequested: (x, y) => menu.popup()
@@ -195,9 +201,13 @@ Item {
             clip: true
             model: Bookmarks.comments
             Accessible.name: "Comments"
+            keyNavigationEnabled: true
+            activeFocusOnTab: true
 
             delegate: ItemDelegate {
                 id: crow
+
+                required property int index
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 implicitWidth: OvtStyle.hitWidth(this)
@@ -210,7 +220,11 @@ Item {
                 width: commentList.width
                 height: 28
                 objectName: "commentRow"
-                onClicked: Bookmarks.goToComment(id)
+                onClicked: {
+                    commentList.currentIndex = index
+                    commentList.forceActiveFocus()
+                    Bookmarks.goToComment(id)
+                }
                 ContextMenuArea {
                     onRequested: (x, y) => cmenu.popup()
                 }
@@ -313,5 +327,14 @@ Item {
                 }
             }
         }
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the row of the list that has the focus (the current row: clicked or
+    // reached with the keys, else the first) as the project file stores it (ovtproj.schema.json); the bookmark list
+    // unless the comment list has the focus or there are no bookmarks.
+    function copyJson() {
+        const comments = commentList.activeFocus || bookmarkList.count === 0
+        const list = comments ? commentList : bookmarkList
+        return CopyAsJson.copyRecord(panelId, Bookmarks.itemJson(!comments, Math.max(0, list.currentIndex)))
     }
 }

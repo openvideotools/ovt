@@ -5,6 +5,8 @@
 
 #include "models/selection_info_model.h"
 
+#include "copy_as_json.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -668,6 +670,23 @@ QString SelectionInfoModel::blockJson() const {
                          {QStringLiteral("ext"), object(ext_rows_)},
                          {QStringLiteral("mvs"), mvs}};
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
+}
+
+QString SelectionInfoModel::blockTableJson() const {
+  const auto* a = analysis();
+  if (a == nullptr || selection_ == nullptr || selection_->block_id() == SelectionModel::kNoBlock) {
+    return {};
+  }
+  // The block on show: the one at the current level of the chain of the selected leaf, as build() picks it (a desktop
+  // click selects the leaf, a TU, while level 0 shows its CTU).
+  const std::uint32_t leaf_id = selection_->block_id();
+  const auto chain = block_chain(*a, leaf_id, click_position(*a, leaf_id));
+  if (chain.empty()) {
+    return {};
+  }
+  const int level =
+      std::clamp(selection_->level() < 0 ? 0 : selection_->level(), 0, static_cast<int>(chain.size()) - 1);
+  return fb_table_json(find_block(*a, chain[static_cast<std::size_t>(level)]), fb::BlockTypeTable());
 }
 
 }  // namespace ovt::app

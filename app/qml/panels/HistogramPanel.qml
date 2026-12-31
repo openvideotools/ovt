@@ -169,4 +169,20 @@ Item {
             }
         }
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the counted frame's `FrameInfo` plus the histogram (plane, range, bins).
+    function copyJson() {
+        if (!histogram.valid)
+            return false
+        const bins = []
+        for (let i = 0; i < histogram.binCount; ++i)
+            bins.push(histogram.count(i))
+        const index = StreamSessions.activeIndex
+        return CopyAsJson.copyRecord(panelId, index ? index.frameJson(Selection.frameDecodeIndex) : "",
+                                     {"plane": histogram.plane, "bit_depth": histogram.bitDepth,
+                                      "samples": histogram.samples, "peak": histogram.peak,
+                                      "range_low": histogram.rangeLow, "range_high": histogram.rangeHigh,
+                                      "full_range": histogram.fullRange, "display_index": histogram.displayIndex,
+                                      "bins": bins})
+    }
 }

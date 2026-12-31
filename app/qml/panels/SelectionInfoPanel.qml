@@ -342,4 +342,12 @@ Item {
         visible: info.state === "none"
         text: textFor("selection_info")
     }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the selected `Block` table, with what the panel lists of it (the block
+    // rows, the extension table, the vectors) and the selection beside it.
+    function copyJson() {
+        const block = info.blockTableJson()
+        return block !== "" && CopyAsJson.copyRecord(panelId, block, {"selection": Selection.asMap(),
+                                                                       "panel_rows": JSON.parse(info.blockJson())})
+    }
 }

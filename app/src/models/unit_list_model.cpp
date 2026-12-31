@@ -3,6 +3,8 @@
 
 #include "models/unit_list_model.h"
 
+#include "copy_as_json.h"
+
 #include <QStringList>
 
 #include <flatbuffers/flatbuffers.h>
@@ -536,6 +538,11 @@ QString UnitListModel::rowText(int row) const {
     cells.push_back(cell(static_cast<std::uint32_t>(unit), c));
   }
   return cells.join(QLatin1Char('\t'));
+}
+
+QString UnitListModel::rowJson(int row) const {
+  const int unit = unitAt(row);
+  return unit < 0 ? QString() : fb_table_json(unit_ptr(static_cast<std::uint32_t>(unit)), fb::UnitTypeTable());
 }
 
 }  // namespace ovt::app

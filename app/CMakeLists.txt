@@ -318,6 +318,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/block_grid_model.cpp"
     "${app_dir}/src/models/hrd_model.h"
     "${app_dir}/src/models/hrd_model.cpp"
+    "${app_dir}/src/copy_as_json.h"
+    "${app_dir}/src/copy_as_json.cpp"
     "${app_dir}/src/export_actions.h"
     "${app_dir}/src/export_actions.cpp"
     "${app_dir}/src/extract_actions.h"
