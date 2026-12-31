@@ -577,9 +577,10 @@ namespace {
 // entries (8.3.2): a used short-term entry before the picture in POC order is StCurrBefore, after it StCurrAfter, an
 // unused one StFoll; a long-term entry is LtCurr or LtFoll. A long-term entry is compared by its full POC and its
 // delta_poc_msb_present_flag (HM's getCheckLTMSBPresent): the full POC when the flag is set, the LSB otherwise. HM does
-// not decode RASL pictures that follow a CRA starting the stream; the index keeps those frames (pic_output_flag 0) and
-// the comparison skips them. dpb_fullness_after is NOT compared: HM's counts follow its own output process (the golden
-// carries them as dpb_referenced / dpb_pending_output), which is not C.5.2; the mapping is recorded in
+// not decode RASL pictures associated with a BLA picture (in NUT_A_ericsson_5: the two after the BLA_W_LP at POC 54);
+// the index keeps those frames (pic_output_flag 0) and the comparison skips them. dpb_fullness_after is compared with
+// the golden's dpb_fullness, which hm_rps_dump takes after emulating TAppDecTop's output process (bumping by
+// sps_max_num_reorder_pics and sps_max_dec_pic_buffering, flush at an IDR or BLA picture); see
 // docs/acceptance/wi/WI-4.113.md.
 using PocSet = std::vector<int>;
 
@@ -675,6 +676,9 @@ void check_hm_picture(const fb::HevcRps& rps, const nlohmann::json& hm) {
   CHECK(rps.collocated_from_l0_flag() == (col_l0 < 0 ? 255 : col_l0));
   CHECK(rps.collocated_ref_idx() == (col_idx < 0 ? 255 : col_idx));
   CHECK(rps.pic_output_flag() == hm.at("pic_output_flag").get<int>());
+  // HM's DPB fullness after this picture's bumping (hm_rps_dump emulates TAppDecTop's output process): the pictures
+  // waiting for output or still referenced, the current one included. Compared on every picture (AT1).
+  CHECK(static_cast<int>(rps.dpb_fullness_after()) == hm.at("dpb_fullness").get<int>());
   CHECK(rps.sps_max_dec_pic_buffering_minus1() + 1 == hm.at("sps_max_dec_pic_buffering").get<int>());
   CHECK(rps.sps_max_num_reorder_pics() == hm.at("sps_max_num_reorder_pics").get<int>());
   CHECK(rps.sps_max_latency_increase_plus1() ==
@@ -683,7 +687,8 @@ void check_hm_picture(const fb::HevcRps& rps, const nlohmann::json& hm) {
 
 size_t check_rps_vs_hm_json(const fb::StreamIndex& si, const nlohmann::json& doc, size_t expected_skipped) {
   const auto& pics = doc.at("pictures");
-  // HM does not decode a RASL picture associated with a CRA that starts the stream (or follows an end of sequence);
+  // HM does not decode a RASL picture associated with a BLA picture or with a CRA that starts the stream or follows an
+  // end of sequence (NoRaslOutputFlag = 1, 8.1.3); in the one stream here that has any (NUT_A) they follow a BLA_W_LP;
   // the index has a frame for it with pic_output_flag 0 (NoRaslOutputFlag, 8.1.3). Align by decode order and POC:
   // such a frame may be skipped, any other frame must be the next HM picture.
   size_t compared = 0;
@@ -713,7 +718,7 @@ size_t check_rps_vs_hm_json(const fb::StreamIndex& si, const nlohmann::json& doc
 
 TEST_CASE("ref_state: RPS subsets, lists and sps_max_* equal HM's (WI-4.113 AT1, HM goldens)",
           "[index][h265][ref_state][fast][needs-corpus]") {
-  // {stream, frames the index has that HM does not decode (RASL pictures of a CRA that starts the stream)}
+  // {stream, frames the index has that HM does not decode (RASL pictures of the BLA_W_LP in NUT_A)}
   const std::array<std::pair<const char*, size_t>, 9> streams{{{"jctvc_RPS_A_docomo_5", 0},
                                                                {"jctvc_RPS_B_qualcomm_5", 0},
                                                                {"jctvc_RPS_C_ericsson_5", 0},
@@ -768,6 +773,7 @@ TEST_CASE("ref_state: the HM RPS comparison accepts a document written from the 
                     {"collocated_from_l0", rps.collocated_from_l0_flag() == 255 ? -1 : rps.collocated_from_l0_flag()},
                     {"collocated_ref_idx", rps.collocated_ref_idx() == 255 ? -1 : rps.collocated_ref_idx()},
                     {"pic_output_flag", rps.pic_output_flag()},
+                    {"dpb_fullness", rps.dpb_fullness_after()},
                     {"sps_max_dec_pic_buffering", rps.sps_max_dec_pic_buffering_minus1() + 1},
                     {"sps_max_num_reorder_pics", rps.sps_max_num_reorder_pics()},
                     {"sps_max_latency_increase_plus1", rps.sps_max_latency_increase_plus1()},
@@ -782,6 +788,15 @@ namespace {
 // (ef2362d) ldecod with tests/oracles/patches/jm-reflist-print.patch and jm-marking-print (OVT_MARKING_OUT): per
 // base-view picture in decoding order the MMCO operations JM parsed ("MMCO <pic> op= diff= ltpn= ltidx= maxidx1="),
 // then "PIC <pic> <F|T|B> poc= frame_num= ... upd=" and one "S" line per frame store after marking.
+// JM's per-field numbers of a store (its top_field / bottom_field StorablePicture): pic_num, long_term_pic_num and the
+// field's own reference and long-term flags.
+struct JmField {
+  int pic_num = 0;
+  int ltpn = 0;
+  int lt = 0;
+  int ref = 0;
+};
+
 struct JmStore {
   unsigned frame_num = 0;
   int frame_num_wrap = 0;
@@ -790,6 +805,8 @@ struct JmStore {
   int poc = 0;
   int frame_pic_num = 0;
   int frame_ltpn = 0;
+  JmField top;
+  JmField bottom;
 };
 struct JmMmco {
   int op = 0;
@@ -853,6 +870,13 @@ std::vector<JmPic> parse_jm_marking(const std::string& text) {
         st.frame_pic_num = field_of(line, "pn", f);
         st.frame_ltpn = field_of(line, "ltpn", f);
       }
+      for (const auto& [tag, field] : {std::pair{" T[", &st.top}, std::pair{" B[", &st.bottom}}) {
+        const size_t g = line.find(tag);
+        if (g != std::string::npos) {
+          *field = {field_of(line, "pn", g), field_of(line, "ltpn", g), field_of(line, "lt", g),
+                    field_of(line, "ref", g)};
+        }
+      }
       pics.back().stores.push_back(st);
     }
   }
@@ -898,19 +922,52 @@ void check_mmco_ops(const fb::AvcRefMarking& m, const std::vector<JmMmco>& expec
   }
 }
 
-// Picture numbers of one reference store. Field pictures number fields (8.2.4.1) and the current picture's own store is
-// not refreshed by JM, so only frame pictures and older stores are compared.
+// Picture numbers of one reference store.
+//
+// Frame picture: FrameNumWrap and PicNum of a short-term store, LongTermPicNum of a long-term one (8.2.4.1).
+//
+// Field picture (the first or the second field of a frame): FrameNumWrap is the store's and is compared like for a
+// frame. PicNum and LongTermPicNum depend on the field: the index writes the number of the field with the SAME parity
+// as the current picture (2 * FrameNumWrap + 1, 2 * LongTermFrameIdx + 1, which is how 8.2.4.1 numbers the same-parity
+// field when the current picture is a field), so it is compared with JM's field group (top_field for a top field
+// picture, bottom_field for a bottom one) of that parity. JM numbers a field only when that field is marked as
+// reference (update_pic_num tests is_reference & 1 / & 2), so a store whose same-parity field is not a reference has no
+// JM number to compare. All three are compared only where update_pic_num ran for this picture ("upd"). The current
+// picture's own store is not refreshed by JM and is skipped.
+// Numbers compared for field pictures (a test pins that the field branch is not vacuous).
+size_t g_field_numbers_compared = 0;
+
 void check_store_numbers(const fb::AvcRefPic& s, const JmStore& st, const JmPic& cur) {
   CHECK(s.is_long_term() == (st.lt != 0));
   const bool is_current = st.frame_num == cur.frame_num && st.poc == cur.poc;
-  if (cur.structure != 'F' || is_current) {
+  if (is_current) {
     return;
   }
-  if (st.lt != 0) {
-    CHECK(s.LongTermPicNum() == st.frame_ltpn);
-  } else if (cur.upd) {
+  if (cur.structure == 'F') {
+    if (st.lt != 0) {
+      CHECK(s.LongTermPicNum() == st.frame_ltpn);
+    } else if (cur.upd) {
+      CHECK(s.FrameNumWrap() == st.frame_num_wrap);
+      CHECK(s.PicNum() == st.frame_pic_num);
+    }
+    return;
+  }
+  if (!cur.upd) {
+    return;
+  }
+  const JmField& same_parity = cur.structure == 'T' ? st.top : st.bottom;
+  if (st.lt == 0) {
     CHECK(s.FrameNumWrap() == st.frame_num_wrap);
-    CHECK(s.PicNum() == st.frame_pic_num);
+    ++g_field_numbers_compared;
+  }
+  if (same_parity.ref == 0) {
+    return;  // JM does not number a field that is not a reference
+  }
+  ++g_field_numbers_compared;
+  if (same_parity.lt != 0) {
+    CHECK(s.LongTermPicNum() == same_parity.ltpn);
+  } else {
+    CHECK(s.PicNum() == same_parity.pic_num);
   }
 }
 
@@ -967,7 +1024,11 @@ TEST_CASE(
   }
   const Bytes index = index_annexb(read_file(ovt::test::corpus_or_skip("jvt_MR9_BT_B")), fb::Codec::H264);
   // MR9_BT_B carries MMCO 3 (and 1, 4) on five of its 64 pictures (JM's own MMCO lines).
+  g_field_numbers_compared = 0;
   CHECK(check_marking_vs_jm(root_of(index), parse_jm_marking(text)) == 5);
+  // The 12 field pictures of the stream (all with upd = 1) compare 118 numbers: FrameNumWrap of the short-term stores
+  // and the same-parity PicNum / LongTermPicNum of every store whose same-parity field is a reference.
+  CHECK(g_field_numbers_compared == 118);
 }
 
 TEST_CASE("ref_state: the JM marking parser reads its own format", "[index][h264][ref_state][fast]") {

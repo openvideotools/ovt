@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc156 — 2026-12-31
+
+PATCH-level (comment-only schema edit that comes with the WI-4.113 acceptance tests, #2042, PR #2075):
+
+- `06-data-model.md` and `core/schema/ovt_model.fbs` (`AvcRefPic.PicNum`, `AvcRefPic.LongTermPicNum`): when the current picture is a field, the index writes the number of the entry's field with the same parity as the current picture (`2 * FrameNumWrap + 1`, `2 * LongTermFrameIdx + 1`, 8.2.4.1). It is what the JM comparison in `ref_state: MR9_BT_B marking ...` checks. No field, type or default changes.
+
 ## 1.0.0-rc154 — 2026-12-31
 
 PATCH-level (comment-only schema edits that come with WI-4.113, PR #2037; the remaining #2036 rulings were folded by spec pass 113, rc153):

@@ -15,7 +15,7 @@
 //                          "long_term": [{"poc": P, "used": U, "msb_present": M, "delta_msb_flag_raw": R}, ...]},
 //                  "ref_pic_list0_poc": [...], "ref_pic_list1_poc": [...],
 //                  "collocated_from_l0": 0|1|-1, "collocated_ref_idx": N|-1, "pic_output_flag": 0|1,
-//                  "dpb_referenced": R, "dpb_pending_output": W,
+//                  "dpb_fullness": F, "dpb_referenced": R, "dpb_pending_output": W,
 //                  "sps_max_dec_pic_buffering": A, "sps_max_num_reorder_pics": B, "sps_max_latency_increase_plus1": C,
 //                  "log2_max_poc_lsb": L}]}
 //
@@ -24,12 +24,18 @@
 // getDeltaPocMSBPresentFlag, which the HM-18.0 decoder does not appear to set (every value was 0 in the first run); it
 // is kept so that the golden shows both. A BLA picture's RPS is empty in HM's dump (HM clears it).
 //
-// "dpb_referenced" is the number of pictures in HM's decoded picture buffer whose first slice is still marked as
-// referenced after this picture's RPS was applied (the current picture included); "dpb_pending_output" is the number
-// whose output mark is set at that moment. Both follow HM's own output process, which is not OVT's C.5.2 model: a
-// test compares dpb_fullness_after only where the two models agree. sps_max_* are those of the highest temporal
-// sub-layer. Oracle-only like hm_rps_dump.cpp (HM-18.0, BSD-3-Clause-Clear): built into the oracle image by
-// build_hm.sh, never part of OVT. Exit status: 0 success, 1 unreadable or undecodable stream, 2 usage.
+// The three dpb_* counts are taken right after this picture's bumping, over HM's decoded picture buffer, with HM's own
+// output process emulated without writing files (write_output below is TAppDecTop::xWriteOutput's frame branch: a
+// picture is output while the number of pictures waiting for output exceeds sps_max_num_reorder_pics or the DPB
+// fullness exceeds sps_max_dec_pic_buffering; xFlushOutput at an IDR or BLA picture and at the end of the stream; and
+// the extra bumping after every slice NAL unit that TAppDecTop does for C.5.2.3). "dpb_referenced" is the number of
+// pictures whose first slice is still marked as referenced (the current picture included), "dpb_pending_output" the
+// number with the output mark set and a POC above the last output one, and "dpb_fullness" is HM's own DPB fullness: the
+// pictures that are pending output or, if not, still referenced. A test compares dpb_fullness with OVT's
+// dpb_fullness_after (C.5.2); the last picture of a stream is bumped too (see the end of the decoder loop). Frame
+// coding only (no field_seq_flag branch of xWriteOutput). sps_max_* are those of the highest temporal sub-layer.
+// Oracle-only like hm_rps_dump.cpp (HM-18.0, BSD-3-Clause-Clear): built into the oracle image by build_hm.sh, never
+// part of OVT. Exit status: 0 success, 1 unreadable or undecodable stream, 2 usage.
 
 #include <algorithm>
 #include <cassert>
@@ -66,7 +72,7 @@ namespace {
 FILE* g_json = nullptr;
 
 // Prints one picture as a JSON object (no trailing newline).
-void dump_picture(TComPic* pic, TComList<TComPic*>* pic_list, bool first, int decode_index) {
+void dump_picture(TComPic* pic, TComList<TComPic*>* pic_list, Int poc_last_display, bool first, int decode_index) {
   TComSlice* slice = pic->getSlice(0);
   const TComSPS* sps = slice->getSPS();
   const TComReferencePictureSet* rps = slice->getRPS();
@@ -108,24 +114,66 @@ void dump_picture(TComPic* pic, TComList<TComPic*>* pic_list, bool first, int de
                slice->getPicOutputFlag() ? 1 : 0);
   int referenced = 0;
   int pending = 0;
+  int fullness = 0;
   if (pic_list != nullptr) {
     for (TComPic* p : *pic_list) {
-      referenced += p->getSlice(0)->isReferenced() ? 1 : 0;
-      pending += p->getOutputMark() ? 1 : 0;
+      const bool waiting = p->getOutputMark() && p->getPOC() > poc_last_display;
+      const bool ref = p->getSlice(0)->isReferenced();
+      referenced += ref ? 1 : 0;
+      pending += waiting ? 1 : 0;
+      fullness += (waiting || ref) ? 1 : 0;
     }
   }
   const int tid = static_cast<int>(sps->getMaxTLayers()) - 1;
   std::fprintf(g_json,
-               "\"dpb_referenced\": %d, \"dpb_pending_output\": %d, \"sps_max_dec_pic_buffering\": %d, "
+               "\"dpb_fullness\": %d, \"dpb_referenced\": %d, \"dpb_pending_output\": %d, "
+               "\"sps_max_dec_pic_buffering\": %d, "
                "\"sps_max_num_reorder_pics\": %d, \"sps_max_latency_increase_plus1\": %d, \"log2_max_poc_lsb\": %d}",
-               referenced, pending, static_cast<int>(sps->getMaxDecPicBuffering(tid)),
+               fullness, referenced, pending, static_cast<int>(sps->getMaxDecPicBuffering(tid)),
                static_cast<int>(sps->getNumReorderPics(tid)), static_cast<int>(sps->getMaxLatencyIncreasePlus1(tid)),
                static_cast<int>(sps->getBitsForPOC()));
 }
 
+// TAppDecTop::xWriteOutput (HM-18.0, frame coding, all temporal layers) minus the file writes: counts the pictures that
+// wait for output and the DPB fullness, then outputs pictures (in POC order, the list is sorted) while there are more
+// waiting than sps_max_num_reorder_pics or the fullness exceeds sps_max_dec_pic_buffering.
+void write_output(TComList<TComPic*>* pic_list, Int* poc_last_display) {
+  if (pic_list == nullptr || pic_list->empty()) {
+    return;
+  }
+  const TComSPS* sps = &(pic_list->front()->getPicSym()->getSPS());
+  const UInt max_sublayers = sps->getMaxTLayers();
+  const Int num_reorder = static_cast<Int>(sps->getNumReorderPics(max_sublayers - 1));
+  const Int max_dec_buffering = static_cast<Int>(sps->getMaxDecPicBuffering(max_sublayers - 1));
+  Int waiting = 0;
+  Int fullness = 0;
+  for (TComPic* pic : *pic_list) {
+    if (pic->getOutputMark() && pic->getPOC() > *poc_last_display) {
+      ++waiting;
+      ++fullness;
+    } else if (pic->getSlice(0)->isReferenced()) {
+      ++fullness;
+    }
+  }
+  for (TComPic* pic : *pic_list) {
+    if (pic->getOutputMark() && pic->getPOC() > *poc_last_display &&
+        (waiting > num_reorder || fullness > max_dec_buffering)) {
+      --waiting;
+      if (!pic->getSlice(0)->isReferenced()) {
+        --fullness;
+      }
+      *poc_last_display = pic->getPOC();
+      if (!pic->getSlice(0)->isReferenced()) {
+        pic->setReconMark(false);
+        pic->getPicYuvRec()->setBorderExtension(false);
+      }
+      pic->setOutputMark(false);
+    }
+  }
+}
+
 // TAppDecTop releases a picture once it has written it (xWriteOutput, xFlushOutput): the picture is no longer needed
-// for output and, unless it is still a reference, no longer holds a reconstruction. Nothing is written here, so every
-// picture is released as soon as it has been dumped.
+// for output and, unless it is still a reference, no longer holds a reconstruction. Used by the flush only.
 void release_pictures(TComList<TComPic*>* pic_list) {
   if (pic_list == nullptr) {
     return;
@@ -235,15 +283,12 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "hm_rps_dump: warning: empty NAL unit\n");
     }
 
+    // TAppDecTop::decode, block 1: a picture is complete, so its loop filters run (which set its output mark).
+    TComPic* done = nullptr;
     if ((new_picture || !bitstream_file || nalu.m_nalUnitType == NAL_UNIT_EOS) && !dec.getFirstSliceInSequence()) {
       if (!loop_filtered || bitstream_file) {
         dec.executeLoopFilters(poc, pic_list);
-        if (dec.m_pcPic != nullptr) {
-          dump_picture(dec.m_pcPic, pic_list, first, decode_index++);
-          first = false;
-        }
-        // Nothing is written to a file: release every dumped picture where TAppDecTop would write it.
-        release_pictures(pic_list);
+        done = dec.m_pcPic;
       }
       loop_filtered = (nalu.m_nalUnitType == NAL_UNIT_EOS);
       if (nalu.m_nalUnitType == NAL_UNIT_EOS) {
@@ -253,9 +298,21 @@ int main(int argc, char** argv) {
                dec.getFirstSliceInSequence()) {
       dec.setFirstSliceInPicture(true);
     }
+    // The picture is dumped after the bumping of the step that completes it, and before an IDR/BLA flush destroys it.
+    const auto dump_done = [&]() {
+      if (done != nullptr) {
+        dump_picture(done, pic_list, poc_last_display, first, decode_index++);
+        first = false;
+        done = nullptr;
+      }
+    };
 
-    // The picture-buffer steps of TAppDecTop::decode that follow the loop filter, minus the writes.
+    // Block 2: the output steps of TAppDecTop::decode (the writes left out).
     if (pic_list != nullptr) {
+      if (new_picture) {
+        write_output(pic_list, &poc_last_display);
+        dump_done();
+      }
       if ((new_picture || nalu.m_nalUnitType == NAL_UNIT_CODED_SLICE_CRA) && dec.getNoOutputPriorPicsFlag()) {
         dec.checkNoOutputPriorPics(pic_list);
         dec.setNoOutputPriorPicsFlag(false);
@@ -264,8 +321,24 @@ int main(int argc, char** argv) {
         flush_pictures(pic_list, &poc_last_display);
       }
       if (nalu.m_nalUnitType == NAL_UNIT_EOS) {
+        write_output(pic_list, &poc_last_display);
+        dump_done();
         dec.setFirstSliceInPicture(false);
       }
+      // The extra bumping of C.5.2.3 that TAppDecTop does after every slice NAL unit.
+      if (!new_picture && nalu.m_nalUnitType >= NAL_UNIT_CODED_SLICE_TRAIL_N &&
+          nalu.m_nalUnitType <= NAL_UNIT_RESERVED_VCL31) {
+        write_output(pic_list, &poc_last_display);
+      }
+    }
+    // The last picture of the stream. TAppDecTop's control flow goes from it straight to xFlushOutput and never runs
+    // xWriteOutput for it, but C.5.2.3 applies the additional bumping to every picture, the last one included. So the
+    // same bumping loop (HM's own condition, order and limits) is applied here, where TAppDecTop leaves it out, and
+    // only then is the picture printed. It matters for RPS_C_ericsson_5 (decode index 39) and RPS_D_ericsson_6 (67):
+    // without it HM's count there is one above the C.5.2 one (docs/acceptance/wi/WI-4.113.md).
+    if (done != nullptr) {
+      write_output(pic_list, &poc_last_display);
+      dump_done();
     }
   }
 

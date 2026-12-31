@@ -1,11 +1,11 @@
 # WI-4.113 acceptance record
 
 Status: code complete in PR #2037 (merged); acceptance tests 1 and 2 are now recorded against HM-18.0 and JM 19.0
-(follow-up #2042). **Not marked Done until Reviewer C accepts the `dpb_fullness_after` mapping below.**
+(follow-up #2042). **Not marked Done until Reviewer C accepts it.**
 
 | AT | Reference named by the WI | State |
 | --- | --- | --- |
-| 1 | HM's RPS subsets (RPS_A_docomo_5 and eight more streams) | done: `ref_state: RPS subsets, lists and sps_max_* equal HM's (WI-4.113 AT1, HM goldens)`, nine streams: StCurrBefore, StCurrAfter, StFoll, LtCurr, LtFoll, RefPicList0/1, collocated fields, `pic_output_flag`, `sps_max_*`. Not compared: `dpb_fullness_after` (see mapping). |
+| 1 | HM's RPS subsets (RPS_A_docomo_5 and eight more streams) | done: `ref_state: RPS subsets, lists and sps_max_* equal HM's (WI-4.113 AT1, HM goldens)`, nine streams: StCurrBefore, StCurrAfter, StFoll, LtCurr, LtFoll, RefPicList0/1, collocated fields, `pic_output_flag`, `sps_max_*`., `dpb_fullness_after` on every picture. |
 | 2 | JM's FrameNumWrap/PicNum/LongTermPicNum and the parsed marking (MR9_BT_B) | done: `ref_state: MR9_BT_B marking equals JM's MMCO operations, reference stores and picture numbers (WI-4.113 AT2, JM goldens)`. |
 | 3 | index goldens differ only in the new fields | done: `cli_golden.frames_hevc_mp4_json`, `cli_golden.cache_list_after_index` |
 
@@ -13,7 +13,7 @@ Status: code complete in PR #2037 (merged); acceptance tests 1 and 2 are now rec
 
 `tests/golden/h265/<id>.hm-rps.json.gz`, from `tests/oracles/hm_rps_dump.cpp` (built into the oracle image by
 `build_hm.sh` from now on; not patched HM). Recorded on the Mac Mini, 2026-12-31, **not in the oracle image** (no Docker
-there): `hm_rps_dump.cpp` (sha256 `3aec27a0…f414`) compiled with Apple clang against the OVT build's own unpatched
+there): `hm_rps_dump.cpp` (sha256 `1c7905b4…a72e`, round 5) compiled with Apple clang against the OVT build's own unpatched
 HM-18.0 libraries (`fb4486d5ab5d0cd3b6a71659c7d5eb4509f2a4ce`,
 `RExt__HIGH_BIT_DEPTH_SUPPORT=1`, as `third_party/hm/CMakeLists.txt` sets it). Two runs per stream were byte-identical.
 The nine streams: RPS_A_docomo_5, RPS_B_qualcomm_5, RPS_C_ericsson_5, RPS_D_ericsson_6, RPS_E_qualcomm_5, RPS_F_docomo_2,
@@ -34,16 +34,27 @@ Rules the test applies, and why:
   five lists are derived from the signalled RPS, so the entries are "no reference picture" (`decode_index` -1). Only the
   Curr subsets are compared at a BLA picture and HM's Foll subsets must be empty (same exclusion as §7.6.4 / #553). The
   ITU text of 8.3.2 was not checked against this; the project spec was.
-- **NUT_A_ericsson_5.** HM does not decode the 2 RASL pictures of a CRA that starts the stream; the index has them with
+- **NUT_A_ericsson_5.** HM does not decode 2 RASL pictures. They follow a BLA, not a CRA: the stream starts with an IDR
+  (`nal_unit_type` 20), its one CRA (decode index 14, POC 180) is not first, and the only BLA type that can have RASL
+  pictures is BLA_W_LP, which HM's golden shows once, at decode index 23 (POC 54, `nal_unit_type` 16); the two missing
+  pictures are the RASL pictures of that BLA (deduced from the golden: HM's POC list has the gap, the index's frame list
+  was not printed). The index has them with
   `shown = false`, `pic_output_flag = 0`. The test aligns by decode order and POC, allows only such frames to be missing,
   and pins the count (2 for NUT_A, 0 for the others).
 
-### `dpb_fullness_after` mapping
+### `dpb_fullness_after` (compared on every picture)
 
-HM's counts follow its own output process, not C.5.2 (the golden carries `dpb_referenced` and `dpb_pending_output`:
-pictures marked as reference after the RPS, and pictures with the output mark). The index counts the C.5.2 output DPB
-including the current picture (#2036 point 4). They are different quantities, so the test does not compare them; it keeps
-the internal checks (`dpb_fullness_after` at least 1, at most `sps_max_dec_pic_buffering_minus1 + 1`).
+`hm_rps_dump` emulates `TAppDecTop`'s output process without writing files (`xWriteOutput`'s frame branch with HM's
+reorder and `sps_max_dec_pic_buffering` limits, the extra bumping after every VCL NAL unit, `xFlushOutput` at an IDR or
+BLA picture and at the end of the stream) and prints `dpb_fullness`: the pictures that wait for output or are still
+referenced, right after that picture's bumping. The test compares it with `dpb_fullness_after` on every picture of all
+nine streams.
+
+The last picture of a stream is bumped too. `TAppDecTop` goes from it straight to `xFlushOutput`, so a faithful copy
+leaves it un-bumped and prints one more than C.5.2.3 gives (RPS_C_ericsson_5 decode index 39, POC 400: 4 against 3;
+RPS_D_ericsson_6 decode index 67, POC 1410: 4 against 3). Reviewer C ruled that C.5.2.3 applies to every picture,
+so the tool runs HM's own bumping loop after the last picture before printing it. The other 24,172 comparisons agree
+without any such step.
 
 ## JM goldens (AT2)
 
