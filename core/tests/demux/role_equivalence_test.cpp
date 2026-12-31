@@ -131,7 +131,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on the in-tre
 }
 
 TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/TS corpus file",
-          "[demux][equivalence][fast][needs-corpus]") {
+          "[demux][equivalence][fast][needs-corpus][slow-stream-ok]") {
   std::ifstream in(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/corpora/manifest.json");
   REQUIRE(in);
   const auto manifest = nlohmann::json::parse(in);
@@ -160,7 +160,8 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     const Pair p = both_roles(*path);
     if (p.exempt) {
       // SPEC-ASSUMPTION(#2116): a transport stream without PAT/PMT has no tracks; libavformat probes one out of the
-      // PES. The corpus has one such file; the count below keeps it the only one.
+      // PES. The one such file is named; any other file without a track must have no units (both_roles).
+      CHECK(id == "ts_test_125");
       ++exempted;
       continue;
     }
@@ -181,7 +182,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     UNSCOPED_INFO(d);
   }
   CHECK(differ.empty());
-  CHECK(exempted <= 1);
+  CHECK(exempted <= 1);  // ts_test_125 only
   if (compared == 0) {
     SKIP("no MKV/TS corpus file with a video track is present (" << absent << " absent)");
   }
