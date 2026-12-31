@@ -5,7 +5,7 @@
 //
 // Spec rc122 (#1358): the points §8.6.7 leaves open for the reader, decided here:
 //   1. A file whose first top-level element is not the EBML header is not Matroska (OVT_E_CORRUPT); the empty-tree stub
-//      of #953 is gone, the analysis path still reads units through libavformat (unit_source_policy, until WI-4.215b).
+//      of #953 is gone; the analysis path reads units through read_sample() (WI-4.215b).
 //   2. track_info() reports `sample_count` of the track's SampleTable once sample_table() has built it, else 0 (the
 //      model's value): building it needs a pass over every Cluster, which track_info() must not start, per track and
 //      uncancellable (Reviewer C, #1359).
@@ -153,7 +153,7 @@ std::optional<SampleRead> MatroskaReader::read_sample(int track_index, uint64_t 
   const auto ordinal = static_cast<size_t>(track_index);
   const ContentCompression* comp = ordinal < model_.compression.size() ? &model_.compression[ordinal] : nullptr;
   if (comp != nullptr && comp->present && comp->algo != 3) {
-    return std::nullopt;  // zlib, bzlib and lzo frames are not reproduced
+    return std::nullopt;  // SPEC-ASSUMPTION(#2115): zlib, bzlib and lzo frames are not reproduced
   }
   const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, jobs::Cancel::never());
   if (!t || sample_index >= t->count || sample_index >= t->offset.size() || sample_index >= t->size.size()) {
@@ -175,7 +175,8 @@ std::optional<SampleRead> MatroskaReader::read_sample(int track_index, uint64_t 
     std::copy(comp->settings.begin(), comp->settings.end(), bytes.begin());
   }
   if (available != 0) {
-    const size_t got = file_.read(offset, static_cast<size_t>(available), bytes.data() + prefix);
+    const size_t got =
+        file_.read(offset, static_cast<size_t>(available), std::span<uint8_t>(bytes).subspan(prefix).data());
     bytes.resize(prefix + got);
     r.truncated = r.truncated || got < available;
   }

@@ -68,6 +68,7 @@ Units units_of(const ovt::index::UnitSource& source) {
 struct Pair {
   Units a;
   Units b;
+  bool exempt = false;    // Role A has no track but libavformat probed a stream out of a file without PSI
   bool compared = false;  // false: the file has no H264/H265/AV1 video track
 };
 
@@ -82,9 +83,16 @@ Pair both_roles(const std::filesystem::path& path) {
     return p;
   }
   auto role_a = ovt::index::open_unit_source(*o.container, -1);
-  REQUIRE(role_a.status() == OVT_OK);
-  p.a = units_of(*role_a.value());
   p.b = units_of(*role_b.value());
+  if (!role_a) {
+    // A video stream the PMT names but the file never carries (the ts_h264_dvb excerpt has teletext PES only): the
+    // own reader has no track for it and libavformat's stream has no packets.
+    INFO("Role A: " << role_a.message());
+    CHECK(role_a.status() == OVT_E_UNSUPPORTED);
+    p.exempt = !p.b.empty();  // libavformat guessed a stream the PMT never named: see the sweep
+    return p;
+  }
+  p.a = units_of(*role_a.value());
   p.compared = true;
   return p;
 }
@@ -93,7 +101,7 @@ void check_equivalent(const std::filesystem::path& path) {
   INFO(path.string());
   const Pair p = both_roles(path);
   REQUIRE(p.compared);
-  REQUIRE_FALSE(p.b.empty());
+  REQUIRE_FALSE(p.b.empty());  // the in-tree files carry video
   // The sequence of unit bytes, unit by unit: stronger than comparing a digest of their concatenation, and a
   // difference shows where it is.
   REQUIRE(p.a.size() == p.b.size());
@@ -123,6 +131,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
   const auto manifest = nlohmann::json::parse(in);
   int compared = 0;
   int absent = 0;
+  std::vector<std::string> differ;
   for (const auto& entry : manifest.at("entries")) {
     const auto containers = entry.value("containers", std::vector<std::string>{});
     if (containers.size() != 1 || (containers.front() != "matroska" && containers.front() != "mpegts")) {
@@ -142,13 +151,29 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     }
     INFO("corpus " << id);
     const Pair p = both_roles(*path);
+    if (p.exempt) {
+      // SPEC-ASSUMPTION(#2116): a transport stream without PAT/PMT has no tracks; libavformat probes one out of the
+      // PES. The one file of the corpus that is such a stream is named here; any other file must have a track.
+      CHECK(id == "ts_test_125");
+      continue;
+    }
     if (!p.compared) {
       continue;
     }
-    CHECK(p.a.size() == p.b.size());
-    CHECK(p.a == p.b);
+    if (p.a != p.b) {
+      size_t i = 0;
+      while (i < p.a.size() && i < p.b.size() && p.a[i] == p.b[i]) {
+        ++i;
+      }
+      differ.push_back(id + ": " + std::to_string(p.a.size()) + " units against " + std::to_string(p.b.size()) +
+                       ", first difference at unit " + std::to_string(i));
+    }
     ++compared;
   }
+  for (const std::string& d : differ) {
+    UNSCOPED_INFO(d);
+  }
+  CHECK(differ.empty());
   if (compared == 0) {
     SKIP("no MKV/TS corpus file with a video track is present (" << absent << " absent)");
   }

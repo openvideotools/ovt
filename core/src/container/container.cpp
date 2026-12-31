@@ -142,8 +142,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
-    // WI-4.215b).
+    // Spec rc122 (#1358)); the analysis path reads its units through the reader too (WI-4.215b).
     case Format::Ebml:
       return true;
     default:  // phase 4 formats and unknown
@@ -232,6 +231,7 @@ std::optional<uint64_t> Reader::sample_count(int track_index) const {
   return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
 }
 
+// SPEC-ASSUMPTION(#2114): the SampleTable's is_sync flags decide; the equivalence test checks them against the Cues.
 std::optional<uint64_t> Reader::seek_sample(int track_index, uint64_t sample_index) const {
   const std::vector<uint8_t> bytes = sample_table(track_index, 0, 0);
   if (bytes.empty()) {

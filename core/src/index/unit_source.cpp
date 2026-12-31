@@ -518,6 +518,40 @@ class ReaderSampleSource final : public UnitSource {
 std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, uint64_t window,
                                std::span<const uint8_t> needle);
 
+// The framing and parameter sets of a Matroska or MPEG-TS video track (WI-4.215b).
+ovt::Result<SampleEntryConfig> reader_config(ovt_Container& c, const fb::TrackInfo& ti, int track_index, bool ts) {
+  using R = ovt::Result<SampleEntryConfig>;
+  SampleEntryConfig config;
+  config.codec = ti.codec();
+  if (ti.codec() == fb::Codec::AV1) {
+    config.framing = demux::Framing::Av1Obu;
+    return R::ok(std::move(config));
+  }
+  if (ts) {
+    config.framing = demux::Framing::AnnexB;  // parameter sets are in-band
+    return R::ok(std::move(config));
+  }
+  using namespace std::string_view_literals;
+  const std::string_view wanted = ti.codec() == fb::Codec::H264 ? "avcC"sv : "hvcC"sv;
+  const fb::CodecPrivate* record = record_of(ti, wanted);
+  if (record == nullptr) {
+    config.framing = demux::Framing::AnnexB;  // no CodecPrivate: the frames carry their own start codes
+    return R::ok(std::move(config));
+  }
+  const std::span<const uint8_t> bytes(record->bytes()->data(), record->bytes()->size());
+  // box_offset is the CodecPrivate element: its record starts a few bytes in (id and size).
+  const std::optional<uint64_t> payload = locate(*c.file->file, record->box_offset(), 16, bytes);
+  std::optional<SampleEntryConfig> parsed;
+  if (payload.has_value()) {
+    parsed = parse_sample_entry_config(ti.codec(), ti.codec() == fb::Codec::H264 ? "avc1" : "hvc1", bytes, *payload);
+  }
+  if (!parsed.has_value()) {
+    return R::error(OVT_E_CORRUPT,
+                    fmt::format("track {}: no usable {} record in the CodecPrivate", track_index, wanted));
+  }
+  return R::ok(std::move(*parsed));
+}
+
 ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, int track_index) {
   using R = ovt::Result<std::unique_ptr<UnitSource>>;
   const int count = c.reader ? c.reader->track_count() : 0;
@@ -541,36 +575,13 @@ ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, i
                                 "not decodable",
                                 ti.track_id()));
   }
-  SampleEntryConfig config;
-  config.codec = ti.codec();
-  if (ti.codec() == fb::Codec::AV1) {
-    config.framing = demux::Framing::Av1Obu;
-  } else if (ts) {
-    config.framing = demux::Framing::AnnexB;  // parameter sets are in-band
-  } else {
-    using namespace std::string_view_literals;
-    const std::string_view wanted = ti.codec() == fb::Codec::H264 ? "avcC"sv : "hvcC"sv;
-    const fb::CodecPrivate* record = record_of(ti, wanted);
-    if (record == nullptr) {
-      config.framing = demux::Framing::AnnexB;  // no CodecPrivate: the frames carry their own start codes
-    } else {
-      const std::span<const uint8_t> bytes(record->bytes()->data(), record->bytes()->size());
-      // box_offset is the CodecPrivate element: its record starts a few bytes in (id and size).
-      const std::optional<uint64_t> payload = locate(*c.file->file, record->box_offset(), 16, bytes);
-      std::optional<SampleEntryConfig> parsed;
-      if (payload.has_value()) {
-        parsed =
-            parse_sample_entry_config(ti.codec(), ti.codec() == fb::Codec::H264 ? "avc1" : "hvc1", bytes, *payload);
-      }
-      if (!parsed.has_value()) {
-        return R::error(OVT_E_CORRUPT,
-                        fmt::format("track {}: no usable {} record in the CodecPrivate", track_index, wanted));
-      }
-      config = std::move(*parsed);
-    }
+  auto built = reader_config(c, ti, track_index, ts);
+  if (!built) {
+    return R::error(built.status(), built.message());
   }
+  SampleEntryConfig config = std::move(built).value();
   // A sample the reader cannot reproduce (Matroska ContentCompAlgo other than 3) is not silently read another way
-  // (#1358): the stream does not open.
+  // (#1358): the stream does not open. SPEC-ASSUMPTION(#2115).
   const ReaderSamples probe(c, track_index, config);
   ReaderSample first;
   if (probe.count() != 0 && !probe.read(0, first)) {

@@ -105,9 +105,9 @@ class Reader {
     return std::nullopt;
   }
   // Seek for the own-reader analysis path (WI-4.215b step 4, §8.7.5): the last random-access sample at or before
-  // `sample_index` of the track, read from its SampleTable (Matroska: the keyframes its Cues list; MPEG-TS: the PES
-  // with random_access_indicator). nullopt when the track or the index does not exist, or no sample before it is
-  // a random-access point.
+  // `sample_index` of the track, read from its SampleTable `is_sync` flags (Matroska keyframe flags, which the Cues
+  // list; MPEG-TS random_access_indicator). nullopt when the track or the index does not exist, or no sample before it
+  // is a random-access point.
   [[nodiscard]] virtual std::optional<uint64_t> seek_sample(int track_index, uint64_t sample_index) const;
   // FragmentTimeline FlatBuffer of one track (chapter 08 §8.4.3); empty when unsupported. Throws ovt::Cancelled when
   // `cancel` is requested.
