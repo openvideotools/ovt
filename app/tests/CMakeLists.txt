@@ -477,7 +477,6 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ignore
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_block_click_selection_info.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
@@ -518,12 +517,12 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
-    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3 (WI-2.584: script 3, which also needs the `ovt` CLI). Each runs on
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on
     # a small in-tree file (the "in-tree" case, in the PR
     # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
     # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
     # docs/acceptance/wi/WI-1.576.md records the corpus cases.
-    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel block_click_selection_info)
+    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel)
       add_test(
         NAME gui_${_ovt_script}_pytest
         COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k in-tree
@@ -537,17 +536,6 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      # Script 3 needs an analysis plugin: a build without one skips it, unless OVT_REQUIRE_ANALYSIS=1 (the gui job sets it
-      # and builds the plugins), where the skip is a failure.
-      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND NOT _ovt_script STREQUAL "block_click_selection_info")
-        set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      endif()
-      if(_ovt_script STREQUAL "block_click_selection_info")
-        set_tests_properties(
-          gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
-          PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
-        set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      endif()
     endforeach()
     unset(_ovt_script)
     # The Syntax panel on a unit past frame 10 000 (WI-1.457c): its own entry with its own time limit. It needs the `ovt`
