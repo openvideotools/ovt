@@ -477,6 +477,7 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_block_click_selection_info.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
@@ -517,11 +518,12 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
-    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on a small in-tree file (the "in-tree" case, in the PR
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3 (WI-2.584: script 3, which also needs the `ovt` CLI). Each runs on
+    # a small in-tree file (the "in-tree" case, in the PR
     # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
     # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
     # docs/acceptance/wi/WI-1.576.md records the corpus cases.
-    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel)
+    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel block_click_selection_info)
       add_test(
         NAME gui_${_ovt_script}_pytest
         COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k in-tree
@@ -535,7 +537,23 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      # Script 3 also needs the `ovt` CLI and the HEVC analysis plugin. A tree that builds both (and has the test IPC) must
+      # not skip its in-tree run, so a skip is a failure there; a tree without them skips it, as the CLI-less ones do.
+      # The corpus run shows as skipped like the other scripts' when its file is not fetched.
+      if(_ovt_script STREQUAL "block_click_selection_info")
+        if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND OVT_BUILD_CLI AND OVT_BUILD_PLUGIN_DE265)
+          set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+        endif()
+        # The plugins of this build, and the CLI of this build, not one on PATH.
+        set_tests_properties(
+          gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
+          PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+        if(TARGET ovt_cli)
+          add_dependencies(ovt_tests_app_models ovt_cli)
+          set_property(TEST gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest APPEND
+                       PROPERTY ENVIRONMENT "OVT=$<TARGET_FILE:ovt_cli>")
+        endif()
+      elseif(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
     endforeach()
