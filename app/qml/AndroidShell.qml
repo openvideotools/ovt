@@ -177,6 +177,15 @@ Page {
         closePolicy: Popup.NoAutoClose
     }
     property int redrawForTest: 0
+    // SiblingSurfaceTest AT1 (#1968): HdrView's tone mapping as "<ToneMap>:<seq>", peak detection off for the check.
+    property string toneMapRequestForTest: ""
+    onToneMapRequestForTestChanged: {
+        if (toneMapRequestForTest.indexOf(":") > 0)
+            HdrView.toneMap = parseInt(toneMapRequestForTest.split(":")[0])
+    }
+    // HdrView's tone mapping as it is now, also before a file is open (no PictureHost yet: pictureStateForTest is
+    // "no host" then).
+    readonly property int toneMapForTest: HdrView.toneMap
     onRedrawForTestChanged: if (ExportActions.pictureHost !== null) ExportActions.pictureHost.update()
     readonly property string pictureStateForTest: ExportActions.pictureHost === null ? "no host"
         : "hasPicture=" + ExportActions.pictureHost.hasPicture + " nativeActive=" + ExportActions.pictureHost.nativeActive
@@ -185,7 +194,9 @@ Page {
           + " picture=" + ExportActions.pictureHost.pictureGenerationForTest
           + " nativePicture=" + ExportActions.pictureHost.nativePictureGenerationForTest
           + " encoding=" + ExportActions.pictureHost.outputEncoding + " rendered="
-          + ExportActions.pictureHost.framesRendered + " badge=" + ExportActions.pictureHost.renderError + " error="
+          + ExportActions.pictureHost.framesRendered + " presented=" + ExportActions.pictureHost.nativeFramesPresented
+          + " activeAt=" + ExportActions.pictureHost.nativeActiveAtNs
+          + " toneMap=" + HdrView.toneMap + " badge=" + ExportActions.pictureHost.renderError + " error="
           + ExportActions.pictureHost.lastError
     // SiblingSurfaceTest AT2 (WI-A.454): the selected frame and the main Picture panel's zoom (0 = fit), which a
     // rotation must keep.
