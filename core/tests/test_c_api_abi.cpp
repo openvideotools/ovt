@@ -36,7 +36,7 @@ OVT_RULE7(ovt_HrdOptions, 24);
 OVT_RULE7(ovt_DecoderOptions, 16);  // WI-1.507d, #1207
 OVT_RULE7(ovt_BdResult, 96);
 OVT_RULE7(ovt_MapView, 24);
-OVT_RULE7(ovt_PlanePair, 88);
+OVT_RULE7(ovt_PlanePair, 248);  // WI-3.316b, #2032 ruling 5: three planes a side, before the first release
 OVT_RULE7(ovt_AnalysisCaps, 56);
 OVT_RULE7(ovt_AnalysisDecoderApi, 72);
 OVT_RULE7(ovt_MetricApi, 48);
