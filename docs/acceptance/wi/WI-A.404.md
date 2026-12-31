@@ -11,8 +11,8 @@ Spec: 1.0-rc149. WI-A.404 is the Kotlin side of the Android display capabilities
   hidden) and `2.0f` in the panel layout. Before this WI it was always 8.0, and only on HDR displays.
   §10.4.3 (accepted `spec-question` #1998, spec 1.0-rc149): the player layout is the full-screen case, and the call
   is made on SDR displays too. Both values are ceilings; the content-derived request (#2000) is WI-A.404b.
-- The Activity's window is asked for the same value (`Window.setDesiredHdrHeadroom`; SPEC-ASSUMPTION(#2022), since
-  §10.4.3 names only the SurfaceView). The Fold run showed that the
+- The Activity's window is asked for the same value (`Window.setDesiredHdrHeadroom`; §10.4.3,
+  accepted `spec-question` #2022). The Fold run showed that the
   window (COLOR_MODE_HDR) otherwise asks for 5 by itself. The display follows the largest request of its layers, so in
   the panel layout it stayed at about 5 although the sibling asked for 2.
 - Each change logs `OVT: desired HDR headroom <value> (picture fills window: <bool>)` under the tag `OVT`.
