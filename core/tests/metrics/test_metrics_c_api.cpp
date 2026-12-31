@@ -444,3 +444,81 @@ TEST_CASE("ovt_metrics_job_planes of a 4:0:0 input reports one plane a side (WI-
   }
   ovt_metrics_job_release(job);
 }
+
+// WI-4.307 acceptance test 1 at the C boundary: a NoReference `cambi` job on a banding-heavy raw clip with
+// `heatmaps_path`, scored in two chunks, has a map for every scored frame and scale; FrameScore.map_blob_id names the
+// first scale's, ovt_metrics_map reads every one back, and no private directory is left behind.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("ovt_metrics_map returns the cambi heat maps of every scored frame (WI-4.307 AT1)",
+          "[metrics][c_api][maps][cambi][fast]") {
+  point_registry_at_example_plugin();
+  constexpr uint32_t kW = 352;
+  constexpr uint32_t kH = 288;
+  constexpr uint32_t kFrames = 4;
+  const auto root =
+      std::filesystem::temp_directory_path() / ("ovt_cambi_job_" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directories(root);
+  const auto clip = root / "bands.yuv";
+  {
+    std::vector<uint8_t> bytes(size_t{kW} * kH * 3 / 2 * kFrames, 128);
+    for (uint32_t f = 0; f < kFrames; ++f) {
+      uint8_t* luma = bytes.data() + (size_t{kW} * kH * 3 / 2 * f);
+      for (uint32_t y = 0; y < kH; ++y) {
+        for (uint32_t x = 0; x < kW; ++x) {
+          luma[(size_t{y} * kW) + x] = static_cast<uint8_t>(90 + ((x + (f * 7U)) / 24U) + (y / 96U));
+        }
+      }
+    }
+    std::ofstream(clip, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  }
+  const auto heat_dir = root / "heat";
+  const nlohmann::json spec = {
+      {"distorted", clip.string()},
+      {"dist_raw_format", "352x288:yuv420p:25"},
+      {"threads", 2},
+      {"metrics", {{{"id", "cambi"}, {"options", {{"heatmaps_path", heat_dir.generic_string()}}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  flatbuffers::Verifier verifier(report.data, report.size);
+  REQUIRE(ovt::fb::VerifySizePrefixedMetricsReportBuffer(verifier));
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == kFrames);
+  REQUIRE(r->maps() != nullptr);
+  CHECK(r->maps()->size() == size_t{kFrames} * 5);
+  for (uint32_t f = 0; f < kFrames; ++f) {
+    const auto* fs = r->frames()->Get(f);
+    REQUIRE(fs->map_blob_id() != nullptr);
+    CHECK(fs->map_blob_id()->str() == "cambi/heat0/00000" + std::to_string(f) + "/1");
+    uint32_t w = kW;
+    uint32_t h = kH;
+    for (uint32_t s = 0; s < 5; ++s) {
+      const std::string key =
+          "cambi/heat" + std::to_string(s) + "/00000" + std::to_string(f) + "/" + std::to_string(1U << s);
+      ovt_MapView view{};
+      ovt_Buffer storage{};
+      INFO(key);
+      REQUIRE(ovt_metrics_map(job, key.c_str(), &view, &storage) == OVT_OK);
+      CHECK(view.header->blocks_w == w);
+      CHECK(view.header->blocks_h == h);
+      CHECK(view.header->block_size == (1U << s));
+      CHECK(view.header->value_kind == 1);
+      ovt_buffer_free(&storage);
+      w = (w + 1U) / 2U;
+      h = (h + 1U) / 2U;
+    }
+  }
+  size_t left = 0;
+  for (const auto& e : std::filesystem::directory_iterator(heat_dir)) {
+    (void)e;
+    ++left;
+  }
+  CHECK(left == 0);  // every private directory removed
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
