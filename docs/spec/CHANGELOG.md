@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc157 — 2026-12-31
+
+PATCH-level: spec-amendment pass 115 folds the accepted spec-question answers #2062 (the JSON parser of WI-3.313's `compute_bd_json` is reachable through WI-3.531's `ovt_metrics_bd`, so WI-3.531 delivers its fuzz target) #2063 (the example metric plugin is built as `libovt_metric_msad.so`, since the file-name id must equal the descriptor id) and #2081 (Reviewer D's addendum to #2055 that pass 114 left out: a WI-A.464 patch that reads 250 or more without the sheet may be clipped, so only the lower bound applies to it) into the specification, and clarifies WI-1.577b's read-outs after Reviewer D's ruling on #2053 (live panels of the panel layout, selection through the same `Selection` call a tap makes, read-outs absent from release builds).
+
+- `12-cli-and-api.md` WI-3.531 Produces, Steps and acceptance tests (coordinator ruling on `spec-question` #2062): the fuzz target `ovt_fuzz_bd_json` in `core/tests/fuzz/CMakeLists.txt` drives `ovt_metrics_bd` with the fuzzer's bytes split into `curves_json` and `options_json` (chapter 14 §14.1.2 item 3); new acceptance test 3 (60 s without a finding, malformed JSON returns a status and a diagnostic).
+- `09-metrics.md` WI-3.318 acceptance test 1 (Reviewer C ruling on `spec-question` #2063): the template is built as `libovt_metric_msad.so` (`.dylib` on macOS), not `libovt_metric_example.so`, because §9.2.2 and chapter 12 §12.3.11 require the `<id>` of `libovt_metric_<id>` to equal `descriptor.id` and `libovt_metric_example` is already the WI-3.300 fixture; the directory and Produces line are unchanged.
+- `14-testing.md` §14.10.4 step 4 and WI-1.577b acceptance tests 2 and 3 (Reviewer D ruling on #2053, comment 8251576218; clarification, no change of intent): the select-first-SPS bridge action works on the live Syntax and Hex panels of the panel layout (`layoutForTest` = `panels`) through the same `Selection` call a tap makes, not on headless model instances; acceptance test 3 requires this WI's read-outs to be absent from a non-debuggable build, not only unreachable, and leaves the earlier `*ForTest` properties out.
+- `11-gui.md` WI-A.464 acceptance test 2 (accepted `spec-question` #2081, both points of Reviewer D's addendum to #2055 in comment 8241857148, wording from comment 8252716169): a patch that reads 250 or more without the sheet may be clipped in the capture, so only the lower bound (α·F + (1 − α)·P − 12) applies to it while the span and order conditions still count it; a hardware run shows AT2 only when each sheet covers at least 3 patches, at least 2 of them unclipped (on the Pixel Fold, the folded, bottom-sheet posture).
+
+
 ## 1.0.0-rc156 — 2026-12-31
 
 PATCH-level (comment-only schema edit that comes with the WI-4.113 acceptance tests, #2042, PR #2075):
