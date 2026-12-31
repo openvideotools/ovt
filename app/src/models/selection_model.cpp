@@ -151,6 +151,7 @@ void SelectionModel::restore(const Snapshot& snapshot, const QString& origin) {
 // ---- setters ------------------------------------------------------------------------------------------------------
 
 void SelectionModel::setSource(const QString& file_id, int track_index, const QString& origin) {
+  click_block_ = kNoBlock;
   State next;
   next.file_id = file_id;
   next.track_index = track_index;
@@ -160,6 +161,10 @@ void SelectionModel::setSource(const QString& file_id, int track_index, const QS
 
 void SelectionModel::setFrame(FrameId frame, const QString& origin) {
   State next = s_;
+  const bool frame_known = is_none(frame) || !index_ || index_->resolve_frame(frame).has_value();
+  if (frame_known) {
+    click_block_ = kNoBlock;  // block ids are per frame
+  }
   if (!is_none(frame) && index_) {
     const std::optional<FrameId> resolved = index_->resolve_frame(frame);
     if (!resolved) {
@@ -176,6 +181,13 @@ void SelectionModel::setFrame(FrameId frame, const QString& origin) {
 }
 
 void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& origin) {
+  if (block_id != s_.block_id) {
+    click_block_ = kNoBlock;  // another block, chosen without a click: ids are per frame, an old click point is void
+  }
+  set_block(block_id, level, origin);
+}
+
+void SelectionModel::set_block(std::uint32_t block_id, int level, const QString& origin) {
   if (block_id == kNoBlock) {
     clearBlock(origin);
     return;
@@ -202,7 +214,7 @@ void SelectionModel::setBlock(std::uint32_t block_id, int level, const QString& 
 void SelectionModel::setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin) {
   click_block_ = block_id;
   click_pos_ = click;
-  setBlock(block_id, level, origin);
+  set_block(block_id, level, origin);
 }
 
 void SelectionModel::setMv(int mv_index, const QString& origin) {
@@ -305,6 +317,7 @@ void SelectionModel::setDisplayOrder(bool display_order, const QString& origin) 
 }
 
 void SelectionModel::clearBlock(const QString& origin) {
+  click_block_ = kNoBlock;
   State next = s_;
   next.block_id = kNoBlock;
   next.level = -1;
@@ -313,6 +326,7 @@ void SelectionModel::clearBlock(const QString& origin) {
 }
 
 void SelectionModel::clear(const QString& origin) {
+  click_block_ = kNoBlock;
   State next;
   next.file_id = s_.file_id;
   next.track_index = s_.track_index;

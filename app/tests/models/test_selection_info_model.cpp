@@ -324,6 +324,23 @@ TEST_CASE("SelectionInfo: two models on one selection pick the PU of the click, 
   CHECK(panel.levelName() == QStringLiteral("TU"));
 }
 
+// #2043 (Reviewer D): the stored click point is void for another block, another frame and another source.
+TEST_CASE("SelectionInfo: the stored click point does not outlive its block or frame", "[fast][gui][selection]") {
+  Fixture f(amp_frame());
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  f.selection.selectBlock(4, 1, QStringLiteral("test"));  // the same block at another level (Tab, chips): kept
+  CHECK(f.selection.clickPosition(4U) == QPoint(1068, 490));
+  f.selection.setBlock(2, 0, QStringLiteral("test"));  // another block chosen without a click
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  f.selection.setFrame(FrameId{6, 6}, QStringLiteral("test"));  // block ids are per frame
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+  REQUIRE(f.model.clickBlockAt(1068, 490, false));
+  f.selection.clearBlock(QStringLiteral("test"));
+  CHECK(f.selection.clickPosition(4U) == QPoint(-1, -1));
+}
+
 TEST_CASE("SelectionInfo: AV1 cycles SB, Block, TXB with no PU level", "[fast][gui][selection]") {
   Fixture f(av1_frame());
   for (const char* expected : {"SB", "Block", "TXB", "SB"}) {

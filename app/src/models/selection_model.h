@@ -274,6 +274,7 @@ class SelectionModel : public QObject {
   // Fills unit-derived fields of `s` from unit `unit_index`: unit_index, frame (VCL only), sample_index and, when
   // `with_bytes`, byte_range = file_span. Field and bit range are cleared. Keeps the rest.
   void derive_from_unit(State& s, int unit_index, bool with_bytes) const;
+  void set_block(std::uint32_t block_id, int level, const QString& origin);  // setBlock() without touching the click
   void set_frame_keep_rules(State& s, FrameId frame) const;
   void commit(State next, const QString& origin);
   [[nodiscard]] static unsigned diff(const State& a, const State& b);
