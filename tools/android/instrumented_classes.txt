@@ -5,6 +5,8 @@
 # StateRestoreTest (needs "Don't keep activities" and a reboot), not CodecPackSiblingInstrumentedTest (needs a sibling APK).
 # A new class that should gate CI is one more line here. ActivityReleaseTest stays first: its FirstQtActivity warm-up
 # must open the process's first MainActivity itself (#1646).
+# A line <class>#<method> runs that one test in an instrumentation call (an app process) of its own, before the rest,
+# which leave it out; its class stays listed too (#1989: SiblingSurfaceTest's AT1, see its comment).
 org.openvideotools.studio.ActivityReleaseTest
 org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.StartupRecreationTest
@@ -24,3 +26,4 @@ org.openvideotools.studio.SiblingSurfaceTest
 org.openvideotools.studio.PlayerLayoutTest
 org.openvideotools.studio.HdrHeadroomTest
 org.openvideotools.studio.ProbeCodesTest
+org.openvideotools.studio.SiblingSurfaceTest#at1PopupHidesTheSiblingAndClosingItBringsNativeBack

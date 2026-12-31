@@ -242,6 +242,15 @@ class AndroidEglBackend final : public EglBackend {
     return value;
   }
 
+  std::int64_t display_present(std::uint64_t id) override {
+    const EGLint which = EGL_DISPLAY_PRESENT_TIME_ANDROID;
+    EGLnsecsANDROID value = EGL_TIMESTAMP_INVALID_ANDROID;
+    if (timestamps_ == nullptr || timestamps_(display_, surface_, id, 1, &which, &value) != EGL_TRUE) {
+      return kTimestampInvalid;  // EGL_BAD_ACCESS or EGL_BAD_PARAMETER: not kept, or not supported
+    }
+    return value;
+  }
+
   bool set_swap_interval(int interval) override { return eglSwapInterval(display_, interval) == EGL_TRUE; }
 
   void log(Level level, const char* tag, const std::string& line) override {
