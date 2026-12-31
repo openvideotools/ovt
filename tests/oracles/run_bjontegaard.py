@@ -64,9 +64,7 @@ def make_cases() -> list[dict]:
             {
                 "id": f"awcy4_{i:02d}",
                 "anchor": curve(rng, 4, base, q0, slope, bend, 0.0),
-                "test": curve(
-                    rng, 4, base, q0 + rng.uniform(-0.1, 0.1), slope, bend, gain
-                ),
+                "test": curve(rng, 4, base, q0 + rng.uniform(-0.1, 0.1), slope, bend, gain),
             }
         )
     for i, n in enumerate((5, 5, 6, 7, 8, 8)):
@@ -144,16 +142,8 @@ def run(case: dict) -> dict:
         if m == "akima" and n_min < 5:
             continue  # OVT runs akima with fewer than five points as pchip
         methods[m] = {
-            "bd_rate_percent": float(
-                bd.bd_rate(
-                    ra, da, rt, dt, m, require_matching_points=False, min_overlap=0
-                )
-            ),
-            "bd_quality": float(
-                bd.bd_psnr(
-                    ra, da, rt, dt, m, require_matching_points=False, min_overlap=0
-                )
-            ),
+            "bd_rate_percent": float(bd.bd_rate(ra, da, rt, dt, m, require_matching_points=False, min_overlap=0)),
+            "bd_quality": float(bd.bd_psnr(ra, da, rt, dt, m, require_matching_points=False, min_overlap=0)),
         }
     return {**case, "methods": methods}
 
