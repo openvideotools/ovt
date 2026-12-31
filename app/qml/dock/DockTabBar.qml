@@ -83,10 +83,8 @@ Rectangle {
                         onCentroidChanged: if (active) bar.group.workspace.dropIndicator.move(centroid.scenePosition)
                     }
 
-                    Menu {
+                    OvtContextMenu {
                         id: menu
-
-                        palette: OvtStyle.popupPalette
 
                         objectName: "dockTabMenu_" + tab.modelData
                         MenuItem {

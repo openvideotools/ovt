@@ -75,10 +75,8 @@ Item {
                 text: "Series"
                 color: OvtStyle.text
             }
-            ComboBox {
+            OvtComboBox {
                 id: seriesBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "seriesBox"
@@ -126,10 +124,8 @@ Item {
                 text: "Order"
                 color: OvtStyle.text
             }
-            ComboBox {
+            OvtComboBox {
                 id: orderBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 visible: !toolRow.compact
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -172,10 +168,8 @@ Item {
                 Accessible.name: qsTr("More timeline options")
                 onClicked: moreMenu.open()
 
-                Menu {
+                OvtContextMenu {
                     id: moreMenu
-
-                    palette: OvtStyle.popupPalette
 
                     objectName: "timelineMoreMenu"
                     y: moreButton.height
@@ -356,10 +350,8 @@ Item {
                 }
             }
 
-            ToolTip {
+            OvtToolTip {
                 id: hoverTip
-
-                palette: OvtStyle.popupPalette
 
                 parent: chart
                 y: 8

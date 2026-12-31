@@ -246,8 +246,7 @@ Rectangle {
                 objectName: "compareControls"
                 spacing: OvtStyle.spacing
 
-                ComboBox {
-                    popup.palette: OvtStyle.popupPalette
+                OvtComboBox {
                     objectName: "compareCombo"
                     enabled: compare.enabled && compare.hasB
                     implicitHeight: OvtStyle.minHitTarget
@@ -289,8 +288,7 @@ Rectangle {
                     Accessible.name: qsTr("Overlay alpha")
                     onMoved: compare.overlayAlpha = value
                 }
-                ComboBox {
-                    popup.palette: OvtStyle.popupPalette
+                OvtComboBox {
                     objectName: "compareGain"
                     visible: compare.mode === CompareController.Difference
                     implicitHeight: OvtStyle.minHitTarget
@@ -362,8 +360,7 @@ Rectangle {
                 }
             }
 
-            ComboBox {
-                popup.palette: OvtStyle.popupPalette
+            OvtComboBox {
                 objectName: "stageCombo"
                 visible: controller.stageAvailable
                 implicitHeight: OvtStyle.minHitTarget
@@ -402,8 +399,7 @@ Rectangle {
             Repeater {
                 model: [{side: "A", modes: OverlayModes}, {side: "B", modes: dual.modesB}]
 
-                delegate: ComboBox {
-                    popup.palette: OvtStyle.popupPalette
+                delegate: OvtComboBox {
                     required property var modelData
 
                     objectName: "dualOverlay" + modelData.side
@@ -809,10 +805,8 @@ Rectangle {
         openContextMenu(p.x / canvas.dpr, p.y / canvas.dpr)
     }
 
-    Menu {
+    OvtContextMenu {
         id: contextMenu
-
-        palette: OvtStyle.popupPalette
 
         objectName: "pictureContextMenu"
         property point pointer

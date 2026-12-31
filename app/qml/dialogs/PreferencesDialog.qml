@@ -12,10 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "preferencesDialog"
     signal keymapRequested
@@ -161,8 +159,7 @@ Dialog {
     Component {
         id: choiceEditor
 
-        ComboBox {
-            popup.palette: OvtStyle.popupPalette
+        OvtComboBox {
             objectName: "pref_" + setting.group + "_" + setting.key
             model: setting.labels || setting.choices
             currentIndex: Math.max(0, setting.choices.indexOf(String((Settings.revision, Settings.value(setting.group, setting.key, setting.def)))))

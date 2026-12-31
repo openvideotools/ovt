@@ -51,10 +51,8 @@ Item {
                 text: "Rows"
                 color: OvtStyle.text
             }
-            ComboBox {
+            OvtComboBox {
                 id: rowBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rowModeBox"
@@ -68,10 +66,8 @@ Item {
                 text: "Order"
                 color: OvtStyle.text
             }
-            ComboBox {
+            OvtComboBox {
                 id: axisBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "axisBox"
@@ -133,10 +129,8 @@ Item {
                 onFrameClicked: (decodeIndex, displayIndex) => Selection.selectFrame(decodeIndex, displayIndex,
                                                                                        panel.panelId)
 
-                ToolTip {
+                OvtToolTip {
                     id: tip
-
-                    palette: OvtStyle.popupPalette
 
                     visible: false
                 }
@@ -181,10 +175,8 @@ Item {
                         }
                     }
                 }
-                Menu {
+                OvtContextMenu {
                     id: contextMenu
-
-                    palette: OvtStyle.popupPalette
 
                     objectName: "refGraphMenu"
                     MenuItem {

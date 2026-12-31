@@ -37,10 +37,8 @@ Item {
                                      ? ExportActions.pictureHost.fileColor : ({})
 
     // One field of the colour override: "From file (<the file's value>)" first, then HdrView.colorChoices(field).
-    component OverrideCombo: ComboBox {
+    component OverrideCombo: OvtComboBox {
         id: combo
-
-        popup.palette: OvtStyle.popupPalette
 
         required property string field
         // The file's code of this field; undefined without a picture.
@@ -268,8 +266,7 @@ Item {
                     }
 
                     Label { text: qsTr("Tone map") }
-                    ComboBox {
-                        popup.palette: OvtStyle.popupPalette
+                    OvtComboBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "toneMapCombo"
                         model: ["Auto", "BT.2390", "BT.2446a", "Spline", "Clip", "None"]
@@ -293,8 +290,7 @@ Item {
                     }
 
                     Label { text: qsTr("Gamut map") }
-                    ComboBox {
-                        popup.palette: OvtStyle.popupPalette
+                    OvtComboBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "gamutMapCombo"
                         model: ["Perceptual", "Relative", "Saturation", "Absolute", "Desaturate", "Darken", "Clip",
@@ -403,8 +399,7 @@ Item {
                         text: qsTr("macOS encoding")
                         visible: Platform.isMacOS
                     }
-                    ComboBox {
-                        popup.palette: OvtStyle.popupPalette
+                    OvtComboBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "macEncodingCombo"
                         visible: Platform.isMacOS

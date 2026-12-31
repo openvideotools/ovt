@@ -142,8 +142,7 @@ ToolBar {
         HitButton { objectName: "zoomOutButton"; text: "−"; Accessible.name: "Zoom out"; visible: !toolBar.compact; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.out") }
         HitButton { objectName: "zoomFitButton"; text: "Fit"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.fit") }
         HitButton { objectName: "zoomInButton"; text: "+"; Accessible.name: "Zoom in"; visible: !toolBar.compact; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.in") }
-        ComboBox {
-            popup.palette: OvtStyle.popupPalette
+        OvtComboBox {
             objectName: "planeCombo"
             model: ["YUV", "Y", "U", "V", "Gray"]
             readonly property var ids: ["view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray"]
@@ -159,8 +158,7 @@ ToolBar {
         }
         ToolSeparator { visible: !toolBar.compact }
         // F1–F12 (§11.4.2); a mode the plugin cannot serve is listed as n/a and does nothing.
-        ComboBox {
-            popup.palette: OvtStyle.popupPalette
+        OvtComboBox {
             objectName: "overlayModeCombo"
             model: {
                 const names = []
@@ -186,10 +184,8 @@ ToolBar {
             implicitWidth: compareCombo.implicitWidth
             implicitHeight: compareCombo.implicitHeight
             Layout.preferredWidth: 110
-            ComboBox {
+            OvtComboBox {
                 id: compareCombo
-
-                popup.palette: OvtStyle.popupPalette
 
                 objectName: "toolbarCompareCombo"
                 anchors.fill: parent
@@ -264,10 +260,8 @@ ToolBar {
 
     // The overflow menu of the compact row (a popup, so it stays out of the RowLayout). Its entries trigger the same
     // actions as the row's controls.
-    Menu {
+    OvtContextMenu {
         id: overflowMenu
-
-        palette: OvtStyle.popupPalette
 
         objectName: "toolOverflowMenu"
         cascade: true  // as OvtMenu: a submenu opens beside its item, on Android too
@@ -328,10 +322,8 @@ ToolBar {
             implicitHeight: OvtStyle.hitHeight(this)
             onTriggered: toolBar.fire("view.zoom.in")
         }
-        Menu {
+        OvtContextMenu {
             id: compareMenu
-
-            palette: OvtStyle.popupPalette
 
             objectName: "toolOverflowCompare"
             // Touch has no tooltip, so the title says why the submenu is off (#1468).

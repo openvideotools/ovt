@@ -13,10 +13,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: recoveryDialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "recoveryDialog"
     anchors.centerIn: parent

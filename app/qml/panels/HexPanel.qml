@@ -297,8 +297,7 @@ FocusScope {
                 text: qsTr("scope")
                 color: OvtStyle.textMuted
             }
-            ComboBox {
-                popup.palette: OvtStyle.popupPalette
+            OvtComboBox {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexScope"
                 model: [qsTr("File"), qsTr("Unit"), qsTr("Box")]

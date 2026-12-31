@@ -43,7 +43,8 @@ QtObject {
     readonly property color highlight: "#1565c0"
     readonly property color highlightedText: "#ffffff"
 
-    // The palette of every Popup (Menu, ComboBox list, Dialog, ToolTip): `palette: OvtStyle.popupPalette` (#1872). A
+    // The palette of every Popup (Menu, ComboBox list, Dialog, ToolTip), bound once in the Ovt* wrappers
+    // (OvtPopup, OvtDialog, OvtComboBox, OvtToolTip, OvtDrawer, OvtContextMenu here, and OvtMenu) (#1872, #1885). A
     // popup takes its palette from its window, not from the item it belongs to, and Qt 6.8 does not pass a later
     // change of the window's palette on to a popup it has made. On Android the window is a plain QQuickWindow with the
     // platform's light palette, so in the dark theme a Menu stayed white under OvtStyle's pale text; on the desktop a

@@ -128,10 +128,8 @@ QtObject {
         id: fileChooser
     }
 
-    property Dialog closeConfirm: Dialog {
+    property Dialog closeConfirm: OvtDialog {
         id: closeConfirmDialog
-
-        palette: OvtStyle.popupPalette
 
         objectName: "closeConfirmDialog"
         parent: dialogs.overlayParent

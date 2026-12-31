@@ -144,10 +144,8 @@ ToolBar {
             Accessible.name: "Active file"
             onClicked: fileMenu.open()
 
-            Menu {
+            OvtContextMenu {
                 id: fileMenu
-
-                palette: OvtStyle.popupPalette
 
                 objectName: "statusFileMenu"
                 y: -height  // above the status bar

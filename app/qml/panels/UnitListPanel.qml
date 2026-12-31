@@ -166,10 +166,8 @@ Item {
         }
     }
 
-    Menu {
+    OvtContextMenu {
         id: rowMenu
-
-        palette: OvtStyle.popupPalette
 
         property int row: -1
 

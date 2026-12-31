@@ -84,10 +84,8 @@ Item {
                 onValueModified: hrd.schedSelIdx = value
                 Accessible.name: qsTr("Schedule index (SchedSelIdx)")
             }
-            ComboBox {
+            OvtComboBox {
                 id: type
-
-                popup.palette: OvtStyle.popupPalette
 
                 objectName: "hrdTypeCombo"
                 model: [qsTr("NAL HRD"), qsTr("VCL HRD")]

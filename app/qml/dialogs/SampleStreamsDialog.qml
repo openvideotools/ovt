@@ -10,10 +10,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     // One entry of SampleStreams.entries.
     property var entry: ({})

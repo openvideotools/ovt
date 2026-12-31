@@ -49,10 +49,8 @@ Item {
             spacing: OvtStyle.spacing
 
             Label { text: qsTr("Plane") }
-            ComboBox {
+            OvtComboBox {
                 id: planeBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 objectName: "histogramPlane"
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -62,10 +60,8 @@ Item {
                 onActivated: index => histogram.planeChoice = index - 1
             }
             Label { text: qsTr("Scale") }
-            ComboBox {
+            OvtComboBox {
                 id: scaleBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 objectName: "histogramScale"
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -161,8 +157,7 @@ Item {
                 onExited: panel.hoverBin = -1
             }
 
-            ToolTip {
-                palette: OvtStyle.popupPalette
+            OvtToolTip {
                 visible: panel.hoverText !== ""
                 text: panel.hoverText
                 delay: 0

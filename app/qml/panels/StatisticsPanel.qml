@@ -72,10 +72,8 @@ Item {
                 height: scopeBox.height
                 verticalAlignment: Text.AlignVCenter
             }
-            ComboBox {
+            OvtComboBox {
                 id: scopeBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "scopeBox"
@@ -106,10 +104,8 @@ Item {
                 Accessible.name: "Last frame of the range"
                 onValueModified: stats.rangeLast = value
             }
-            ComboBox {
+            OvtComboBox {
                 id: chartBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartBox"
@@ -120,10 +116,8 @@ Item {
                 Accessible.name: "Chart"
                 onActivated: stats.chart = currentIndex
             }
-            ComboBox {
+            OvtComboBox {
                 id: normBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "normBox"
@@ -132,10 +126,8 @@ Item {
                 Accessible.name: "Normalisation"
                 onActivated: stats.normalisation = currentIndex
             }
-            ComboBox {
+            OvtComboBox {
                 id: kindBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartKindBox"

@@ -163,7 +163,13 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/controls/ColorOverrideBadge.qml"
       "${app_dir}/qml/controls/SyncLockRow.qml"
       "${app_dir}/qml/controls/TreeArrow.qml"
-      "${app_dir}/qml/controls/OvtSpinBox.qml")
+      "${app_dir}/qml/controls/OvtSpinBox.qml"
+      "${app_dir}/qml/controls/OvtPopup.qml"
+      "${app_dir}/qml/controls/OvtDialog.qml"
+      "${app_dir}/qml/controls/OvtComboBox.qml"
+      "${app_dir}/qml/controls/OvtToolTip.qml"
+      "${app_dir}/qml/controls/OvtDrawer.qml"
+      "${app_dir}/qml/controls/OvtContextMenu.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
