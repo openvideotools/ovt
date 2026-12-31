@@ -28,7 +28,7 @@ import java.io.File
  * The base APK decodes and shows a real picture of each compressed codec it carries: libovt-core's built-in playback
  * table over the core FFmpeg flavour (chapter 7 §7.6.3 "Where the decoders live"; h264, hevc, libdav1d for AV1,
  * MediaCodec where the device has it), with no analysis or codec-pack plugin installed.
- * Every other instrumented test opens a Y4M stream, for which no decoder exists (#1774), so none of them ever saw a
+ * The other instrumented tests open tiny Y4M streams that gave no picture before WI-1.132 (#1774), so none of them saw a
  * picture (#1775).
  *
  * The clips are the 64x48 lavfi `testsrc2` fixtures of core/tests/data/container_stream/ (make_container_fixtures.sh),
@@ -73,8 +73,50 @@ class DecodePictureTest {
     @Test
     fun hevcClipShowsItsFirstPicture() = showsColourBars("hevc.mp4")
 
-    private fun showsColourBars(clip: String) {
-        val file = copyClip(clip)
+    /**
+     * WI-1.132b: a Y4M file (one 72x48 frame of the six saturated bars, written here) gets a stream session without an
+     * index and the Picture panel shows frame 0 through the host's raw decoder (chapter 7 §7.6.3 step 0).
+     */
+    @Test
+    fun y4mFileShowsItsFirstPicture() = showsColourBars("bars.y4m", writeBarsY4m("bars.y4m"))
+
+    private fun writeBarsY4m(name: String): File {
+        val width = BARS_Y4M_WIDTH
+        val height = BARS_Y4M_HEIGHT
+        // BT.601 limited-range (Y, Cb, Cr) of red, green, yellow, blue, magenta, cyan: every channel of the picture's
+        // RGB lands clearly high or clearly low whichever matrix the renderer assumes.
+        val bars =
+            arrayOf(
+                intArrayOf(81, 90, 240),
+                intArrayOf(145, 54, 34),
+                intArrayOf(210, 16, 146),
+                intArrayOf(41, 240, 110),
+                intArrayOf(107, 202, 222),
+                intArrayOf(170, 166, 16),
+            )
+        val barWidth = width / bars.size
+        val frame = ByteArrayOutputStream()
+        for (y in 0 until height) {
+            for (x in 0 until width) frame.write(bars[x / barWidth][0])
+        }
+        for (plane in 1..2) {
+            for (y in 0 until height / 2) {
+                for (x in 0 until width / 2) frame.write(bars[(x * 2) / barWidth][plane])
+            }
+        }
+        val file = File(context.cacheDir, "decode-picture-test/$name")
+        file.parentFile!!.mkdirs()
+        file.outputStream().use {
+            it.write("YUV4MPEG2 W$width H$height F25:1 Ip A1:1 C420jpeg\nFRAME\n".toByteArray(Charsets.US_ASCII))
+            it.write(frame.toByteArray())
+        }
+        return file
+    }
+
+    private fun showsColourBars(
+        clip: String,
+        file: File = copyClip(clip),
+    ) {
         // Not an ActivityScenario: the VIEW intent reaches the Activity through onNewIntent, which setIntent()s it, and
         // the scenario then ignores the Activity's lifecycle (the intent no longer matches) and fails its close().
         context.startActivity(
@@ -339,6 +381,8 @@ class DecodePictureTest {
 
     private companion object {
         const val TAG = "OVT"
+        const val BARS_Y4M_WIDTH = 72 // six bars of 12 pixels: whole chroma samples per bar
+        const val BARS_Y4M_HEIGHT = 48
         const val PLAIN_PICTURE = 11 // OverlayModes: "Plain picture"
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
         const val OPEN_TIMEOUT_MS = 20_000L
