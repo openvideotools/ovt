@@ -33,19 +33,40 @@ on the SDR emulator. Each test logs `AT<n> PASS|SKIPPED …` under `OVT_HEADROOM
 `DesiredHeadroomTest` (formula, rounding, clamp, type names) and the Catch2 cases
 `WI-A.404b step 1: …` in `ovt_tests_app_native_host` (peak rule, NATIVE-only forwarding) run in CI.
 
-| AT | Test | Emulator | Pixel Fold |
+| AT | Test | Emulator `ovt-api36-arm64` (Android 16 / API 36) | Pixel Fold, unfolded (Android 17 / API 37) |
 | --- | --- | --- | --- |
-| 1. MaxCLL 1000, player → 4.93, `desiredHeadroom=4.93` | `HeadroomTest.at1at2…` (injected) | owed (Mini run) | owed: by hand with `syn_h265_main10_pq_hdr`, below |
-| 2. Same content, panels → 2.0 | `HeadroomTest.at1at2…` | owed | owed: by hand, below |
-| 3. No MaxCLL, no mastering → the cap | `HeadroomTest.at3…`; Catch2 `content_light_of(18, 0, 0)` | owed | — |
-| 4. No HDR content → the cap at every layout change | `HeadroomTest.at4…` | owed | — |
+| 1. MaxCLL 1000, player → 4.93, `desiredHeadroom=4.93` | `HeadroomTest.at1at2…` (injected) | PASS | PASS `line="hdr: types=[HDR10,HLG,HDR10+] ratio=2.00 desiredHeadroom=4.93"`; by hand, below |
+| 2. Same content, panels → 2.0 | `HeadroomTest.at1at2…` | PASS | PASS `peak=1000 panels=2.0 api=37`; by hand, below |
+| 3. No MaxCLL, no mastering → the cap | `HeadroomTest.at3…`; Catch2 `content_light_of(18, 0, 0)` | PASS | PASS |
+| 4. No HDR content → the cap at every layout change | `HeadroomTest.at4…` | PASS | PASS |
 
-## FR-AND-003 by hand on the Fold (`syn_h265_main10_pq_hdr`, View ▸ HDR output on)
+Runs on the Mac Mini, 2026-12-31, patch 0001 (local e0e37e8) on main 9d17477:
+- Emulator: every AT1–AT4 PASS line printed in all 3 runs. `HdrHeadroomTest` and `PlayerLayoutTest` were OK. Runs 2
+  and 3 failed only in teardown ("timed out waiting until the Activity finishes", 10 s) while the Mini's load was
+  about 78. 486f4dd (patch 0003) gives the teardown 60 s; the assertions are unchanged. **A rerun with 0003 is owed**
+  before the PR opens.
+- Pixel Fold: `HeadroomTest` OK (3 tests).
 
-Owed (Mini run file `patches/wi-A.404b/run.md`). For each layout, record the `hdr:` line, the `dumpsys SurfaceFlinger`
-values (sibling, window, display current/desired) and the OVT_CAPS headroom. This also settles reviewer C's question
-from #1999: in the player layout dumpsys reported 5 although 8 was requested, while an earlier run's
-`Display.hdrSdrRatio` read 7.73.
+## FR-AND-003 by hand on the Fold (View ▸ HDR output on, NATIVE)
+
+`syn_h265_main10_pq_hdr.mp4` (MaxCLL 1000; the clip from nightly 52725277094's syn-streams, hash as in the manifest),
+player → panels, twice, the same both times:
+
+| Layout | App log | Sibling / window / display (`dumpsys SurfaceFlinger`) |
+| --- | --- | --- |
+| Player | `desiredHeadroom=4.93`, `content hdr=true peak=1000.0` | 4.93 / 4.93 / 4.93 |
+| Panels | `desiredHeadroom=2.00` | 2.0 / 2.0 / 2.0 |
+
+**Does the Fold's display reach 8 (reviewer C, #1999)?** Yes, close to it. `pq_patches_1000.mp4` declares MaxCLL 10000,
+so the app asks for the cap, 8.0. In the player layout the display reached 7.83 (the `hdr:` line's `ratio=`, which is
+`Display.hdrSdrRatio`, and DisplayDeviceInfo agree). OVT_CAPS read `headroom=7.727`, the sibling layer's desired ratio
+was 8, and the app window's layer was 5. The "5 / 5" pair in the #1999 record was the app window's own layer, not the
+display: only the window layer is held at 5, as §10.4.3 says the platform does for 8-bit HDR windows
+(`maxHdrHeadroomOn8bit`, #2022), and the sibling's request carries the display higher. (`mOverrideDisplayInfo`'s
+7.065 in dumpsys is stale and is not used.)
+
+The Fold meets the `android-hdr` conditions of §14.9.2 in its own line: HDR10 in `types=[HDR10,HLG,HDR10+]` and a
+ratio above 1.
 
 ## `hw-test:AndroidPqHeadroom` (photographed)
 
