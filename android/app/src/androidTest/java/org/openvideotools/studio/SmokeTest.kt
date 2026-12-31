@@ -27,14 +27,14 @@ import java.io.File
  * emulator (and, later, on the `pixel-tablet`; the `android-hdr` device asserts BT2020_PQ in its own job).
  *
  *  1. Open an MP4 through a VIEW intent (this app's route for a file; the spec's `OVT_OPEN_URI` extra does not exist,
- *     SPEC-ASSUMPTION see the PR).
+ *     SPEC-ASSUMPTION(#2053), ruled: the VIEW intent stands).
  *  2. The file is open in the session and a picture is on screen within [PICTURE_TIMEOUT_MS].
  *  3. A screenshot of the picture area is not uniform: at least [MIN_COLOURS] distinct colours. It is saved as
  *     smoke-<name>.png in the app's external files dir; tools/android/instrumented.sh pulls it for the artefact.
  *  5. SDR panel: the dataspace line in logcat (tag OVT_HDR) says SRGB and never BT2020_*.
  *
- * Not here (no hook in the app yet): "the container tree lists moov" and the syntax-tree tap with its hex highlight
- * (steps 3b and 4); see the spec question named in the PR.
+ * Not here (WI-1.577b, #2053): "the container tree lists moov" and the syntax-tree tap with its hex highlight
+ * (steps 3b and 4).
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {

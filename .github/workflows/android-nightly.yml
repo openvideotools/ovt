@@ -3,7 +3,7 @@
 #
 # Nightly Android instrumentation (chapter 14 §14.10.4, WI-1.577). The `emulator` job is the x86_64 API 36 google_apis
 # emulator run of ci.yml's android-emulator-smoke (its steps are copied: a shared composite action is a follow-up),
-# plus tools/android/instrumented_nightly_classes.txt (SmokeTest).
+# (SmokeTest is in instrumented_classes.txt, so it runs in both).
 #
 # Not here, owed to the owner's decision (they need a self-hosted runner with the device attached and a runner label,
 # which no job may name before the runner exists, or it queues for ever): the `pixel-tablet` job (SDR, dataspace=SRGB)
@@ -164,7 +164,6 @@ jobs:
             tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out --stall-dumps
             tools/android/screen_off_launch.sh --out build/smoke-out
             tools/android/relaunch_race.sh --out build/smoke-out
-            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out/nightly --classes tools/android/instrumented_nightly_classes.txt
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
       - name: Upload logcat and screenshot
@@ -185,9 +184,6 @@ jobs:
             build/smoke-out/instrumentation-logcat.txt
             build/smoke-out/sibling-*.png
             build/smoke-out/smoke-*.png
-            build/smoke-out/nightly/instrumentation.txt
-            build/smoke-out/nightly/instrumentation-logcat.txt
-            build/smoke-out/nightly/smoke-*.png
             build/smoke-out/alone-*/instrumentation.txt
             build/smoke-out/alone-*/instrumentation-logcat.txt
             build/smoke-out/alone-*/sibling-*.png

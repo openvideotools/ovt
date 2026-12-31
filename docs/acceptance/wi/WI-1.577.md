@@ -1,6 +1,6 @@
 # WI-1.577: Android instrumentation smoke (nightly)
 
-Status: part done (emulator job). Device jobs owed.
+Status: NOT Done. Emulator job done; steps 3b/4 are WI-1.577b, the device jobs are WI-1.577c (needs the owner), per the #2053 ruling. Done when 1.577c lands.
 
 | AT | State |
 |---|---|
@@ -8,7 +8,7 @@ Status: part done (emulator job). Device jobs owed.
 | 2. Pixel Tablet: all tests pass, `dataspace=SRGB` | OWED. No self-hosted runner label exists; owner decision. |
 | 3. `android-hdr` device, step 5, `dataspace=BT2020_PQ` | OWED. Same. |
 
-Deviations: spec question #2053 (`OVT_OPEN_URI`, `frameReady`, `hexHighlight` do not exist; steps 3b and 4 not automated;
+Deviations: ruled in #2053.
 `h264.mp4` from `core/tests/data/container_stream/` instead of recipe 29's multislice MP4). Follow-up #2054.
 
 Device run, for whoever has the device (command, output, date, machine go below):
