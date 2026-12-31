@@ -15,9 +15,10 @@
 //   2. `timescale = round(1e9 / TimestampScale)`; every time stays in TimestampScale ticks (exact for the default).
 //   3. BlockAdditions: BlockAddID 4 is ITU-T T.35 unless the track's BlockAdditionMapping says otherwise, and only
 //      the T.35 header (first bytes of BlockAdditional) is read: Dolby gives the DV RPU signal, HDR10+ sets
-//      `has_hdr10plus`. Profile 5/8 RPUs are in-band NAL units: the §8.4.6 sync-sample probe takes ISOBMFF sample
-//      tables and sample entries only, so it does not run on a Matroska SampleTable and CNT-5011 is never raised
-//      here (deviation, recorded in the PR).
+//      `has_hdr10plus`. Profile 5/8 RPUs are in-band NAL units: the §8.4.6 sync-sample probe of WI-4.217 (hdr_probe.h)
+//      reads the first sync frames of a video track (CodecPrivate parameter sets, SEI, NAL 62, AV1 metadata OBUs),
+//      adds its findings to the signals above and raises CNT-5011 when a dvcC / dvvC mapping finds no RPU. A track
+//      with ContentEncodings is not probed (#2113).
 //   4. `dts` is ClusterTimestamp + the block's relative timestamp (a presentation time, not monotonic for B-frame
 //      video); `cts_offset` is 0. A lace whose sizes do not fit its Block gives no frames for that Block and
 //      CNT-EBML-0003 at the Block.
@@ -47,11 +48,16 @@
 #include "container/diagnostics.h"
 #include "container/ebml/codec_private.hpp"
 #include "container/ebml/ebml_schema.h"
+#include "container/hdr_probe.h"
+#include "demux/unit_split.h"
 #include "ovt/color.h"
+#include "ovt/cxx/bitreader.hpp"
 
 namespace ovt::container::ebml {
 
 namespace {
+
+namespace bitstream = color::bitstream;
 
 using Node = fb::BoxNodeT;
 using Bytes = std::vector<uint8_t>;
@@ -655,6 +661,135 @@ void fill_dolby(const std::optional<DolbyConfig>& dv, fb::HdrMetadataT& h) {
   }
 }
 
+// ---- the in-band bitstream probe (§8.4.6 step 2, WI-4.217) ---------------------------------------------------------
+
+// Blocks of one track read looking for sync frames: the scan is bounded in blocks as well as in sync frames and bytes,
+// so a file with no keyframe (or a hostile one) costs a fixed amount.
+constexpr uint32_t kMaxScanBlocks = 4096;
+
+struct InbandProbe {
+  FindingsSink findings;
+  uint32_t probed = 0;  // sync frames handed to the probe
+  bool ran = false;     // the codec has a probe and the frames are readable
+};
+
+std::optional<bitstream::Codec> probe_codec(std::string_view codec_id) {
+  if (codec_id == "V_MPEG4/ISO/AVC") {
+    return bitstream::Codec::H264;
+  }
+  if (codec_id == "V_MPEGH/ISO/HEVC") {
+    return bitstream::Codec::H265;
+  }
+  if (codec_id == "V_AV1") {
+    return bitstream::Codec::AV1;
+  }
+  return std::nullopt;
+}
+
+// The frames of `track` from the start of the file up to the max_sync_samples-th sync frame (or a bound), as the
+// SampleTable the probe loop takes: `offset` / `size` address the frame bytes, `is_sync` is the block's keyframe flag,
+// and the index of a frame is its position among the frames of the track (the index build_sample_table() gives it).
+fb::SampleTableT scan_sync_frames(const io::RandomAccessFile& file, const Node* segment, uint64_t track,
+                                  const HdrProbeOptions& options, const jobs::Cancel& cancel) {
+  fb::SampleTableT t;
+  uint32_t scanned = 0;
+  uint32_t syncs = 0;
+  uint64_t sync_bytes = 0;
+  for (const Node* c : clusters_of(segment)) {
+    cancel.throw_if_requested();
+    for (const Block& b : read_cluster(file, *c).blocks) {
+      if (b.track != track) {
+        continue;
+      }
+      for (const Frame& f : b.frames) {
+        t.offset.push_back(f.offset);
+        t.size.push_back(f.size);
+        t.is_sync.push_back(b.keyframe);
+        ++t.count;
+        if (b.keyframe) {
+          ++syncs;
+          sync_bytes += f.size;
+        }
+      }
+      if (syncs >= options.max_sync_samples || (!options.allow_slow_scan && sync_bytes > options.max_bytes) ||
+          ++scanned >= kMaxScanBlocks) {
+        return t;
+      }
+    }
+  }
+  return t;
+}
+
+// SPEC-ASSUMPTION(#2113): a track with ContentEncodings (header stripping, compression, encryption) is not probed.
+void probe_inband(const io::RandomAccessFile& file, const Node* segment, const Node& entry, uint64_t track,
+                  const jobs::Cancel& cancel, InbandProbe& r) {
+  const std::optional<bitstream::Codec> codec = probe_codec(string_of(entry, "CodecID"));
+  if (!codec || child(entry, "ContentEncodings") != nullptr) {
+    return;
+  }
+  ProbeStream stream;
+  stream.codec = *codec;
+  stream.framing = *codec == bitstream::Codec::AV1 ? demux::Framing::Av1Obu : demux::Framing::LengthPrefixed;
+  const HdrProbeOptions options;
+  // The configuration record first: its parameter sets give the colour and bit depth, sample -1 as in ISOBMFF.
+  if (const Node* priv = child(entry, "CodecPrivate"); priv != nullptr) {
+    const Bytes record = payload_bytes(file, *priv);
+    const ConfigUnits cfg = config_units(*codec, record);
+    stream.nal_length_size = cfg.nal_length_size;
+    for (const auto& unit : cfg.units) {
+      try {
+        bitstream::probe_unit(*codec, unit, {-1, -1}, r.findings);
+      } catch (const ParseError&) {
+        // a malformed parameter set: the stream's own copies are still probed
+      }
+    }
+  }
+  const fb::SampleTableT frames = scan_sync_frames(file, segment, track, options, cancel);
+  const SampleReader read = [&file, &frames](uint64_t i, uint64_t size, std::vector<uint8_t>& bytes) {
+    bytes.resize(static_cast<size_t>(size));
+    bytes.resize(file.read(frames.offset[i], bytes.size(), bytes.data()));
+  };
+  r.probed = probe_sync_samples(frames, stream, options, cancel, read, r.findings);
+  r.ran = true;
+}
+
+// What the bitstream adds to the Colour element's description: SEI statics where the element has none, the format
+// fields it lacks, and the code points when there is no Colour element at all.
+void apply_inband(const FindingsSink& f, ColourInfo& colour) {
+  ovt_ColorDescription& c = colour.c;
+  if (const auto& mdcv = f.sei_mdcv(); !colour.statics && mdcv) {
+    const bitstream::Mdcv& m = *mdcv;
+    for (size_t i = 0; i < 3; ++i) {
+      c.mdcv_primaries[i][0] = m.x.at(i);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+      c.mdcv_primaries[i][1] = m.y.at(i);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+    }
+    c.mdcv_white_point[0] = m.wx;
+    c.mdcv_white_point[1] = m.wy;
+    c.mdcv_max_luminance = m.max;
+    c.mdcv_min_luminance = m.min;
+    colour.statics = true;
+  }
+  if (const auto& cll = f.sei_cll(); c.max_cll == 0 && c.max_fall == 0 && cll) {
+    c.max_cll = cll->max_cll;
+    c.max_fall = cll->max_fall;
+  }
+  if (const auto& s = f.stream_colour(); s) {
+    if (c.bit_depth == 0) {
+      c.bit_depth = s->bit_depth;
+    }
+    if (c.chroma_format == 0) {
+      c.chroma_format = s->chroma_format;
+    }
+    if (!colour.present && s->description_present) {
+      c.primaries = s->triple.primaries;
+      c.transfer = s->triple.transfer;
+      c.matrix = s->triple.matrix;
+      c.full_range = s->triple.full_range ? 1 : 0;
+      colour.present = true;
+    }
+  }
+}
+
 std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, const Node* segment, const Node& entry,
                                             uint64_t track_number, const jobs::Cancel& cancel) {
   auto h = std::make_unique<fb::HdrMetadataT>();
@@ -677,12 +812,33 @@ std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, co
                               probe.hdr10plus_sample >= 0
                                   ? "HDR10+ T.35 header in BlockAdditions (BlockAddID 4)"
                                   : "no HDR10+ T.35 in the BlockAdditions of the probed blocks"));
-  colour.c.has_hdr10plus = probe.hdr10plus_sample >= 0 ? 1 : 0;
-  if (!dv && rpu) {
-    h->diagnostics.push_back(make_diag(
-        DiagCode::CNT_5010, "Dolby Vision RPU in BlockAdditions but no dvcC/dvvC mapping", probe.dolby_offset));
+  // The in-band probe (WI-4.217): the sync frames' SEI, OBUs and NAL 62 add to what the Colour element and the
+  // BlockAdditions say; the Colour element wins for the code points (§8.4.6 rule 1).
+  InbandProbe inband;
+  probe_inband(file, segment, entry, track_number, cancel, inband);
+  const FindingsSink& found = inband.findings;
+  inband.findings.add_signals_to(*h);
+  // SPEC-ASSUMPTION(#2113): probed_samples is the larger of the BlockAdditions block count and the sync frames probed.
+  h->probed_samples = std::max(h->probed_samples, inband.probed);
+  apply_inband(found, colour);
+  const bool hdr10plus = probe.hdr10plus_sample >= 0 || found.has_hdr10plus();
+  const bool any_rpu = rpu || found.has_rpu();
+  colour.c.has_hdr10plus = hdr10plus ? 1 : 0;
+  h->dv_rpu_present = h->dv_rpu_present || found.has_rpu();
+  h->dv_el_present = h->dv_el_present || found.has_el();
+  if (!dv && any_rpu) {
+    h->diagnostics.push_back(make_diag(DiagCode::CNT_5010,
+                                       rpu ? "Dolby Vision RPU in BlockAdditions but no dvcC/dvvC mapping"
+                                           : "Dolby Vision RPU in the bitstream but no dvcC/dvvC mapping",
+                                       probe.dolby_offset));
   }
-  h->kind = classify(colour, dv.has_value() || rpu, probe.hdr10plus_sample >= 0);
+  if (dv && !any_rpu && inband.ran && inband.probed > 0) {
+    h->diagnostics.push_back(make_diag(DiagCode::CNT_5011,
+                                       dv->fourcc + " present but no RPU found in " + std::to_string(inband.probed) +
+                                           " sync samples or the BlockAdditions of the probed blocks",
+                                       dv->mapping_offset));
+  }
+  h->kind = classify(colour, dv.has_value() || any_rpu, hdr10plus);
   if (h->kind == fb::HdrKind::DolbyVision) {
     colour.c.has_dolby_vision = 1;
     colour.c.dv_profile = h->dv_profile;

@@ -54,6 +54,61 @@ using SampleReader = std::function<void(uint64_t index, uint64_t size, std::vect
 uint32_t probe_sync_samples(const fb::SampleTableT& samples, const ProbeStream& stream, const HdrProbeOptions& options,
                             const jobs::Cancel& cancel, const SampleReader& read, color::bitstream::Sink& sink);
 
+// The units of an avcC / hvcC / av1C configuration record (the bytes of the record, also Matroska CodecPrivate): its
+// NAL length size and its parameter-set NAL units (AV1: the configOBUs). Never throws; a truncated record gives the
+// units before the cut.
+struct ConfigUnits {
+  uint8_t nal_length_size = 4;
+  std::vector<std::vector<uint8_t>> units;
+};
+[[nodiscard]] ConfigUnits config_units(color::bitstream::Codec codec, std::span<const uint8_t> record);
+
+// Collects what probe_unit() reports: the first of each source, the SEI statics, the HDR10+ and Dolby findings and the
+// first parameter set's colour.
+class FindingsSink final : public color::bitstream::Sink {
+ public:
+  struct Signal {
+    std::string source;
+    color::bitstream::UnitPos at;
+    std::string summary;
+  };
+
+  [[nodiscard]] bool wants_colour() const override { return !colour_.has_value(); }
+  void colour(color::bitstream::StreamColour s, color::bitstream::UnitPos at) override;
+  void mdcv(std::string_view source, color::bitstream::UnitPos at, const color::bitstream::Mdcv& m) override;
+  void cll(std::string_view source, color::bitstream::UnitPos at, const color::bitstream::Cll& c) override;
+  void hdr10plus(std::string_view source, color::bitstream::UnitPos at, uint8_t application_version,
+                 uint8_t num_windows, std::string summary) override;
+  void dolby_rpu(std::string_view source, color::bitstream::UnitPos at, std::string summary) override;
+  void dolby_el(std::string_view source, color::bitstream::UnitPos at, std::string summary) override;
+  void note(std::string_view source, color::bitstream::UnitPos at, std::string summary) override;
+
+  [[nodiscard]] const std::optional<color::bitstream::StreamColour>& stream_colour() const { return colour_; }
+  [[nodiscard]] const std::optional<color::bitstream::Mdcv>& sei_mdcv() const { return mdcv_; }
+  [[nodiscard]] const std::optional<color::bitstream::Cll>& sei_cll() const { return cll_; }
+  [[nodiscard]] bool has_hdr10plus() const { return hdr10plus_; }
+  [[nodiscard]] bool has_rpu() const { return rpu_; }
+  [[nodiscard]] bool has_el() const { return el_; }
+  [[nodiscard]] const std::vector<Signal>& signals() const { return signals_; }
+
+  // Adds the HdrSignal rows to `out` (a row of the same source that says "absent" is replaced in place) and the HDR10+
+  // application fields. Rows carry box_offset -1.
+  void add_signals_to(fb::HdrMetadataT& out) const;
+
+ private:
+  bool first(std::string_view source, color::bitstream::UnitPos at, std::string summary);
+
+  std::vector<Signal> signals_;
+  std::optional<color::bitstream::StreamColour> colour_;
+  std::optional<color::bitstream::Mdcv> mdcv_;
+  std::optional<color::bitstream::Cll> cll_;
+  bool hdr10plus_ = false;
+  bool rpu_ = false;
+  bool el_ = false;
+  uint8_t hdr10plus_version_ = 0;
+  uint8_t hdr10plus_windows_ = 0;
+};
+
 }  // namespace ovt::container
 
 #endif  // OVT_CONTAINER_HDR_PROBE_H

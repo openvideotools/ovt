@@ -1326,3 +1326,118 @@ TEST_CASE("corpus: h264.mkv reader serves the same frames as the model", "[conta
   const auto ti = reader->track_info(0);
   CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(ti.data())->sample_count() == direct->count);
 }
+
+// ---- WI-4.217: the §8.4.6 sync-sample probe over Matroska blocks
+// -----------------------------------------------------
+
+namespace {
+
+// One H.265 NAL unit with its 4-byte length prefix (the Matroska framing of an HEVC track without a CodecPrivate).
+Bytes hevc_nal(unsigned type, const Bytes& payload) {
+  Bytes nal = {static_cast<uint8_t>(type << 1U), 1};
+  append(nal, payload);
+  Bytes out = {0, 0, 0, static_cast<uint8_t>(nal.size())};
+  append(out, nal);
+  return out;
+}
+
+Bytes sei_message(uint8_t type, const Bytes& payload) {
+  Bytes sei = {type, static_cast<uint8_t>(payload.size())};
+  append(sei, payload);
+  sei.push_back(0x80);  // rbsp_trailing_bits
+  return hevc_nal(39, sei);
+}
+
+Bytes mdcv_sei() {  // G, B, R primaries and the white point, then max / min luminance (ST 2086)
+  return sei_message(137, {0x33, 0x86, 0x4C, 0x1D, 0x15, 0x3F, 0x08, 0x4C, 0x32, 0xA0, 0x08, 0xFC,
+                           0x3D, 0x13, 0x40, 0x42, 0x00, 0x0F, 0x42, 0x40, 0x00, 0x00, 0x00, 0x32});
+}
+
+Bytes hdr10plus_sei() {
+  Bytes t35 = {0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x40};  // application 4 version 1, num_windows 1
+  t35.resize(t35.size() + 48, 0);                                // the targeted-system display fields, all zero
+  return sei_message(4, t35);
+}
+
+Bytes slice() {
+  return hevc_nal(19, {0x80, 0x01, 0x02});
+}
+
+Bytes rpu() {
+  return hevc_nal(62, {0x19, 0x08, 0x09, 0x80});
+}
+
+Bytes frames_block(int16_t rel, bool key, const Bytes& body) {
+  return simple_block(1, rel, key ? 0x80 : 0, body);
+}
+
+Bytes hevc_cluster(const std::vector<Bytes>& frames, const std::vector<bool>& keys) {
+  Bytes out = uint_el(kClusterTimestamp, 0);
+  for (size_t i = 0; i < frames.size(); ++i) {
+    append(out, frames_block(static_cast<int16_t>(i), keys.at(i), frames.at(i)));
+  }
+  return element(kCluster, out);
+}
+
+}  // namespace
+
+TEST_CASE("matroska model: in-band SEI gives statics, HDR10+ and the sync sample that carries them",
+          "[container][matroska][hdr][fast]") {
+  const Bytes first = cat({mdcv_sei(), hdr10plus_sei(), slice()});
+  const auto b =
+      build(cat({info(), element(kTracks, track(1, 1, "V_MPEGH/ISO/HEVC", cat({video(64, 64, colour(9, 16, 9))}))),
+                 hevc_cluster({slice(), first}, {true, true})}));
+  const auto& h = *b->model.hdr[0];
+  CHECK(h.kind == ovt::fb::HdrKind::HDR10Plus);
+  const ovt::fb::HdrSignalT* t35 = find_signal(h, "sei_t35_hdr10plus", true);
+  REQUIRE(t35 != nullptr);
+  CHECK(t35->sample_index == 1);
+  CHECK(t35->unit_index == 1);
+  CHECK(find_signal(h, "sei_t35_hdr10plus", false) == nullptr);  // the BlockAdditions "absent" row is replaced
+  CHECK(find_signal(h, "sei_137", true) != nullptr);
+  const ovt_ColorDescription c = color_of(h);
+  CHECK(c.has_hdr10plus == 1);
+  CHECK(c.mdcv_max_luminance == 1'000'000U);  // 100 cd/m², 0.0001 units
+  CHECK(h.probed_samples == 2);
+}
+
+TEST_CASE("matroska model: an in-band RPU is the nal_62_rpu signal; without a mapping it is CNT-5010",
+          "[container][matroska][hdr][fast]") {
+  const auto b = build(cat({info(), element(kTracks, track(1, 1, "V_MPEGH/ISO/HEVC", video(64, 64, colour(9, 16, 9)))),
+                            hevc_cluster({slice(), slice(), cat({slice(), rpu()})}, {true, false, true})}));
+  const auto& h = *b->model.hdr[0];
+  const ovt::fb::HdrSignalT* s = find_signal(h, "nal_62_rpu", true);
+  REQUIRE(s != nullptr);
+  CHECK(s->sample_index == 2);  // the first sync sample that carries one; sample 1 is not sync
+  CHECK(h.kind == ovt::fb::HdrKind::DolbyVision);
+  CHECK(h.dv_rpu_present);
+  CHECK(has_code(h.diagnostics, "CNT-5010"));
+  CHECK_FALSE(has_code(h.diagnostics, "CNT-5011"));
+}
+
+TEST_CASE("matroska model: a dvcC mapping whose probed sync samples carry no RPU raises CNT-5011",
+          "[container][matroska][hdr][fast]") {
+  const auto b =
+      build(cat({info(), element(kTracks, track(1, 1, "V_MPEGH/ISO/HEVC", cat({video(64, 64), dv_mapping(8, 4, 1)}))),
+                 hevc_cluster({slice(), slice()}, {true, true})}));
+  const auto& h = *b->model.hdr[0];
+  CHECK(has_code(h.diagnostics, "CNT-5011"));
+  CHECK_FALSE(has_code(h.diagnostics, "CNT-5010"));
+  CHECK(h.kind == ovt::fb::HdrKind::DolbyVision);
+}
+
+TEST_CASE("matroska model: the probe stops after max_sync_samples sync frames", "[container][matroska][hdr][fast]") {
+  std::vector<Bytes> frames(12, slice());
+  frames[9] = cat({slice(), rpu()});  // the 10th sync sample: past the 8 the probe reads
+  const auto b = build(cat({info(), element(kTracks, track(1, 1, "V_MPEGH/ISO/HEVC", video(64, 64))),
+                            hevc_cluster(frames, std::vector<bool>(12, true))}));
+  const auto& h = *b->model.hdr[0];
+  CHECK(find_signal(h, "nal_62_rpu", true) == nullptr);
+}
+
+TEST_CASE("matroska model: a track with ContentEncodings is not probed in-band", "[container][matroska][hdr][fast]") {
+  const Bytes encodings = element(0x6D80, element(0x6240, element(0x5034, uint_el(0x4254, 3))));  // header stripping
+  const auto b = build(cat({info(), element(kTracks, track(1, 1, "V_MPEGH/ISO/HEVC", cat({video(64, 64), encodings}))),
+                            hevc_cluster({cat({slice(), rpu()})}, {true})}));
+  CHECK(find_signal(*b->model.hdr[0], "nal_62_rpu", true) == nullptr);
+}

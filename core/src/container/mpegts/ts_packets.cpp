@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "container/mpegts/hdr_probe_ts.hpp"
 #include "container/tree_fb.hpp"
 
 namespace ovt::container::mpegts {
@@ -559,6 +560,12 @@ class MpegtsReader final : public Reader {
       return {};
     }
     return build_sample_table(f_.pes[static_cast<size_t>(track_index)], first, count);
+  }
+
+  // HdrMetadata of an AVC / HEVC track: the §8.4.6 probe over its PES sync samples (WI-4.217).
+  [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override {
+    return track_index < 0 ? std::vector<uint8_t>{}
+                           : build_hdr_metadata(file_, f_, static_cast<size_t>(track_index), cancel);
   }
 
   [[nodiscard]] std::vector<uint8_t> ts_timing() const override { return build_ts_timing(f_); }
