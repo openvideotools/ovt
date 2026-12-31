@@ -50,6 +50,16 @@ struct CsvTables {
 // The §9.9.3 bytes: the size-prefixed form, zstd-compressed as one frame when `zstd_level` != 0.
 [[nodiscard]] std::vector<uint8_t> fb_document(const VerifiedReport& report, int zstd_level);
 
+// The largest `.ovtm` a reader inflates (WI-3.316b): a zstd frame whose header claims more is OVT_E_CORRUPT.
+inline constexpr size_t kMaxOvtmBytes = size_t{1} << 30U;  // 1 GiB
+
+// The `.ovtm` reader (WI-3.316b): `file` is what fb_document() wrote, in either form (a zstd frame, recognised by its
+// magic number, is inflated first). The result is the verified size-prefixed MetricsReport, byte for byte the bytes
+// fb_document(report, 0) produced (acceptance test 2). OVT_E_CORRUPT when the zstd frame is damaged, does not state
+// its size, claims more than `max_bytes`, or when the buffer does not verify as a MetricsReport.
+[[nodiscard]] Result<std::vector<uint8_t>> read_fb_document(std::span<const uint8_t> file,
+                                                            size_t max_bytes = kMaxOvtmBytes);
+
 // The §9.9.2 document (WI-3.312b): the reflected report wrapped with `ovt_metrics`, `engine_versions`, `spec`,
 // `normalization` and `scenes`; NaN and the infinities as null. Pretty: two-space indent and a trailing newline;
 // else one line. Keys in schema order. OVT_E_CORRUPT when the reflection export refuses the buffer (a string that

@@ -477,6 +477,7 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
     return fail(cfg.status(), cfg.message());
   }
   cfg.value().domains = domains_;
+  cfg_ = std::make_unique<NormalizeConfig>(cfg.value());  // planes_for_frame() re-runs the normaliser from it
   if (const ovt_status st = plan_pairs(cfg.value()); st != OVT_OK) {
     return st;
   }

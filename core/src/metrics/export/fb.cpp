@@ -4,8 +4,11 @@
 // The report verifier shared by the exporters and the `.ovtm` FlatBuffers exporter of chapter 9 §9.9.3 (WI-3.312
 // step 4): ovt_metrics_export_fb and exporter::verify_report / fb_document (export.h).
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <flatbuffers/flatbuffers.h>
@@ -14,6 +17,7 @@
 #include "api/last_error.hpp"
 #include "cache/zstd_io.hpp"
 #include "metrics/export/export.h"
+#include "ovt/cxx/cache/error.hpp"
 #include "ovt/metrics.h"
 #include "ovt/status.h"
 #include "ovt_metrics_generated.h"
@@ -98,6 +102,26 @@ std::vector<uint8_t> fb_document(const VerifiedReport& report, int zstd_level) {
   }
   cache::Compressor compressor;
   return compressor.compress(out, zstd_level);
+}
+
+Result<std::vector<uint8_t>> read_fb_document(std::span<const uint8_t> file, size_t max_bytes) {
+  using R = Result<std::vector<uint8_t>>;
+  constexpr std::array<uint8_t, 4> kZstdMagic{0x28, 0xB5, 0x2F, 0xFD};  // RFC 8878 §3.1.1, little-endian
+  std::vector<uint8_t> inflated;
+  std::span<const uint8_t> bytes = file;
+  if (file.size() >= kZstdMagic.size() && std::equal(kZstdMagic.begin(), kZstdMagic.end(), file.begin())) {
+    try {
+      inflated = cache::decompress(file, max_bytes);
+    } catch (const cache::CacheError& ex) {
+      return R::error(OVT_E_CORRUPT, std::string(".ovtm: zstd frame rejected: ") + ex.what());
+    }
+    bytes = inflated;
+  }
+  const Result<VerifiedReport> report = verify_report(bytes);
+  if (!report) {
+    return R::error(OVT_E_CORRUPT, ".ovtm: " + report.message());
+  }
+  return R::ok(report.value().prefixed());
 }
 
 }  // namespace ovt::metrics::exporter
