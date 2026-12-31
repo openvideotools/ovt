@@ -51,7 +51,10 @@ def main() -> int:
         print(f"SKIP {name}: the build has no analysis plugin for this scene's codec")
         return SKIPPED
     if harness.returncode != 0 or not render.is_file():
-        print(f"FAIL {name}: the harness exited {harness.returncode} without a render")
+        print(
+            f"FAIL {name}: the harness exited {harness.returncode}"
+            + (" (render kept in --out)" if render.is_file() else "")
+        )
         return 1
     reference = args.references / f"{name}.png"
     if not reference.is_file():

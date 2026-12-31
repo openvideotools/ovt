@@ -105,7 +105,7 @@ struct Scene {
   std::string_view name;
   const char* url;
   const char* layout;                    // JSON of layouts.json, or nullptr for the default layout
-  std::array<const char*, 10> script{};  // JSON requests, run in order; nullptr ends the list
+  std::array<const char*, 16> script{};  // JSON requests, run in order; nullptr ends the list
   bool picture = false;
   std::array<const char*, 2> picture_keys{};  // key sequences, see above; nullptr ends the list
   OverlayCheck overlay = OverlayCheck::None;
@@ -207,8 +207,10 @@ constexpr std::array<Scene, 9> kScenes{{
      nullptr,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
-      R"({"cmd":"key","args":["Shift+Right"]})", R"({"cmd":"key","args":["Shift+Right"]})",
-      R"({"cmd":"key","args":["Shift+Right"]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
+      R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Right"]})", R"({"cmd":"key","args":["F3"]})",
       R"({"cmd":"wait-idle","args":[20000]})"},
      true,
      {},
@@ -395,8 +397,10 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
       }
     }
     if (long_mvs < kMinLong) {
-      report(QStringLiteral("the shown frame has %1 motion vector(s) of 2 samples or more (need %2): the overlay would "
-                            "show no arrows")
+      report(QStringLiteral("frame decode %1 display %2 has %3 motion vector(s) of 2 samples or more (need %4): the "
+                            "overlay would show no arrows")
+                 .arg(selection->frame().decode_index)
+                 .arg(selection->frame().display_index)
                  .arg(long_mvs)
                  .arg(kMinLong));
       return false;
@@ -590,9 +594,13 @@ int main(int argc, char* argv[]) {
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
   int failure = kExitFailure;
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
-      !wait_frames(window, kSettleFrames) || !check_overlay_content(&engine, scene->overlay, &failure) ||
-      !wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
+      !wait_frames(window, kSettleFrames)) {
     return failure;
+  }
+  // A failed content check still saves the picture (a red run then leaves the render to look at) and fails at the end.
+  const bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
+  if (!wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
+    return kExitFailure;
   }
 
   QImage image = window->grabWindow();
@@ -611,5 +619,5 @@ int main(int argc, char* argv[]) {
     return kExitFailure;
   }
   static_cast<void>(std::printf("%s %dx%d\n", path.toLocal8Bit().constData(), image.width(), image.height()));
-  return kExitOk;
+  return content_ok ? kExitOk : failure;
 }
