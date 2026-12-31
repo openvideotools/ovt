@@ -231,6 +231,8 @@ class SiblingSurfaceTest {
         requireHdrOutput(main, on = false)
         onMain { main.setHdrOutputForTest(true) } // no key: the player's chrome is what this test is about
         waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
+        // The Mini's first run: the Fold slept at its 60 s timeout during "cards" (a NATIVE leave). The run is long.
+        onMain { main.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val expectPq = !isEmulator() // the Pixel Fold's real HDR panel; the emulator's SDR NATIVE is Srgb8
         val hold = InstrumentationRegistry.getArguments().getString("a464HoldMs")?.toLongOrNull() ?: 0L
         try {
@@ -238,8 +240,13 @@ class SiblingSurfaceTest {
             awaitNative(main, "in the player")
             requireNativeKept(main, "hidden", expectPq, leaves(main).second)
             val leavesBefore = leaves(main).second
+            keys.awaitFocus(main) // closes the 16 KB App Compatibility dialog, whose dim halved the emulator's reference
             val clean = screenshot("a464-hidden") ?: throw AssertionError("no screenshot without the chrome")
-            Log.i(TAG, "OVT: A464 patches without the chrome ${patchesIn(main, clean)}")
+            val cleanPatches = patchesIn(main, clean)
+            Log.i(TAG, "OVT: A464 patches without the chrome $cleanPatches")
+            if (!showsPqPatches(cleanPatches, null)) {
+                throw AssertionError("A464: the reference screenshot does not show the PQ patches: $cleanPatches ${state(main)}")
+            }
             if (broken) {
                 brokenVariants(main, clean, expectPq, leavesBefore)
                 return
@@ -264,6 +271,7 @@ class SiblingSurfaceTest {
             onMain { main.setHdrOutputForTest(false) }
             waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
             onMain { main.forceHdrDisplayForTest(false) }
+            onMain { main.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
     }
 
@@ -304,7 +312,8 @@ class SiblingSurfaceTest {
                     runCatching { requireNativeKept(main, "layers (hidden sibling)", expectPq, leavesBefore) }
                         .exceptionOrNull()
                         ?.message,
-                    sheetBlend(main, "layers (hidden sibling)", clean, hidden)?.takeIf { it.isNotEmpty() },
+                    runCatching { sheetBlend(main, "layers (hidden sibling)", clean, hidden) }
+                        .fold({ it?.takeIf { v -> v.isNotEmpty() } }, { it.message }),
                 )
             if (reasons.isEmpty()) throw AssertionError("A464: a hidden sibling under the Layers sheet passed")
             Log.i(TAG, "OVT: A464 BROKEN hidden caught: $reasons")
@@ -323,6 +332,7 @@ class SiblingSurfaceTest {
         leavesBefore: Int,
         judged: MutableList<String>,
     ) {
+        keys.awaitFocus(main) // no system dialog over the picture
         SystemClock.sleep(2 * SETTLE_MS) // the chrome's 150 ms fade, then a frame or two
         onMain { main.redrawPictureForTest() }
         val shot = screenshot("a464-$s") ?: throw AssertionError("no screenshot with $s")
@@ -387,13 +397,18 @@ class SiblingSurfaceTest {
         clean: Bitmap,
         shot: Bitmap,
     ): String? {
-        val rect =
-            main
-                .shellValueNow("playerSheetRectForTest")
-                .toString()
-                .split(",")
-                .mapNotNull { it.toDoubleOrNull() }
-        if (rect.size != 6) throw AssertionError("A464 $s: no sheet rect (${main.shellValueNow("playerSheetRectForTest")})")
+        // The rectangle once it has settled: the same value twice, a few frames apart.
+        var read = main.shellValueNow("playerSheetRectForTest").toString()
+        waitUntil("the $s sheet's rectangle has settled", detail = { read }) {
+            SystemClock.sleep(RECT_SETTLE_MS)
+            val again = main.shellValueNow("playerSheetRectForTest").toString()
+            (again == read).also { read = again }
+        }
+        val rect = read.split(",").mapNotNull { it.toDoubleOrNull() }
+        if (rect.size != 6) throw AssertionError("A464 $s: no sheet rect ($read)")
+        // A bottom sheet (folded, below 600 dp) spans the picture's width: when it is pulled over the picture (Info at
+        // full height, Layers, More) it must judge at least 3 patches, 2 of them unclipped (Reviewer D on #2059).
+        val mustJudge = rect[2] >= rect[4] - 1 && s != "info"
         val (left, top, width, height) = siblingArea(main).toList()
         val k = width / rect[4] // px per dp of the Picture panel's item
         val margin = SHEET_MARGIN_DP * k
@@ -430,14 +445,26 @@ class SiblingSurfaceTest {
                 .map { i -> i to (x0 + shown * (2 * i + 1) / 12).toInt() }
                 .filter { (_, x) -> x >= sx0 && x <= sx1 }
         val covered = columns.mapNotNull { (i, x) -> sampleRun(shot, x, y0, y1)?.let { Triple(i, x, it) } }
+        val geometry =
+            "sheet $rect dp = y ${sy0.toInt()}..${sy1.toInt()} px inside its margin, picture y " +
+                "${clipTop.toInt()}..${clipBottom.toInt()} px, sampled y ${y0.toInt()}..${y1.toInt()} px"
         if (covered.isEmpty()) {
-            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch (sheet $rect dp, picture y $clipTop..$clipBottom px)")
+            if (mustJudge) throw AssertionError("A464 AT2, $s bottom sheet: it covers no patch ($geometry)")
+            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch ($geometry)")
             return null
         }
         val uncovered = covered.map { (_, x, _) -> sampleRun(clean, x, y0, y1)!! }
+        val unclipped = uncovered.count { it.luma < SheetBlend.CLIP }
+        Log.i(TAG, "OVT: A464 AT2 $s geometry: $geometry")
+        if (mustJudge && (covered.size < 3 || unclipped < 2)) {
+            throw AssertionError(
+                "A464 AT2, $s bottom sheet: judged ${covered.size} patches, $unclipped unclipped, " +
+                    "fewer than 3 and 2 ($geometry)",
+            )
+        }
         val verdict = SheetBlend.verdict(uncovered, covered.map { it.third })
         // Reviewer D: the record needs, for each sheet, a run that judged at least 3 patches with at least 2 unclipped.
-        Log.i(TAG, "OVT: A464 AT2 $s judged ${covered.size} patches, ${uncovered.count { it.luma < SheetBlend.CLIP }} unclipped")
+        Log.i(TAG, "OVT: A464 AT2 $s judged ${covered.size} patches, $unclipped unclipped")
         Log.i(
             TAG,
             "OVT: A464 AT2 $s patches ${covered.map { it.first + 1 }} without the sheet $uncovered, under it " +
@@ -1946,6 +1973,7 @@ class SiblingSurfaceTest {
         const val SHEET_MARGIN_DP = 24.0 // in from a sheet's edges: its rounded corners and border
         const val RUN_MIN_PX = 16.0
         const val RUN_STEP_PX = 3.0
+        const val RECT_SETTLE_MS = 100L
         const val BLACK_CODE = 64 // 10-bit limited-range black, for a464BrokenSheetIsCaught
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L

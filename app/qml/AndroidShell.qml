@@ -225,7 +225,11 @@ Page {
         const pic = player.picture
         if (!playerActive || s === null || pic === null || !s.visible || player.openSheet.length === 0)
             return ""
-        void (width + height + s.x + s.y + s.width + s.height + pic.width + pic.height + player.openSheet)
+        // The sheet item sits at (0, 0) in its Loader, which PlayerShell places: the Loader's geometry is what moves
+        // when a sheet opens, changes or is expanded (the Mini's first run read a stale y from the sheet before).
+        const l = s.parent
+        void (width + height + l.x + l.y + l.width + l.height + s.width + s.height + pic.x + pic.y + pic.width + pic.height
+              + player.openSheet)
         const p = s.mapToItem(pic, 0, 0)
         return [p.x, p.y, s.width, s.height, pic.width, pic.height].map(v => v.toFixed(1)).join(",")
     }
