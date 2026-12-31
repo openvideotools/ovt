@@ -146,6 +146,9 @@ ovt_asan_canary = "LGPL-2.1-or-later"    # cmake/OvtTesting.cmake, top-level dir
 "plugins/ovt-plugin-de265" = "LGPL-3.0-or-later"
 "plugins/ovt-plugin-ffmpeg" = "LGPL-2.1-or-later"
 "plugins/ovt-plugin-hm" = "BSD-3-Clause"
+# WI-3.318: the example third-party metric plugin is a template people copy, so it is MIT (chapter 9 §9.12, the
+# WI's Produces line: "CMake project, MIT"). MIT is already an allowed id; it links nothing (metric_v1.h only).
+"plugins/ovt-metric-example" = "MIT"
 "tools" = "LGPL-2.1-or-later"
 # WI-0.565: x264's SSIM kernel, vendored unmodified for the ssim_x264 oracle (chapter 14 §14.4.12). Built only into the
 # oracle image executable, never linked into OVT or released.

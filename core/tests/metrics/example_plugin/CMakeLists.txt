@@ -46,3 +46,32 @@ ovt_add_example_metric(ovt_metric_example_both DIR bad_both ID both DEFINES "OVT
                        OVT_EXAMPLE_BOTH_ENTRY_POINTS)
 ovt_add_example_metric(ovt_metric_example_bad_utf8 DIR bad_utf8 ID badutf8 DEFINES "OVT_EXAMPLE_ID=\"badutf8\""
                        OVT_EXAMPLE_BAD_UTF8)
+
+# ---- WI-3.318: the real example plugin, plugins/ovt-metric-example, built OUT OF TREE ------------------------------
+# The plugin is a stand-alone CMake project (it must build with nothing but metric_v1.h). This custom target
+# configures and builds it the way a third-party author would, with the include directory of this tree, into
+# ${OVT_METRIC_EXAMPLE_DIR}/libovt_metric_msad.<ext>. The tests that use it depend on the target and load the directory
+# exactly like a user plugin directory: ovt_tests_metrics (registry, scores, FFmpeg golden) and ovt_tests_cli_plugins
+# (`ovt plugins --metrics`).
+set(OVT_METRIC_EXAMPLE_DIR "${CMAKE_CURRENT_BINARY_DIR}/msad" CACHE INTERNAL "Directory holding libovt_metric_msad")
+set(_ovt_msad_build "${CMAKE_CURRENT_BINARY_DIR}/msad-build")
+set(_ovt_msad_args
+    -G "${CMAKE_GENERATOR}" -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+    -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=${OVT_METRIC_EXAMPLE_DIR} -DOVT_INCLUDE_DIR=${PROJECT_SOURCE_DIR}/core/include
+    -DOVT_EXAMPLE_WERROR=ON)
+if(CMAKE_OSX_ARCHITECTURES)
+  list(APPEND _ovt_msad_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+endif()
+if(CMAKE_OSX_DEPLOYMENT_TARGET)
+  list(APPEND _ovt_msad_args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
+add_custom_target(
+  ovt_metric_example_out_of_tree ALL
+  COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}/plugins/ovt-metric-example" -B "${_ovt_msad_build}"
+          ${_ovt_msad_args}
+  COMMAND "${CMAKE_COMMAND}" --build "${_ovt_msad_build}"
+  BYPRODUCTS "${OVT_METRIC_EXAMPLE_DIR}/libovt_metric_msad${CMAKE_SHARED_LIBRARY_SUFFIX}"
+  COMMENT "Building plugins/ovt-metric-example out of tree"
+  VERBATIM)
+unset(_ovt_msad_args)
+unset(_ovt_msad_build)

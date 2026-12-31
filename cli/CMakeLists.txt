@@ -208,10 +208,12 @@ if(OVT_BUILD_TESTS)
   add_executable(ovt_tests_cli_plugins tests/test_plugins_cmd.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli_plugins PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
                                                       ${nlohmann_json_TARGET})
-  target_compile_definitions(ovt_tests_cli_plugins PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
-                                                           "OVT_FAKE_PLUGIN_DIR=\"${OVT_FAKE_PLUGIN_DIR}\"")
+  target_compile_definitions(
+    ovt_tests_cli_plugins
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\"" "OVT_FAKE_PLUGIN_DIR=\"${OVT_FAKE_PLUGIN_DIR}\""
+            "OVT_METRIC_EXAMPLE_DIR=\"${OVT_METRIC_EXAMPLE_DIR}\"")
   get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
-  add_dependencies(ovt_tests_cli_plugins ${_ovt_mock_plugins} ovt_plugin_fake)
+  add_dependencies(ovt_tests_cli_plugins ${_ovt_mock_plugins} ovt_plugin_fake ovt_metric_example_out_of_tree)
   ovt_set_license(ovt_tests_cli_plugins "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_plugins)
 

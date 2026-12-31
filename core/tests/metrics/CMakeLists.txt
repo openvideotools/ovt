@@ -12,6 +12,7 @@ add_executable(
   abi_header_c.c
   metrics_golden_suite.cpp
   test_metrics_domain.cpp
+  test_metrics_example_msad.cpp
   test_metrics_export.cpp
   test_metrics_frame_source.cpp
   test_metrics_hdr.cpp
@@ -56,6 +57,7 @@ target_link_libraries(ovt_tests_metrics PRIVATE tp::vmaf)
 target_compile_definitions(
   ovt_tests_metrics
   PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\""
+          "OVT_METRIC_EXAMPLE_DIR=\"${OVT_METRIC_EXAMPLE_DIR}\""
           "OVT_METRICS_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/golden\""
           "OVT_GOLDEN_METRICS_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/metrics\""
           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
@@ -66,7 +68,7 @@ set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
 set_source_files_properties(test_metrics_domain.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 get_property(_ovt_example_metrics GLOBAL PROPERTY OVT_EXAMPLE_METRIC_TARGETS)
-add_dependencies(ovt_tests_metrics ${_ovt_example_metrics})
+add_dependencies(ovt_tests_metrics ${_ovt_example_metrics} ovt_metric_example_out_of_tree)
 ovt_set_license(ovt_tests_metrics "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_metrics)
 
