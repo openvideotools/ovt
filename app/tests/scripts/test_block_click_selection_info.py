@@ -107,7 +107,10 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
         # The first click shows the coarsest level (the CTU) of the clicked block, and each click at the same spot goes
         # one level down (§11.3.9): click again until the CU is shown. The shown block is not Selection.blockId, which
         # is the leaf.
+        leaf_id = studio.get("Selection.blockId")
         shown_level = current_level(studio)
+        # SPEC-ASSUMPTION(#2092): §14.10.3 says "the clicked block is Selection.blockId"; with the click cycle of §11.3.9
+        # the clicked block is the leaf of the chain, and the compared block is the CU on the path to it.
         for _ in range(4):
             if shown_level["label"] == "CU":
                 break
@@ -141,7 +144,12 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
         timeout=300,
     )
     frames = json.loads(out.stdout)["result"]
-    block = next(b for b in frames[0]["blocks"] if b["id"] == block_id)
+    blocks = {b["id"]: b for b in frames[0]["blocks"]}
+    path_to_root = [leaf_id]
+    while blocks[path_to_root[-1]].get("parent", -1) in blocks and len(path_to_root) <= len(blocks):
+        path_to_root.append(blocks[path_to_root[-1]]["parent"])
+    assert block_id in path_to_root, f"the shown CU {block_id} is not on the path {path_to_root} from the clicked block"
+    block = blocks[block_id]
     assert block.get("ext_type") == "HevcCu", f"block {block_id} is {block.get('ext_type')}, not an HevcCu"
     exported = flatten(block["ext"])
     assert exported, "ovt analyze lists no HevcCu field for the block"
