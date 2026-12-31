@@ -93,11 +93,10 @@ class SmokeTest {
             assertTrue("$clip: $colours distinct colours in the picture area, need $MIN_COLOURS", colours >= MIN_COLOURS)
             last?.recycle()
 
-            // Step 5 on an SDR panel. The line is `OVT_HDR: dataspace=<name>`; logcat -s prints only that tag.
+            // Step 5 on an SDR panel. Chapter 13 §13.4.4 as #1845 reworded it: nothing logs `OVT_HDR dataspace=SRGB` on an
+            // SDR display any more (HdrSurfaceTest AT2), so the SDR assertion is that no HDR dataspace is ever claimed.
             val lines = shell("logcat -d -s OVT_HDR").lines().filter { "dataspace=" in it }
-            assertTrue("no OVT_HDR dataspace= line in logcat", lines.isNotEmpty())
             assertTrue("an SDR device logged a BT2020 dataspace: $lines", lines.none { "dataspace=BT2020" in it })
-            assertTrue("no dataspace=SRGB line: $lines", lines.any { "dataspace=SRGB" in it })
         } finally {
             val shown = activity
             if (shown != null) {
