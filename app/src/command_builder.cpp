@@ -204,9 +204,17 @@ void CommandBuilder::bind(QObject* project, QObject* selection, QObject* overlay
   Q_EMIT availableChanged();
 }
 
+// The selection's file, else the project's active one (the app's file-open chain does not set the selection's source).
+const ProjectFile* CommandBuilder::active_file() const {
+  if (project_ == nullptr || selection_ == nullptr) {
+    return nullptr;
+  }
+  const QString id = selection_->file_id().isEmpty() ? project_->activeFile() : selection_->file_id();
+  return project_->file(id);
+}
+
 const ProjectFile* CommandBuilder::command_file(QString* why) const {
-  const ProjectFile* file =
-      project_ != nullptr && selection_ != nullptr ? project_->file(selection_->file_id()) : nullptr;
+  const ProjectFile* file = active_file();
   if (file == nullptr) {
     *why = tr("There is no open file to build a command for.");
     return nullptr;
@@ -245,7 +253,7 @@ QString CommandBuilder::commandFor(const QString& kind, const QVariantMap& extra
   }
   CommandSpec spec;
   spec.path = file->path;
-  spec.track = selection_->track_index();
+  spec.track = selection_->file_id().isEmpty() ? file->track_index : selection_->track_index();
   if (kind == QLatin1String("probe")) {
     spec.kind = CommandKind::Probe;
     if (extra.contains(QStringLiteral("offset"))) {

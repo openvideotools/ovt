@@ -149,12 +149,11 @@ TEST_CASE("The singleton builds the command from the selection", "[fast][gui][co
   OverlayModes modes;
   CommandBuilder builder;
   builder.bind(&project, &selection, &modes);
-  CHECK_FALSE(builder.available());  // no file selected yet
+  CHECK(builder.available());  // the project's active file, before anything is selected
 
   CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());  // nothing selected
   CHECK_FALSE(builder.last_error().isEmpty());
   selection.setSource(id, 0, QStringLiteral("test"));
-  CHECK(builder.available());
   CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());  // a file but no frame
 
   selection.setSource(id, 0, QStringLiteral("test"));
@@ -178,6 +177,19 @@ TEST_CASE("The singleton builds the command from the selection", "[fast][gui][co
   selection.selectDisplayOrder(false, QStringLiteral("test"));
   CHECK(builder.commandFor(QStringLiteral("analyze")).toStdString() ==
         "ovt analyze '/data/my clip.mp4' -t 0 --frame 12 --order decode --fields qp --format json");
+}
+
+TEST_CASE("Without a file there is no command", "[fast][gui][command_builder]") {
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  SelectionModel selection;
+  CommandBuilder builder;
+  builder.bind(&project, &selection, nullptr);
+  CHECK_FALSE(builder.available());
+  CHECK(builder.commandFor(QStringLiteral("frames")).isEmpty());
+  CHECK_FALSE(builder.last_error().isEmpty());
 }
 
 TEST_CASE("A document or raw file has no command", "[fast][gui][command_builder]") {

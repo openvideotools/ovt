@@ -87,21 +87,21 @@ TestCase {
     function test_timeline_copies_the_frames_command() {
         const window = openedWindow()
         const text = trigger(window, "timeline", "timelineMoreCopyCommand")
-        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames \d+ --format json$/.test(text), text)
+        verify(/^ovt frames '.*h264\.mp4' -t 0 --frames \d+ --format json$/.test(text), text + " | " + CommandBuilder.lastError)
         compare(CommandBuilder.lastPanel, "timeline")
     }
 
     function test_picture_copies_the_analyze_command_of_the_overlay_mode() {
         const window = openedWindow()
-        OverlayModes.setMode(5)  // QP map
+        OverlayModes.mode = 5  // QP map
         const text = trigger(window, "picture", "pictureMenuCopyCommand")
-        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame \d+ --fields qp --format json$/.test(text), text)
+        verify(/^ovt analyze '.*h264\.mp4' -t 0 --frame \d+ --fields qp --format json$/.test(text), text + " | " + CommandBuilder.lastError)
     }
 
     function test_syntax_and_units_copy_the_unit() {
         const window = openedWindow()
         Selection.selectUnit(1, "test")
-        const syntax = trigger(window, "syntax", "syntaxCopyCommand")
+        const syntax = trigger(window, "syntax", "syntaxCopyCommandItem")
         verify(/^ovt syntax '.*h264\.mp4' -t 0 --unit 1 --format json$/.test(syntax), syntax)
         const units = trigger(window, "units", "unitsCopyCommandItem")
         verify(/^ovt syntax '.*h264\.mp4' -t 0 --unit \d+ --format json$/.test(units), units)
@@ -110,7 +110,7 @@ TestCase {
     function test_container_copies_the_probe_command() {
         const window = openedWindow()
         const text = trigger(window, "container", "containerCopyCommandItem")
-        verify(/^ovt probe '.*h264\.mp4' -t 0( --offset \d+)? --format json$/.test(text), text)
+        verify(/^ovt probe '.*h264\.mp4' -t 0( --offset \d+)? --format json$/.test(text), text + " | " + CommandBuilder.lastError)
     }
 
     // The items follow CommandBuilder.available: hidden and disabled without a file that has a command (no file open;

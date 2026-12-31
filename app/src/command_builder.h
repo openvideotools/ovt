@@ -98,6 +98,7 @@ class CommandBuilder : public QObject {
   void fail(const QString& why);
   // The active file, or null with `why` set to the reason there is no command for it.
   [[nodiscard]] const struct ProjectFile* command_file(QString* why) const;
+  [[nodiscard]] const struct ProjectFile* active_file() const;
 
   QPointer<Project> project_;
   QPointer<SelectionModel> selection_;
