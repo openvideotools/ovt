@@ -408,7 +408,7 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet
+     * AT2 for the open sheet (blend, span and clipped patches, §11.10): null when the sheet
      * covers no patch column of the picture, "" when the blend holds, else why not. Each patch is read at its centre
      * column, on the rows where only the sheet's fill lies over the picture: inside the sheet (away from its rounded
      * edge), inside the picture, and clear of everything else the sheet draws (its texts' painted lines, its controls,
