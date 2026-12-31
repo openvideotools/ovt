@@ -151,6 +151,24 @@ Page {
     // SiblingSurfaceTest: the main Picture panel's host (the one File > Export uses) shows a synthetic PQ picture,
     // "<bits>:<luma code>", for a picture no file gives, or the WI-0.052 test pattern, "pattern:pq" or "pattern:hlg"
     // (HdrSurfaceTest, D's P6); and what the test reports when it fails.
+    // WI-1.577b (#2053): the Android smoke test's read-outs are not in this file. They are one QML file that only the
+    // DEBUG source set's assets hold (android/app/src/debug/assets/ovt/TestHooks.qml, absent from release packages,
+    // which the build checks). `debugHooks` turns the loading on; MainActivity.enableSmokeHooksForTest() is its only
+    // writer and acts in debuggable builds only. The loaded item is handed the dock workspace; `debugHookRequest` goes
+    // to it and its `values` text comes back as `debugHookValues`.
+    property bool debugHooks: false
+    property string debugHookRequest: ""
+    readonly property string debugHookValues: debugHooksLoader.item !== null ? debugHooksLoader.item.values : ""
+    Loader {
+        id: debugHooksLoader
+
+        active: root.debugHooks
+        source: "assets:/ovt/TestHooks.qml"
+        onLoaded: {
+            item.workspace = shell.dockWorkspace
+            item.request = Qt.binding(() => root.debugHookRequest)
+        }
+    }
     property string testPictureForTest: ""
     onTestPictureForTestChanged: {
         const parts = testPictureForTest.split(":")

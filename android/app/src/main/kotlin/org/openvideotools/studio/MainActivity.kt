@@ -1132,6 +1132,17 @@ class MainActivity : AppCompatActivity() {
         shell.write(name, value)
     }
 
+    /**
+     * Test hook (SmokeTest, WI-1.577b, #2053), debuggable builds only: turns on the QML root's debug hooks, which load
+     * the debug source set's assets/ovt/TestHooks.qml. A release build ignores the call (and has no such file).
+     */
+    @VisibleForTesting
+    internal fun enableSmokeHooksForTest() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        check(shellReady) { "the QML root is not READY" }
+        shell.write("debugHooks", true)
+    }
+
     /** Test hook (StateRestoreTest): applies a GUI state to the live QML root, as a restore does. */
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {

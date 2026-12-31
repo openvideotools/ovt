@@ -212,6 +212,60 @@ val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
     outputDir.set(layout.buildDirectory.dir("generated/ovt/androidTestAssets"))
 }
 
+/**
+ * WI-1.577b acceptance test 3 (#2053): the Android smoke test's read-outs are one QML file of the debug source set's
+ * assets, assets/ovt/TestHooks.qml. It must be in the debug APK and in no release APK or bundle; the check reads the
+ * built package, so it cannot pass by accident (a missing file in the debug package fails it too).
+ */
+abstract class OvtCheckDebugOnlyAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apkDir: DirectoryProperty
+
+    @get:Internal
+    abstract val loader: Property<BuiltArtifactsLoader>
+
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val bundle: RegularFileProperty
+
+    /** Whether the variant is debuggable: the file must then be in the package, else it must not be. */
+    @get:Input
+    abstract val expected: Property<Boolean>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val packages =
+            if (bundle.isPresent) {
+                listOf(bundle.get().asFile to "base/assets/ovt/TestHooks.qml")
+            } else {
+                val artifacts = loader.get().load(apkDir.get()) ?: throw GradleException("$name: no APK in ${apkDir.get()}")
+                artifacts.elements.map { File(it.outputFile) to "assets/ovt/TestHooks.qml" }
+            }
+        val lines = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        packages.forEach { (file, entry) ->
+            val found = ZipFile(file).use { zip -> zip.getEntry(entry) != null }
+            lines += "${file.name}\t$entry\t${if (found) "present" else "absent"}"
+            if (found != expected.get()) {
+                failures += "${file.name}: $entry is ${if (found) "present" else "absent"}, expected " +
+                    if (expected.get()) "present (debuggable variant)" else "absent (release variant)"
+            }
+        }
+        report.get().asFile.writeText(lines.joinToString("") { "$it\n" })
+        if (failures.isNotEmpty()) {
+            throw GradleException(
+                "#2053: smoke read-outs in the wrong packages:\n  " + failures.joinToString("\n  "),
+            )
+        }
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -685,5 +739,22 @@ androidComponents {
                 report.set(layout.buildDirectory.file("reports/ovt/${variant.name}/native_libraries.tsv"))
             }
         tasks.matching { it.name == "assemble$cap" }.configureEach { dependsOn(nativeCheck) }
+
+        // #2053: assets/ovt/TestHooks.qml (the smoke read-outs) is in the debug packages and in no release one.
+        val hooksCheck =
+            tasks.register<OvtCheckDebugOnlyAssets>("ovtCheck${cap}DebugOnlyAssets") {
+                apkDir.set(variant.artifacts.get(SingleArtifact.APK))
+                loader.set(variant.artifacts.getBuiltArtifactsLoader())
+                expected.set(variant.buildType == "debug")
+                report.set(layout.buildDirectory.file("reports/ovt/${variant.name}/debug_only_assets.tsv"))
+            }
+        tasks.matching { it.name == "assemble$cap" }.configureEach { dependsOn(hooksCheck) }
+        val hooksBundleCheck =
+            tasks.register<OvtCheckDebugOnlyAssets>("ovtCheck${cap}BundleDebugOnlyAssets") {
+                bundle.set(variant.artifacts.get(SingleArtifact.BUNDLE))
+                expected.set(variant.buildType == "debug")
+                report.set(layout.buildDirectory.file("reports/ovt/${variant.name}/debug_only_assets_bundle.tsv"))
+            }
+        tasks.matching { it.name == "bundle$cap" }.configureEach { dependsOn(hooksBundleCheck) }
     }
 }
