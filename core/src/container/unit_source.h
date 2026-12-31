@@ -17,8 +17,8 @@
 namespace ovt::container {
 
 enum class UnitSourcePolicy : uint8_t {
-  OwnReader,    // Role A: isobmff (SampleTable), ivf, annexb, obu
-  Libavformat,  // Role B: Matroska, MPEG-TS, MXF until their own readers feed the analysis path (WI-4.215)
+  OwnReader,    // Role A: isobmff, ebml, mpegts (SampleTable), ivf, annexb, obu
+  Libavformat,  // Role B: MXF (libavformat packets) until it has its own reader
   None,         // no coded units: Y4M and raw YUV, manifests, unknown
 };
 

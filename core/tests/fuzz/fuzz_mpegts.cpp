@@ -58,6 +58,16 @@ void check_pes(const ovt::io::MemoryFile& file, const ts::File& a, const ts::Fil
       flatbuffers::Verifier verifier(hdr.data(), hdr.size());
       require(verifier.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
     }
+    // read_sample (WI-4.215b): the PES payload comes back whole or flagged truncated, never longer than its size.
+    std::vector<uint8_t> bytes;
+    for (const size_t j : {size_t{0}, s.packets.size() - 1}) {
+      const auto r = reader.read_sample(static_cast<int>(i), j, bytes);
+      require(r.has_value() && !r->contiguous && r->prefix_length == 0 && r->file_offset == s.packets[j].offset);
+      require(bytes.size() <= s.packets[j].size && r->truncated == (bytes.size() < s.packets[j].size));
+    }
+    require(!reader.read_sample(static_cast<int>(i), s.packets.size(), bytes).has_value());
+    const auto seek = reader.seek_sample(static_cast<int>(i), s.packets.size() - 1);
+    require(!seek.has_value() || *seek < s.packets.size());
   }
 }
 

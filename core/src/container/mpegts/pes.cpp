@@ -178,7 +178,9 @@ const PesPacket* PesAssembler::take_header(State& s, std::span<const uint8_t> pa
   s.cur.stream_id = h.stream_id;
   s.cur.pts = h.pts;
   s.cur.dts = h.dts;
-  s.bounded = h.packet_length != 0;
+  // SPEC-ASSUMPTION(#2116): a PES_packet_length too small to cover the PES header (ts_test_072 writes 2) is not a
+  // bound: like 0 it means "until the next payload_unit_start", as libavformat reads it.
+  s.bounded = h.packet_length != 0 && h.packet_length + 6U >= h.payload_offset;
   s.expected = h.packet_length + 6U > h.payload_offset ? h.packet_length + 6U - h.payload_offset : 0;
   const size_t used = h.payload_offset - before;  // header bytes inside this packet's payload
   s.cur.offset = payload_offset + used;

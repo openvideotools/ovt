@@ -385,13 +385,13 @@ TEST_CASE("container stream: a NAL length that overruns its sample is CNT-9001",
   std::filesystem::remove(broken);
 }
 
-// ---- Role B: libavformat ------------------------------------------------------------------------------------------
+// ---- Matroska: the own reader (WI-4.215b) ---------------------------------------------------------------------
 
-TEST_CASE("container stream: Matroska goes through libavformat and equals its twin (acceptance test 3, fixture)",
+TEST_CASE("container stream: Matroska goes through its own reader and equals its twin (acceptance test 3, fixture)",
           "[index][container][fast]") {
   check_twins(fixture("h264.mkv"), fixture("h264.264"), fb::Codec::H264);
   const Indexed x(fixture("h264.mkv"), -1);
-  CHECK(has_diag(x.si(), "CNT-0001", "libavformat (matroska,webm demuxer, stream 0)"));
+  CHECK(has_diag(x.si(), "CNT-0001", "own reader (ebml SampleTable of track 0"));
   CHECK_FALSE(has_diag(x.si(), "CNT-0001", "not stored contiguously"));
   check_units(x, fixture("h264.mkv"));
   CHECK(Indexed(fixture("h264.mkv"), 1).open_status == OVT_E_INVALID_ARG);
@@ -404,7 +404,7 @@ TEST_CASE("container stream: a Matroska H.264 corpus entry equals its Annex B tw
       mkv, std::filesystem::temp_directory_path() / ("ovt_wi1131_mkv_test5_" + std::to_string(::getpid()) + ".264"));
   check_twins(mkv, twin, fb::Codec::H264);
   const Indexed x(mkv, -1);
-  CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
+  CHECK(has_diag(x.si(), "CNT-0001", "own reader (ebml SampleTable"));
   std::filesystem::remove(twin);
 }
 
@@ -417,7 +417,7 @@ TEST_CASE("container stream: a header-stripped Matroska corpus entry equals its 
       mkv, std::filesystem::temp_directory_path() / ("ovt_wi1126c_mkv_test3_" + std::to_string(::getpid()) + ".264"));
   check_twins(mkv, twin, fb::Codec::H264);
   const Indexed x(mkv, -1);
-  CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
+  CHECK(has_diag(x.si(), "CNT-0001", "own reader (ebml SampleTable"));
   CHECK_FALSE(has_diag(x.si(), "CNT-0001", "not stored contiguously"));
   check_units(x, mkv);
   std::filesystem::remove(twin);

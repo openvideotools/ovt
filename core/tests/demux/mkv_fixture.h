@@ -12,6 +12,7 @@
 #include <bit>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -23,6 +24,14 @@ struct Mkv {
   std::vector<uint64_t> frame_offset;  // per frame, in file order
   std::vector<uint32_t> frame_size;    // per frame
   std::vector<uint64_t> frame_block;   // per frame: index into block_pos
+};
+
+// A ContentEncoding with a ContentCompression on the track (WI-4.215b): ContentCompAlgo, ContentEncodingScope and the
+// ContentCompSettings bytes.
+struct Compression {
+  uint64_t algo = 3;
+  uint64_t scope = 1;
+  std::vector<uint8_t> settings;
 };
 
 namespace mkv_detail {
@@ -81,14 +90,23 @@ inline Bytes cat(std::initializer_list<Bytes> parts) {
 
 }  // namespace mkv_detail
 
-inline Mkv make_mkv() {
+inline Mkv make_mkv(const std::optional<Compression>& compression = std::nullopt) {
   using namespace mkv_detail;  // NOLINT(google-build-using-namespace)
   Mkv m;
   const Bytes header = element(0x1A45DFA3, cat({text_el(0x4282, "matroska"), uint_el(0x4287, 4), uint_el(0x4285, 2)}));
   const Bytes info = element(0x1549A966, uint_el(0x2AD7B1, 1'000'000));
   const Bytes audio = element(0xE1, cat({float64_el(0xB5, 8000.0), uint_el(0x9F, 1), uint_el(0x6264, 16)}));
+  Bytes encodings;
+  if (compression) {
+    Bytes comp = uint_el(0x4254, compression->algo);
+    if (!compression->settings.empty()) {
+      append(comp, element(0x4255, compression->settings));
+    }
+    encodings = element(
+        0x6D80, element(0x6240, cat({uint_el(0x5032, compression->scope), uint_el(0x5033, 0), element(0x5034, comp)})));
+  }
   const Bytes tracks = element(0x1654AE6B, element(0xAE, cat({uint_el(0xD7, 1), uint_el(0x73C5, 1), uint_el(0x83, 2),
-                                                              text_el(0x86, "A_PCM/INT/LIT"), audio})));
+                                                              text_el(0x86, "A_PCM/INT/LIT"), audio, encodings})));
 
   // Blocks: {flags, frame sizes (2 = a single 1-sample frame), in a BlockGroup?, rel timestamp}.
   struct Spec {

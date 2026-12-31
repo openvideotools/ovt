@@ -11,6 +11,7 @@ add_executable(
   ovt_tests_metrics
   abi_header_c.c
   metrics_golden_suite.cpp
+  test_export_vmaf_json.cpp
   test_metrics_domain.cpp
   test_metrics_example_msad.cpp
   test_metrics_export.cpp
@@ -19,6 +20,7 @@ add_executable(
   test_metric_abi.cpp
   test_metrics_align.cpp
   test_metrics_bd.cpp
+  test_metrics_hull.cpp
   test_metric_job.cpp
   test_metric_job_run.cpp
   test_metrics_jobspec.cpp
@@ -35,6 +37,7 @@ add_executable(
   test_metrics_identity.cpp
   test_metrics_si_ti.cpp
   test_metrics_ssim_x264.cpp
+  test_metrics_cambi_maps.cpp
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp
   test_metrics_zimg.cpp

@@ -792,3 +792,33 @@ TEST_CASE("ts hdr probe: a stream without random_access_indicator is probed from
   CHECK(h->probed_samples == 2);
   CHECK(signal_of(*h, "nal_62_rpu") != nullptr);
 }
+
+// #2116 (WI-4.215b): a PES_packet_length that cannot cover the PES header is no bound, like 0; one that just covers it
+// is a bound with no payload; an ordinary one is a bound as before.
+TEST_CASE("PES: a PES_packet_length shorter than the header is unbounded", "[container][mpegts][pes][fast]") {
+  struct Case {
+    uint16_t length;  // PES_packet_length as written; the header is 14 bytes (PTS), payload_offset 14
+    bool complete_payload;
+  };
+  const Bytes payload = annexb(500, 3);
+  for (const Case c : {Case{2, true}, Case{7, true}, Case{8, false}, Case{static_cast<uint16_t>(3 + 5 + 500), true}}) {
+    CAPTURE(c.length);
+    Bytes file = psi_packets(0x1FFF, {{kVideoPid, 0x1B}});
+    uint8_t cc = 0;
+    Bytes first = pes(payload, 1000);
+    first[4] = static_cast<uint8_t>(c.length >> 8U);
+    first[5] = static_cast<uint8_t>(c.length);
+    packetize(file, kVideoPid, cc, first);
+    packetize(file, kVideoPid, cc, pes(annexb(300, 4), 4000));
+    packetize(file, kVideoPid, cc, pes(annexb(300, 5), 7000));
+    const auto f = parse_bytes(file);
+    REQUIRE(f);
+    const ts::PesStream* v = stream_of(*f, kVideoPid);
+    REQUIRE(v != nullptr);
+    REQUIRE(v->packets.size() == 3);
+    CHECK(v->packets[0].size == (c.complete_payload ? payload.size() : 0));  // length 8: 6 + 8 == 14, bounded, empty
+    CHECK(v->packets[0].complete);
+    CHECK(v->packets[1].size == 300);  // the next payload_unit_start ends the first PES
+    CHECK(v->packets[1].pts == 4000);
+  }
+}
