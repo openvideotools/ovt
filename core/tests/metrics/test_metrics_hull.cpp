@@ -282,7 +282,14 @@ TEST_CASE("ladder: CSV and JSON tables", "[metrics][hull][fast]") {
         "600.000000,\"a,b\",\"x\"\"y\",500.000000,70.000000\r\n");
   const auto json = nlohmann::json::parse(bd::ladder_json(ladder.value()));
   REQUIRE(json.at("ladder").size() == 2);
-  CHECK(json["ladder"][0].at("point").is_null());
+  for (const auto& row : json["ladder"]) {
+    CHECK(row.size() == 5);
+    CHECK_FALSE(row.contains("point"));
+  }
+  for (const char* key : {"curve", "label", "bitrate_kbps", "quality"}) {
+    CHECK(json["ladder"][0].at(key).is_null());
+  }
+  CHECK(json["ladder"][0].at("target_kbps").get<double>() == Approx(400));
   CHECK(json["ladder"][1].at("curve") == "a,b");
   CHECK(json["ladder"][1].at("bitrate_kbps").get<double>() == Approx(500));
 }

@@ -64,8 +64,8 @@ struct LadderRow {
                                                           const HullOptions& options);
 
 // The ladder table as CSV (RFC 4180, `\r\n`; columns target_kbps,curve,label,bitrate_kbps,quality; the point columns
-// are empty for a target no hull point reaches) and as JSON (`{"ladder":[{"target_kbps":..,"curve":..,...}]}`, a
-// null `point` for such a target).
+// are empty for a target no hull point reaches) and as JSON (`{"ladder":[{"target_kbps":..,"curve":..,"label":..,
+// "bitrate_kbps":..,"quality":..}]}`; every row has the same keys, the four point fields null for such a target).
 [[nodiscard]] std::string ladder_csv(std::span<const LadderRow> rows);
 [[nodiscard]] std::string ladder_json(std::span<const LadderRow> rows);
 

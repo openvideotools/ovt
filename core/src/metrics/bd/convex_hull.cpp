@@ -197,7 +197,10 @@ std::string ladder_json(std::span<const LadderRow> rows) {
       row["bitrate_kbps"] = r.point->bitrate_kbps;
       row["quality"] = r.point->quality;
     } else {
-      row["point"] = nullptr;
+      row["curve"] = nullptr;
+      row["label"] = nullptr;
+      row["bitrate_kbps"] = nullptr;
+      row["quality"] = nullptr;
     }
     arr.push_back(std::move(row));
   }
