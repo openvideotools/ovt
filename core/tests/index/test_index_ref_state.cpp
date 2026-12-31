@@ -1057,7 +1057,7 @@ TEST_CASE("ref_state: the JM marking parser reads its own format", "[index][h264
 }
 
 TEST_CASE("ref_state: a store dropped after MMCO 5 keeps the DPB's reset frame_num and order counts (#2060)",
-          "[index][h264][ref_state][fast][needs-corpus]") {
+          "[index][h264][ref_state][slow][needs-corpus]") {
   // jvt_sp1_bt_a picture 10 (decode index 10) carries memory_management_control_operation 5: its FrameInfo keeps the
   // decoded POC 11 and frame_num 10, while the DPB stores it with frame_num 0 and both order counts 0 (8.2.1,
   // tempPicOrderCnt). Picture 11 drops it by the sliding window; JM still holds it as frame_num 0, POC 0.
