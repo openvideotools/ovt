@@ -49,6 +49,7 @@ class FrameSource;
 class PluginRegistry;
 struct MetricPlugin;
 struct NormalizeConfig;
+struct FramePlanes;
 struct PairingPlan;
 struct ScoredMetric;
 class NormalizationPipeline;
@@ -162,6 +163,14 @@ class MetricJob {
   // Probing: the scoring loop passes it as NormalizeConfig::domains (§9.2.4 step 7, WI-3.303b). 0 before Probing.
   [[nodiscard]] uint32_t domains() const noexcept { return domains_; }
 
+  // The normalised planes of the scored pair whose reference display index (the distorted one without a reference,
+  // §9.4.7) is `display_index`, in working domain `domain` (OVT_METRIC_DOMAIN_*), as the kernels saw them (§9.10
+  // item 5; WI-3.316b, planes_for_frame.cpp): the normaliser of the run is re-created from the job's resolved
+  // configuration and run for that one pair. Valid once state() == Done; OVT_E_INVALID_ARG before, for a domain
+  // above OVT_METRIC_DOMAIN_MODEL_RGB or an index that is not a scored pair. Reads the pair again from the inputs
+  // (they are reopened when the run released them), so the call takes a decode, not a lookup.
+  [[nodiscard]] Result<FramePlanes> planes_for_frame(uint32_t display_index, uint8_t domain);
+
  private:
   MetricJob(JobSpec spec, jobs::Pool& pool, EventFn on_event, PluginRegistry& registry);
   void transition(JobState to, std::string message = {});
@@ -211,6 +220,7 @@ class MetricJob {
   std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> scenes_;  // §9.8.2, filled after Scoring
   std::vector<uint8_t> ref_hash_, dist_hash_;                    // §6.2.8 source_hash of each input file
   std::unique_ptr<MapStore> maps_;                               // §9.4.7, by pair key (WI-3.316)
+  std::unique_ptr<NormalizeConfig> cfg_;                         // the run's pipeline configuration (WI-3.316b)
   std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
 };
 

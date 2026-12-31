@@ -104,6 +104,7 @@ _ovt_metrics_export_fb
 _ovt_metrics_export_json
 _ovt_metrics_job_alignment
 _ovt_metrics_job_create
+_ovt_metrics_job_planes
 _ovt_metrics_job_release
 _ovt_metrics_job_results
 _ovt_metrics_job_run
