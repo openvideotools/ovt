@@ -171,8 +171,9 @@ class Sibling {
  private:
   void withdraw_and_log() {
     if (!handover.withdraw()) {
-      qWarning("OVT: sibling window: a frame in flight did not end within %d ms; handed over anyway (#1762)",
-               static_cast<int>(ExternalWindowHandover::kDefaultBound.count()));
+      // #2049: and what that frame was doing, so a slow frame can be told from one blocked in its swap.
+      qWarning("OVT: sibling window: a frame in flight did not end within %d ms; handed over anyway (#1762): %s",
+               static_cast<int>(ExternalWindowHandover::kDefaultBound.count()), handover.frame_in_flight().c_str());
     }
   }
 
