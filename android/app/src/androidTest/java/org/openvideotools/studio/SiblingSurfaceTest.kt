@@ -596,7 +596,8 @@ class SiblingSurfaceTest {
             keys.awaitFocus(main)
             requireHdrOutput(main, on = false)
             // #2061: the renderer reads every NATIVE frame back at the sibling's centre (centreLuma's point), so a
-            // wrong level in the check below says whether it was drawn so or shown so.
+            // wrong level in the check below says whether it was drawn so or shown so. Each NATIVE frame waits for its
+            // readback (debug-only and synchronous, as in AT1); resetHdr() in tearDown clears the points (Reviewer D).
             val centre = onMain { intArrayOf(main.hdrSurfaceView.width / 2, main.hdrSurfaceView.height / 2) }
             onMain { OvtNativeTest.nativeReadbackPointsForTest(centre) }
 
@@ -1314,7 +1315,8 @@ class SiblingSurfaceTest {
         }.getOrNull()
 
     /**
-     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn": in the rows within
+     * #2051/#2061: how a capture whose six sample points are all black looks around them. "torn" (partly drawn, or a
+     * whole picture shifted vertically: the saved -again capture tells them apart): in the rows within
      * [TORN_BAND] of the sampled one, at the x of patches 2 to 4 (clear of the label above and the debug button below
      * right), some rows show a patch and others are black, as a half-drawn texture does (#2051's sibling-black-1.png).
      * "black": none does. Only the words of the failure change; both fail.
@@ -1345,7 +1347,11 @@ class SiblingSurfaceTest {
                 }
             if (bright) ++drawn
         }
-        return if (drawn > 0) "torn ($drawn of $rows rows near the sampled one show a patch, #2061)" else "black"
+        return if (drawn > 0) {
+            "torn or shifted ($drawn of $rows rows near the sampled one show a patch, #2061)"
+        } else {
+            "black"
+        }
     }
 
     /** The six patch centres of the fitted pq_patches_1000 picture in [shot], on the middle row, as (r, g, b). */
