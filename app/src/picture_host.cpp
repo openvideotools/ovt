@@ -728,7 +728,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   // One NATIVE frame: uploads a new picture, then renders and presents to the host's window. Returns nullptr: the
   // item draws nothing over its background.
   // #2049: what this frame does now, for the line of a surfaceDestroyed that waited out the handover's bound.
-  void stage(const char* what) {
+  void stage(const char* what) const {
     if (state_.target.handover != nullptr) {
       state_.target.handover->mark_stage(what);
     }

@@ -119,8 +119,8 @@ class ExternalWindowHandover {
   const void* take_renderer_ = nullptr;  // the renderer of the hold `take_`
   bool presented_ = false;
   const void* owner_ = nullptr;
-  std::chrono::steady_clock::time_point frame_start_{};  // #2049: when the frame in flight began
-  std::chrono::steady_clock::time_point stage_start_{};  // and when it entered stage_
+  std::chrono::steady_clock::time_point frame_start_;  // #2049: when the frame in flight began
+  std::chrono::steady_clock::time_point stage_start_;  // and when it entered stage_
   const char* stage_ = "";
 };
 
