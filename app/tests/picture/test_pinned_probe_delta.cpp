@@ -10,10 +10,9 @@
 // The frames are built in memory (what the decode feed delivers); the AT1 equality with `ovt dump --pixel` on
 // syn_h264_gop60_1080p is the decode-feed run recorded in docs/acceptance/wi/WI-1.475.md.
 //
-// SPEC-ASSUMPTION(#1947): after a back-step or a seek the picture before the current one is not kept, so there are no
-// previous values until the next forward step (reviewer D accepted this for WI-1.475; the on-demand decode is
-// WI-1.475b). "The previous frame in the current order" is display index − 1 in display order, decode index − 1 in
-// decode order.
+// The previous frame is frame n−1 in the current order (#1947): display index − 1 in display order, decode index − 1 in
+// decode order. After a back-step, a seek or a pin the decode feed hands frame n−1 over (WI-1.475b,
+// test_pinned_probe_prev_decode.cpp); set_previous_picture() takes it.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -82,7 +81,7 @@ TEST_CASE("pinned_probe_keeps_the_previous_frame", "[fast][gui][picture]") {
   CHECK(host.previousCodeValues(100, 100, kDecode) == QVariantList{43, 120, 129});
   CHECK(host.previousCodeValues(100, 100, kDisplay).isEmpty());
 
-  // A seek keeps no previous values; the next forward step shows them again.
+  // A seek keeps no previous values until frame n−1 arrives or the next forward step shows them again.
   host.set_picture(frame_with(60, 41, 52, 100, 101));
   CHECK(host.previousCodeValues(100, 100, kDisplay).isEmpty());
   CHECK(host.previousCodeValues(100, 100, kDecode).isEmpty());
@@ -106,4 +105,19 @@ TEST_CASE("pinned_probe_keeps_the_previous_frame", "[fast][gui][picture]") {
   host.beginPictureSource();
   host.set_picture(frame_with(66, 44, 61, 91, 91));
   CHECK(host.previousCodeValues(100, 100, kDisplay).isEmpty());
+
+  // WI-1.475b: frame n−1 decoded on demand after a seek is taken while the probe is pinned; frames that are not n−1 and
+  // a late frame of an earlier request are dropped.
+  host.set_probe(QPoint(100, 100));
+  host.set_picture(frame_with(80, 60, 70, 100, 100));
+  CHECK_FALSE(host.has_previous_for(kDisplay));
+  CHECK_FALSE(host.set_previous_picture(frame_with(70, 50, 1, 1, 1)));  // display 50 is not 60 − 1
+  CHECK(host.set_previous_picture(frame_with(78, 59, 68, 101, 102)));
+  CHECK(host.previousCodeValues(100, 100, kDisplay) == QVariantList{68, 101, 102});
+  CHECK(host.previousCodeValues(100, 100, kDecode).isEmpty());       // decode 78 is not 80 − 1
+  CHECK(host.set_previous_picture(frame_with(79, 55, 69, 99, 99)));  // decode order: decode index − 1
+  CHECK(host.previousCodeValues(100, 100, kDecode) == QVariantList{69, 99, 99});
+  host.set_probe(QPoint(-1, -1));
+  CHECK_FALSE(host.set_previous_picture(frame_with(78, 59, 68, 101, 102)));  // unpinned: nothing is kept
+  CHECK_FALSE(host.has_previous_for(kDisplay));
 }
