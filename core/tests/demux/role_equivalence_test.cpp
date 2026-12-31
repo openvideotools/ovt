@@ -90,7 +90,10 @@ Pair both_roles(const std::filesystem::path& path) {
     // own reader has no track for it and libavformat's stream has no packets.
     INFO("Role A: " << role_a.message());
     CHECK(role_a.status() == OVT_E_UNSUPPORTED);
-    p.exempt = !p.b.empty();  // libavformat guessed a stream the PMT never named: see the sweep
+    // libavformat guessed a stream out of PES the file never names in a PMT: the reader lists no track at all
+    p.exempt = !p.b.empty() && o.container->reader->track_count() == 0 &&
+               o.container->format == ovt::container::Format::Mpegts;
+    CHECK((p.b.empty() || p.exempt));
     return p;
   }
   p.a = units_of(*role_a.value());
@@ -133,6 +136,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
   int compared = 0;
   int absent = 0;
   std::vector<std::string> differ;
+  int exempted = 0;
   for (const auto& entry : manifest.at("entries")) {
     const auto containers = entry.value("containers", std::vector<std::string>{});
     if (containers.size() != 1 || (containers.front() != "matroska" && containers.front() != "mpegts")) {
@@ -154,8 +158,8 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     const Pair p = both_roles(*path);
     if (p.exempt) {
       // SPEC-ASSUMPTION(#2116): a transport stream without PAT/PMT has no tracks; libavformat probes one out of the
-      // PES. The one file of the corpus that is such a stream is named here; any other file must have a track.
-      CHECK(id == "ts_test_125");
+      // PES. The corpus has one such file; the count below keeps it the only one.
+      ++exempted;
       continue;
     }
     if (!p.compared) {
@@ -175,6 +179,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     UNSCOPED_INFO(d);
   }
   CHECK(differ.empty());
+  CHECK(exempted <= 1);
   if (compared == 0) {
     SKIP("no MKV/TS corpus file with a video track is present (" << absent << " absent)");
   }
