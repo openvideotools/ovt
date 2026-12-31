@@ -34,7 +34,7 @@ QT_QPA_PLATFORM=offscreen build/macos-arm64-release/app/tests/ovt_tests_app_mode
   window. Process start-up and QML loading are not included either.
 - The file is one 16x16 frame of 8-bit 4:2:0, so the time is tiny because the decode is tiny. It shows that the
   raw path adds no fixed delay (no index build, no plugin load); it says nothing about a 1080p Y4M file's decode or
-  upload time, which `bench_gui_open_first_frame` on a real clip would measure and which no bench does today.
+  upload time. That first-frame time belongs to `bench_gui_open_first_frame` (WI-0.560, WI-2.171d), not to this item.
 
 The budget AT1 asks for is therefore met for what the host test can observe. A drawn first frame on the device lane is
 covered by `DecodePictureTest.y4mFileShowsItsFirstPicture` (colour bars on screen), which has no timing.
