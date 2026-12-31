@@ -67,7 +67,7 @@ struct CambiMapParams {
 [[nodiscard]] std::string cambi_map_key(uint32_t scale, int64_t frame_key);
 
 // The value libvmaf's 16-bit maps are scaled from (0 for parameters libvmaf would divide by zero with).
-[[nodiscard]] int cambi_quantisation_max(const CambiMapParams& p) noexcept;
+[[nodiscard]] int cambi_quantisation_max(const CambiMapParams& p);
 
 // Reads the raw files in `dir` (written for frames 0..frame_keys.size()-1, closed) one frame at a time and puts one
 // map per frame and scale on `sink` under `cambi_map_key(scale, frame_keys[f])`. Returns false, with the reason

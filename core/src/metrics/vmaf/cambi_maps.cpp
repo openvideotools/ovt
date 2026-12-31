@@ -158,7 +158,7 @@ std::string cambi_map_key(uint32_t scale, int64_t frame_key) {
   return "cambi/heat" + std::to_string(scale) + "/" + digits.data() + "/" + std::to_string(1U << scale);
 }
 
-int cambi_quantisation_max(const CambiMapParams& p) noexcept {
+int cambi_quantisation_max(const CambiMapParams& p) {
   if (p.max_log_contrast < 0 || p.max_log_contrast > 5 || p.window_size < 0) {
     return 0;
   }
