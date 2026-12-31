@@ -356,7 +356,7 @@ std::vector<std::uint8_t> index_through_core(const std::string& path) {
 
 }  // namespace
 
-TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L5.1, 4:2:0 10-bit and HDR10 (AT1)",
+TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L4, 4:2:0 10-bit and HDR10 (AT1)",
           "[gui][stream_info][needs-corpus]") {
   using namespace std::chrono_literals;
   testing::qt_app();
@@ -378,8 +378,10 @@ TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L
   model.refresh();
   REQUIRE(model.state() == QStringLiteral("ready"));
 
+  // SPEC-ASSUMPTION(#2090): recipe 10 gives x265 no level, and the pinned file is general_level_idc 120
+  // (Level 4) in both oracle goldens (tests/golden/h265/syn_h265_main10_pq_hdr.*), so AT1's "L5.1" never matched it.
   CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Profile / level")) ==
-        QStringLiteral("Main 10 @ L5.1 Main tier"));
+        QStringLiteral("Main 10 @ L4 Main tier"));
   CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Chroma format / depth")) ==
         QStringLiteral("4:2:0 10-bit"));
   CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Format")) == QStringLiteral("HDR10"));
