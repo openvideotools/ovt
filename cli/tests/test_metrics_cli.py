@@ -148,6 +148,15 @@ class MetricsCli(unittest.TestCase):
             self.assertEqual([r["descriptor"]["id"] for r in report["results"]], ["psnr", "ssim"])
             self.assertEqual(report["distorted_name"], name)
 
+    def test_raw_format_reads_headerless_yuv(self) -> None:
+        for name in ("ref", "dist"):  # the same samples without the Y4M headers
+            frames = (self.dir / f"{name}.y4m").read_bytes().split(b"FRAME\n")[1:]
+            (self.dir / f"{name}.yuv").write_bytes(b"".join(frames))
+        y4m = self.ovt("-r", "ref.y4m", "-d", "dist.y4m", "-m", "psnr", "-f", "csv")
+        raw = self.ovt("-r", "ref.yuv", "-d", "dist.yuv", "-m", "psnr", "--raw-format", f"{W}x{H}:yuv420p", "-f", "csv")
+        self.assertEqual(raw.returncode, 0, raw.stderr.decode())
+        self.assertEqual(raw.stdout.replace(b"dist.yuv", b"dist.y4m"), y4m.stdout)
+
     def test_fb_has_one_record_per_successful_distorted(self) -> None:
         out = self.dir / "o.fb"
         dists = ("-d", "dist.y4m", "-d", "missing.y4m", "-d", "dist2.y4m")

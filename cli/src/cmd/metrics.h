@@ -35,6 +35,7 @@ struct MetricsArgs {
   std::string reference_raw;
   std::vector<std::string> distorted;
   std::string distorted_raw;
+  std::string raw_format;            // §12.1.5 --raw-format: both sides unless --reference-raw/--distorted-raw
   std::vector<std::string> metrics;  // -m (repeatable, comma lists accepted) and --metrics a,b,c
   std::vector<std::string> models;   // --model spec; --vmaf-model <name> adds version=<name>
   std::string normalize;             // JSON text or @file.json

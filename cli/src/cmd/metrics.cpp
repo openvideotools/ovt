@@ -43,8 +43,7 @@
 #include <vector>
 
 #include "app.h"
-#include "cmd/probe.h"  // parse_selector (§12.1.5)
-#include "input_open.h"
+#include "cmd/probe.h"             // parse_selector (§12.1.5)
 #include "metrics/pool/pooling.h"  // pooling_results: --pool methods the job does not store
 #include "output/csv_writer.h"
 #include "output/fb_writer.h"
@@ -480,7 +479,7 @@ std::string job_spec(const MetricsArgs& a, const Globals& g, const Plan& p, cons
   if (!p.group_by.empty()) {
     spec["group_by"] = p.group_by;
   }
-  const std::string& raw = input_options().raw_format;
+  const std::string& raw = a.raw_format;
   const std::string ref_raw = !a.reference_raw.empty() ? a.reference_raw : raw;
   const std::string dist_raw = !a.distorted_raw.empty() ? a.distorted_raw : raw;
   if (!ref_raw.empty() && !a.reference.empty()) {
@@ -977,6 +976,7 @@ void add_metrics_command(Cli& cli, MetricsArgs& args) {
   a.add_option("--reference-raw", args.reference_raw, "Raw format WxH:pix_fmt[:fps] of a headerless reference");
   a.add_option("-d,--distorted,--dist", args.distorted, "Distorted stream, repeatable");
   a.add_option("--distorted-raw", args.distorted_raw, "Raw format WxH:pix_fmt[:fps] of headerless distorted inputs");
+  a.add_option("--raw-format", args.raw_format, "Raw format WxH:pix_fmt[:fps] of every headerless input (§12.1.5)");
   a.add_option("-m,--metric,--metrics", args.metrics, "Metric id (repeatable or a,b,c; all-fr = every FR metric)");
   a.add_option("--model", args.models, "libvmaf model, e.g. version=vmaf_v0.6.1neg; repeatable");
   a.add_option_function<std::string>(
