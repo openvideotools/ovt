@@ -61,6 +61,9 @@ class ExportActions : public QObject {
  public:
   // The Export ▸ action ids of §11.2.3, in menu order.
   static const QStringList kItems;
+  // Renames the complete temporary file `part` over `path` with the mode of a new file under the umask (file_mode.h);
+  // "" or the error. Shared with ExtractActions.
+  static QString finish_part(QTemporaryFile& part, const QString& path);
 
   // Opens the write descriptor of a `content://` URI (Android Storage Access Framework, WI-A.452c: a path that is a
   // `content://` URI is written through it, the bytes being those of a file path); the descriptor is closed after the
@@ -156,8 +159,6 @@ class ExportActions : public QObject {
   bool run_session(const QString& id, const QString& path);
   // "" or the error.
   QString export_statistics(const QString& path);
-  // Renames the complete temporary file `part` over `path` with the usual permissions; "" or the error.
-  static QString finish_part(QTemporaryFile& part, const QString& path);
   void complete(const QString& id, const QString& path, const QString& error);
 
   QPointer<StreamSessions> sessions_;

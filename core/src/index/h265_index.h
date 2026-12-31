@@ -111,6 +111,7 @@ struct RefPicSets {
   struct Entry {
     int32_t poc = 0;
     int32_t decode_index = kNoRef;
+    uint8_t msb_present = 255;  // delta_poc_msb_present_flag of a long-term entry (WI-4.113); 255 for short-term
   };
   std::vector<Entry> st_curr_before, st_curr_after, st_foll, lt_curr, lt_foll;
 };
@@ -125,6 +126,12 @@ struct DpbStepResult {
   /// (NoOutputOfPriorPicsFlag = 1, H.265 C.5.2.2, WI-1.123b, #1066): `shown = false`, `display_index = -1` in the
   /// index. Private to the index builder, like PocResult::rasl_skipped.
   std::vector<int32_t> discarded_by_no_output_of_prior_pics;
+  /// WI-4.113 (FrameInfo.ref_state, HevcRps): the pictures in the C.5.2 output DPB after this picture, and the
+  /// sps_max_* values of HighestTid that the output model used.
+  uint32_t dpb_fullness_after = 0;
+  uint32_t max_dec_pic_buffering_minus1 = 0;
+  uint32_t max_num_reorder_pics = 0;
+  uint32_t max_latency_increase_plus1 = 0;
   std::vector<IndexDiagnostic> diagnostics;
 };
 

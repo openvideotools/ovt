@@ -61,6 +61,9 @@ NativeSurfaceHost::~NativeSurfaceHost() {
     if (ExternalWindowHandover* const handover = backend_->handover(); handover != nullptr) {
       static_cast<void>(handover->unclaim(this));
     }
+    if (content_forwarded_) {
+      backend_->set_content_light(false, 0.0F);  // the picture this host showed goes with it
+    }
     backend_->set_claimed(false);  // tells the other hosts, if this one held the window
   }
   for (const QMetaObject::Connection& c : std::as_const(item_connections_)) {
@@ -440,8 +443,55 @@ void NativeSurfaceHost::publish(bool native) {
   }
   next.generation = target_.generation + 1;
   target_ = next;
+  forward_content_light();
   Q_EMIT stateChanged();
   Q_EMIT targetChanged();
+}
+
+// ---- WI-A.404b: content light for the compositor's headroom -------------------------------------------------------
+
+ContentLight content_light_of(int transfer, unsigned max_cll, unsigned mdcv_max_luminance) {
+  constexpr int kTransferPq = 16;
+  constexpr int kTransferHlg = 18;
+  constexpr float kMdcvLuminanceUnit = 0.0001F;  // ST 2086: 0.0001 cd/m²
+  ContentLight light;
+  light.hdr = transfer == kTransferPq || transfer == kTransferHlg;
+  if (!light.hdr) {
+    return light;
+  }
+  if (max_cll > 0) {
+    light.peak_nits = static_cast<float>(max_cll);
+  } else if (mdcv_max_luminance > 0) {
+    light.peak_nits = static_cast<float>(mdcv_max_luminance) * kMdcvLuminanceUnit;
+  }
+  return light;
+}
+
+void NativeSurfaceHost::set_content_light(ContentLight light) {
+  if (light == content_) {
+    return;
+  }
+  content_ = light;
+  forward_content_light();
+}
+
+// Only the host that presents to the window speaks for it (one sibling, several hosts: a Dual View panel, the HDR
+// monitor follow host); a host that leaves NATIVE says "no HDR content" once, so the cap is asked again.
+void NativeSurfaceHost::forward_content_light() {
+  if (backend_ == nullptr || !backend_->external()) {
+    return;
+  }
+  if (!target_.native && !content_forwarded_) {
+    return;
+  }
+  const ContentLight now = target_.native ? content_ : ContentLight{};
+  if (content_forwarded_ && now == forwarded_) {
+    content_forwarded_ = target_.native;
+    return;
+  }
+  backend_->set_content_light(now.hdr, now.peak_nits);
+  forwarded_ = now;
+  content_forwarded_ = target_.native;
 }
 
 }  // namespace ovt::app

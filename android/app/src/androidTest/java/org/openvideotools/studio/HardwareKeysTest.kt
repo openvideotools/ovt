@@ -8,12 +8,12 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -25,20 +25,45 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class HardwareKeysTest {
+    // The player hides the system bars: keep the one-time full-screen hint out of the way (restored afterwards).
+    @get:Rule
+    val immersiveHint = ImmersiveHintRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val keys = KeyInjector(instrumentation)
 
     @Test
-    fun keymapShortcutsEscapeAndCtrlOReachQt() {
+    fun keymapShortcutsEscapeAndCtrlOReachQt() = keymapShortcutsReachQt(TestLaunch.PANELS)
+
+    /**
+     * The same in the player layout (§11.5.8 item 7, WI-A.460) with a file listed and the player's controls hidden:
+     * the keys still reach the shell's window shortcuts, though no control of the player has the focus.
+     */
+    @Test
+    fun keymapShortcutsReachQtInThePlayerWithTheControlsHidden() = keymapShortcutsReachQt(TestLaunch.PLAYER)
+
+    private fun keymapShortcutsReachQt(layout: String) {
         val picker = PickerMonitor().also { instrumentation.addMonitor(it) }
         try {
             keys.wakeScreen()
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            TestLaunch.scenario(layout).use { scenario ->
                 var activity: MainActivity? = null
                 scenario.onActivity { activity = it }
                 val main = activity!!
                 waitUntil("Qt has started") { main.qtStarted }
                 waitUntil("the shell is ready") { main.shellValue("dialogOpen") == false }
+                if (layout == TestLaunch.PLAYER && main.resources.configuration.screenWidthDp < TestLaunch.PLAYER_MAX_DP) {
+                    waitUntil("the player layout") { main.shellValue("playerActive") == true }
+                    // Any document name: the Project lists it whether or not it opens, and then the controls hide.
+                    instrumentation.runOnMainSync {
+                        main.writeShellForTest(
+                            "openedDocument",
+                            "{\"uri\": \"file:///nonexistent/keys.mp4\", \"name\": \"keys.mp4\", \"seq\": 1}",
+                        )
+                    }
+                    waitUntil("the player's controls are hidden") { main.shellValue("playerControlsVisible") == false }
+                    waitUntil("no dialog over the player") { main.shellValue("dialogOpen") == false }
+                }
                 keys.awaitFocus(main)
 
                 // "?" (Shift+/) is help.keyboardMap: the Keyboard map opens.
@@ -84,7 +109,7 @@ class HardwareKeysTest {
         keys.wakeScreen()
         val context = instrumentation.targetContext
         val relaunch =
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            TestLaunch.mainActivity(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(relaunch)
         var activity = awaitNewShell("the first MainActivity", null)
         try {

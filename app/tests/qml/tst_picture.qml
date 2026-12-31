@@ -201,6 +201,93 @@ TestCase {
             compare(panel.host.probe, Qt.point(-1, -1))
     }
 
+    // FR-GUI-009 (#2043): a left click selects the block under it; the panel asks blockClicker(x, y, repeat) with the
+    // luma sample and whether it is a repeat (± 2 device px of the last click). The model's cycling is tested in C++
+    // (test_selection_info_model.cpp), so the stand-in here records the calls.
+    function recordClicks(panel) {
+        const calls = []
+        panel.blockClicker = function (x, y, repeat) { calls.push({x: x, y: y, repeat: repeat}); return true }
+        return calls
+    }
+
+    function test_2043_leftClickSelectsAndRepeatsAtTheSameSpot() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const calls = recordClicks(panel)
+        const dpr = c.viewportWidth / input.width
+        mouseClick(input, 250, 180)
+        compare(calls.length, 1)
+        compare(Qt.point(calls[0].x, calls[0].y), c.pick(250 * dpr, 180 * dpr))
+        compare(calls[0].repeat, false)  // the first click at a position
+        mouseClick(input, 250, 180)
+        compare(calls.length, 2)
+        compare(calls[1].repeat, true)
+    }
+
+    function test_2043_repeatNeedsWithinTwoDevicePixels() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const calls = recordClicks(panel)
+        const dpr = c.viewportWidth / input.width
+        mouseClick(input, 250, 180)
+        mouseClick(input, 251, 180)  // 1 logical px = dpr device px, at most 2 for dpr <= 2
+        compare(calls[1].repeat, dpr <= 2)
+        mouseClick(input, 254, 180)  // at least 3 device px from the last click
+        compare(calls[2].repeat, false)
+        mouseClick(input, 254, 180)
+        compare(calls[3].repeat, true)
+    }
+
+    function test_2043_dragPansAndDoesNotSelect() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(2)
+        const calls = recordClicks(panel)
+        const panBefore = c.panX
+        mousePress(input, 300, 200)
+        mouseMove(input, 340, 200)
+        mouseRelease(input, 340, 200)
+        verify(c.panX !== panBefore)
+        compare(calls.length, 0)
+    }
+
+    function test_2043_ctrlClickPinsTheProbeAndDoesNotSelect() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const calls = recordClicks(panel)
+        mouseClick(input, 250, 180, Qt.LeftButton, Qt.ControlModifier)
+        compare(calls.length, 0)
+        verify(Selection.probe.x >= 0)
+    }
+
+    function test_2043_playerLayoutClickDoesNotSelect() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const calls = recordClicks(panel)
+        panel.bare = true  // the player layout: its taps are for the player, its long-press selects
+        mouseClick(input, 250, 180)
+        compare(calls.length, 0)
+    }
+
+    function test_2043_clickOutsideThePictureSelectsNothing() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(0.25)  // the 1920 x 1080 picture is smaller than the view: its edge is inside the panel
+        const calls = recordClicks(panel)
+        mouseClick(input, 2, 2)
+        compare(calls.length, 0)
+    }
+
     // AT3: Given the Picture focused, When keys 1–5 are pressed, Then ViewState.plane_mode reads 0–4.
     function test_at3_keysSelectPlanes() {
         const panel = openPanel()

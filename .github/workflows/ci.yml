@@ -333,6 +333,8 @@ jobs:
       # ffmpeg-container below gives the pinned FFmpeg 6.1 + x265: tools_pytest's byte-exact pattern check must run
       # here, so a missing or different encoder fails it instead of skipping it (#1909).
       OVT_REQUIRE_PATTERN_ENCODER: "1"
+      # WI-2.584: this job builds the analysis plugins, so the overlay screenshot scenes must not skip here.
+      OVT_REQUIRE_ANALYSIS: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -441,6 +443,16 @@ jobs:
         with:
           name: test-diagnostics-linux-x64
           path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
+      # WI-2.584: a screenshot test of this job (gui_screenshot_*) that fails leaves its render and diff here, as the gui
+      # job's screenshots-linux does, so a mismatch that only this job shows (#2034's dark motion scene) can be looked at.
+      - name: Upload screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-linux-x64-build
+          path: build/linux-x64-release/screenshots/
           if-no-files-found: ignore
 
       # Build artefacts only while the repository is private: on a public repository anyone signed in to GitHub can
@@ -577,7 +589,7 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
-          ovt_tests_app_display_density ovt
+          ovt_tests_app_display_density ovt ovt_plugin_de265 ovt_plugin_aom
 
       # WI-1.457c: syn_h264_lazy_10100 is generated, not fetched, so the job makes it with the recipe's tools; the script
       # fails instead of skipping here (OVT_REQUIRE_GENERATED_CORPORA), and compares with the `ovt` CLI built above.
@@ -585,9 +597,12 @@ jobs:
         run: sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends x264
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
+      # WI-2.584: the overlay scenes and script 3 need the HEVC and AV1 analysis plugins (built above); without them
+      # they would skip, so a skip is an error here.
       - name: GUI tests (ctest -L gui)
         env:
           OVT_REQUIRE_GENERATED_CORPORA: "1"
+          OVT_REQUIRE_ANALYSIS: "1"
         run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
 
       - name: Upload JUnit
@@ -597,6 +612,15 @@ jobs:
           name: junit-gui
           path: build/linux-x64-release/junit-gui.xml
           if-no-files-found: warn
+
+      # WI-1.576 part c: the screenshot renders and, on a mismatch, their side-by-side diffs (chapter 14 §14.10.2).
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-linux
+          path: build/linux-x64-release/screenshots/
+          if-no-files-found: ignore
 
   asan-ubsan:
     # chapter 13 §13.7.1 (WI-0.031): Clang 16 and the Linux sanitizer runtimes, so Linux-only; skipped when the
@@ -608,7 +632,7 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 150 # all cold (2026-12-25): setup ~31 + third_party ~23 + build up to 90 + test ~20
+    timeout-minutes: 165 # all cold: setup ~31 + third_party ~23 + build up to 90 + test up to 30 (2026-12-25, -31)
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -662,7 +686,7 @@ jobs:
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)
-        timeout-minutes: 30
+        timeout-minutes: 45 # 30 cut #2074 off with every test passed; 14-30 min on 2026-12-31 (sanitizers preset)
         run: ctest --preset sanitizers
 
       - name: Slowest tests
@@ -1106,6 +1130,9 @@ jobs:
           sudo chown "$USER" /dev/kvm || true
 
       - name: Smoke test on the emulator
+        # #1759: after a failed script the action's own `adb emu kill` can leave qemu running, and the step then waited
+        # until the job's limit (job 163710894746: 73 min). Green runs take 13 to 17 min here.
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
         env:
           OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
@@ -1144,6 +1171,14 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            # #2071: the whole call's log. Tests that run `logcat -c` (SmokeTest, HdrSurfaceTest, ...) empty the
+            # buffer that the final `adb logcat -d` dumps; the host-side stream keeps everything from the start.
+            build/smoke-out/instrumentation-logcat.stream.txt
+            build/smoke-out/sibling-*.png
+            build/smoke-out/alone-*/instrumentation.txt
+            build/smoke-out/alone-*/instrumentation-logcat.txt
+            build/smoke-out/alone-*/instrumentation-logcat.stream.txt
+            build/smoke-out/alone-*/sibling-*.png
             build/smoke-out/stall-threads-*.txt
             build/smoke-out/race-*.logcat.txt
             build/smoke-out/race-*.windows.txt

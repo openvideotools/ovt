@@ -294,12 +294,66 @@ class H265Dispatch final : public CodecDispatch {
         core.frames[static_cast<size_t>(d)].shown = false;
       }
     }
+    // RefPicList0/1 of the first slice segment, kept for FrameInfo.ref_state (HevcRps, §7.5 A6; #1599). An entry
+    // is long-term when the RPS took its picture from a long-term entry (RefPicSetLtCurr).
+    for (size_t x = 0; x < step.ref_pic_list.size(); ++x) {
+      const std::vector<int32_t>& list = step.ref_pic_list[x];
+      f.ref_lists[x] = ArenaRange{static_cast<uint32_t>(core.refs.slots.size()), static_cast<uint32_t>(list.size())};
+      for (size_t i = 0; i < list.size(); ++i) {
+        const int32_t poc_i = step.ref_pic_list_poc[x][i];
+        const bool long_term = std::ranges::any_of(step.sets.lt_curr, [&](const h265::RefPicSets::Entry& e) {
+          return e.poc == poc_i && e.decode_index == list[i];
+        });
+        core.refs.slots.push_back(RefSlotRec{list[i], poc_i, fb::PictureStructure::Frame, long_term});
+      }
+    }
+    f.num_pic_total_curr = static_cast<uint8_t>(std::min<size_t>(
+        255, step.sets.st_curr_before.size() + step.sets.st_curr_after.size() + step.sets.lt_curr.size()));
+    record_ref_state(core, f, h, sh, poc, step);
     h265::FrameRefs refs = h265::frame_refs(step, f.decode_index);
     f.declared_refs = core.refs.add(refs.declared_refs);
     f.dpb_after = core.refs.add(refs.dpb_after);
     for (h265::IndexDiagnostic& d : step.diagnostics) {
       core.unit_diagnostic(unit, DiagRec{d.severity, std::move(d.code), std::move(d.message), BitSpan{0, 0}});
     }
+  }
+
+  // FrameInfo.ref_state beyond the lists (HevcRps, WI-4.113, §7.4.4): the five RPS subsets from the DPB step, the
+  // slice header's RPS selection and collocated picture, NoRaslOutputFlag, PicOutputFlag and the C.5.2 counters.
+  // Ruled in #2036 (folded into the spec by rc153): the 255 / PicOutputFlag / dpb_fullness_after conventions of point 5
+  // of the issue.
+  static void record_ref_state(BuilderCore& core, FrameRec& f, const NalHeader& h, const SliceSegmentHeader& sh,
+                               const h265::PocResult& poc, const h265::DpbStepResult& step) {
+    RefStateRec st;
+    const std::array<const std::vector<h265::RefPicSets::Entry>*, 5> subsets{
+        &step.sets.st_curr_before, &step.sets.st_curr_after, &step.sets.st_foll, &step.sets.lt_curr,
+        &step.sets.lt_foll};
+    for (size_t k = 0; k < subsets.size(); ++k) {
+      st.rps[k] = ArenaRange{static_cast<uint32_t>(core.refs.rps.size()), static_cast<uint32_t>(subsets[k]->size())};
+      const bool curr = k == 0 || k == 1 || k == 3;
+      const bool long_term = k >= 3;
+      for (const h265::RefPicSets::Entry& e : *subsets[k]) {
+        core.refs.rps.push_back(RpsPicRec{e.decode_index, e.poc, curr, long_term, e.msb_present});
+      }
+    }
+    if (!h.is_idr) {
+      st.st_rps_sps_flag = sh.short_term_ref_pic_set_sps_flag ? 1 : 0;
+      st.st_rps_idx = sh.short_term_ref_pic_set_sps_flag
+                          ? static_cast<uint8_t>(std::min<uint32_t>(sh.short_term_ref_pic_set_idx, 254))
+                          : 255;
+    }
+    if (sh.slice_temporal_mvp_enabled_flag && sh.slice_type != syntax::h265::kSliceI) {
+      st.collocated_from_l0 = sh.collocated_from_l0_flag ? 1 : 0;
+      st.collocated_ref_idx = static_cast<uint8_t>(std::min<uint32_t>(sh.collocated_ref_idx, 254));
+    }
+    st.no_rasl_output = h.is_irap ? (poc.no_rasl_output_flag ? 1 : 0) : 255;
+    st.pic_output = sh.pic_output_flag && !poc.rasl_skipped ? 1 : 0;
+    st.dpb_fullness = static_cast<uint8_t>(std::min<uint32_t>(step.dpb_fullness_after, 255));
+    st.max_dec_pic_buffering_minus1 = static_cast<uint8_t>(std::min<uint32_t>(step.max_dec_pic_buffering_minus1, 255));
+    st.max_num_reorder = static_cast<uint8_t>(std::min<uint32_t>(step.max_num_reorder_pics, 255));
+    st.max_latency_increase_plus1 = step.max_latency_increase_plus1;
+    f.ref_state = static_cast<int32_t>(core.refs.states.size());
+    core.refs.states.push_back(st);
   }
 
   // A VCL unit whose slice segment header is not parsed: the first-segment flag alone places it. `base` is false

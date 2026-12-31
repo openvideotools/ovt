@@ -97,6 +97,16 @@ class SelectionInfoModel : public QObject {
   Q_INVOKABLE bool followMv(int mv_index);
   // The block at the current level as JSON (Copy JSON): block fields, the extension table and the vectors.
   Q_INVOKABLE [[nodiscard]] QString blockJson() const;
+  // The selected `Block` table as JSON ("Copy as JSON", WI-2.488c); empty without a block on show.
+  Q_INVOKABLE [[nodiscard]] QString blockTableJson() const;
+  // Selects the smallest block of the selected frame that contains the luma sample (x, y), at the deepest level of its
+  // chain (WI-A.461: the player's long-press on a block); false, and nothing changes, when no block contains it.
+  Q_INVOKABLE bool selectBlockAt(int x, int y);
+  // A left click of the desktop Picture on luma sample (x, y) (FR-GUI-009, §11.3.9, #2043): selects the smallest block
+  // there. The first click at a position takes the level the selection already has (the coarsest when none; the level
+  // carries over to other blocks); `repeat` (the same position within 2 device px, the same block) goes one level down
+  // and wraps. False, and nothing changes, when no block contains the sample.
+  Q_INVOKABLE bool clickBlockAt(int x, int y, bool repeat);
   // Asks the store to analyse the selected frame (the "Analyse" button of the pending state).
   Q_INVOKABLE void analyse();
   Q_INVOKABLE void refresh();
@@ -108,6 +118,7 @@ class SelectionInfoModel : public QObject {
 
  private:
   struct Shown;
+  [[nodiscard]] static const fb::Block* block_at(const fb::FrameAnalysis& analysis, QPoint pos);
   [[nodiscard]] const fb::FrameAnalysis* analysis() const;
   [[nodiscard]] QPoint click_position(const fb::FrameAnalysis& analysis, std::uint32_t leaf) const;
   [[nodiscard]] int chain_length(std::uint32_t block_id) const;

@@ -23,6 +23,7 @@
 #include <QPoint>
 #include <QRect>
 #include <QString>
+#include <QVariantMap>
 #include <QtGlobal>
 
 #include <cstdint>
@@ -30,6 +31,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace ovt::app {
 
@@ -146,7 +149,11 @@ class SelectionModel : public QObject {
 
   // The StreamIndex lookups of the open stream (nullptr = none open; derivations then only store what they are given).
   void setIndex(std::shared_ptr<const SelectionIndex> index);
-  void setChainLength(ChainLength chain_length);
+  // The chain length of a block, given by the Selection Info model(s) that exist. Each owner has one entry, so that a
+  // second model (the player's Info sheet, WI-A.461, next to the Selection Info panel's) neither replaces the first
+  // nor, when it goes, takes the first one's away; an empty function removes the owner's entry. The longest answer
+  // counts: a model without an analysis for the frame answers 1.
+  void setChainLength(ChainLength chain_length, const void* owner = nullptr);
 
   // ---- API of §11.4.1 -------------------------------------------------------------------------------------------
   // Sets the file and track (A side) and clears the rest of the selection.
@@ -155,6 +162,13 @@ class SelectionModel : public QObject {
   // `level` >= 0 selects that level of the chain; -1 means "next": the level after the current one when the same leaf
   // is selected again (wrapping after the chain length), else 0. Setting a block clears mv_index.
   void setBlock(std::uint32_t block_id, int level, const QString& origin);
+  // setBlock() that also records the luma position of the click that chose the block. Every Selection Info model builds
+  // the cycle chain from it (§11.3.9, #1032: it picks the PU or TU sibling), not only the one that took the click.
+  void setBlockAt(std::uint32_t block_id, int level, QPoint click, const QString& origin);
+  // The click position recorded for `block_id` by setBlockAt(), or (-1, -1) when the block was chosen another way.
+  [[nodiscard]] QPoint clickPosition(std::uint32_t block_id) const {
+    return block_id == click_block_ ? click_pos_ : QPoint(-1, -1);
+  }
   void setMv(int mv_index, const QString& origin);
   void setUnit(int unit_index, const QString& origin);
   void setSample(int sample_index, const QString& origin);
@@ -238,6 +252,9 @@ class SelectionModel : public QObject {
   };
 
   [[nodiscard]] Snapshot snapshot() const { return static_cast<const Snapshot&>(s_); }
+  // The selection as plain fields (frame, unit, sample, block, byte and bit ranges, field path, probe, rectangle), the
+  // projection that Copy as JSON (WI-2.488c) puts beside the record of a panel; absent fields are left out.
+  [[nodiscard]] Q_INVOKABLE QVariantMap asMap() const;
   // Puts back a saved selection as it was, with no derivation (the index may not be loaded yet, and the saved
   // state is already consistent), and emits one `changed` for whatever differs.
   void restore(const Snapshot& snapshot, const QString& origin);
@@ -261,14 +278,17 @@ class SelectionModel : public QObject {
   // Fills unit-derived fields of `s` from unit `unit_index`: unit_index, frame (VCL only), sample_index and, when
   // `with_bytes`, byte_range = file_span. Field and bit range are cleared. Keeps the rest.
   void derive_from_unit(State& s, int unit_index, bool with_bytes) const;
+  void set_block(std::uint32_t block_id, int level, const QString& origin);  // setBlock() without touching the click
   void set_frame_keep_rules(State& s, FrameId frame) const;
   void commit(State next, const QString& origin);
   [[nodiscard]] static unsigned diff(const State& a, const State& b);
 
   State s_;
   bool lock_pixel_ = false;
+  QPoint click_pos_{-1, -1};  // see setBlockAt(); not part of the snapshot
+  std::uint32_t click_block_ = kNoBlock;
   std::shared_ptr<const SelectionIndex> index_;
-  ChainLength chain_length_;
+  std::vector<std::pair<const void*, ChainLength>> chain_lengths_;
 };
 
 }  // namespace ovt::app

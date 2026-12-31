@@ -124,6 +124,9 @@ class BookmarksModel : public QObject {
 
   // Import / export (JSON: {"bookmarks": [...], "comments": [...]}; CSV: bookmarks, then a blank line, then comments).
   // Import merges: an entry whose id exists already gets a fresh id. Returns the number of entries added, -1 on error.
+  // Row `row` of the bookmark (or comment) list exactly as the project file stores it (ovtproj.schema.json), as JSON
+  // ("Copy as JSON", WI-2.488c); empty for a row out of range.
+  Q_INVOKABLE [[nodiscard]] QString itemJson(bool bookmark, int row) const;
   Q_INVOKABLE [[nodiscard]] bool exportJson(const QString& path) const;
   Q_INVOKABLE [[nodiscard]] bool exportCsv(const QString& path) const;
   Q_INVOKABLE int importJson(const QString& path);

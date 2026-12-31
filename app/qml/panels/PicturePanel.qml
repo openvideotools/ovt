@@ -35,6 +35,9 @@ Rectangle {
     readonly property alias controller: controller
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
+    // The pinned probe's previous-frame values and the signed difference to them (FR-PLN-004; "" when none).
+    readonly property string probePrevious: controller.probePrevious
+    readonly property string probeDelta: controller.probeDelta
     // The cursor read-out and the zoom for the status bar (§11.2.4, WI-1.474; the strip that showed them is gone).
     readonly property string cursorText: controller.cursorText
     readonly property string zoomText: panel.showsPicture ? controller.zoomText : ""
@@ -45,11 +48,31 @@ Rectangle {
     // A short window (AppShell.shortWindow, a phone in landscape, #1616): the header never takes a second row; the
     // compare controls scroll sideways beside the planes instead, so the frame keeps its height.
     property bool compactHeader: false
+    // The Android player layout (§11.5.8, WI-A.460): the panel fills the window with no header and no status strip;
+    // the player's own controls carry what they showed. The Welcome page keeps clear of the player's top bar.
+    property bool bare: false
+    property real welcomeTopMargin: 0
+    // The player's long-press on the picture (WI-A.461): called with the luma sample under the finger; true when the
+    // player took it (opened Info on a block), false to pin the probe as on the desktop. Only used while `bare`.
+    property var longPressHandler: null
+    // The tone-map badge (FR-HDR-007) keeps clear of the player's top bar and the system bars (#2005).
+    property real badgeTopMargin: 0
+    property real badgeRightMargin: 0
     // The height around the frame: the header rows, the Dual view header and the status strip (DockGroup.chromeHeight).
     readonly property real chromeHeight: header.height + dualHeader.height + statusStrip.height
 
     color: OvtStyle.panel
     Accessible.name: DockModel.panelTitle(panelId)
+
+    // FR-GUI-009 (§11.3.9, #2043): a left click on the desktop Picture selects the block under it, and repeated clicks at
+    // the same place go one level down. A function property so a test can stand in for the analysis.
+    property var blockClicker: (x, y, repeat) => blockPicker.clickBlockAt(x, y, repeat)
+    SelectionInfoModel {
+        id: blockPicker
+
+        store: AnalysisHost.store
+        selection: Selection
+    }
 
     PictureController {
         id: controller
@@ -59,10 +82,21 @@ Rectangle {
         origin: panel.panelId
         // The H / D toggle (FR-PLN-002): code values in hex while on.
         hexValues: OverlayModes.hex
+        // The nit value of the cursor read-out (WI-1.474b): VideoSurface::pick()'s nits_luminance at a luma sample.
+        luminanceReader: function (x, y) { return panel.host ? panel.host.luminanceAt(x, y) : -1 }
         viewportWidth: slotA.width * canvas.dpr
         viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
+        // The same at the frame shown just before, while a probe is pinned (WI-1.475); [] when it is not kept.
+        previousSampleReader: function (x, y) { return panel.host ? panel.host.previousCodeValues(x, y, Selection.displayOrder) : [] }
+    }
+
+    // The renderer's pick for the read-out arrives a frame later (WI-1.474b).
+    Connections {
+        target: panel.host
+
+        function onLuminanceChanged() { controller.refreshReadout() }
     }
 
     // Compare modes, divider, gain, A/B swap, SelectionB and "Set as B" (WI-2.486, §11.3.2).
@@ -166,6 +200,7 @@ Rectangle {
 
     WelcomePage {
         anchors.fill: parent
+        anchors.topMargin: panel.welcomeTopMargin
         visible: !panel.showsPicture && !panel.monitor
         actions: panel.shellActions
     }
@@ -184,7 +219,7 @@ Rectangle {
 
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
-        visible: panel.showsPicture
+        visible: panel.showsPicture && !panel.bare
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
@@ -348,7 +383,7 @@ Rectangle {
         objectName: "dualHeader"
         anchors { left: parent.left; right: parent.right; top: header.bottom }
         height: visible ? OvtStyle.minHitTarget + 4 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         SyncLockRow {
@@ -435,6 +470,8 @@ Rectangle {
                 item.monitor = panel.monitor
                 item.controller = controller
                 item.compare = compare
+                item.badgeTopMargin = Qt.binding(() => panel.badgeTopMargin)
+                item.badgeRightMargin = Qt.binding(() => panel.badgeRightMargin)
             }
         }
 
@@ -536,6 +573,8 @@ Rectangle {
             property point pressAt
             // The pan when the left button went down, for takeBackOneFingerPan().
             property point panAtPress
+            // The device position of the last block click: another click within 2 device px is a repeat (§11.3.9).
+            property point lastClick: Qt.point(-100, -100)
 
             anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -590,6 +629,16 @@ Rectangle {
 
             function toDevice(v) { return v * canvas.dpr }
 
+            // FR-GUI-009: the block under a click. A click of the same spot (± 2 device px) goes one level down.
+            function clickBlock(dx, dy) {
+                const sample = controller.pick(dx, dy)
+                if (sample.x < 0)
+                    return
+                const repeat = Math.abs(dx - lastClick.x) <= 2 && Math.abs(dy - lastClick.y) <= 2
+                lastClick = Qt.point(dx, dy)
+                panel.blockClicker(sample.x, sample.y, repeat)
+            }
+
             // A second finger landed: the first finger's press is part of a pinch or a two-finger drag. The one-finger
             // pan it started is undone, or the pinch keeps that shift and magnifies it, and the point under the
             // centroid moves (§11.4.4 AT1, #1522). The zoom has not changed yet: the pinch starts after its threshold.
@@ -642,6 +691,8 @@ Rectangle {
                     controller.moveRect(toDevice(mouse.x), toDevice(mouse.y))
             }
             onReleased: function (mouse) {
+                if (mode === 3 && mouse.button === Qt.LeftButton && !panel.bare && !touchGestures.partOfMultiTouch())
+                    clickBlock(toDevice(mouse.x), toDevice(mouse.y))  // no drag happened: a click
                 if (mode === 1)
                     controller.endPan()
                 else if (mode === 2)
@@ -730,7 +781,14 @@ Rectangle {
             onMultiTouchChanged: if (multiTouch) input.takeBackOneFingerPan()
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
-            onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
+            onLongPressed: function (x, y) {
+                if (panel.bare && panel.longPressHandler !== null) {
+                    const sample = controller.pick(input.toDevice(x), input.toDevice(y))
+                    if (sample.x >= 0 && panel.longPressHandler(sample.x, sample.y))
+                        return
+                }
+                controller.toggleProbe(input.toDevice(x), input.toDevice(y))
+            }
             onTwoFingerTapped: function (x, y) { panel.openContextMenu(x, y) }
         }
     }
@@ -794,15 +852,14 @@ Rectangle {
     }
 
     // ---- Status strip: Dual view's status only (§11.3.2) ---------------------------------------------------------------
-    // The probe read-out and the zoom moved to the status bar (WI-1.474); SPEC-ASSUMPTION(#1931) item 6: the strip stays
-    // for Dual view's status.
+    // The probe read-out and the zoom moved to the status bar (WI-1.474); the strip stays for Dual view's status.
     Rectangle {
         id: statusStrip
 
         objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: visible ? dualLabel.implicitHeight + 6 : 0
-        visible: panel.showsPicture && dual.active
+        visible: panel.showsPicture && dual.active && !panel.bare
         color: OvtStyle.window
 
         // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.
@@ -820,5 +877,16 @@ Rectangle {
             font.pixelSize: OvtStyle.fontSize - 1
             font.family: "monospace"
         }
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the shown frame's `FrameInfo` plus the view (zoom, readout under the
+    // cursor, the selection).
+    function copyJson() {
+        const index = StreamSessions.activeIndex
+        if (!showsPicture || !index || index.frameCount <= 0)
+            return false
+        return CopyAsJson.copyRecord(panelId, index.frameJson(Selection.frameDecodeIndex),
+                                     {"zoom": zoomText, "readout": readout, "cursor": cursorText,
+                                      "selection": Selection.asMap()})
     }
 }

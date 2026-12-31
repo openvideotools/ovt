@@ -3,6 +3,8 @@
 
 #include "models/stream_index_model.h"
 
+#include "copy_as_json.h"
+
 #include <QLocale>
 #include <QString>
 
@@ -93,8 +95,48 @@ QString StreamIndexModel::frameSummary(int decode_index) const {
       .arg(table_.poc(decode_index));
 }
 
+QString StreamIndexModel::frameJson(int decode_index) const {
+  if (!handle_ || decode_index < 0) {
+    return {};
+  }
+  const auto* frames = handle_->index().frames();
+  if (frames == nullptr || static_cast<std::size_t>(decode_index) >= frames->size()) {
+    return {};
+  }
+  return fb_table_json(frames->Get(static_cast<flatbuffers::uoffset_t>(decode_index)), fb::FrameInfoTypeTable());
+}
+
+QString StreamIndexModel::unitJson(int unit_index) const {
+  if (!handle_ || unit_index < 0) {
+    return {};
+  }
+  const auto* units = handle_->index().units();
+  if (units == nullptr || static_cast<std::size_t>(unit_index) >= units->size()) {
+    return {};
+  }
+  return fb_table_json(units->Get(static_cast<flatbuffers::uoffset_t>(unit_index)), fb::UnitTypeTable());
+}
+
 int StreamIndexModel::displayIndexOf(int decode_index) const {
   return table_.display_index_of(decode_index);
+}
+
+QVariantMap StreamIndexModel::frameDetails(int decode_index) const {
+  if (decode_index < 0 || static_cast<std::size_t>(decode_index) >= table_.size()) {
+    return {};
+  }
+  // The names of ovt::fb::FrameType, as the Timeline's tooltip writes them.
+  static constexpr std::array<const char*, 8> kTypes{"I", "P", "B", "Key", "Inter", "IntraOnly", "Switch", "?"};
+  const auto type = static_cast<std::size_t>(table_.type(decode_index));
+  return {{QStringLiteral("decode"), decode_index},
+          {QStringLiteral("display"), table_.display_index_of(decode_index)},
+          {QStringLiteral("type"), QString::fromLatin1(kTypes.at(std::min<std::size_t>(type, kTypes.size() - 1)))},
+          {QStringLiteral("sizeBytes"), static_cast<qulonglong>(table_.size_bytes(decode_index))},
+          {QStringLiteral("qp"), table_.qp_base(decode_index)},
+          {QStringLiteral("temporalId"), table_.temporal_id(decode_index)},
+          {QStringLiteral("poc"), static_cast<qlonglong>(table_.poc(decode_index))},
+          {QStringLiteral("pts"), static_cast<qlonglong>(table_.pts(decode_index))},
+          {QStringLiteral("key"), table_.is_rap(decode_index)}};
 }
 
 int StreamIndexModel::positionOf(int decode_index) const {

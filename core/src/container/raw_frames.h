@@ -4,8 +4,8 @@
 // Raw YUV and Y4M frames as planar pictures (WI-3.322, chapter 09 §9.12; Spec rc123 (#1389)). Builds on the
 // two container readers (WI-1.228 Y4M, WI-1.229 raw): the format comes from the Y4M stream header, or from the
 // §8.6.6 priority list (sidecar, explicit string, heuristics), and each frame is read at its sample offset and
-// split into planes. Raw frames bypass ovt_Stream / ovt_Decoder: the metrics host is the consumer (see
-// metrics/host/frame_source.h); a public entry point would be a later work item on top of this one.
+// split into planes. Consumers: the metrics host (metrics/host/frame_source.h) and the decoder's raw path
+// (decode/raw_decoder.h, WI-1.132, chapter 07 §7.6.3 step 0), which serves these pictures through ovt_decoder_*.
 // Internal header (not installed).
 
 #ifndef OVT_CONTAINER_RAW_FRAMES_H
@@ -86,6 +86,11 @@ class RawFrames {
                                                                std::string_view explicit_format = {},
                                                                const Overrides& overrides = {});
 
+  // The frames of a headerless raw file whose format is already resolved (the RawReader's, ovt_container_open_format):
+  // the decoder's raw path (WI-1.132, chapter 07 §7.6.3 step 0). Errors as open() after the format step.
+  [[nodiscard]] static Result<std::unique_ptr<RawFrames>> open(const io::RandomAccessFile& file,
+                                                               const RawFormat& format);
+
   ~RawFrames();
   RawFrames(const RawFrames&) = delete;
   RawFrames& operator=(const RawFrames&) = delete;
@@ -104,6 +109,7 @@ class RawFrames {
   // The steps of open(): read the Y4M header or resolve the raw format, then check the plane layout.
   Result<void> load_y4m(const io::RandomAccessFile& file);
   Result<void> load_raw(const io::RandomAccessFile& file, std::string_view explicit_format, const Overrides& overrides);
+  Result<void> load_format(const io::RandomAccessFile& file, const RawFormat& f);
   Result<void> check_layout();
 
   const io::RandomAccessFile* file_ = nullptr;

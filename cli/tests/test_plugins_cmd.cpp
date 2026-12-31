@@ -171,6 +171,30 @@ TEST_CASE("ovt plugins --plugin-dir replaces OVT_PLUGIN_PATH and the platform de
   CHECK(find_plugin(doc, "mockhevc") == nullptr);
 }
 
+// WI-3.318 acceptance test 1: the example metric plugin (plugins/ovt-metric-example, built out of tree) sits in a
+// plugin directory and `ovt plugins --metrics` lists it; nothing about libovt-core is rebuilt for it.
+TEST_CASE("ovt plugins --metrics lists the out-of-tree example plugin msad", "[cli][plugins][fast]") {
+  const std::string dir = OVT_METRIC_EXAMPLE_DIR;
+  json doc;
+  REQUIRE(invoke_json({"plugins", "--metrics", "--plugin-dir", dir, "-f", "json"}, doc).code == 0);
+  const json* msad = find_plugin(doc, "msad");
+  REQUIRE(msad != nullptr);
+  CHECK(msad->at("kind") == "metric");
+  CHECK(msad->at("version") == "1.0.0");
+  CHECK(msad->at("license") == "MIT");
+  CHECK(msad->at("abi_version") == 1);
+  CHECK(msad->at("path") == dir + "/libovt_metric_msad" + kExt);
+  CHECK(doc.at("result").at("search_paths")[0] == dir);
+  CHECK(has_code(doc, "VQ-PLUG-0001", "Error") == false);
+  const Result t = invoke({"plugins", "--metrics", "--plugin-dir", dir, "-f", "text"});
+  CHECK(t.code == 0);
+  CHECK(t.out.find("msad") != std::string::npos);
+  CHECK(t.out.find("metric") != std::string::npos);
+  // --check loads every file of the directory: the example passes.
+  json checked;
+  CHECK(invoke_json({"plugins", "--check", "--metrics", "--plugin-dir", dir, "-f", "json"}, checked).code == 0);
+}
+
 TEST_CASE("ovt plugins --check passes a directory of good plugins and warns about a duplicate id",
           "[cli][plugins][fast]") {
   json doc;

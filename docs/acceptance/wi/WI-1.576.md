@@ -30,7 +30,7 @@ CTest with the Qt Quick tests; new Qt Quick files cover what only shows through 
 | | `visibleRange` with 100 000 frames stays O(visible) | **new** `test_aFittedViewShowsEveryFrame`, `test_zoomedAtTheEndOnlyVisibleFramesGetItems` (GOP labels = RAPs in view, not the 1 667 of the stream) |
 | `tst_HdrMetadataModel` | box-level vs SEI-level values side by side, mismatch flag | "HDR metadata rows carry value, provenance and the core's CNT-5001"; `tst_HdrMetadataModel.qml` `test_mismatchShowsWarningRow` |
 | `tst_Shortcuts` | every documented shortcut triggers its action exactly once | `tst_Shortcuts.qml` `test_everyRowFiresOnce`; the table itself: `test_keymap.cpp` "Keymap: the defaults are the §11.4.3 table and do not conflict" |
-| `tst_ContainerTreeModel` | rows, roles, lazy expansion, selected span | part d |
+| `tst_ContainerTreeModel` | rows, roles, lazy expansion, selected span | `test_container_tree_model.cpp` "Container tree: the top-level boxes with offset, size and the FR-GUI-015 columns" (row counts, `PathRole`, `OffsetRole`), "a header-only moof expands lazily in a job and inserts its children" (`rowsInserted`, no reset), "bytes selected elsewhere mark the containing box; a click selects the box" (`currentOffset`/`currentSize` after `selectByPath`); **new** "rows per level tile their parent; select() sets the current span" (`SizeRole` at every level down to `stbl`, children tile the parent's payload, `select(index)` moves `currentOffset`/`currentSize`/`currentPath` with one `currentChanged`) |
 | `tst_FrameAnalysisModel`, `tst_MetricsModel` | — | phase 2 / 3 (WI-2.584, WI-3.594) |
 
 Bugs the new Hex test found:
@@ -103,7 +103,7 @@ What the small files cover and what they do not (deviation logged on #1535):
   picture.
 - The spec fixtures for scripts 2 and 5 are made only by the nightly oracle image, and the nightly lane has no GUI
   build, so their run is owed on the Mac Mini (run file `/mnt/project-files/wi-1.576/partb-mini-run.md`). Part b
-  is not Done until that record is added here.
+  is not Done until that record is added here. Recorded below under "Mac Mini runner: spec fixtures".
 
 Local run (cloud container as in part a, debug build with `-DOVT_ENABLE_TEST_IPC=ON`, 2026-12-26, on this PR's tree
 rebased on main 24b30a8, after the scripts were changed to poll until the app state is ready):
@@ -125,3 +125,120 @@ The corpus cases skip here because itu.int is blocked in this container; in the 
 `jctvc_AMP_A_Samsung_7`. Also run here: `ovt_tests_index_builder "index_av1_hidden_altref_64x48*"` (99 assertions
 pass), `ovt_tests_app_models` "HdrMetadataModel: the mastering display of the mdcv box and of the SEI side by side
 (WI-1.576)" and "SyntaxTreeModel*" (pass) and `ctest -R ovt_tests_app_qml` (Passed, 47.90 s).
+
+### Mac Mini runner: spec fixtures (AT3, required for Done)
+
+Mac Mini runner, 2026-12-29 (Pacific), commit `954daf6039fdcf404c5ad07161ffb4cae128ed45` (#1703), macOS 15.8.2 (arm64),
+Qt 6.8.3. Release build (`cmake --preset macos-arm64-release -DOVT_ENABLE_TEST_IPC=ON`, targets `ovt_studio
+ovt_studio_screenshots`), a throwaway Python 3.11 environment with pytest, numpy and scikit-image (deleted afterwards),
+and the three corpus files from the runner's corpus cache, all present with `.ok`: `jctvc_AMP_A_Samsung_7`,
+`syn_av1_hidden_altref_showexisting`, `syn_h265_main10_pq_hdr`. Result: **6 passed, 0 skipped** (no "skip" anywhere in
+the verbose log).
+
+```console
+$ ctest --preset macos-arm64-release -R "gui_(open_click_field_hex|timeline_scrub|hdr_panel)(_corpus)?_pytest" -V
+1/6 Test #745: gui_open_click_field_hex_pytest ..........   Passed    3.10 sec
+2/6 Test #746: gui_open_click_field_hex_corpus_pytest ...   Passed    0.78 sec
+3/6 Test #747: gui_timeline_scrub_pytest ................   Passed    0.74 sec
+4/6 Test #748: gui_timeline_scrub_corpus_pytest .........   Passed    0.80 sec
+5/6 Test #749: gui_hdr_panel_pytest .....................   Passed    0.92 sec
+6/6 Test #750: gui_hdr_panel_corpus_pytest ..............   Passed    0.90 sec
+100% tests passed out of 6
+```
+
+The lines the scripts print (committed fixture first, then the spec fixture):
+
+```text
+hevc.265: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 13, 'bitOffset': 124, 'firstByte': 50, 'lastByte': 52, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=124, bit_length=13, value=64), bytes 50..52
+AMP_A_Samsung_7.bin: units[1]/seq_parameter_set_rbsp/pic_width_in_luma_samples -> {'bitLength': 23, 'bitOffset': 140, 'firstByte': 57, 'lastByte': 60, 'unit': 1}; expected FieldSpan(unit=1, bit_offset=140, bit_length=23, value=2560), bytes 57..60
+hidden_altref_64x48.ivf: click 37 -> decode 37, display 30, hidden 12; expected Av1Frame(decode_index=37, shown=True, show_existing=False, display_index=30), hidden 12
+syn_av1_hidden_altref_showexisting.ivf: click 37 -> decode 37, display 24, hidden 28; expected Av1Frame(decode_index=37, shown=True, show_existing=True, display_index=24), hidden 28
+hdr10_boxes.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
+syn_h265_main10_pq_hdr.mp4: maxCll 1000; mdcv box 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'; SEI 'R (0.6800, 0.3200) G (0.2650, 0.6900) B (0.1500, 0.0600) WP (0.3127, 0.3290) max 1000.0000 min 0.0001 cd/m²'
+```
+
+Against AT3: script 1's span on `jctvc_AMP_A_Samsung_7` is the `trace_headers` golden span the script asserts
+(unit 1, bit 140, 23 bits, value 2560); script 2 on the spec AV1 file reaches a `show_existing_frame` frame (decode 37 →
+display 24, 28 hidden frames), the check that only the spec file can exercise; script 5 shows the mdcv box and the SEI
+side by side on the spec HDR file. Each value comes from that file's own index, and none of the spec-fixture cases
+skipped.
+
+## Part c: screenshot scenes (AT2)
+
+Scenes of §14.10.2 in this part, each in the light and the dark theme: `syntax_tree_hex_selected` (`hevc.265`, the
+`pic_width_in_luma_samples` field of script 1 selected, Syntax tree expanded to level 2, its bits in the Hex view),
+`timeline_1000_frames` (`app/tests/data/screenshots/timeline_1000_64x48.264`, 1000 frames, GOP 50 with B-frames) and
+`hdr_metadata_panel` (`hdr10_boxes.mp4`, the Metadata tab). `container_tree_selected` is part d's (below).
+
+Automated: `gui_screenshot_<scene>_<theme>` in the `gui` job (labels `gui;screenshot`), which renders with
+`ovt_studio_screenshots` on OpenGL (Mesa llvmpipe; #1959) under xvfb and compares with `app/tests/screenshots/linux/<scene>_<theme>.png`
+through `imgdiff.py --mode ui`. A missing reference fails. The references are the renders of the `gui` runner
+(artifact `screenshots-linux`), committed after they were looked at; this file records the run they came from.
+
+Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): all six scenes render, every scene
+matches a second render of itself under `imgdiff --mode ui` (exit 0), and a missing reference fails with the render
+path named. The six local renders total 1.4 MB.
+
+## Part e: the fifth scene, `planes_y_u_v` (AT2)
+
+`planes_y_u_v` in the light and the dark theme: `core/tests/data/hdr/sdr_bars.265` (8-bit SDR colour bars), rendered by
+libplacebo on OpenGL (Mesa llvmpipe, #1959) with dithering off, as §14.10.2 requires for the picture area. The window
+shows the Y plane (key `2`); the strip under it holds the picture area after `3` (U) and `4` (V). The harness fails if
+the picture is not decoded, if `OVT_RENDER_STUB=1` is set, or if a key does not change the plane. The pointer is moved
+to the centre of the picture first, so the status bar shows a fixed sample (x 32, y 23). The reference is a composite
+larger than the 1600×1000 grab of §14.10.2 (accepted `spec-question` #1973). Automated:
+`gui_screenshot_planes_y_u_v_<theme>`, registered only in builds with the renderer (`OVT_BUILD_RENDER`).
+
+Local check (cloud container, Qt 6.8.3, libplacebo 7.349.0, Mesa llvmpipe under xvfb, 2026-12-30): both themes render
+(1828×1569, about 190 KB each), each matches a second render of itself under `imgdiff --mode ui`, and with
+`OVT_RENDER_STUB=1` the scene fails with that reason.
+
+## Part d: `tst_ContainerTreeModel` (AT1) and the sixth scene, `container_tree_selected` (AT2)
+
+The `tst_ContainerTreeModel` row of §14.12 (#1535 G4) is met by the Catch2 cases in
+`app/tests/models/test_container_tree_model.cpp` listed in the table above; part d adds the one that checks `SizeRole`
+at every level and `select(index)`. Automated: `ovt_tests_app_models` (label `fast`).
+
+`container_tree_selected` in the light and the dark theme: `core/tests/data/container_stream/h264.mp4` in the Container
+panel (Boxes tab, beside the Picture panel; the Hex view is left out so the references stay under 2 MB), `moov` opened
+with → and `mvhd` selected, its fields in the Field table. Automated: `gui_screenshot_container_tree_selected_<theme>`.
+
+Part d also fixes the pointer for every scene (reviewer ask on #1972): the chrome scenes park it on the empty right end
+of the menu bar, so their status bar no longer shows the x/y read-out of wherever xvfb left the pointer. The references
+of `syntax_tree_hex_selected`, `timeline_1000_frames` and `hdr_metadata_panel` are made again for that, from the same CI
+run as the new scene's.
+
+Local check (cloud container, Qt 6.8.3, Mesa llvmpipe under xvfb, 2026-12-30): the new Catch2 case passes (80
+assertions); every scene renders, and two runs of each differ by at most 3/255 on a few anti-aliased pixels, which
+`imgdiff --mode ui` passes. With the old references, only the status-bar x/y read-out of `timeline_1000_frames` and
+`hdr_metadata_panel` differs.
+
+Mac Mini corpus record (the three [container] cases CI skips): CI has no generated `syn_*` streams in the `gui` job,
+so these cases show as Skipped there (#2023). They ran on the Mac Mini on 2026-12-30 (Wed Dec 30 12:12:05 PST),
+commit 0a21616fa92f7915e8ac32428b1c710670d27e95, macOS 15.8.2 (24H232), preset `macos-arm64-release`, after
+`cmake --build build/macos-arm64-release -j4 --target ovt_tests_app_models`. The tests read the cache only through
+`OVT_CORPORA_DIR`, and `OVT_REQUIRE_CORPORA=1` turns a missing file into a failure instead of a skip:
+
+```sh
+OVT_CORPORA_DIR=~/Library/Caches/org.openvideotools.ovt/corpora OVT_REQUIRE_CORPORA=1 \
+  ctest --preset macos-arm64-release --output-on-failure \
+  -R "Container acceptance (1: syn_mp4_frag_cmaf|d-1: syn_mp4_cenc|f-2: syn_mp4_broken_stco_beyond_eof)"
+```
+
+```text
+1/3 Test #3725: Container acceptance d-1: syn_mp4_cenc's Encryption tab equals its schm, tenc and pssh .......   Passed    0.06 sec
+2/3 Test #3852: Container acceptance 1: syn_mp4_frag_cmaf lists every moof with the right base decode time ...   Passed    0.06 sec
+3/3 Test #3548: Container acceptance f-2: syn_mp4_broken_stco_beyond_eof validates to CNT-2007 ...............   Passed    0.06 sec
+100% tests passed out of 3
+```
+
+The three files, each with sha256 equal to `tests/corpora/manifest.json` on 0a21616:
+
+| id | source | sha256 |
+|---|---|---|
+| `syn_mp4_broken_stco_beyond_eof` | generated on the Mini (recipe 34): `PYTHONPATH=tools python3 tools/make_broken.py --stco-beyond-eof -o syn_mp4_broken_stco_beyond_eof.mp4`, 19 865 bytes | `e753223342d2854964bdf098e011728cda54896cfca05182f2aedc42bc7700c8` |
+| `syn_mp4_frag_cmaf` | nightly run 52725277094, artifact `syn-streams` (recipe 21, oracle image), 535 654 bytes | `f54574dae10376b882f989017eb8219437a791a57757e4ff15edf62b108fe76a` |
+| `syn_mp4_cenc` | same artifact (recipe 68), 870 397 bytes | `a05a3cceda575c3e57b92d86193033efc4a4de461a3dc490e0d324a0e35e6d75` |
+
+The stco case also passed in the cloud container (Ubuntu, Qt 6.8.3, debug build of 0a21616, 2026-12-30) with a file
+generated the same way (same sha256).

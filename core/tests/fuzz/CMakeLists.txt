@@ -129,6 +129,10 @@ ovt_add_fuzz_target(normalization_config fuzz_normalization_config.cpp)
 ovt_add_fuzz_target(metrics_jobspec fuzz_metrics_jobspec.cpp)
 # WI-3.312: the §9.9 exporters over an untrusted MetricsReport buffer.
 ovt_add_fuzz_target(metrics_export fuzz_metrics_export.cpp)
+# WI-3.316: the .ovtmap header and §9.4.7 map key readers of the map store.
+ovt_add_fuzz_target(metrics_ovtmap fuzz_metrics_ovtmap.cpp)
+# WI-3.316b: the .ovtm reader (zstd frame + FlatBuffers verify) over an untrusted file.
+ovt_add_fuzz_target(metrics_ovtm fuzz_metrics_ovtm.cpp)
 # WI-1.231: the unit splitter of §8.7.4 over every framing.
 ovt_add_fuzz_target(unit_split fuzz_unit_split.cpp)
 # WI-0.094: the FrameAnalysis and StreamIndex readers (Verifier + validator).

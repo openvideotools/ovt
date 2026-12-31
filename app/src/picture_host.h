@@ -51,6 +51,10 @@
 #include "picture_overlays.h"
 #include "render_error.h"
 
+class QRhi;
+class QRhiCommandBuffer;
+class QRhiTexture;
+
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
@@ -66,9 +70,23 @@ struct PictureHostStats {
   bool no_picture = false;  // nothing is drawn: no surface, no picture pipeline or no output texture (§10.2.7)
   bool native = false;      // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;         // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
-  std::uint64_t native_failed = 0;     // the host target generation whose retarget() to NATIVE failed; 0 = none
-  int native_frames = 0;               // NATIVE renders (presents) since the surface was created
-  int native_presented = 0;            // NATIVE renders without an error since the last retarget to NATIVE
+  std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
+  int native_frames = 0;            // NATIVE renders (presents) since the surface was created
+  int native_presented = 0;         // NATIVE renders without an error since the last retarget to NATIVE
+  // #1986: the compositor has shown the first of those frames (Android: EGL_FIRST_COMPOSITION_START_TIME_ANDROID, else
+  // a second present; elsewhere as soon as one is presented). The hole over the sibling waits for it.
+  bool native_shown = false;
+  // #1986: frame 1's state behind native_shown ("shown", "pending", "assumed-<why>"; "" while EMBEDDED).
+  QString native_first;
+  // #1986, the way back: frames that left NATIVE for EMBEDDED, and those of them that drew the picture in that same
+  // frame (the hole goes as the host withdraws NATIVE, so a leave that draws nothing shows the item's background).
+  int native_leaves = 0;
+  int native_leaves_drawn = 0;
+  // #1986 (Reviewer D): frames rendered while the host's target was no longer NATIVE (so QML had the hole off) but the
+  // surface still presented NATIVE after apply_target(): the item would draw nothing there. Must stay 0.
+  int hole_off_while_native = 0;
+  // #1986: the picture generation the last NATIVE present drew (0: none since the surface was created).
+  std::uint64_t native_picture = 0;
   int surface_resizes = 0;             // VideoSurface::resize() calls since the surface was created
   int reuploads_after_gpu_change = 0;  // Android: retargets that changed the pl_gpu, so A and B were sent again (#1630)
   int frames_rendered = 0;             // render() calls that drew the surface's texture
@@ -88,6 +106,31 @@ struct PictureHostStats {
 // over the Android sibling (nativeActive) or the host's EMBEDDED fallback would wait for the next unrelated change.
 // Counters that change every frame (frames rendered, NATIVE frames, resizes) do not count, so it never loops.
 [[nodiscard]] bool stats_need_follow_up_frame(const PictureHostStats& reported, const PictureHostStats& rendered);
+
+// #1986: copies `src` into `held` for the item to draw while an Android NATIVE start waits for its first frame. `held`
+// is made again when its size or format differs from `src` (the EMBEDDED texture may be RGBA8 or RGBA16F). Recorded on
+// `cb` inside its frame and run at once (QRhi::finish), before a retarget frees `src`. False when nothing was copied.
+bool hold_texture_copy(QRhi* rhi, QRhiCommandBuffer* cb, QRhiTexture* src, std::unique_ptr<QRhiTexture>& held);
+
+// #1986 (WI-A.454's M1, Reviewer D): the hole over the Android sibling only over a frame the compositor has shown. A
+// returned eglSwapBuffers only queues the buffer; Qt's frame with the hole could reach the display first (black).
+[[nodiscard]] inline bool stats_hole_allowed(const PictureHostStats& s) noexcept {
+  return s.native && s.native_presented > 0 && s.native_shown;
+}
+// #1986: presented but not known to be shown yet. The renderer then asks for a frame after every frame, so that a
+// still picture also gets there (bounded: the render library counts frame 1 as shown after kFirstFramePresents).
+[[nodiscard]] inline bool stats_wait_for_first_frame(const PictureHostStats& s) noexcept {
+  return s.native && s.native_presented > 0 && !s.native_shown;
+}
+
+// WI-1.474b: the renderer's VideoSurface::pick() of one luma sample of one picture, for the cursor read-out's nit
+// value.
+struct LuminancePick {
+  QPoint sample{-1, -1};         // the sample asked for (PictureHost::luminanceAt); (-1, -1) = none
+  std::uint64_t generation = 0;  // ovt::render::Picture::generation of the picture picked
+  double nits = -1.0;            // Pick::nits_luminance; -1 when unavailable
+  bool operator==(const LuminancePick&) const = default;
+};
 
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
 // frame and reported back with `ok` and `error` through a queued pngExported().
@@ -202,6 +245,23 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString measurementsMessage READ measurements_message NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
+  // #1986: how the first NATIVE frame on an Android window counts as shown (pictureStateForTest's first=).
+  Q_PROPERTY(QString nativeFirstFrame READ native_first_frame NOTIFY statsChanged)
+  // #1986: "<drawn>/<leaves>", the NATIVE → EMBEDDED frames that drew the picture (pictureStateForTest's leaves=).
+  Q_PROPERTY(QString nativeLeaves READ native_leaves NOTIFY statsChanged)
+  // #1986: frames with the hole off while the surface still presented NATIVE (pictureStateForTest's
+  // hole_off_while_native=; must stay 0).
+  Q_PROPERTY(int holeOffWhileNative READ hole_off_while_native NOTIFY statsChanged)
+  // #1986 (SiblingSurfaceTest): the generation of the picture shown (0 = none) and of the one the last NATIVE present
+  // drew, so that a test can tell a stale NATIVE frame (the renderer drew an old picture) from an early sample.
+  Q_PROPERTY(QString pictureGenerationForTest READ picture_generation_for_test NOTIFY pictureChanged)
+  Q_PROPERTY(QString nativePictureGenerationForTest READ native_picture_generation_for_test NOTIFY statsChanged)
+  // NATIVE presents without an error since the last retarget to NATIVE, as the renderer last reported them (one
+  // frame late). SiblingSurfaceTest waits for it to grow before a screenshot (#1968).
+  Q_PROPERTY(int nativeFramesPresented READ native_frames_presented NOTIFY statsChanged)
+  // CLOCK_MONOTONIC nanoseconds of the synchronize() in which nativeActive last turned true (0 while it is false):
+  // SiblingSurfaceTest finds the window frame that cuts the hole in SurfaceFlinger's timestamps from it (#1968).
+  Q_PROPERTY(qint64 nativeActiveAtNs READ native_active_at_ns NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
   // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
@@ -266,7 +326,12 @@ class PictureHost : public QQuickRhiItem {
   void set_dither(bool on) { set_view(dither_, on); }
 
   [[nodiscard]] QPoint probe() const noexcept { return probe_; }
-  void set_probe(QPoint p) { set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1)); }
+  void set_probe(QPoint p) {
+    set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1));
+    if (probe_.x() < 0) {
+      previous_.reset();  // WI-1.475: the previous picture is kept only while a probe is pinned
+    }
+  }
   [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
   void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
 
@@ -312,6 +377,12 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // WI-1.475 (FR-PLN-004): the same for the picture shown just before this one, while a probe is pinned and that
+  // picture is the one right before this one in the current order (`displayOrder`: display index − 1, else decode
+  // index − 1); [] otherwise. The previous picture is kept only while the probe is pinned (released when the probe is
+  // unpinned, the picture is cleared or a new file begins). SPEC-ASSUMPTION(#1947): after a back-step or a seek there
+  // is none.
+  Q_INVOKABLE [[nodiscard]] QVariantList previousCodeValues(int x, int y, bool displayOrder) const;
   // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture, while exportBlocker is set, or for another kind; pngExported(id, ok, error) follows
@@ -335,6 +406,12 @@ class PictureHost : public QQuickRhiItem {
   // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
   // success, else the error ("No picture is shown.", or the core's last-error message).
   Q_INVOKABLE [[nodiscard]] QString exportPlane(int plane, const QString& format, const QString& path) const;
+  // WI-1.474b (§11.2.4 cursor read-out): the `nits_luminance` that VideoSurface::pick() returns at luma sample (x, y)
+  // of the shown picture, or -1 while it is unknown (no renderer or picture, the sample is not drawn, a colour system
+  // the probe does not convert, or the renderer has not picked that sample of this picture yet). The surface lives on
+  // the render thread, so this asks the renderer to pick (x, y) after its next frame and answers from the last pick;
+  // luminanceChanged() follows when a new answer arrives.
+  Q_INVOKABLE double luminanceAt(int x, int y);
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
@@ -382,11 +459,24 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void setRendererCapsForTest(quint32 unavailablePasses, bool measurements);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
+  [[nodiscard]] QString native_first_frame() const { return stats_.native_first; }
+  [[nodiscard]] int hole_off_while_native() const noexcept { return stats_.hole_off_while_native; }
+  // As strings: QML numbers are doubles, and the generations are 64-bit.
+  [[nodiscard]] QString picture_generation_for_test() const {
+    return QString::number(frame_ != nullptr ? frame_->picture.generation : 0);
+  }
+  [[nodiscard]] QString native_picture_generation_for_test() const { return QString::number(stats_.native_picture); }
+  [[nodiscard]] QString native_leaves() const {
+    return QStringLiteral("%1/%2").arg(stats_.native_leaves_drawn).arg(stats_.native_leaves);
+  }
+  [[nodiscard]] int native_frames_presented() const noexcept { return stats_.native_presented; }
+  [[nodiscard]] qint64 native_active_at_ns() const noexcept { return native_active_at_ns_; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
   void set_native_host(NativeSurfaceHost* host);
-  // WI-A.454 (D's M1): NATIVE and at least one frame presented without an error since the retarget, so that the hole
-  // over the Android sibling is never cut over a window nothing was drawn into.
-  [[nodiscard]] bool native_active() const noexcept { return stats_.native && stats_.native_presented > 0; }
+  // WI-A.454 (D's M1), #1986: NATIVE, at least one frame presented without an error since the retarget, and the first
+  // of them shown by the compositor, so that the hole over the Android sibling is never cut over a window that shows
+  // nothing yet.
+  [[nodiscard]] bool native_active() const noexcept { return stats_hole_allowed(stats_); }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
   [[nodiscard]] PictureHost* follow() const { return follow_; }
@@ -394,6 +484,8 @@ class PictureHost : public QQuickRhiItem {
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& reported);
+  // Called by the renderer during synchronize(): its last pick of the sample luminanceAt() asked for (WI-1.474b).
+  void report_luminance(const LuminancePick& picked);
   // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
@@ -413,6 +505,7 @@ class PictureHost : public QQuickRhiItem {
   void overlaySourceChanged();
   void followChanged();
   void pngExported(quint64 id, bool ok, const QString& error);
+  void luminanceChanged();  // WI-1.474b: luminanceAt() may answer differently (queued from the renderer)
   // A NATIVE start went back to EMBEDDED (RND-0002, a render error, or Android's §10.4.3 SDR start). The display's
   // caps may have changed with it: on Android the renderer turns HDR off for the process (RND-0050), which
   // display_probe() then reports, so the Picture panel re-probes DisplayCaps (WI-A.454 part b1).
@@ -440,6 +533,7 @@ class PictureHost : public QQuickRhiItem {
   void set_override(ColorField field, int& slot, int code);
   // frame_ from source_ and override_; a view under a new generation whenever an override is or was applied.
   void apply_override();
+  void push_content_light();  // WI-A.404b
 
   std::shared_ptr<const PictureFrame> source_;  // the picture set (set_picture, the A/B swap)
   std::shared_ptr<const PictureFrame> frame_;   // the picture shown: source_ or its colour-override view
@@ -468,8 +562,13 @@ class PictureHost : public QQuickRhiItem {
   bool gamut_clip_overlay_ = false;
   bool dither_ = true;
   QPoint probe_{-1, -1};
+  // WI-1.475: the picture shown before source_ (while a probe is pinned).
+  std::shared_ptr<const PictureFrame> previous_;
   QRect selection_rect_;
+  QPoint luminance_wanted_{-1, -1};  // WI-1.474b: the sample the renderer picks after each frame
+  LuminancePick luminance_;          // its last pick, as synchronize() reported it
   PictureHostStats stats_;
+  qint64 native_active_at_ns_ = 0;   // see nativeActiveAtNs
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
   QString render_error_for_test_;                                // setRenderErrorForTest()

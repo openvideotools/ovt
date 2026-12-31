@@ -72,11 +72,23 @@ class PictureController : public QObject {
   Q_PROPERTY(QJSValue sampleReader READ sample_reader WRITE set_sample_reader NOTIFY hoverChanged)
   // The status-strip read-out (§11.3.2 Pixel probe): position, code values, zoom and plane.
   Q_PROPERTY(QString readout READ readout NOTIFY readoutChanged)
+  // WI-1.475 (FR-PLN-004): function(x, y) returning the [Y, U, V] code values at a luma sample of the PREVIOUS frame in
+  // order ([] when that frame is not kept), and the pinned probe's two Selection Info rows built from it:
+  // "Y 44 U 128 V 200" (previous frame) and "Y +3 U 0 V -1" (current minus previous); both empty without a pinned
+  // probe or a previous frame.
+  Q_PROPERTY(QJSValue previousSampleReader READ previous_sample_reader WRITE set_previous_sample_reader NOTIFY
+                 probeDeltaChanged)
+  Q_PROPERTY(QString probePrevious READ probe_previous NOTIFY probeDeltaChanged)
+  Q_PROPERTY(QString probeDelta READ probe_delta NOTIFY probeDeltaChanged)
   // The cursor read-out of the status bar (§11.2.4, FR-PLN-002): "x 1024 y 512 · Y 723 U 512 V 512", with the codes in
   // hex ("Y 0x2D3 …") while `hexValues` is set (the H/D toggle, OverlayModes.hex); "Probe …" for the pinned probe
   // while the pointer is off the picture; empty without either.
   Q_PROPERTY(QString cursorText READ cursor_text NOTIFY readoutChanged)
   Q_PROPERTY(bool hexValues READ hex_values WRITE set_hex_values NOTIFY readoutChanged)
+  // WI-1.474b: function(x, y) returning the `nits_luminance` of VideoSurface::pick() at a luma sample of the shown
+  // picture (PictureHost::luminanceAt), < 0 or not a number while unknown; the cursor read-out ends with
+  // "· <n> nit" when it is known. Call refreshReadout() when the reader's answer may have changed.
+  Q_PROPERTY(QJSValue luminanceReader READ luminance_reader WRITE set_luminance_reader NOTIFY hoverChanged)
 
  public:
   static constexpr double kMinZoom = 1.0 / 32.0;  // §11.3.2: powers of two 1/32 … 64
@@ -195,10 +207,18 @@ class PictureController : public QObject {
   [[nodiscard]] QJSValue sample_reader() const { return sample_reader_; }
   void set_sample_reader(const QJSValue& reader);
   [[nodiscard]] QString readout() const { return readout_; }
+  [[nodiscard]] QJSValue previous_sample_reader() const { return previous_sample_reader_; }
+  void set_previous_sample_reader(const QJSValue& reader);
+  [[nodiscard]] QString probe_previous() const { return probe_previous_; }
+  [[nodiscard]] QString probe_delta() const { return probe_delta_; }
   [[nodiscard]] QString cursor_text() const { return cursor_text_; }
   [[nodiscard]] QString zoom_text() const;
   [[nodiscard]] bool hex_values() const { return hex_values_; }
   void set_hex_values(bool hex);
+  [[nodiscard]] QJSValue luminance_reader() const { return luminance_reader_; }
+  void set_luminance_reader(const QJSValue& reader);
+  // Builds the read-out again (the luminance reader's pick arrived, PictureHost::luminanceChanged).
+  Q_INVOKABLE void refreshReadout() { update_readout(); }
 
  Q_SIGNALS:
   void selectionChanged();
@@ -207,6 +227,7 @@ class PictureController : public QObject {
   void planeChanged();
   void hoverChanged();
   void probeChanged();
+  void probeDeltaChanged();
   void rectChanged();
   void dragChanged();
   void readoutChanged();
@@ -224,6 +245,7 @@ class PictureController : public QObject {
   };
   [[nodiscard]] Visible visible() const;
   [[nodiscard]] QRect snapped_rect(QPointF a, QPointF b) const;
+  [[nodiscard]] QString nit_tail(QPoint at);  // WI-1.474b
   // Applies zoom/pan (zoom clamped, pan clamped so that kMinVisible device pixels stay visible), leaves fit mode and
   // emits viewChanged when something changed.
   void apply(double zoom, double pan_x, double pan_y);
@@ -231,6 +253,7 @@ class PictureController : public QObject {
   void clamp_pan();
   void on_selection_changed(int mask);
   void update_readout();
+  void update_probe_delta();
 
   QPointer<SelectionModel> selection_;
   QString origin_ = QStringLiteral("picture");
@@ -258,8 +281,12 @@ class PictureController : public QObject {
   QJSValue sample_reader_;
   [[nodiscard]] QString sample_codes(QPoint at);
   QString readout_;
+  QJSValue previous_sample_reader_;
+  QString probe_previous_;
+  QString probe_delta_;
   QString cursor_text_;
   bool hex_values_ = false;
+  QJSValue luminance_reader_;                 // WI-1.474b
   std::optional<ViewSnapshot> pending_view_;  // zoom and pan of restoreView() waiting for a picture
 };
 

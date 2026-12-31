@@ -19,6 +19,8 @@ Item {
     // The StreamIndexModel of the open file (null: empty panel).
     property var streamIndex: null
     property string panelId: "syntax"
+    // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip, row menu or spec reference popup.
+    property bool popups: true
     readonly property alias syntaxTree: syntaxTree
     readonly property alias filter: filter
     readonly property alias tree: tree
@@ -165,6 +167,7 @@ Item {
                     Accessible.name: "Expand to level"
                 }
                 Button {
+                    objectName: "syntaxExpandToLevel"  // the syntax_tree_hex_selected screenshot scene clicks it (WI-1.576)
                     implicitHeight: OvtStyle.hitHeight(this)
                     implicitWidth: OvtStyle.hitWidth(this)
                     text: qsTr("Expand to level")
@@ -273,7 +276,7 @@ Item {
                         HoverHandler {
                             id: iconHover
                         }
-                        ToolTip.visible: iconHover.hovered
+                        ToolTip.visible: panel.popups && iconHover.hovered
                         ToolTip.text: cell.diagnosticText
                     }
                     Label {
@@ -288,7 +291,7 @@ Item {
                     id: hover
                 }
                 // FR-SYN-017: spec_ref, descriptor and the glossary sentence; nothing else.
-                readonly property bool tipVisible: hover.hovered && toolTip.length > 0 && !iconHover.hovered
+                readonly property bool tipVisible: panel.popups && hover.hovered && toolTip.length > 0 && !iconHover.hovered
                 ToolTip.visible: tipVisible
                 ToolTip.delay: 500
                 ToolTip.text: cell.toolTip
@@ -298,12 +301,13 @@ Item {
                         tree.forceActiveFocus()
                         syntaxTree.select(panel.sourceAt(cell.row), panel.panelId)
                         // The Spec column opens the spec reference popup (§11.3.4, WI-1.467).
-                        if (cell.column === panel.specColumn)
+                        if (panel.popups && cell.column === panel.specColumn)
                             specRefPopup.open(cell.specRef, cell)
                     }
                     onDoubleTapped: cell.treeView.toggleExpanded(cell.row)
                 }
                 ContextMenuArea {
+                    enabled: panel.popups
                     onRequested: (x, y) => panel.openRowMenu(cell.row, cell)
                 }
             }
@@ -397,5 +401,11 @@ Item {
         sequence: StandardKey.Find
         enabled: panel.activeFocus || tree.activeFocus || filterField.activeFocus
         onActivated: filterField.forceActiveFocus()
+    }
+
+    // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the subtree of the active row, else of the root (the whole unit).
+    function copyJson() {
+        const row = tree.activeRow >= 0 && tree.activeRow < tree.rows ? tree.activeRow : 0
+        return CopyAsJson.copyRecord(panelId, syntaxTree.subtreeJson(sourceAt(row)))
     }
 }

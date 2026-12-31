@@ -68,6 +68,9 @@ class StreamCoreApi {
 
   virtual ovt_status file_open(const QString& path, ovt_File** out) = 0;
   virtual ovt_status container_open(ovt_File* file, ovt_Container** out) = 0;
+  // A headerless raw YUV file opened with the format of the Raw format dialog ("WxH:pix_fmt:fps", FR-CNT-105;
+  // ovt_container_open_format "raw"). The default has none.
+  virtual ovt_status container_open_raw(ovt_File* file, const QString& raw_format, ovt_Container** out);
   virtual int track_count(ovt_Container* container) = 0;
   // The TrackInfo FlatBuffer of one track; OVT_E_UNSUPPORTED for a format without one (elementary streams).
   virtual ovt_status track_info(ovt_Container* container, int track_index, std::vector<std::uint8_t>& out) = 0;
@@ -99,6 +102,9 @@ class StreamCoreApi {
   // ovt_stream_extract: the units re-framed as `to_format` ("annexb", "obu", "ivf"), as `ovt extract` writes them.
   virtual ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
                              std::vector<std::uint8_t>& out);
+  // ovt_stream_min_cvs_units: the UIntList FlatBuffer of the unit indices of the smallest decodable sequence that
+  // contains the frame `decode_index` (WI-2.492, the Extract dialog's "minimum CVS").
+  virtual ovt_status min_cvs_units(ovt_Stream* stream, int decode_index, bool with_sei, std::vector<std::uint8_t>& out);
   // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
   virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
   // The Stream Info panel's container facts (WI-1.461): format name, ftyp brands, track count. The default has none.
@@ -179,6 +185,12 @@ class StreamSession : public QObject {
   StreamSession& operator=(const StreamSession&) = delete;
   StreamSession(StreamSession&&) = delete;
   StreamSession& operator=(StreamSession&&) = delete;
+
+  // The explicit format ("WxH:pix_fmt:fps") of a headerless raw file, set before open(): the container opens as "raw"
+  // and no index is built (WI-1.132b). A Y4M file needs none: it opens by its signature and builds no index either.
+  void setRawFormat(const QString& format) { raw_format_ = format; }
+  // True once the stream is a Y4M or raw YUV one: it has no StreamIndex and index() stays null (§7.6.3 step 0).
+  [[nodiscard]] bool isRawVideo() const { return raw_video_; }
 
   // Steps 1 and 2: queues the open/index job ("Indexing", status-bar progress).
   void open();
@@ -293,6 +305,8 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  QString raw_format_;
+  bool raw_video_ = false;
   std::shared_ptr<StreamGuard> stream_guard_;        // the ovt_Stream calls outside the index job
   std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
   std::shared_ptr<const std::vector<HexBand>> box_bands_;
@@ -310,9 +324,9 @@ class StreamSession : public QObject {
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
 };
 
-// The sessions of the open project (QML singleton "StreamSessions"): one per readable, non-raw file, created on
-// Project::fileOpened and closed on Project::fileClosing. The active file's session feeds SelectionModel, the panels
-// (activeIndex) and AnalysisHost; the status bar shows trackText.
+// The sessions of the open project (QML singleton "StreamSessions"): one per readable file (a Y4M or raw YUV one has no
+// StreamIndex, WI-1.132b), created on Project::fileOpened and closed on Project::fileClosing. The active file's session
+// feeds SelectionModel, the panels (activeIndex) and AnalysisHost; the status bar shows trackText.
 class StreamSessions : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -366,7 +380,7 @@ class StreamSessions : public QObject {
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
   // #1771: why the Picture panel of `file_id` (empty = the active file) can show no picture, for §11.3.2's error state
   // in place of the loading text: "No picture: <the session's error>" when its session failed, the file's own error
-  // when it has no session (a missing file), and a sentence for raw YUV, which has no session. Empty while the
+  // when it has no session (a missing file). Empty while the
   // session opens or is ready, and without a file.
   [[nodiscard]] QString pictureUnavailable(const QString& file_id) const;
   // Spec §11.3.2 / §11.7 (GUI-ANA-0001, rc139): routes the failures of `store`, the analysis of file `id`, to

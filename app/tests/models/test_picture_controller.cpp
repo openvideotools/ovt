@@ -9,9 +9,12 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <QJSEngine>
+#include <QObject>
 #include <QPoint>
+#include <QQmlEngine>
 #include <QRect>
 #include <QSignalSpy>
+#include <QVariantList>
 
 #include <array>
 #include <cmath>
@@ -292,6 +295,81 @@ TEST_CASE("the cursor text of the status bar follows the H / D toggle", "[fast][
   CHECK(c.zoom_text() == QStringLiteral("3.1 %"));
 }
 
+// WI-1.474b (§11.2.4): the cursor read-out ends with the pick's nits_luminance, rounded, and has no tail while it is
+// below 0 or unknown; the pinned probe's read-out too.
+// Catch2's CHECK expands to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.474b: the cursor read-out ends with the nit value of the pick", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.zoomTo(1.0);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [723, 512, 512] })")));
+  engine.globalObject().setProperty(QStringLiteral("nits"), 1000.4);
+  c.set_luminance_reader(
+      engine.evaluate(QStringLiteral("(function (x, y) { return x === 300 && y === 200 ? nits : -1 })")));
+  const QPointF at = c.devicePoint(300.5, 200.5);
+  c.hoverAt(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 1000 nit"));
+  c.set_hex_values(true);
+  CHECK(c.cursor_text() ==
+        QStringLiteral("x 300 y 200 · Y 0x2D3 U 0x200 V 0x200 · 1000 nit"));  // the nits stay decimal
+  c.set_hex_values(false);
+  // Another sample, where the reader answers -1: no tail.
+  const QPointF other = c.devicePoint(301.5, 200.5);
+  c.hoverAt(other.x(), other.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 301 y 200 · Y 723 U 512 V 512"));
+  // The answer changes (the renderer's pick arrived): refreshReadout() builds the text again.
+  c.hoverAt(at.x(), at.y());
+  engine.globalObject().setProperty(QStringLiteral("nits"), 0.49);
+  c.refreshReadout();
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 0 nit"));
+  engine.globalObject().setProperty(QStringLiteral("nits"), -1);
+  c.refreshReadout();
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512"));
+  // The pinned probe's read-out carries it as well.
+  engine.globalObject().setProperty(QStringLiteral("nits"), 203.0);
+  c.leave();
+  c.toggleProbe(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("Probe x 300 y 200 · Y 723 U 512 V 512 · 203 nit"));
+}
+
+namespace {
+
+// A stand-in for PictureHost's codeValues() and luminanceAt(): a Q_INVOKABLE that returns a QVariantList, as the
+// Picture panel's sampleReader calls it, rather than a JavaScript array (the gui job's AT1 on Qt 6.8 found the read-out
+// without code values when only an Array counted, WI-1.474b).
+class FakeSampleHost : public QObject {
+  Q_OBJECT
+
+ public:
+  Q_INVOKABLE [[nodiscard]] static QVariantList codeValues(int /*x*/, int /*y*/) { return {723, 512, 512}; }
+  Q_INVOKABLE [[nodiscard]] static double luminanceAt(int /*x*/, int /*y*/) { return 1000.0; }
+};
+
+}  // namespace
+
+TEST_CASE("WI-1.474b: the read-out takes code values a Q_INVOKABLE returns as a QVariantList", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  FakeSampleHost host;
+  engine.globalObject().setProperty(QStringLiteral("host"), engine.newQObject(&host));
+  QQmlEngine::setObjectOwnership(&host, QQmlEngine::CppOwnership);
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.zoomTo(1.0);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return host.codeValues(x, y) })")));
+  c.set_luminance_reader(engine.evaluate(QStringLiteral("(function (x, y) { return host.luminanceAt(x, y) })")));
+  const QPointF at = c.devicePoint(300.5, 200.5);
+  c.hoverAt(at.x(), at.y());
+  CHECK(c.cursor_text() == QStringLiteral("x 300 y 200 · Y 723 U 512 V 512 · 1000 nit"));
+}
+
 TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][picture]") {
   ovt::app::testing::qt_app();
   SelectionModel sel;
@@ -302,3 +380,47 @@ TEST_CASE("a frame change in Selection asks for that frame", "[fast][gui][pictur
   REQUIRE(spy.count() == 1);
   CHECK(spy.at(0).at(0).toInt() == 7);
 }
+
+// WI-1.475 (FR-PLN-004): the pinned probe's previous-frame values and the signed difference.
+// Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("the pinned probe shows the previous frame's values and the signed difference", "[fast][gui][picture]") {
+  ovt::app::testing::qt_app();
+  QJSEngine engine;
+  SelectionModel sel;
+  PictureController c;
+  c.set_selection(&sel);
+  setup(c);
+  c.set_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [x % 256, 128, y % 256] })")));
+  const QSignalSpy spy(&c, &PictureController::probeDeltaChanged);
+
+  // No previous reader, or no pinned probe: nothing.
+  const QPointF at = c.devicePoint(100.5, 100.5);
+  c.toggleProbe(at.x(), at.y());
+  REQUIRE(c.probe() == QPoint(100, 100));
+  CHECK(c.probe_previous().isEmpty());
+  CHECK(c.probe_delta().isEmpty());
+
+  // The previous frame had Y 97 U 128 V 105: Δ = +3, 0, -5.
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [97, 128, 105] })")));
+  CHECK(c.probe_previous() == QStringLiteral("Y 97 U 128 V 105"));
+  CHECK(c.probe_delta() == QStringLiteral("Y +3 U 0 V -5"));
+  CHECK(spy.count() >= 1);
+
+  // A pan moves neither the pinned position nor the values (AT2).
+  c.zoomTo(4.0);
+  c.panBy(30.0, -20.0);
+  CHECK(c.probe() == QPoint(100, 100));
+  CHECK(c.probe_delta() == QStringLiteral("Y +3 U 0 V -5"));
+
+  // A previous frame that is not kept ([]) or an unpinned probe: the rows go away.
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [] })")));
+  CHECK(c.probe_previous().isEmpty());
+  CHECK(c.probe_delta().isEmpty());
+  c.set_previous_sample_reader(engine.evaluate(QStringLiteral("(function (x, y) { return [97, 128, 105] })")));
+  CHECK_FALSE(c.probe_delta().isEmpty());
+  sel.setProbe(QPoint(-1, -1), QStringLiteral("test"));
+  CHECK(c.probe_delta().isEmpty());
+}
+
+#include "test_picture_controller.moc"

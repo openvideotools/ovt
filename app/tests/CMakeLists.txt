@@ -59,8 +59,12 @@ add_executable(
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
+  models/test_copy_as_json.cpp
+  ../src/copy_as_json.cpp
   models/test_export_actions.cpp
   ../src/export_actions.cpp
+  models/test_extract_and_fa_export.cpp
+  ../src/extract_actions.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
@@ -298,6 +302,13 @@ if(OVT_XVFB_RUN)
       list(APPEND _ovt_qml_gl_files "${_ovt_qml_file}")
     endif()
   endforeach()
+  # Tests that need a renderer that draws, so they skip offscreen and run only here (not named tst_*): WI-1.474b AT1
+  # (the cursor read-out's nit value from VideoSurface::pick()). They need the PictureHost item; on CI they join even
+  # without it, where their SKIP fails them (below) rather than letting them vanish.
+  set(_ovt_qml_gl_renderer_files "${CMAKE_CURRENT_SOURCE_DIR}/qml/gl_status_bar_nits.qml")
+  if(OVT_STUDIO_PICTURE_HOST OR DEFINED ENV{CI})
+    list(APPEND _ovt_qml_gl_files ${_ovt_qml_gl_renderer_files})
+  endif()
   list(LENGTH _ovt_qml_gl_files _ovt_qml_gl_count)
   if(_ovt_qml_gl_count LESS 2)
     # Fail, don't vanish: only gl_backend_check.qml was found, so the grab search above broke (#1875).
@@ -317,7 +328,12 @@ if(OVT_XVFB_RUN)
         LABELS "fast;gui;gl" TIMEOUT 120 ENVIRONMENT
         "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1;${_ovt_qml_plugin_env}"
     )
+    if(_ovt_qml_file IN_LIST _ovt_qml_gl_renderer_files)
+      # Fail, don't vanish: a skipped acceptance test here (no PictureHost, no decoder) is a failure.
+      set_tests_properties("ovt_tests_app_qml_gl:${_name}" PROPERTIES FAIL_REGULAR_EXPRESSION "SKIP +:")
+    endif()
   endforeach()
+  unset(_ovt_qml_gl_renderer_files)
 endif()
 unset(_ovt_qml_gl_not_pixel_tests)
 
@@ -384,6 +400,7 @@ if(OVT_STUDIO_PICTURE_HOST)
   add_executable(
     ovt_tests_app_picture
     picture/test_picture_host.cpp
+    picture/test_pinned_probe_delta.cpp
     "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
     ../src/picture_host.cpp
     ../src/picture_host.h
@@ -437,6 +454,17 @@ add_subdirectory(screenshots)
 # ---- Interaction-script lane (chapter 14 §14.10.3): app/tests/scripts/test_*.py via pytest --------------------
 # The IPC client fixtures and the harness tests live here (WI-0.568); WI-1.576 adds the required scripts.
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+# Fail, don't vanish (as #1875): on a Linux CI runner the screenshot tests of WI-1.576 must register; if xvfb-run or
+# the Python test modules are missing there, a failing entry names the cause instead of the tests silently dropping out.
+# Locally they stay optional. GitHub Actions sets CI=true.
+function(_ovt_screenshots_missing reason)
+  if(DEFINED ENV{CI} AND NOT APPLE AND NOT ANDROID)
+    message(WARNING "screenshot tests (WI-1.576): ${reason} on a CI runner")
+    add_test(NAME "gui_screenshot:not_registered" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("gui_screenshot:not_registered" PROPERTIES LABELS "gui;screenshot")
+  endif()
+endfunction()
+
 if(Python3_Interpreter_FOUND)
   execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pytest, numpy, skimage" RESULT_VARIABLE _ovt_no_gui_py
                   OUTPUT_QUIET ERROR_QUIET)
@@ -451,6 +479,7 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_open_click_field_hex.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_timeline_scrub.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_hdr_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_block_click_selection_info.py" --ignore
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_syntax_lazy_units.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
@@ -491,11 +520,12 @@ if(Python3_Interpreter_FOUND)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
-    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3. Each runs on a small in-tree file (the "in-tree" case, in the PR
+    # WI-1.576 part b: scripts 1, 2 and 5 of §14.10.3 (WI-2.584: script 3, which also needs the `ovt` CLI). Each runs on
+    # a small in-tree file (the "in-tree" case, in the PR
     # lane, where a skip fails it as above) and on the corpus file the spec names (the "corpus" case). A corpus file
     # that is not fetched shows as a skipped CTest entry of its own, whose output names the file; the Mac Mini run of
     # docs/acceptance/wi/WI-1.576.md records the corpus cases.
-    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel)
+    foreach(_ovt_script IN ITEMS open_click_field_hex timeline_scrub hdr_panel block_click_selection_info)
       add_test(
         NAME gui_${_ovt_script}_pytest
         COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -s -p no:cacheprovider -k in-tree
@@ -509,7 +539,23 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      # Script 3 also needs the `ovt` CLI and the HEVC analysis plugin. A tree that builds both (and has the test IPC) must
+      # not skip its in-tree run, so a skip is a failure there; a tree without them skips it, as the CLI-less ones do.
+      # The corpus run shows as skipped like the other scripts' when its file is not fetched.
+      if(_ovt_script STREQUAL "block_click_selection_info")
+        if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND OVT_BUILD_CLI AND OVT_BUILD_PLUGIN_DE265)
+          set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+        endif()
+        # The plugins of this build, and the CLI of this build, not one on PATH.
+        set_tests_properties(
+          gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
+          PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+        if(TARGET ovt_cli)
+          add_dependencies(ovt_tests_app_models ovt_cli)
+          set_property(TEST gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest APPEND
+                       PROPERTY ENVIRONMENT "OVT=$<TARGET_FILE:ovt_cli>")
+        endif()
+      elseif(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
     endforeach()
@@ -525,9 +571,57 @@ if(Python3_Interpreter_FOUND)
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_syntax_lazy_units_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 180 SKIP_REGULAR_EXPRESSION
                                                                  "[1-9][0-9]* skipped")
+    # WI-1.576 part c: the screenshot scenes of §14.10.2, rendered by the harness and compared with the Linux
+    # references by `imgdiff.py --mode ui`. Qt's software scene graph draws no custom geometry (the Timeline bars), so
+    # they render through Qt Quick on OpenGL with Mesa llvmpipe under xvfb (§14.10.2, #1959), as the OpenGL QML lane
+    # above. Two Linux CI jobs compare them: gui and build-linux-x64 (its release test preset runs every label). The
+    # label is gui and screenshot, not fast, so neither the macOS PR lane nor the Mini runs them.
+    # A missing reference fails (compare_scene.py); renders and diffs go to build/<preset>/screenshots for upload.
+    # The chrome scenes use the stub renderer. WI-1.576 part e: planes_y_u_v shows a decoded picture, so it runs with
+    # the real renderer (libplacebo on OpenGL, dithering off) and only in builds that have one. WI-2.584: the
+    # picture_overlay_* scenes are picture scenes too (they also need the analysis plugin of their codec).
+    if(OVT_XVFB_RUN)
+      set(_ovt_scenes container_tree_selected syntax_tree_hex_selected timeline_1000_frames hdr_metadata_panel)
+      if(OVT_BUILD_RENDER)
+        list(APPEND _ovt_scenes planes_y_u_v picture_overlay_partitions_h265 picture_overlay_mv_av1)
+      endif()
+      foreach(_ovt_scene IN LISTS _ovt_scenes)
+        set(_ovt_scene_env "QT_QPA_PLATFORM=xcb;QT_QUICK_BACKEND=rhi;QSG_RHI_BACKEND=opengl;LIBGL_ALWAYS_SOFTWARE=1")
+        if(NOT _ovt_scene MATCHES "^(planes_y_u_v|picture_overlay_.*)$")
+          list(PREPEND _ovt_scene_env "OVT_RENDER_STUB=1")
+        endif()
+        foreach(_ovt_theme IN ITEMS light dark)
+          add_test(
+            NAME gui_screenshot_${_ovt_scene}_${_ovt_theme}
+            COMMAND
+              "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24" "${Python3_EXECUTABLE}" -I
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/compare_scene.py" --harness
+              "$<TARGET_FILE:ovt_studio_screenshots>" --scene ${_ovt_scene} --theme ${_ovt_theme} --references
+              "${CMAKE_CURRENT_SOURCE_DIR}/screenshots/linux" --out "${PROJECT_BINARY_DIR}/screenshots")
+          set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme}
+                               PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT "${_ovt_scene_env}")
+          if(_ovt_scene MATCHES "^picture_overlay_")
+            # The analysis plugins of this build; a build without them skips (exit 4) unless OVT_REQUIRE_ANALYSIS=1.
+            set_tests_properties(
+              gui_screenshot_${_ovt_scene}_${_ovt_theme}
+              PROPERTIES SKIP_RETURN_CODE 4 ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+          endif()
+        endforeach()
+      endforeach()
+      unset(_ovt_scenes)
+      unset(_ovt_scene)
+      unset(_ovt_scene_env)
+      unset(_ovt_theme)
+    else()
+      _ovt_screenshots_missing("xvfb-run not found")
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
+    _ovt_screenshots_missing("pytest, numpy or scikit-image not found")
   endif()
   unset(_ovt_no_gui_py)
+else()
+  _ovt_screenshots_missing("no Python 3 interpreter")
 endif()

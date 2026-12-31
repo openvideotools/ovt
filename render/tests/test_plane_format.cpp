@@ -32,6 +32,7 @@
 #include "gles_context.h"
 #include "ovt/render/video_surface.h"
 #include "pipeline/frame_upload.h"
+#include "pipeline/render_params.h"
 #include "render_test_support.h"
 #include "surface/output_download.h"
 #endif
@@ -409,6 +410,16 @@ TEST_CASE("render_plane_format: R16 and the forced R16F fallback render alike at
   INFO("worst difference " << worst << ", brightest " << brightest);
   CHECK(brightest > 0.0);        // something was drawn
   CHECK(worst <= 1.0 / 1023.0);  // within one 10-bit step
+}
+
+// #1985 (Reviewer D): why ToneMap::Auto's contrast recovery cannot apply, for its one log line per surface. Mesa's
+// GLES has renderable RGBA formats on both lanes, so the reason is empty there; a pass libplacebo turned off is one.
+TEST_CASE("render_plane_format: contrast recovery's reason is empty where a renderable RGBA format exists (#1985)",
+          "[fast][render][gles]") {
+  const Gl gl;
+  CHECK(d::contrast_recovery_unavailable(gl.gpu(), false).empty());
+  CHECK(d::contrast_recovery_unavailable(gl.gpu(), true) == "libplacebo turned it off after an error in its pass");
+  CHECK(d::contrast_recovery_unavailable(nullptr, true).empty());
 }
 
 #endif  // OVT_RENDER_GLES_TEST

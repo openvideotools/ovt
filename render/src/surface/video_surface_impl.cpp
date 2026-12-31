@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -475,7 +476,7 @@ class VideoSurfaceImpl final : public VideoSurface {
         target.planes[0].component_mapping[c] = c;
       }
       target.color = detail::target_color(target_, active_);
-      draw_picture(view, target, true);
+      draw_picture(view, target);
     }
     // §10.7.9: the measurement passes follow the display render in the same submission, only while measure() is
     // being called.
@@ -551,6 +552,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
   }
   [[nodiscard]] uint64_t window_downloads() const { return windows_a_.downloads(); }
+  // WI-A.407: slots A and B read through the renderable copy, as on a GLES device without plane readback.
+  void force_probe_copy(bool force) {
+    windows_a_.force_copy(force);
+    windows_b_.force_copy(force);
+  }
+  [[nodiscard]] size_t window_plane_bytes() const { return windows_a_.last_plane_bytes(); }
   uint32_t id_at(int px, int py) { return overlay_gpu_ != nullptr ? overlay_gpu_->lookup_id(px, py) : 0; }
 
   // §10.7.9: never blocks. SPEC-ASSUMPTION(#478): region_psnr (Difference) reduces the visible region of the last
@@ -767,12 +774,12 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   // Draws picture A, or the §10.6.4 compare view of A and B, over the cleared `target` (whose planes and colour space
   // the caller set: the offscreen texture, or a NATIVE swapchain image).
-  void draw_view(const ViewState& view, const struct pl_frame& target, bool offscreen) {
+  void draw_view(const ViewState& view, const struct pl_frame& target) {
     if (mode_.kind == CompareMode::Kind::Single || !slot_b_.valid) {
       const detail::IRect full{0, 0, target_.width, target_.height};
-      draw_slot(slot_a_, view, full, full, target, false, offscreen, true);
+      draw_slot(slot_a_, view, full, full, target, false, true);
     } else {
-      render_compare(view, target, offscreen);
+      render_compare(view, target);
     }
   }
 
@@ -781,8 +788,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   // target's primaries and peak, 1.0 = 203 nits) for the overlay blend; otherwise to the target's own encoding with
   // the full parameters of §10.3.4/§10.3.5.
   void draw_slot(const detail::FrameSlot& slot, const ViewState& view, const detail::IRect& clip,
-                 const detail::IRect& view_rect, struct pl_frame target, bool linear, bool offscreen,
-                 bool with_overlays = false) {
+                 const detail::IRect& view_rect, struct pl_frame target, bool linear, bool with_overlays = false) {
     pl_rect2df src = detail::source_rect(slot, view.show_cropped);
     const pl_rect2df src_full = src;  // the sample grid's luma-sample rectangle, before any scissor clip
     pl_rect2df dst = detail::map_into(src, view, view_rect);
@@ -805,8 +811,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       target.color.transfer = PL_COLOR_TRC_LINEAR;
     }
     target.crop = dst;
-    params_.build(view, linear ? DisplayTarget::OutputEncoding::ScRgbLinear16F : active_, offscreen, image.color,
-                  target);
+    params_.build(view, linear ? DisplayTarget::OutputEncoding::ScRgbLinear16F : active_, image.color, target);
     if (linear) {
       target.repr.bits = pl_bit_encoding{};  // a float texture holds normalised values; no integer depth scaling
     }
@@ -817,6 +822,11 @@ class VideoSurfaceImpl final : public VideoSurface {
     ViewState plane_view = view;
     plane_view.raw_code_values = view.raw_code_values && !linear;
     plane_views_.apply(plane_view, image, params, target);
+#if OVT_RENDER_GL_NATIVE
+    if (with_overlays && !linear && gl_native()) {
+      note_render_inputs(image.color, target.color, params);  // #1968: the readback line names them
+    }
+#endif
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
     // WI-1.409: the 1-px sample grid of R-ZOOM-4 goes first, under the overlay layer.
@@ -857,6 +867,22 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (!pl_render_image(renderer_, &image, &target, &params)) {
       error_ = "RND-0002 renderer init failed: render: pl_render_image failed";
     }
+    report_contrast_recovery(params, image.color);
+  }
+
+  // §10.3.4 (#1985, Reviewer D): one line per surface when ToneMap::Auto tone-maps an HDR picture but its contrast
+  // recovery cannot apply on this GPU (GLES without a suitable texture format), so a flatter picture has a reason.
+  void report_contrast_recovery(const struct pl_render_params& params, const struct pl_color_space& source) {
+    if (contrast_recovery_reported_ || params.color_map_params == nullptr ||
+        params.color_map_params->contrast_recovery <= 0.0F || !pl_color_space_is_hdr(&source)) {
+      return;
+    }
+    const bool disabled = (pl_renderer_get_errors(renderer_).errors & PL_RENDER_ERR_CONTRAST_RECOVERY) != 0;
+    const std::string why = detail::contrast_recovery_unavailable(gpu_, disabled);
+    if (!why.empty()) {
+      contrast_recovery_reported_ = true;
+      log_lines({"Auto tone mapping draws without contrast recovery: " + why});
+    }
   }
 
   // The device-pixel bounding box of `slot` in the viewport (whole pixels, clipped to the target).
@@ -868,7 +894,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
   // §10.6.4 compare views of slots A and B.
-  void render_compare(const ViewState& view, const struct pl_frame& out, bool offscreen) {
+  void render_compare(const ViewState& view, const struct pl_frame& out) {
     pl_tex tex = out.planes[0].texture;
     const bool show_b = mode_.kind == CompareMode::Kind::Flicker &&
                         detail::flicker_shows_b(now_ms() - flicker_start_ms_, mode_.flicker_period_ms);
@@ -896,8 +922,8 @@ class VideoSurfaceImpl final : public VideoSurface {
         pl_tex ib = nullptr;
         ok = compare_.intermediates(target_.width, target_.height, ia, ib);
         if (ok) {
-          draw_slot(slot_a_, view, full, full, texture_frame(ia), true, offscreen);
-          draw_slot(slot_b_, view, full, full, texture_frame(ib), true, offscreen);
+          draw_slot(slot_a_, view, full, full, texture_frame(ia), true);
+          draw_slot(slot_b_, view, full, full, texture_frame(ib), true);
           const detail::IRect a = picture_box(slot_a_, view);
           const detail::IRect b = picture_box(slot_b_, view);
           const detail::IRect box{std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1),
@@ -911,11 +937,10 @@ class VideoSurfaceImpl final : public VideoSurface {
       case CompareMode::Kind::Split:
       case CompareMode::Kind::Flicker:
         if (layout.draw_a) {
-          draw_slot(slot_a_, view, layout.clip_a, layout.view_a, out, false, offscreen,
-                    mode_.kind == CompareMode::Kind::Flicker);
+          draw_slot(slot_a_, view, layout.clip_a, layout.view_a, out, false, mode_.kind == CompareMode::Kind::Flicker);
         }
         if (layout.draw_b) {
-          draw_slot(slot_b_, view, layout.clip_b, layout.view_b, out, false, offscreen);
+          draw_slot(slot_b_, view, layout.clip_b, layout.view_b, out, false);
         }
         if (!layout.divider.empty()) {
           ok = compare_.fill_white(tex, layout.divider, enc);
@@ -930,20 +955,20 @@ class VideoSurfaceImpl final : public VideoSurface {
   // Draws picture A (or the §10.6.4 compare view of A and B), or the analysis view that replaces it (§10.7.5 /
   // §10.7.8), over the cleared target. Without the measurement passes (measurer_.error() says why) the picture is
   // drawn as usual. An analysis view replaces the displayed frame (§10.7.5), so it also replaces a compare view.
-  void draw_picture(const ViewState& view, struct pl_frame& target, bool offscreen) {
+  void draw_picture(const ViewState& view, struct pl_frame& target) {
     const detail::AnalysisView mode = detail::analysis_view(view);
     pl_tex analysis = mode != detail::AnalysisView::None ? measurer_.analysis_view(slot_a_, mode) : nullptr;
     if (analysis != nullptr) {
-      draw_analysis(view, analysis, target, offscreen);
+      draw_analysis(view, analysis, target);
     } else {
-      draw_view(view, target, offscreen);
+      draw_view(view, target);
     }
   }
 
   // Draws an analysis view (§10.7.5, §10.7.8): an RGBA8 texture of the conformance window holding sRGB-encoded BT.709,
   // presented as an SDR sRGB frame at the window's place in the viewport, with the ViewState filters but no dithering
   // (the band colours are exact code values). The caller set the target's planes and colour space.
-  void draw_analysis(const ViewState& view, pl_tex analysis, struct pl_frame& target, bool offscreen) {
+  void draw_analysis(const ViewState& view, pl_tex analysis, struct pl_frame& target) {
     struct pl_frame image = {};
     image.num_planes = 1;
     image.planes[0].texture = analysis;
@@ -956,7 +981,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     image.crop = pl_rect2df{0.0F, 0.0F, static_cast<float>(analysis->params.w), static_cast<float>(analysis->params.h)};
 
     target.crop = detail::target_rect(detail::source_rect(slot_a_, true), view, target_.width, target_.height);
-    params_.build(view, active_, offscreen, image.color, target);
+    params_.build(view, active_, image.color, target);
     struct pl_render_params params = params_.params();
     params.dither_params = nullptr;
     if (!pl_render_image(renderer_, &image, &target, &params)) {
@@ -1034,7 +1059,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     // The encoding only selects the colour depth and the dither rule here; 16-bit exports set their depth below.
     params_.build(v, et.bit_depth == 16 ? DisplayTarget::OutputEncoding::Pq10 : DisplayTarget::OutputEncoding::Srgb8,
-                  true, image.color, target);
+                  image.color, target);
     target.repr.bits.color_depth = et.bit_depth;
     if (et.hdr_pass) {
       target.color.hdr = et.color.hdr;  // the source's own metadata: an identity mapping, not a tone curve
@@ -1072,7 +1097,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     clear_background(texture_frame(tex), view);
     if (slot_a_.valid) {
       struct pl_frame target = texture_frame(tex);
-      draw_picture(view, target, true);
+      draw_picture(view, target);
     }
     std::vector<uint8_t> texels;
     const bool ok = download_texture(tex, texels);
@@ -1213,12 +1238,17 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     measurer_.begin_render();
     if (slot_a_.valid) {
-      draw_picture(view, target, false);
+      draw_picture(view, target);
     }
     if (measurer_.due()) {  // §10.7.9, as in render()
       measurer_.run(slot_a_);
     }
     end_ids(view);
+#if OVT_RENDER_GL_NATIVE
+    if (gl_native()) {
+      read_back_native();
+    }
+#endif
     const bool submitted = pl_swapchain_submit_frame(sw_);
     if (host_textures) {
       offscreen_.end_frame();
@@ -1452,6 +1482,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       return fail("native target", why);
     }
     gl_out_ = std::move(out);
+    readback_frames_ = 0;  // #1968: frame=1 is the first frame on this window surface
     struct pl_opengl_params params = pl_opengl_default_params;
     params.get_proc_addr = eglGetProcAddress;
     params.egl_display = gl_out_->egl_display();
@@ -1543,6 +1574,83 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     gl_metadata_ = hdr;
     gl_out_->set_content_metadata(detail::hdr_static_metadata(hdr));
+  }
+
+  [[nodiscard]] static const char* encoding_word(DisplayTarget::OutputEncoding e) {
+    switch (e) {
+      case DisplayTarget::OutputEncoding::Srgb8:
+        return "Srgb8";
+      case DisplayTarget::OutputEncoding::ScRgbLinear16F:
+        return "ScRgbLinear16F";
+      case DisplayTarget::OutputEncoding::Pq10:
+        return "Pq10";
+      case DisplayTarget::OutputEncoding::Hlg10:
+        return "Hlg10";
+    }
+    return "?";
+  }
+
+  // #1968 (Reviewer D): the tone-mapping inputs of slot A's draw on this frame, for the readback line: the source's
+  // colour space and HDR metadata, the target's, the tone-mapping function, contrast recovery and peak detection.
+  // Primaries and transfer are libplacebo's enum pl_color_primaries / pl_color_transfer values (no spaces).
+  void note_render_inputs(const pl_color_space& src, const pl_color_space& tgt, const pl_render_params& params) {
+    if (!detail::native_readback_on()) {
+      return;
+    }
+    const pl_color_map_params* cmap = params.color_map_params;
+    const char* tm =
+        cmap != nullptr && cmap->tone_mapping_function != nullptr ? cmap->tone_mapping_function->name : "-";
+    std::array<char, 512> buf{};
+    static_cast<void>(std::snprintf(
+        buf.data(), buf.size(),
+        "in{src=%d/%d cll=%.6g fall=%.6g mdl=%.6g..%.6g tgt=%d/%d peak=%.6g min=%.6g tm=%s cr=%.3g pd=%d enc=%s}",
+        static_cast<int>(src.primaries), static_cast<int>(src.transfer), static_cast<double>(src.hdr.max_cll),
+        static_cast<double>(src.hdr.max_fall), static_cast<double>(src.hdr.min_luma),
+        static_cast<double>(src.hdr.max_luma), static_cast<int>(tgt.primaries), static_cast<int>(tgt.transfer),
+        static_cast<double>(tgt.hdr.max_luma), static_cast<double>(tgt.hdr.min_luma), tm,
+        cmap != nullptr ? static_cast<double>(cmap->contrast_recovery) : 0.0,
+        params.peak_detect_params != nullptr ? 1 : 0, encoding_word(active_)));
+    render_inputs_ = buf.data();
+  }
+
+  // #1968: the readback of the frame just drawn, before the swap (detail::native_readback_points_for_test()). Debug
+  // tests only: nothing is read while no points are set.
+  void read_back_native() {
+    const std::vector<detail::ReadbackPoint> points = detail::native_readback_points();
+    if (points.empty()) {
+      readback_frames_ = 0;
+      return;
+    }
+    const int w = gl_out_->width();
+    const int h = gl_out_->height();
+    std::string line = "frame=" + std::to_string(++readback_frames_) + " picture=" + (slot_a_.valid ? "1" : "0") +
+                       " size=" + std::to_string(w) + "x" + std::to_string(h) + " " +
+                       (render_inputs_.empty() ? std::string("in{}") : std::exchange(render_inputs_, {}));
+    if (!gl_out_->make_current()) {
+      detail::set_native_readback(line + " no context");
+      return;
+    }
+    GLint read_fbo = 0;
+    GLint pack_buffer = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);  // the window (libplacebo's swapchain draws to framebuffer 0)
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    for (const detail::ReadbackPoint& p : points) {
+      line += " " + std::to_string(p.x) + "," + std::to_string(p.y) + "=";
+      if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h) {
+        line += "out";
+        continue;
+      }
+      std::array<GLubyte, 4> px{};
+      glReadPixels(p.x, h - 1 - p.y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px.data());  // GL's origin is bottom left
+      line += std::to_string(px[0]) + "," + std::to_string(px[1]) + "," + std::to_string(px[2]);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_fbo));
+    gl_out_->release_current();
+    gl_out_->log_info("NATIVE readback " + line);
+    detail::set_native_readback(line);
   }
 
   // #1630 point 4: GL_VERSION and compute support are logged, not required.
@@ -1734,6 +1842,8 @@ class VideoSurfaceImpl final : public VideoSurface {
       plane_views_.destroy(gpu_);
       sample_grid_.destroy(gpu_);
       detail::destroy_slot(gpu_, slot_b_);
+      windows_a_.release(gpu_);  // the probe copy pass of WI-A.407 belongs to this pl_gpu
+      windows_b_.release(gpu_);
     }
     slot_a_ = detail::FrameSlot{};
     slot_b_ = detail::FrameSlot{};
@@ -1741,7 +1851,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     b_converted_ = false;
     psnr_pending_ = false;
     psnr_ = {-1.0F, -1.0F, -1.0F};
-    windows_a_.reset();
+    windows_a_.reset();  // also without a pl_gpu
     windows_b_.reset();
     compare_.destroy();
     pl_renderer_destroy(&renderer_);
@@ -1790,9 +1900,10 @@ class VideoSurfaceImpl final : public VideoSurface {
   bool psnr_pending_ = false;
   detail::IRect psnr_region_;
   std::array<float, 3> psnr_ = {-1.0F, -1.0F, -1.0F};
-  detail::RenderParamSet params_;     // rebuilt for every render (§10.3.4)
-  detail::PlaneViews plane_views_;    // plane modes 1-4 (§10.6.1)
-  detail::H273NoticeLog notice_log_;  // RND-0020/RND-0021 once per colour description (§10.3.3)
+  detail::RenderParamSet params_;            // rebuilt for every render (§10.3.4)
+  bool contrast_recovery_reported_ = false;  // #1985: the line above, once per surface
+  detail::PlaneViews plane_views_;           // plane modes 1-4 (§10.6.1)
+  detail::H273NoticeLog notice_log_;         // RND-0020/RND-0021 once per colour description (§10.3.3)
   DisplayTarget target_{};
   DisplayTarget::OutputEncoding active_ = DisplayTarget::OutputEncoding::Srgb8;
   std::unique_ptr<OverlaySet> overlays_;
@@ -1824,6 +1935,8 @@ class VideoSurfaceImpl final : public VideoSurface {
 #if OVT_RENDER_GL_NATIVE
   pl_opengl gl_ = nullptr;
   pl_hdr_metadata gl_metadata_{};  // the static metadata last handed to gl_out_
+  int readback_frames_ = 0;        // #1968: frames read back on gl_out_ (from 1)
+  std::string render_inputs_;      // #1968: note_render_inputs() of this frame, "" when slot A was not drawn
   bool gl_info_logged_ = false;
 #endif
 };
@@ -1909,6 +2022,18 @@ uint32_t id_buffer_at(VideoSurface& surface, int px, int py) {
 uint64_t probe_window_downloads(const VideoSurface& surface) {
   const auto* impl = dynamic_cast<const VideoSurfaceImpl*>(&surface);
   return impl != nullptr ? impl->window_downloads() : 0;
+}
+
+void force_probe_code_copy(VideoSurface& surface, bool force) {
+  auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
+  if (impl != nullptr) {
+    impl->force_probe_copy(force);
+  }
+}
+
+size_t probe_window_plane_bytes(const VideoSurface& surface) {
+  const auto* impl = dynamic_cast<const VideoSurfaceImpl*>(&surface);
+  return impl != nullptr ? impl->window_plane_bytes() : 0;
 }
 
 bool slot_a_chroma_shift(const VideoSurface& surface, float& shift_x, float& shift_y) {

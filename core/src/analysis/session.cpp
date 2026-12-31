@@ -802,6 +802,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
       out = std::move(hit->frame_analysis);
       repair_partitions(t, stage_mask, hit->stage_mask, out);
       repair_layer_labels(t, out);
+      repair_refs(t, out);
       drop_unrequested_planes(stage_mask, out);
       return OVT_OK;
     }
@@ -1823,6 +1824,23 @@ void Session::repair_layer_labels(int t, std::vector<uint8_t>& fb) {
     note_layer_disagreement(*fa, f, t, added);
   }
   append_diagnostics(*fa, added, root);
+  flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
+  std::vector<uint8_t> filled;
+  finish_rewrite(fbb, *fa, root, filled);
+  fb = std::move(filled);
+}
+
+// A1 (#1925): a record cached while the index had no ref_state (every index built before #1599) has its L0[i] / L1[i]
+// slots at (-1, -1); an I4b rebuild of index.fb keeps frames/, so the slots are resolved here, from the index the
+// hit is served against, with the same rewrite A6 applies to a fresh decode. A resolved slot is never touched, so
+// the fill is idempotent and a hit equals a fresh decode.
+void Session::repair_refs(int t, std::vector<uint8_t>& fb) const {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
+  FieldOverrides root;
+  rewrite_refs(*fa, t, root);
+  if (root.offsets.empty()) {
+    return;  // every slot resolved, or nothing to resolve it from
+  }
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 256);
   std::vector<uint8_t> filled;
   finish_rewrite(fbb, *fa, root, filled);

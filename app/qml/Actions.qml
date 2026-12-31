@@ -28,7 +28,8 @@ QtObject {
     // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
     // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
     // FrameNavigator and enabled while the active file has frames, see isEnabled(); Play/Pause (WI-1.470) is carried
-    // out by Playback and enabled under the same condition.
+    // out by Playback and enabled under the same condition. Edit ▸ Copy as JSON (Ctrl+Shift+C, WI-2.488c) is handled by
+    // DockWorkspace: the focused panel's copyJson().
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -41,7 +42,7 @@ QtObject {
         "view.hdrOutput", "help.about",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
         "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
-        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
+        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find", "edit.copyJson",
         "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
         "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
         "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
@@ -131,6 +132,9 @@ QtObject {
             return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
             return desktopRecents && RecentFiles.entries.length > 0
+        // File ▸ Extract… (WI-2.492): while an indexed H.264, H.265 or AV1 stream is open.
+        if (id === "file.extract")
+            return ExtractActions.unavailableReason === ""
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
         if (id === "file.export.menu")
             return true
@@ -166,10 +170,14 @@ QtObject {
             // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
             // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
             return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+        if (id === "view.playerLayout")
+            return playerLayoutAvailable
         return enabledIds.indexOf(id) >= 0
     }
 
     function isChecked(id) {
+        if (id === "view.playerLayout")
+            return Settings.revision >= 0 && Settings.value("android", "layout", "player") !== "panels"
         if (id === "view.order")
             return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
@@ -197,6 +205,9 @@ QtObject {
     // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
     // AndroidShell.recentDocuments instead (WI-A.453c). (#1273) The tests set it.
     property bool desktopRecents: !Platform.isAndroid
+    // The Android shell's player layout (§11.5.8, WI-A.460): View ▸ Player layout, below 1200 dp only. The desktop
+    // never shows the entry.
+    property bool playerLayoutAvailable: false
 
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
@@ -231,12 +242,6 @@ QtObject {
     // A one-line note for the status bar (StatusBar.qml), cleared after a few seconds.
     property string statusNote: ""
 
-    // Shows `text` in the status bar for a few seconds (the result of an export on Android).
-    function showNote(text) {
-        statusNote = text
-        statusNoteTimer.restart()
-    }
-
     readonly property Timer statusNoteTimer: Timer {
         interval: 4000
         onTriggered: actions.statusNote = ""
@@ -255,6 +260,12 @@ QtObject {
 
     function fileLabel(f) {
         return f.role !== undefined && f.role !== "" && f.role !== "single" ? f.name + " · " + f.role : f.name
+    }
+
+    // Shows `text` in the status bar for a moment (the status note of a disabled item).
+    function showNote(text) {
+        statusNote = text
+        statusNoteTimer.restart()
     }
 
     function trigger(id) {
@@ -285,6 +296,8 @@ QtObject {
             JobsModel.cancelAll()
         else if (id.indexOf("view.theme.") === 0)
             Settings.theme = id.substring("view.theme.".length)
+        else if (id === "view.playerLayout")
+            Settings.setValue("android", "layout", isChecked(id) ? "panels" : "player")
         else if (presetIds[id] !== undefined)
             DockModel.applyPreset(presetIds[id])
         else if (id === "view.resetLayout")
@@ -338,6 +351,7 @@ QtObject {
             item("file.closeAll", "Close All Files"),
             {"text": "Switch File", "switchFiles": true, "items": [item("file.switch.none", "No file open")]},
             separator,
+            item("file.extract", "Extract…"),
             {"text": "Export", "items": [
                 item("file.export.framePng", "Frame as PNG (SDR/HDR)…"),
                 item("file.export.plane", "Plane as PGM/Y4M…"),
@@ -369,6 +383,7 @@ QtObject {
             item("view.resetLayout", "Reset Layout"),
             {"text": "Panels", "items": panelItems()},
             item("view.pictureOnly", "Picture only", true),
+            ...(playerLayoutAvailable ? [item("view.playerLayout", "Player layout", true)] : []),
             item("view.dualView", "Dual view", true),
             {"text": "Arrangement", "items": [
                 item("view.arrangement.horizontal", "Horizontal", true),

@@ -57,7 +57,7 @@ void derive_long_term(Lookup& lk, const syntax::h265::NalHeader& nal, const Slic
       poc_lt += cur_poc - static_cast<int64_t>(sh.DeltaPocMsbCycleLt[i]) * max_lsb - (cur_poc & (max_lsb - 1));
     }
     const bool curr = sh.UsedByCurrPicLt[i];
-    RefPicSets::Entry e{static_cast<int32_t>(poc_lt), kNoRef};
+    RefPicSets::Entry e{static_cast<int32_t>(poc_lt), kNoRef, static_cast<uint8_t>(msb ? 1 : 0)};
     for (size_t k = 0; k < lk.dpb.size() && e.decode_index == kNoRef; ++k) {
       const int64_t cand = msb ? lk.dpb[k].poc : (lk.dpb[k].poc & (max_lsb - 1));
       if (cand == poc_lt) {
@@ -287,6 +287,10 @@ void Dpb::update_output(int32_t decode_index, const syntax::h265::NalHeader& nal
   out_.push_back({decode_index, poc.poc, output, true, 0});
   while (output_overfull(info) && bump_one()) {
   }
+  out.dpb_fullness_after = static_cast<uint32_t>(out_.size());
+  out.max_dec_pic_buffering_minus1 = info.max_dec_pic_buffering_minus1;
+  out.max_num_reorder_pics = info.max_num_reorder_pics;
+  out.max_latency_increase_plus1 = info.max_latency_increase_plus1;
 }
 
 DpbStepResult Dpb::build_lists(const RefPicSets& sets, int32_t current_decode_index, int32_t current_poc,

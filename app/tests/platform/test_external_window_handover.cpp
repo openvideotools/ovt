@@ -14,6 +14,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 
 #include "platform/external_window_handover.h"
@@ -147,6 +148,30 @@ TEST_CASE("handover: a frame that never ends costs the bound, and the window sta
   CHECK(ref_count(&w) == 1);  // memory-safe: the late frame's window is still alive
   h.end_frame();
   (void)h.begin_frame();
+  h.end_frame();
+  CHECK(ref_count(&w) == 0);
+}
+
+TEST_CASE("handover: after a timed-out withdraw, the frame in flight says how long it ran and its stage (#2049)",
+          "[fast][threads][handover]") {
+  FakeWindow w{9};
+  ExternalWindowHandover h(&acquire, &release, milliseconds(40));
+  h.publish(&w, 100, 100);
+  REQUIRE(h.begin_frame().window == &w);
+  h.mark_stage("native render (draw + swap)");
+  CHECK_FALSE(h.withdraw());
+  const std::string line = h.frame_in_flight();
+  INFO(line);
+  CHECK(line.rfind("ran ", 0) == 0);
+  CHECK(line.find(" ms, in 'native render (draw + swap)' for ") != std::string::npos);
+  const long long ran = std::stoll(line.substr(4));
+  CHECK(ran >= 40);
+  CHECK(ran < 1000);
+  h.end_frame();
+  CHECK(h.frame_in_flight() == "the frame has ended since");
+  h.mark_stage("outside a frame");  // ignored: the next frame starts at "begin"
+  (void)h.begin_frame();
+  CHECK(h.frame_in_flight().find("in 'begin' for ") != std::string::npos);
   h.end_frame();
   CHECK(ref_count(&w) == 0);
 }

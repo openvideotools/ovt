@@ -287,7 +287,8 @@ class Harness {
 };
 
 // The first bad frame of AT2: three RGBA samples of each render, so a log tells a blank, shifted or mis-converted
-// picture apart.
+// picture apart, and where the differing pixels are (#1830): how many, their bounding box, the first one and the one
+// with the largest difference, each with both values. The fixed samples alone can all be within the tolerance.
 void log_first_bad(int f, const std::vector<std::uint8_t>& shown, const std::vector<std::uint8_t>& expected,
                    const QString& error) {
   const auto texel = [](const std::vector<std::uint8_t>& px, int x, int y) {
@@ -302,6 +303,52 @@ void log_first_bad(int f, const std::vector<std::uint8_t>& shown, const std::vec
        {std::pair{0, 0}, std::pair{kAt2Width / 2, kAt2Height / 2}, std::pair{kAt2Width - 1, kAt2Height - 1}}) {
     line +=
         QStringLiteral(" (%1,%2) shown=%3 expected=%4").arg(x).arg(y).arg(texel(shown, x, y), texel(expected, x, y));
+  }
+  if (shown.size() == expected.size()) {
+    int first = -1;
+    int worst = -1;
+    int worst_diff = 0;
+    std::size_t count = 0;
+    int x0 = kAt2Width;
+    int y0 = kAt2Height;
+    int x1 = -1;
+    int y1 = -1;
+    for (std::size_t i = 0; i + 3 < shown.size(); i += 4) {
+      int diff = 0;
+      for (std::size_t c = 0; c < 3; ++c) {
+        diff = std::max(diff, std::abs(static_cast<int>(shown[i + c]) - static_cast<int>(expected[i + c])));
+      }
+      if (diff <= 1) {
+        continue;
+      }
+      const int p = static_cast<int>(i / 4U);
+      const int x = p % kAt2Width;
+      const int y = p / kAt2Width;
+      ++count;
+      first = first < 0 ? p : first;
+      if (diff > worst_diff) {
+        worst_diff = diff;
+        worst = p;
+      }
+      x0 = std::min(x0, x);
+      y0 = std::min(y0, y);
+      x1 = std::max(x1, x);
+      y1 = std::max(y1, y);
+    }
+    line += QStringLiteral(" differing=%1").arg(count);
+    if (count > 0) {
+      line += QStringLiteral(" box=%1,%2..%3,%4").arg(x0).arg(y0).arg(x1).arg(y1);
+      for (const auto& [name, p] : {std::pair{"first", first}, std::pair{"worst", worst}}) {
+        const int x = p % kAt2Width;
+        const int y = p / kAt2Width;
+        line += QStringLiteral(" %1=(%2,%3) shown=%4 expected=%5")
+                    .arg(QLatin1String(name))
+                    .arg(x)
+                    .arg(y)
+                    .arg(texel(shown, x, y), texel(expected, x, y));
+      }
+      line += QStringLiteral(" worst_diff=%1").arg(worst_diff);
+    }
   }
   qInfo("OVT: picture-selftest AT2 first_bad=%d shown_bytes=%zu expected_bytes=%zu error=\"%s\"%s", f, shown.size(),
         expected.size(), qPrintable(error), qPrintable(line));

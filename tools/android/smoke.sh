@@ -231,9 +231,19 @@ cold_starts() {
       note_link
       sleep 1
     done
-    # events: wm_on_*. A log that can't be read is no verdict on the start.
-    adb_retry logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null ||
-      fail "2b: cold start $i: logcat could not be read (#1759; not a #1386 result)"
+    # events: wm_on_*. A log that can't be read is no verdict on the start. The full read can fail on adb_retry's repeat
+    # as well, when the link drops twice in a row during it (#1759: jobs 163533987794, 163604403810). With the link
+    # lost during this start, the start is then lost and redone below (at most 3 in this step, see lost_start), unless
+    # the crash buffer, which is small and survives the drop, shows the app crashed. adb's own words are printed.
+    if ! adb_retry logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> "$out/cold-start-adb.txt"; then
+      echo "cold start $i: logcat could not be read: $(tr -d '\r' < "$out/cold-start-adb.txt" | tail -n 3 | paste -sd' ')"
+      [ "$lost_links" != "$mark" ] ||
+        fail "2b: cold start $i: logcat could not be read with the device answering (#1759; not a #1386 result)"
+      adb_ready || fail "2b: cold start $i: adb stayed offline after a failed logcat read (#1759; not an app result)"
+      adb_retry logcat -d -b crash > "$out/cold-start.txt" 2>> "$out/cold-start-adb.txt" ||
+        fail "2b: cold start $i: neither its logcat nor its crash buffer could be read (#1759; not a #1386 result)"
+      echo "cold start $i: judged on its crash buffer only ($(wc -l < "$out/cold-start.txt") lines)"
+    fi
     if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"

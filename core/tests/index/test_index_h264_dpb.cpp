@@ -34,12 +34,14 @@
 #include "index/builder_internal.h"
 #include "index/h264_index.h"
 #include "ovt/cxx/bitreader.hpp"
+#include "ovt/cxx/index/stream_index_builder.hpp"
 #include "ovt/cxx/rbsp.hpp"
 #include "ovt/cxx/syntax/h264/nal_header.hpp"
 #include "ovt/cxx/syntax/h264/slice_header.hpp"
 #include "ovt/cxx/syntax/h264/sps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
+#include "ovt_model_generated.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -495,7 +497,141 @@ std::string describe(char structure, int64_t poc, const std::array<std::vector<i
 
 // h264_reflist_vs_jm for one stream: every picture's structure, POC and lists (as POCs) equal JM's, and
 // declared_refs is the set of frame stores the lists name (L0 then L1). Prints the first five pictures that differ.
-void check_reflist_vs_jm(std::string_view id) {
+struct ListCheck {
+  size_t non_existing = 0;
+  size_t long_term = 0;
+};
+
+// True when one of the picture's MMCO 3 explains why the store `pic`, short-term in the picture's lists, is
+// long-term in dpb_after (the state after this picture's marking; MMCO 6 marks the current picture, which is
+// never in its own lists). The exact match is the frame-picture formula (8.2.5.4.3, CurrPicNum = frame_num):
+// picNumX = frame_num - (difference_of_pic_nums_minus1 + 1) is the store's FrameNumWrap and long_term_frame_idx
+// its LongTermPicNum. It applies when both the current picture's own store (decode index `current`) and the
+// converted store are frames; a field picture numbers fields, so there an MMCO 3 being present is the fallback.
+bool converted_by_mmco3(const ovt::fb::AvcRefMarking& m, const ovt::fb::AvcRefPic& pic, int32_t current) {
+  bool current_is_frame = false;
+  for (uint32_t n = 0; n < m.dpb_after()->size(); ++n) {
+    const ovt::fb::AvcRefPic& q = *m.dpb_after()->Get(n);
+    if (q.frame()->decode_index() == current) {
+      current_is_frame = q.structure() == ovt::fb::PictureStructure::Frame;
+    }
+  }
+  const bool exact = current_is_frame && pic.structure() == ovt::fb::PictureStructure::Frame;
+  for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
+    const ovt::fb::AvcMmco& op = *m.mmco()->Get(n);
+    const int64_t pic_num_x =
+        static_cast<int64_t>(m.frame_num()) - (static_cast<int64_t>(op.difference_of_pic_nums_minus1()) + 1);
+    if (op.memory_management_control_operation() == 3 &&
+        (!exact || (pic_num_x == pic.FrameNumWrap() && op.long_term_frame_idx() == pic.LongTermPicNum()))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// One serialised RefPicList against the builder's list `mine` and, where given, JM's POCs `jm`.
+ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::AvcRefMarking& m,
+                                const flatbuffers::Vector<int8_t>& list, std::span<const idx::RefSlotRec> mine,
+                                const std::vector<int64_t>* jm, int32_t current) {
+  ListCheck out;
+  REQUIRE(list.size() == mine.size());
+  for (uint32_t k = 0; k < list.size(); ++k) {
+    const int8_t e = list.Get(k);
+    if (mine[k].decode_index < 0) {
+      CHECK(e == -1);
+      ++out.non_existing;
+      continue;
+    }
+    REQUIRE(e >= 0);
+    REQUIRE(static_cast<uint32_t>(e) < m.dpb_after()->size());
+    const ovt::fb::AvcRefPic& pic = *m.dpb_after()->Get(static_cast<uint32_t>(e));
+    CHECK(pic.frame()->decode_index() == mine[k].decode_index);
+    CHECK(pic.frame()->display_index() ==
+          si.frames()->Get(static_cast<uint32_t>(mine[k].decode_index))->id()->display_index());
+    // A long-term list entry stays long-term in dpb_after; a short-term one is long-term there only if this
+    // picture's MMCO 3 converted it.
+    if (mine[k].long_term) {
+      CHECK(pic.is_long_term());
+    } else if (pic.is_long_term()) {
+      CHECK(converted_by_mmco3(m, pic, current));
+    }
+    out.long_term += mine[k].long_term ? 1U : 0U;
+    // JM's trace gives the entry's POC: for a frame entry that is the store's POC, which the serialised store
+    // carries as its order counts (a field entry's POC is the field's, which the store does not carry).
+    if (jm != nullptr && mine[k].structure == ovt::fb::PictureStructure::Frame && k < jm->size()) {
+      CHECK(pic.TopFieldOrderCnt() == (*jm)[k]);
+    }
+  }
+  return out;
+}
+
+// FrameInfo.ref_state (#1599) of the same stream through the StreamIndexBuilder: the AvcRefMarking lists resolve,
+// through dpb_after, to the decode indices, long-term flags and (frame) structure of the builder's private lists,
+// and a non-existing frame is the byte -1.
+size_t check_serialised_lists(const std::filesystem::path& path, const idx::BuilderCore& core,
+                              const std::vector<JmPicture>& jm) {
+  idx::StreamIndexBuilder b(idx::BuilderOptions{ovt::fb::Codec::H264});
+  const std::vector<uint8_t> data = read_file(path);
+  ovt::syntax::scan_annexb(std::span<const uint8_t>(data), 0, ovt::syntax::kNoContainerSample,
+                           [&b](const ovt::syntax::ScannedUnit& u) {
+                             idx::UnitInput in;
+                             in.file_offset = u.file_offset;
+                             in.bytes = u.bytes;
+                             in.prefix_span = u.prefix_span;
+                             in.sample_index = u.container_sample_index;
+                             b.add_unit(in);
+                           });
+  const flatbuffers::DetachedBuffer out = b.finish(std::array<uint8_t, 32>{});
+  const auto& si = *flatbuffers::GetRoot<ovt::fb::StreamIndex>(out.data());
+  REQUIRE(si.frames()->size() == core.frames.size());
+  size_t non_existing = 0;
+  size_t long_term = 0;
+  size_t jm_line = 0;  // JM lines cover the layer-0 pictures in order
+  for (uint32_t i = 0; i < si.frames()->size(); ++i) {
+    const ovt::fb::FrameInfo& f = *si.frames()->Get(i);
+    const idx::FrameRec& rec = core.frames[i];
+    CAPTURE(i);
+    const JmPicture* theirs = rec.layer_id == 0 && jm_line < jm.size() ? &jm[jm_line] : nullptr;
+    jm_line += rec.layer_id == 0 ? 1 : 0;
+    const bool has_lists = rec.ref_lists[0].size + rec.ref_lists[1].size > 0;
+    // WI-4.113: every parsed base-layer picture carries an AvcRefMarking, lists or not (the builder's own record
+    // is not the oracle here: a builder that skipped I pictures must fail).
+    if (rec.layer_id == 0) {
+      REQUIRE(f.ref_state_type() != nullptr);
+      REQUIRE(f.ref_state_type()->string_view() == "AvcRefMarking");
+    }
+    if (f.ref_state_type() == nullptr) {
+      REQUIRE(rec.ref_state < 0);
+      continue;
+    }
+    if (!has_lists) {
+      flatbuffers::Verifier empty_v(f.ref_state()->data(), f.ref_state()->size());
+      REQUIRE(empty_v.VerifyBuffer<ovt::fb::AvcRefMarking>(nullptr));
+      const auto& none = *flatbuffers::GetRoot<ovt::fb::AvcRefMarking>(f.ref_state()->data());
+      CHECK(none.RefPicList0()->empty());
+      CHECK(none.RefPicList1()->empty());
+      continue;
+    }
+    REQUIRE(f.ref_state_type()->string_view() == "AvcRefMarking");
+    flatbuffers::Verifier v(f.ref_state()->data(), f.ref_state()->size());
+    REQUIRE(v.VerifyBuffer<ovt::fb::AvcRefMarking>(nullptr));
+    const auto& m = *flatbuffers::GetRoot<ovt::fb::AvcRefMarking>(f.ref_state()->data());
+    REQUIRE(m.dpb_after() != nullptr);
+    for (size_t x = 0; x < 2; ++x) {
+      const auto* list = x == 0 ? m.RefPicList0() : m.RefPicList1();
+      REQUIRE(list != nullptr);
+      const ListCheck c =
+          check_serialised_list(si, m, *list, core.refs.get_slots(rec.ref_lists[x]),
+                                theirs != nullptr ? &theirs->lists[x] : nullptr, static_cast<int32_t>(i));
+      non_existing += c.non_existing;
+      long_term += c.long_term;
+    }
+  }
+  INFO("non-existing entries " << non_existing);
+  return long_term;
+}
+
+size_t check_reflist_vs_jm(std::string_view id) {
   const std::filesystem::path stream = ovt::test::corpus_or_skip(id);
   const std::vector<JmPicture> jm =
       parse_golden(read_gz(std::filesystem::path(OVT_GOLDEN_H264_DIR) / (std::string(id) + ".jm-reflist.txt.gz")));
@@ -531,6 +667,7 @@ void check_reflist_vs_jm(std::string_view id) {
     }
   }
   CHECK(differ == 0);
+  return check_serialised_lists(stream, ix->core, jm);
 }
 
 // The fast-tagged JVT streams of tests/corpora/manifest.json; the slow ones are listed inside their [slow] case
@@ -544,9 +681,17 @@ constexpr std::array kFastStreams = {
 TEST_CASE("h264_reflist_vs_jm: fast JVT streams", "[index][h264][dpb][fast][needs-corpus]") {
   for (const char* id : kFastStreams) {
     DYNAMIC_SECTION(id) {
-      check_reflist_vs_jm(id);
+      (void)check_reflist_vs_jm(id);
     }
   }
+}
+
+TEST_CASE("ref_state: long-term H.264 references (MMCO) in the serialised lists (#1599)",
+          "[index][h264][dpb][ref_state][fast][needs-corpus]") {
+  // MR9_BT_B marks long-term references with MMCO commands; the serialised lists must flag them and still equal
+  // JM's RefPicList trace POC by POC.
+  const size_t long_term = check_reflist_vs_jm("jvt_MR9_BT_B");  // skips without the corpus
+  CHECK(long_term > 0);
 }
 
 TEST_CASE("h264_reflist_vs_jm: slow JVT streams", "[index][h264][dpb][slow][needs-corpus]") {
@@ -561,7 +706,7 @@ TEST_CASE("h264_reflist_vs_jm: slow JVT streams", "[index][h264][dpb][slow][need
       "jvt_HPCAFL_BRCM_C",      "jvt_MVCNV_1",          "jvt_SVCBST_1"};
   for (const char* id : kSlowStreams) {
     DYNAMIC_SECTION(id) {
-      check_reflist_vs_jm(id);
+      (void)check_reflist_vs_jm(id);
     }
   }
 }

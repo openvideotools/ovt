@@ -111,11 +111,26 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       stream.codec = fb::Codec::AV1;
       return OVT_OK;
     }
+    case ovt::container::Format::Y4m:
+    case ovt::container::Format::Raw:
+      // §7.6.3 step 0 (WI-1.132, #1930) opens the decoder's raw path on a stream of a y4m or raw
+      // container, so the stream opens (one track, codec Unknown, no unit map); the index stays OVT_E_UNSUPPORTED.
+      if (track_index > 0) {
+        return OVT_E_INVALID_ARG;
+      }
+      stream.framing = Framing::Raw;
+      stream.codec = fb::Codec::Unknown;
+      return OVT_OK;
     default: {
       // Spec (#953): only these container-backed streams report CNT-0001; the elementary ones above keep
       // their StreamIndex bytes.
       auto source = idx::open_unit_source(container, track_index);
       if (!source) {
+        // The encrypted-track refusal (WI-1.224f) carries its CNT-0040 code in the message; CLI and Studio read it
+        // back through ovt_last_error().
+        if (source.status() == OVT_E_UNSUPPORTED && source.message().starts_with("CNT-0040")) {
+          ovt::api::set_last_error("CNT-0040", source.message(), "chapter 8 §8.1.3");
+        }
         return source.status();
       }
       stream.framing = Framing::Container;
@@ -277,6 +292,8 @@ flatbuffers::DetachedBuffer build(ovt_Stream& stream, ovt::jobs::Cancel& cancel,
       case Framing::Ivf:
         feed_ivf(file, driver);
         break;
+      case Framing::Raw:  // not reached: ovt_stream_build_index() refuses the stream first
+        break;
       case Framing::Container:
         stream.source->run([&driver](const syn::ScannedUnit& u, const idx::SampleTiming* t) { driver.on_unit(u, t); },
                            [&driver](const idx::SourceDiagnostic& d) { driver.on_source_diag(d); });
@@ -375,6 +392,9 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   }
   if (stream == nullptr || out_index == nullptr) {
     return OVT_E_INVALID_ARG;
+  }
+  if (stream->framing == Framing::Raw) {
+    return OVT_E_UNSUPPORTED;  // §7.6.3 step 0: Codec::Unknown has no StreamIndex; the SampleTable is the index
   }
   // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED, std::bad_alloc to OVT_E_NOMEM and anything else to
   // OVT_E_INTERNAL; the stream's own errors keep their codes.

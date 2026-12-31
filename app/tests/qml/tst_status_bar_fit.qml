@@ -52,6 +52,8 @@ TestCase {
 
     function cleanup() {
         shellActions.statusNote = ""
+        bar.cursorText = ""
+        bar.zoomText = ""
         bar.width = testCase.width
     }
 
@@ -74,6 +76,33 @@ TestCase {
             verify(insideBar(note), "the note inside a " + w + " px bar")
             verify(note.truncated, "the note is shortened at " + w)
             verify(note.width >= Math.min(note.implicitWidth, 48))
+        }
+    }
+
+    // #2008: on the 1280 dp panel layout (the Android emulator) a probe's read-out kept only "· 2572…" of its nit
+    // value. The read-out now keeps its whole text and the note shortens instead; on a narrower bar it shortens too,
+    // and never pushes Diagnostics off the bar.
+    function test_cursorReadoutKeepsItsNitValueAt1280() {
+        shellActions.statusNote = "A note long enough to fill the status bar of a narrow window on its own, and then some "
+                + "more, and then a little more again so that even a wide window has to shorten it, and a 1280 px one too"
+        bar.cursorText = "Probe x 952 y 518 · Y 0x275 U 0x125 V 0x2AD · 2572 nit"
+        bar.zoomText = "Zoom 100%"
+        const cursor = findChild(bar, "statusCursor")
+        const note = findChild(bar, "statusNote")
+        const diagnostics = findChild(bar, "statusDiagnostics")
+        bar.width = 1280
+        waitForRendering(bar)
+        verify(cursor.visible)
+        verify(!cursor.truncated, "the read-out is whole in a 1280 px bar")
+        verify(cursor.width >= Math.ceil(cursor.implicitWidth) - 0.01)
+        verify(note.truncated, "the note shortens instead")
+        verify(insideBar(cursor) && insideBar(diagnostics))
+        for (const w of [841, 600]) {  // 841: the unfolded Pixel Fold
+            bar.width = w
+            waitForRendering(bar)
+            verify(insideBar(diagnostics), "Diagnostics inside a " + w + " px bar")
+            verify(diagnostics.width >= diagnostics.implicitWidth - 0.01, "Diagnostics not shortened at " + w)
+            verify(insideBar(cursor), "the read-out inside a " + w + " px bar")
         }
     }
 

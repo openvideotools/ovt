@@ -102,6 +102,13 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/MainToolBar.qml"
       "${app_dir}/qml/StatusBar.qml"
       "${app_dir}/qml/AndroidShell.qml"
+      "${app_dir}/qml/player/InfoSheet.qml"
+      "${app_dir}/qml/player/PlayerShell.qml"
+      "${app_dir}/qml/player/PlayerTopBar.qml"
+      "${app_dir}/qml/player/PlayerCards.qml"
+      "${app_dir}/qml/player/LayersSheet.qml"
+      "${app_dir}/qml/player/MoreSheet.qml"
+      "${app_dir}/qml/player/PlayerTransport.qml"
       "${app_dir}/qml/Actions.qml"
       "${app_dir}/qml/OvtMenu.qml"
       "${app_dir}/qml/OvtMenuBar.qml"
@@ -111,6 +118,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/Dialogs.qml"
       "${app_dir}/qml/dialogs/GotoDialog.qml"
       "${app_dir}/qml/dialogs/ExportDialog.qml"
+      "${app_dir}/qml/dialogs/ExtractDialog.qml"
       "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
@@ -310,8 +318,12 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/block_grid_model.cpp"
     "${app_dir}/src/models/hrd_model.h"
     "${app_dir}/src/models/hrd_model.cpp"
+    "${app_dir}/src/copy_as_json.h"
+    "${app_dir}/src/copy_as_json.cpp"
     "${app_dir}/src/export_actions.h"
     "${app_dir}/src/export_actions.cpp"
+    "${app_dir}/src/extract_actions.h"
+    "${app_dir}/src/extract_actions.cpp"
     "${app_dir}/src/fb_reflection.h"
     "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
@@ -438,6 +450,7 @@ function(ovt_studio_add_qml_module target)
       # gl_share.h, and the NDK's EGL and GLES 3.0 for the shared context and its fence (WI-A.403).
       target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp")
       target_link_libraries(${target} PRIVATE EGL GLESv3)
+      target_link_libraries(${target} PRIVATE log) # gl_share.cpp's warning (#1968)
       # NativeSurfaceHost's external backend: the HDR sibling's ANativeWindow (WI-A.454).
       target_sources(${target} PRIVATE "${app_dir}/src/platform/android_native_host.h"
                                        "${app_dir}/src/platform/android_native_host.cpp")

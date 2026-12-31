@@ -359,7 +359,7 @@
 **FR-PLN-003** (Phase 1) — When zoom ≥ 24 screen pixels per luma sample, the picture region MUST draw each sample's numeric value inside its square for the current plane (luma for `YUV`/`Y`/`Grey`; chroma at chroma resolution for `U`/`V`), in dec or hex per the `H`/`D` toggle, and MUST use nearest-neighbour magnification (no interpolation) at any zoom > 1×.
 - Acceptance: Given `corpus/syn_h264_gop60_1080p` in `ovt-studio`, when the tester zooms to 32× on (8, 8), then the screenshot shows the digit string for `Y[8][8]` inside the corresponding square and no intermediate colour values exist between adjacent sample squares (`ui-test:SampleValuesAtZoom`).
 
-**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame.
+**FR-PLN-004** (Phase 1) — The pixel inspector MUST allow pinning a sample position (`Ctrl+click`, or long-press on touch; chapter 11 §11.3.2) so that the position is kept while panning and across frame changes, and MUST show, for the locked position, the current frame's Y/U/V values and the difference to the previous frame (frame n−1 in the current order; WI-1.475 after a forward single step, WI-1.475b after any navigation, #1947).
 - Acceptance: Given `corpus/syn_h264_gop60_1080p`, when the tester `Ctrl+click`s at (50, 50) and steps 3 frames with `→`, then the inspector still shows position (50, 50) and `ΔY` equals `Y_t[50][50] − Y_{t−1}[50][50]` per `ovt dump --pixel`.
 
 **FR-PLN-005** (Phase 2) — The picture region MUST display any `PlaneStage` present in the current `FrameAnalysis` (`Reconstruction`, `Prediction`, `Residual`, `PreDeblock`, `PreSaoOrCdef`, `PreLoopRestoration`) with the same plane modes, where `Residual` is shown with a signed-to-unsigned offset of `1 << (bit_depth − 1)` and a user gain of 1–16×.
@@ -398,7 +398,7 @@
 **FR-HDR-002** (Phase 1) — The HDR panel MUST display: primaries, transfer, matrix, range, chroma siting (names and H.273 codes), MDCV primaries and white point as CIE xy (converted from 0.00002 units), MDCV min/max luminance in cd/m², MaxCLL/MaxFALL, presence and version of HDR10+ (ST 2094-40 `application_version`, number of windows), presence of Dolby Vision RPU (`dvcC`/`dvvC` profile and level, or NAL type 62 for HEVC) with the note "RPU displayed, DV reshaping to PQ via libplacebo, no licensed DV display mapping", and per-frame HDR10+ values when present.
 - Acceptance: Given `corpus/hdr_hdr10plus_dv81`, when the HDR panel is opened at frame 5, then it shows `HDR10+ v1, windows=1, targeted_system_display_maximum_luminance=…` equal to `ovt syntax --frames 5 --sei t35 --format json`; given `corpus/hdr_hdr10plus_dv81`, then `dv_profile == 8` is shown with the note.
 
-**FR-HDR-003** (Phase 1) — On an HDR-capable display, `VideoSurface` MUST output PQ content without tone mapping when the display headroom allows (content MaxCLL ≤ display peak) and MUST output HLG via the BT.2100 OOTF with system gamma `1.2 + 0.42 · log10(L_W / 1000)` for the display peak `L_W`, with `ToneMap::Auto` selecting the chapter 10 §10.3.4 default curve (the libplacebo spline with scene-adaptive peak detection, not BT.2390) when the display peak is below content peak (#1096).
+**FR-HDR-003** (Phase 1) — On an HDR-capable display, `VideoSurface` MUST output PQ content without tone mapping when the display headroom allows (content MaxCLL ≤ display peak) and MUST output HLG via the BT.2100 OOTF with system gamma `1.2 + 0.42 · log10(L_W / 1000)` for the display peak `L_W`, with `ToneMap::Auto` selecting the chapter 10 §10.3.4 default curve (the libplacebo spline with contrast recovery and no peak detection, not BT.2390) when the display peak is below content peak (#1096; accepted `spec-question` #1985).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr` (a luminance ramp frame with known code values) on a Mac with a Pro Display XDR or MacBook Pro XDR in "HDR Video (P3-ST 2084)" preset, when the frame is displayed and measured with a colorimeter at the 100, 203, 500 and 1000 nit patches, then the measured luminance *ratios* between patches match the PQ targets within ±10 % (for example 1000-nit / 203-nit ≥ 4.4 when the reported headroom is ≥ 5; macOS EDR scales absolute output with the display brightness slider, so absolute nits are not asserted) (manual test `hw-test:PqRampXdr`); given the same stream on an SDR display, then the 203-nit patch renders at the SDR white level and no patch clips at 1000 nits (`ui-test:PqToneMapSdr` compares against `tests/golden/hdr/pq_ramp_sdr_bt2390.png`).
 
 **FR-HDR-004** (Phase 1) — `VideoSurface` MUST offer the tone-mapping functions `Auto`, `BT2390`, `BT2446A`, `Spline`, `Clip` and `None` (`ovt::render::ToneMap`), the gamut-mapping modes `perceptual`, `relative`, `saturation`, `clip`, and MUST expose the selected function and the display peak in the status bar.
@@ -776,8 +776,8 @@
 **FR-AND-002** (Phase 0) — Video and overlays MUST be rendered to a `SurfaceView` whose buffers are tagged with `ANativeWindow_setBuffersDataSpace` (`ADATASPACE_BT2020_PQ` or `ADATASPACE_BT2020_HLG` for HDR content, `ADATASPACE_BT709` otherwise), MUST NOT use `TextureView`, and the Qt Quick UI MUST be hosted in a `QtQuickView` sibling layered above the `SurfaceView` with a transparent background.
 - Acceptance: Given the phase-0 APK on the `android-hdr` device (chapter 14 §14.9.2; `chromebook-hdr` may stand in — D12: the Pixel Tablet is SDR and shows the documented fallback), when the PQ test pattern (`corpus/syn_h265_main10_pq_hdr`) is shown, then `adb shell dumpsys SurfaceFlinger` lists the app layer with dataspace `BT2020_PQ` and `grep -r TextureView android/` returns no match.
 
-**FR-AND-003** (Phase 0) — The app MUST query `Display.getMode().getSupportedHdrTypes()` and `Display.getHdrSdrRatio()` (API ≥ 34) and on API ≥ 35 MUST call `SurfaceView.setDesiredHdrHeadroom()` with `min(content_peak / 203, max supported)` while HDR content is shown, and MUST request `COLOR_MODE_HDR` on the window.
-- Acceptance: Given `corpus/syn_h265_main10_pq_hdr` on the `android-hdr` acceptance device of chapter 14 §14.9.2 (the Pixel Tablet is SDR-only, D12), when displayed, then `adb logcat -s OVT` shows `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=4.93` and the 1000-nit patch is visibly brighter than UI white (`hw-test:AndroidPqHeadroom`, photographed).
+**FR-AND-003** (Phase 0) — The app MUST query `Display.getMode().getSupportedHdrTypes()` and `Display.getHdrSdrRatio()` (API ≥ 34) and on API ≥ 35 MUST call `SurfaceView.setDesiredHdrHeadroom()` with `min(content_peak / 203, cap)`, rounded to 0.01 and never below 1.0 (the platform refuses values between 0 and 1; #2039), while HDR content is shown, where the cap is the layout ceiling of chapter 10 §10.4.3 (8.0 in the player layout, 2.0 in the panel layout) and the cap itself is requested when the content's peak is unknown, not finite or ≤ 0, or no HDR content is shown (the compositor limits the request to what the display supports; #2000), and MUST request `COLOR_MODE_HDR` on the window.
+- Acceptance: Given `corpus/syn_h265_main10_pq_hdr` on the `android-hdr` acceptance device of chapter 14 §14.9.2 (the Pixel Tablet is SDR-only, D12), when displayed in the player layout (chapter 11 §11.5.8; the panel layout caps the value at 2.0), then `adb logcat -s OVT` shows `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=4.93` and the 1000-nit patch is visibly brighter than UI white (`hw-test:AndroidPqHeadroom`, photographed).
 
 **FR-AND-004** (Phase 0) — The ChromeOS HDR spike MUST be executed in week one of phase 0 on an HDR-capable Chromebook (or Chromebook + HDR monitor): render the PQ pattern via the `SurfaceView` path and record whether Exo passes it through as HDR; the result MUST be recorded in `docs/adr/ADR-014-chromeos-result.md` and, if negative, the Chromebook build MUST use the tone-mapped SDR path with the FR-HDR-007 badge.
 - Acceptance: Given the spike, when `docs/adr/ADR-014-chromeos-result.md` exists, then it contains the device model, ChromeOS version, measured or photographed luminance of the 203- and 1000-nit patches and a `verdict: passthrough|tonemapped` line.
@@ -1182,7 +1182,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
 | PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-1.474b, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
-| PLN | FR-PLN-004 | 1 | must | WI-1.475 |
+| PLN | FR-PLN-004 | 1 | must | WI-1.475, WI-1.475b |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |
@@ -1227,7 +1227,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.304b, WI-4.306 |
 | VQ | FR-VQ-020 | 4 | nice | WI-4.300, WI-4.303, WI-4.303b |
 | VQ | FR-VQ-021 | 4 | nice | WI-3.311 |
-| VQ | FR-VQ-022 | 3 | should | WI-3.316, WI-3.451 |
+| VQ | FR-VQ-022 | 3 | should | WI-3.316, WI-3.316b, WI-3.451 |
 | VQ | FR-VQ-023 | 3 | should | WI-3.308 |
 | VQ | FR-VQ-024 | 3 | should | WI-3.301, WI-3.302 |
 | VQ | FR-VQ-101 | 4 | nice | WI-4.308 |
@@ -1309,7 +1309,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b, WI-A.464 |
-| AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
+| AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404, WI-A.404b |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
 | AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
 | AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
@@ -1323,7 +1323,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577, WI-A.410, WI-A.410b |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456, WI-A.410b |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c, WI-A.452d |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |
