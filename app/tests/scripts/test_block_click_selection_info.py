@@ -83,6 +83,10 @@ def same_list(shown: str, exported: list) -> bool:
     if not (shown.startswith("[") and shown.endswith("]")):
         return False
     inner, cut, total = shown[1:-1].partition(" … (")
+    if bool(cut) != (
+        len(exported) > MAX_SCALAR_ELEMENTS
+    ):  # the row is cut off exactly when the vector is longer than 16
+        return False
     if cut and total.rstrip(")") != str(len(exported)):  # "… (n)": n is the length of the whole vector
         return False
     items = inner.split(", ")
