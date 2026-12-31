@@ -57,3 +57,8 @@ unset(_ovt_golden_ids)
 # file read by path; spool-file cleanup, privacy, full disk, Ctrl+C. Standard library only, like the golden runner.
 add_test(NAME cli_stdin COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/test_stdin.py")
 set_tests_properties(cli_stdin PROPERTIES LABELS "fast;cli" ENVIRONMENT "OVT_CLI=$<TARGET_FILE:ovt_cli>" TIMEOUT 300)
+
+# `ovt metrics` (WI-3.530, chapter 12 §12.2.9): acceptance tests 2, 3 and 5 and the #2110 output shapes on synthetic
+# Y4M pairs the test writes itself. Standard library only, like the golden runner.
+add_test(NAME cli_metrics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/test_metrics_cli.py")
+set_tests_properties(cli_metrics PROPERTIES LABELS "fast;cli" ENVIRONMENT "OVT_CLI=$<TARGET_FILE:ovt_cli>" TIMEOUT 300)

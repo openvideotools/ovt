@@ -30,6 +30,7 @@
 #include "cmd/hdr.h"
 #include "cmd/index.h"
 #include "cmd/info.h"
+#include "cmd/metrics.h"
 #include "cmd/plugins.h"
 #include "cmd/probe.h"
 #include "cmd/stats.h"
@@ -143,6 +144,7 @@ class Cli {
   [[nodiscard]] const cmd::StatsArgs& stats() const noexcept { return stats_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
+  [[nodiscard]] const cmd::MetricsArgs& metrics() const noexcept { return metrics_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
   [[nodiscard]] const cmd::ProbeArgs& probe() const noexcept { return probe_; }
   [[nodiscard]] const cmd::SyntaxArgs& syntax() const noexcept { return syntax_; }
@@ -162,6 +164,7 @@ class Cli {
   cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
   cmd::HdrArgs hdr_;
+  cmd::MetricsArgs metrics_;
   cmd::StatsArgs stats_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;

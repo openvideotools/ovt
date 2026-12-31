@@ -46,6 +46,7 @@ add_library(
   src/cmd/hdr.cpp
   src/cmd/index.cpp
   src/cmd/info.cpp
+  src/cmd/metrics.cpp
   src/cmd/plugins.cpp
   src/cmd/probe.cpp
   src/cmd/record_io_c.cpp
@@ -71,6 +72,8 @@ add_library(
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/key_rotation.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+  # `ovt metrics --pool max,median,p95` (WI-3.530): the core's pooling for the methods the job does not store.
+  "${PROJECT_SOURCE_DIR}/core/src/metrics/pool/pooling.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
   # `ovt stats` (WI-2.524b): the statistics aggregator and CSV writer the Studio Statistics panel also compiles in.
   "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp")
