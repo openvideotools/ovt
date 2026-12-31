@@ -34,6 +34,7 @@
 #include "metrics/host/align_inputs.h"
 #include "metrics/host/chunked_scoring.h"
 #include "metrics/host/coded_frame_source.h"
+#include "metrics/host/map_store.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
@@ -757,7 +758,7 @@ TEST_CASE("WI-3.321 AT2: threads=1 and threads=8 give identical results over thr
   // Level changes at 97, 194, 291, 388 and 485 (three of them in chunks after the first): six scenes either way.
   CHECK(one->results().front().scenes.size() == 6);
   CHECK(one->maps().size() == size_t{500} * 3);  // psnr y/u/v maps of every pair
-  CHECK(one->maps() == eight->maps());
+  CHECK(one->maps().all() == eight->maps().all());
 }
 
 // The unchunked reference run: every pair in one score_pairs() call on fresh sources, as a one-chunk job would.
@@ -939,8 +940,8 @@ TEST_CASE("WI-3.321e: two jobs that score at the same time keep their own maps (
   tb.join();
   REQUIRE(sa == OVT_OK);
   REQUIRE(sb == OVT_OK);
-  CHECK(job_a->maps() == alone_a->maps());
-  CHECK(job_b->maps() == alone_b->maps());
+  CHECK(job_a->maps().all() == alone_a->maps().all());
+  CHECK(job_b->maps().all() == alone_b->maps().all());
 }
 
 TEST_CASE("WI-3.321e: vmaf runs chunked, and threads=1 and threads=8 give identical scores",

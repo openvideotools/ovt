@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt/metrics.h entry points (chapter 9 §9.10, chapter 12 §12.3.13; WI-3.300 skeleton, WI-3.316 adds the map and
-// plane calls). No exception leaves these functions (§12.3.1 rule 8): every body runs inside a catch-all that
-// maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL. The C declarations carry no exception
-// specification, so the definitions cannot spell noexcept either (same as jobs_api.cpp).
+// ovt/metrics.h entry points (chapter 9 §9.10, chapter 12 §12.3.13; WI-3.300 skeleton, WI-3.316 part a adds
+// ovt_metrics_map; the plane call is part b). No exception leaves these functions (§12.3.1 rule 8): every body runs
+// inside a catch-all that maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL. The C declarations
+// carry no exception specification, so the definitions cannot spell noexcept either (same as jobs_api.cpp).
 
 #include <exception>
 #include <filesystem>
@@ -18,6 +18,7 @@
 
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
+#include "metrics/host/map_store.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/jobspec_json.h"
@@ -166,6 +167,38 @@ OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buff
   return guarded([&] {
     const std::string json = ovt::metrics::alignment_json(job->job->alignment());
     return ovt::api::make_buffer(json, out_alignment_json);
+  });
+}
+
+OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_blob_id, ovt_MapView* out,
+                                   ovt_Buffer* out_storage) noexcept {
+  ovt::api::clear_last_error();
+  if (job == nullptr || map_blob_id == nullptr || out == nullptr || out_storage == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  out_storage->data = nullptr;
+  out_storage->size = 0;
+  return guarded([&] {
+    if (job->job->state() != ovt::metrics::JobState::Done) {
+      ovt::api::set_last_error("API-0004", "ovt_metrics_map: the job is not Done", "chapter 9 §9.10");
+      return OVT_E_INVALID_ARG;
+    }
+    const auto image = job->job->maps().get(map_blob_id);
+    if (!image) {
+      ovt::api::set_last_error("API-0004", "ovt_metrics_map: " + image.message(), "chapter 9 §9.4.7");
+      return image.status();
+    }
+    // The §9.4.7 image: header, then blocks_w * blocks_h float32. make_buffer's allocation is suitably aligned for
+    // both (the header is 4-byte aligned and starts at the buffer; the values start at byte 32).
+    if (const ovt_status st = ovt::api::make_buffer(image.value()->data(), image.value()->size(), out_storage);
+        st != OVT_OK) {
+      return st;
+    }
+    out->struct_size = sizeof(ovt_MapView);
+    out->header = reinterpret_cast<const ovt_MapBlobHeader*>(out_storage->data);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the values follow the 32-byte header
+    out->values = reinterpret_cast<const float*>(out_storage->data + ovt::metrics::kOvtMapHeaderSize);
+    return OVT_OK;
   });
 }
 
