@@ -30,6 +30,7 @@
 #include "color/bitstream_probe.hpp"
 #include "color/hdr_kind.hpp"
 #include "container/diagnostics.h"
+#include "container/hdr_probe.h"
 #include "demux/unit_split.h"
 #include "ovt/cxx/bitreader.hpp"
 #include "ovt/cxx/rbsp.hpp"
@@ -189,7 +190,6 @@ class Summary {
   void sample_entry(const BoxNodeT& entry);
   void entry_child(const BoxNodeT& c);
   // step 2
-  void probe_sample(int64_t sample, std::span<const uint8_t> bytes);
   void sei_mdcv(std::string_view source, int64_t sample, int64_t unit, const Mdcv& m);
   void sei_cll(std::string_view source, int64_t sample, int64_t unit, const Cll& c);
   // The probe core's findings, recorded as HdrSignal rows and step-2 state.
@@ -580,46 +580,21 @@ void Summary::probe(const fb::SampleTableT& samples) {
   if (encrypted_ || (codec_ != Codec::H264 && codec_ != Codec::H265 && codec_ != Codec::AV1)) {
     return;  // encrypted payloads and VP9 carry nothing the probe can read
   }
-  const auto count = std::min<uint64_t>({samples.count, samples.offset.size(), samples.size.size()});
-  uint64_t budget = 0;
-  std::vector<uint8_t> bytes;
-  for (uint64_t i = 0; i < count && out_.probed_samples < options_.max_sync_samples; ++i) {
-    if (i < samples.is_sync.size() && !samples.is_sync[i]) {
-      continue;
-    }
-    const uint64_t size = samples.size[i];
-    // SPEC-ASSUMPTION(#790): stop before the sample that would take the bytes read over max_bytes.
-    if (!options_.allow_slow_scan && budget + size > options_.max_bytes) {
-      break;
-    }
-    cancel_.throw_if_requested();
+  ProbeStream stream;
+  stream.codec = codec_ == Codec::H265   ? bitstream::Codec::H265
+                 : codec_ == Codec::H264 ? bitstream::Codec::H264
+                                         : bitstream::Codec::AV1;
+  stream.framing = codec_ == Codec::AV1 ? demux::Framing::Av1Obu : demux::Framing::LengthPrefixed;
+  stream.nal_length_size = nal_length_size_;
+  stream.nal28_is_rpu = entry_ == "dvav" || entry_ == "dva1";
+  const SampleReader read = [this, &samples](uint64_t i, uint64_t size, std::vector<uint8_t>& bytes) {
     const uint64_t offset = samples.offset[i];
     const uint64_t readable = offset < file_.size() ? std::min(size, file_.size() - offset) : 0;
     bytes.resize(static_cast<size_t>(readable));
     bytes.resize(file_.read(offset, bytes.size(), bytes.data()));
-    budget += size;
-    ++out_.probed_samples;
-    probe_sample(static_cast<int64_t>(i), bytes);
-  }
-}
-
-void Summary::probe_sample(int64_t sample, std::span<const uint8_t> bytes) {
-  std::vector<uint8_t> scratch;
-  const demux::Framing framing = codec_ == Codec::AV1 ? demux::Framing::Av1Obu : demux::Framing::LengthPrefixed;
-  const demux::SplitResult split = demux::split_units(bytes, framing, nal_length_size_, scratch);
-  const bitstream::Codec codec = codec_ == Codec::H265   ? bitstream::Codec::H265
-                                 : codec_ == Codec::H264 ? bitstream::Codec::H264
-                                                         : bitstream::Codec::AV1;
-  const bool nal28_rpu = entry_ == "dvav" || entry_ == "dva1";
+  };
   Probe sink(*this);
-  for (size_t i = 0; i < split.units.size(); ++i) {
-    const std::span<const uint8_t> unit = demux::unit_bytes(bytes, split, scratch, i);
-    try {
-      bitstream::probe_unit(codec, unit, {sample, static_cast<int64_t>(i)}, sink, nal28_rpu);
-    } catch (const ParseError&) {
-      // A malformed unit ends its own probe; what was found before it stays.
-    }
-  }
+  out_.probed_samples = probe_sync_samples(samples, stream, options_, cancel_, read, sink);
 }
 
 // ---- step 2: the bitstream probe core reports here (color/bitstream_probe.hpp) ------------------------

@@ -46,6 +46,7 @@ target_sources(
           isobmff/validate.cpp
           isobmff/validate_samples.cpp
           diagnostics.cpp
+          hdr_probe.cpp
           ebml/ebml_schema.cpp
           ebml/ebml_schema.gen.cpp
           ebml/ebml_walk.cpp
