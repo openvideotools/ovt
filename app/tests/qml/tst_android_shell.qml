@@ -475,19 +475,16 @@ TestCase {
         compare(Project.files[0].name, "syn_h265_gop60_1080p.mp4")
         tryCompare(findChild(shell, "statusFile"), "text", "syn_h265_gop60_1080p.mp4", 2000,
                    "status bar: " + findChild(shell, "statusFile").text)
-        // AT3: with a document open, File ▸ Export ▸ Container as JSON… asks Kotlin for ACTION_CREATE_DOCUMENT.
+        // WI-A.452c: this document cannot be read here, so it never gets a session, and Container as JSON… stays
+        // disabled with its reason shown: no picker, so no empty document is created for an export that cannot run.
         exportSpy.target = shell
         exportSpy.clear()
         const actions = shell.shellItem.actions
-        verify(actions.isEnabled("file.export.containerJson"))
+        verify(!actions.isEnabled("file.export.containerJson"))
+        compare(actions.disabledReason("file.export.containerJson"), "No indexed stream is open.")
         actions.trigger("file.export.containerJson")
-        compare(exportSpy.count, 1)
-        // WI-A.452c: the signal carries the suggested name, a .json file.
-        verify(String(exportSpy.signalArguments[0][0]).endsWith(".json"), "name: " + exportSpy.signalArguments[0][0])
-        // The picked document comes back as exportTarget and runs the export; on the desktop there is no ContentFds,
-        // so the write descriptor is refused and the status note says the export failed.
-        shell.exportTarget = JSON.stringify({"uri": "content://org.example.documents/document/1", "name": "c.json", "seq": 1})
-        tryVerify(function () { return actions.statusNote.indexOf("ailed") >= 0 }, 3000, "note: " + actions.statusNote)
+        compare(exportSpy.count, 0)
+        compare(actions.statusNote, "No indexed stream is open.")
     }
 
     // WI-A.452c: with a real file open, the suggested name comes from the file and the picked document gets the
@@ -503,7 +500,9 @@ TestCase {
         shell.openedDocument = JSON.stringify({"uri": clip, "name": "h264.mp4", "seq": 1})
         tryVerify(function () { return StreamSessions.activeIndex !== null }, 10000, StreamSessions.trackText)
         const actions = shell.shellItem.actions
-        verify(actions.isEnabled("file.export.containerJson"))
+        // Disabled while the file is being indexed (with its reason), enabled once its session is ready.
+        tryVerify(function () { return actions.isEnabled("file.export.containerJson") }, 10000)
+        compare(actions.disabledReason("file.export.containerJson"), "")
         actions.trigger("file.export.containerJson")
         compare(exportSpy.count, 1)
         compare(exportSpy.signalArguments[0][0], "h264_container.json")
@@ -515,6 +514,9 @@ TestCase {
         verify(findChild(shell, "statusNote").visible)
         const text = testSetup.readTextFile(out)
         verify(text.length > 100 && text.charAt(0) === "{", "container JSON: " + text.substring(0, 80))
+        // A picked document the app cannot write to (on the desktop there is no ContentFds): the note says it failed.
+        shell.exportTarget = JSON.stringify({"uri": "content://org.example.documents/document/1", "name": "c.json", "seq": 3})
+        tryVerify(function () { return actions.statusNote.indexOf("ailed") >= 0 }, 3000, "note: " + actions.statusNote)
     }
 
     function test_recentListAndRequestsGoBackToKotlin() {

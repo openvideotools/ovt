@@ -104,8 +104,10 @@ QtObject {
             return true
         // On Android Container as JSON… runs the Kotlin SAF picker (WI-A.452b) instead of the Export dialog; the
         // document it picks takes the desktop's container tree bytes (WI-A.452c, #1322).
+        // It waits for the file's session (the index is built in the background): the picker creates the document
+        // before the export starts, so an export that cannot run would leave an empty file behind.
         if (id === "file.export.containerJson" && exportHandler)
-            return Project.fileCount > 0
+            return Project.fileCount > 0 && ExportActions.enabledItems.indexOf(id) >= 0
         // The other Export items (spec §11.5.6, #1964: WI-A.452d owns them) open the desktop Export dialog with a local file chooser, which Android has no
         // SAF flow for yet (only Container as JSON, WI-A.452c): they stay disabled there, as they were while
         // ExportActions was not bound in the Android shell.
@@ -236,6 +238,9 @@ QtObject {
             return isEnabled(id) ? "" : OverlayModes.analysisUnavailableReason  // StreamSessions' active stream
         if (id.indexOf("overlays.mode.f") === 0)
             return OverlayModes.modeReason(parseInt(id.substring("overlays.mode.f".length)))
+        // Android Container as JSON…, while the opened file has no session yet (WI-A.452c).
+        if (id === "file.export.containerJson" && exportHandler && Project.fileCount > 0)
+            return isEnabled(id) ? "" : ExportActions.unavailableReason(id)
         return ""
     }
 
