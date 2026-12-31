@@ -52,7 +52,7 @@ const std::vector<bd::RdPoint> kAnchor = {{100, 30, {}}, {200, 34, {}}, {400, 37
 }  // namespace
 
 TEST_CASE("bd: every interpolator matches the FAU bjontegaard package within 1e-6 (WI-3.313 AT1)",
-          "[metrics][bd][fast]") {
+          "[metrics][bd][golden][fast]") {
   std::ifstream in(kGolden);
   REQUIRE(in.good());
   const nlohmann::json doc = nlohmann::json::parse(in);
