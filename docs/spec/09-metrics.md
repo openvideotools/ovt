@@ -1537,7 +1537,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Produces:** `plugins/ovt-metric-example/` (CMake project, MIT, implements `msad` mean SAD), `docs/dev/metric_plugins.md`.
 **Interface:** `ovt_metric_v1` (§9.2.2); `ovt plugins --metrics` (chapter 12 §12.2.14).
 **Steps:** 1. Minimal plugin with descriptor and score. 2. Build/install instructions. 3. Guide covering domains, maps, options, determinism.
-**Acceptance tests:** 1. Given the template built as `libovt_metric_example.so`, When placed in `OVT_PLUGIN_DIR` (`${CMAKE_INSTALL_LIBDIR}/ovt/plugins/`, chapter 13 §13.2.6; there is no `share/ovt/metrics/`), Then `ovt plugins --metrics` lists id `msad` without rebuilding `libovt-core` (FR-VQ-001 discovery rule). 2. Given the Netflix pair, When `msad` runs, Then it equals FFmpeg `msad` within 1e-4.
+**Acceptance tests:** 1. Given the template built as `libovt_metric_msad.so` (`.dylib` on macOS; the `<id>` of `libovt_metric_<id>` must equal `descriptor.id`, §9.2.2 and chapter 12 §12.3.11, and `libovt_metric_example` is the WI-3.300 test fixture; accepted `spec-question` #2063), When placed in `OVT_PLUGIN_DIR` (`${CMAKE_INSTALL_LIBDIR}/ovt/plugins/`, chapter 13 §13.2.6; there is no `share/ovt/metrics/`), Then `ovt plugins --metrics` lists id `msad` without rebuilding `libovt-core` (FR-VQ-001 discovery rule). 2. Given the Netflix pair, When `msad` runs, Then it equals FFmpeg `msad` within 1e-4.
 **Size:** S.
 **Notes / pitfalls:** the example must compile as C11 against `metric_v1.h` alone (no C++ headers) to prove the ABI is usable from C.
 
