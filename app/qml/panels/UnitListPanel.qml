@@ -189,6 +189,8 @@ Item {
         MenuItem {
             objectName: "unitsCopyCommandItem"
             text: "Copy as command"
+            visible: CommandBuilder.available
+            enabled: CommandBuilder.available
             onTriggered: CommandBuilder.copyCommand(panel.panelId, "syntax", {"unit": units.unitAt(rowMenu.row)})
         }
     }

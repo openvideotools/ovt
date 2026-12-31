@@ -72,12 +72,12 @@ bool cli_accepts(const QStringList& argv, const char* sub) {
 
 }  // namespace
 
-TEST_CASE("Copy as command AT1: QP overlay on frame 10", "[command_builder]") {
+TEST_CASE("Copy as command AT1: QP overlay on frame 10", "[fast][gui][command_builder]") {
   CHECK(build_command(analyze_spec()).toStdString() ==
         "ovt analyze '/data/clip.mp4' -t 0 --frame 10 --fields qp --format json");
 }
 
-TEST_CASE("POSIX quoting keeps a path with spaces and quotes one word", "[command_builder]") {
+TEST_CASE("POSIX quoting keeps a path with spaces and quotes one word", "[fast][gui][command_builder]") {
   CHECK(quote_posix(QStringLiteral("/a b/c.mp4")).toStdString() == "'/a b/c.mp4'");
   CHECK(quote_posix(QStringLiteral("it's.mp4")).toStdString() == "'it'\\''s.mp4'");
   CHECK(quote_posix(QStringLiteral("$(rm -rf ~)")).toStdString() == "'$(rm -rf ~)'");
@@ -86,7 +86,7 @@ TEST_CASE("POSIX quoting keeps a path with spaces and quotes one word", "[comman
   CHECK(build_command(spec).toStdString().starts_with("ovt analyze '/my clips/it'\\''s.mp4' -t 0 "));
 }
 
-TEST_CASE("Options at their defaults are left out", "[command_builder]") {
+TEST_CASE("Options at their defaults are left out", "[fast][gui][command_builder]") {
   CommandSpec spec = analyze_spec();
   spec.fields.clear();
   CHECK(build_command(spec).toStdString() == "ovt analyze '/data/clip.mp4' -t 0 --frame 10 --format json");
@@ -96,7 +96,7 @@ TEST_CASE("Options at their defaults are left out", "[command_builder]") {
         "ovt analyze '/data/clip.mp4' -t 2 --frame 10 --order decode --format json");
 }
 
-TEST_CASE("Each kind writes its own selector", "[command_builder]") {
+TEST_CASE("Each kind writes its own selector", "[fast][gui][command_builder]") {
   CommandSpec spec;
   spec.path = QStringLiteral("/data/clip.mp4");
   spec.kind = CommandKind::Frames;
@@ -111,7 +111,7 @@ TEST_CASE("Each kind writes its own selector", "[command_builder]") {
   CHECK(build_command(spec).toStdString() == "ovt probe '/data/clip.mp4' -t 0 --offset 1234 --format json");
 }
 
-TEST_CASE("A command without what its kind needs is empty", "[command_builder]") {
+TEST_CASE("A command without what its kind needs is empty", "[fast][gui][command_builder]") {
   CommandSpec spec = analyze_spec();
   spec.frame = -1;
   CHECK(build_command(spec).isEmpty());
@@ -124,7 +124,7 @@ TEST_CASE("A command without what its kind needs is empty", "[command_builder]")
   CHECK(build_command(spec).isEmpty());
 }
 
-TEST_CASE("The overlay modes name the grid vectors they draw", "[command_builder]") {
+TEST_CASE("The overlay modes name the grid vectors they draw", "[fast][gui][command_builder]") {
   const auto fields_of = [](int key) {
     const ModePreset& p = overlayPresets().at(static_cast<std::size_t>(key - 1));
     return analysis_fields(p.layers, p.heatmap, p.label).join(QLatin1Char(',')).toStdString();
@@ -139,7 +139,7 @@ TEST_CASE("The overlay modes name the grid vectors they draw", "[command_builder
   CHECK(analysis_fields(0, HeatmapSource::QP, LabelContent::QP).isEmpty());
 }
 
-TEST_CASE("The singleton builds the command from the selection", "[command_builder]") {
+TEST_CASE("The singleton builds the command from the selection", "[fast][gui][command_builder]") {
   ovt::app::testing::qt_app();
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());
@@ -149,9 +149,13 @@ TEST_CASE("The singleton builds the command from the selection", "[command_build
   OverlayModes modes;
   CommandBuilder builder;
   builder.bind(&project, &selection, &modes);
+  CHECK_FALSE(builder.available());  // no file selected yet
 
   CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());  // nothing selected
   CHECK_FALSE(builder.last_error().isEmpty());
+  selection.setSource(id, 0, QStringLiteral("test"));
+  CHECK(builder.available());
+  CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());  // a file but no frame
 
   selection.setSource(id, 0, QStringLiteral("test"));
   selection.setFrame(FrameId{12, 10}, QStringLiteral("test"));
@@ -176,7 +180,7 @@ TEST_CASE("The singleton builds the command from the selection", "[command_build
         "ovt analyze '/data/my clip.mp4' -t 0 --frame 12 --order decode --fields qp --format json");
 }
 
-TEST_CASE("A document or raw file has no command", "[command_builder]") {
+TEST_CASE("A document or raw file has no command", "[fast][gui][command_builder]") {
   ovt::app::testing::qt_app();
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());
@@ -189,10 +193,11 @@ TEST_CASE("A document or raw file has no command", "[command_builder]") {
   selection.setFrame(FrameId{0, 0}, QStringLiteral("test"));
   CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());
   CHECK_FALSE(builder.last_error().isEmpty());
+  CHECK_FALSE(builder.available());
 }
 
 #ifdef OVT_TEST_HAVE_CLI_LIB
-TEST_CASE("Copy as command AT4: every built command parses with the CLI tree", "[command_builder]") {
+TEST_CASE("Copy as command step 4: every built command parses with the CLI tree", "[fast][gui][command_builder]") {
   CommandSpec spec = analyze_spec();
   CHECK(cli_accepts(command_argv(spec), "analyze"));
   spec.fields = {QStringLiteral("qp"), QStringLiteral("bits_x8"), QStringLiteral("mv0_x")};

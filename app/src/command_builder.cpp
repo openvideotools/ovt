@@ -195,6 +195,32 @@ void CommandBuilder::bind(QObject* project, QObject* selection, QObject* overlay
   project_ = qobject_cast<Project*>(project);
   selection_ = qobject_cast<SelectionModel*>(selection);
   overlay_ = qobject_cast<OverlayModes*>(overlayModes);
+  if (project_ != nullptr) {
+    connect(project_, &Project::filesChanged, this, &CommandBuilder::availableChanged);
+  }
+  if (selection_ != nullptr) {
+    connect(selection_, &SelectionModel::changed, this, &CommandBuilder::availableChanged);
+  }
+  Q_EMIT availableChanged();
+}
+
+const ProjectFile* CommandBuilder::command_file(QString* why) const {
+  const ProjectFile* file =
+      project_ != nullptr && selection_ != nullptr ? project_->file(selection_->file_id()) : nullptr;
+  if (file == nullptr) {
+    *why = tr("There is no open file to build a command for.");
+    return nullptr;
+  }
+  if (file->path.startsWith(QStringLiteral("content://")) || file->raw_format) {
+    *why = tr("This file has no equivalent ovt command line (a content:// document or a raw YUV file).");
+    return nullptr;
+  }
+  return file;
+}
+
+bool CommandBuilder::available() const {
+  QString why;
+  return command_file(&why) != nullptr;
 }
 
 void CommandBuilder::clearError() {
@@ -211,14 +237,10 @@ void CommandBuilder::fail(const QString& why) {
 
 QString CommandBuilder::commandFor(const QString& kind, const QVariantMap& extra) {
   clearError();
-  const ProjectFile* file =
-      project_ != nullptr && selection_ != nullptr ? project_->file(selection_->file_id()) : nullptr;
+  QString why;
+  const ProjectFile* file = command_file(&why);
   if (file == nullptr) {
-    fail(tr("There is no open file to build a command for."));
-    return {};
-  }
-  if (file->path.startsWith(QStringLiteral("content://")) || file->raw_format) {
-    fail(tr("This file has no equivalent ovt command line (a content:// document or a raw YUV file)."));
+    fail(why);
     return {};
   }
   CommandSpec spec;

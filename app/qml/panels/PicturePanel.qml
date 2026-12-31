@@ -844,6 +844,8 @@ Rectangle {
             implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuCopyCommand"
             text: qsTr("Copy as command")
+            visible: CommandBuilder.available
+            enabled: CommandBuilder.available
             onTriggered: CommandBuilder.copyCommand(panel.panelId, "analyze")
         }
         MenuSeparator {}

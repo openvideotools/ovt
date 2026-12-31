@@ -67,6 +67,9 @@ class CommandBuilder : public QObject {
   Q_PROPERTY(QString lastPanel READ last_panel NOTIFY copied)
   // Why the last copy put nothing on the clipboard ("" after a copy that worked).
   Q_PROPERTY(QString lastError READ last_error NOTIFY errorChanged)
+  // Whether the active file has an equivalent `ovt` command line at all: false without an open file, for a raw YUV
+  // file and for a content:// document (every file on Android), so the menu items are hidden there.
+  Q_PROPERTY(bool available READ available NOTIFY availableChanged)
 
  public:
   explicit CommandBuilder(QObject* parent = nullptr);
@@ -84,13 +87,17 @@ class CommandBuilder : public QObject {
   [[nodiscard]] QString last_command() const { return last_command_; }
   [[nodiscard]] QString last_panel() const { return last_panel_; }
   [[nodiscard]] QString last_error() const { return last_error_; }
+  [[nodiscard]] bool available() const;
 
  Q_SIGNALS:
   void copied(const QString& panel, const QString& command);
   void errorChanged();
+  void availableChanged();
 
  private:
   void fail(const QString& why);
+  // The active file, or null with `why` set to the reason there is no command for it.
+  [[nodiscard]] const struct ProjectFile* command_file(QString* why) const;
 
   QPointer<Project> project_;
   QPointer<SelectionModel> selection_;

@@ -113,6 +113,26 @@ TestCase {
         verify(/^ovt probe '.*h264\.mp4' -t 0( --offset \d+)? --format json$/.test(text), text)
     }
 
+    // The items follow CommandBuilder.available: hidden and disabled without a file that has a command (no file open;
+    // on Android every file is a content:// document, which the model tests cover).
+    function test_items_follow_availability() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        waitForRendering(window.contentItem)
+        verify(!CommandBuilder.available)
+        const workspace = find(window.contentItem, "dockWorkspace")
+        DockModel.openPanel("timeline")
+        const item = find(workspace.panelItem("timeline"), "timelineMoreCopyCommand")
+        verify(item !== null)
+        verify(!item.visible)
+        verify(!item.enabled)
+        Project.openFile(clip)
+        tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        Selection.selectFrame(1, 1, "test")
+        tryVerify(function () { return CommandBuilder.available })
+        verify(item.enabled)
+    }
+
     // No silent drop: with no file selected the status note says why and the clipboard keeps what it had.
     function test_nothing_to_copy_says_so() {
         const window = createTemporaryObject(mainComponent, null)

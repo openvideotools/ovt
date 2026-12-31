@@ -368,6 +368,8 @@ Item {
         MenuItem {
             objectName: "syntaxCopyCommandItem"
             text: qsTr("Copy as command")
+            visible: CommandBuilder.available
+            enabled: CommandBuilder.available
             onTriggered: CommandBuilder.copyCommand(panel.panelId, "syntax")
         }
         MenuItem {

@@ -236,7 +236,9 @@ Item {
                     MenuItem {
                         objectName: "timelineMoreCopyCommand"
                         implicitHeight: OvtStyle.hitHeight(this)
-                        text: "Copy as command"
+                        text: qsTr("Copy as command")
+                        visible: CommandBuilder.available
+                        enabled: CommandBuilder.available
                         onTriggered: CommandBuilder.copyCommand(panel.panelId, "frames")
                     }
                 }
