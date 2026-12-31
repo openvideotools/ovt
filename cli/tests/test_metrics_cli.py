@@ -89,7 +89,8 @@ class MetricsCli(unittest.TestCase):
             "-r", "ref.y4m", "-d", "dist.y4m", "-m", "vmaf", "--align", "none", "--fail-below", "vmaf=99", "-f", "text"
         )
         self.assertEqual(p.returncode, 8, p.stderr.decode())
-        self.assertIn(b"--fail-below", p.stderr)
+        self.assertIn(b"CLI-0015", p.stderr)
+        self.assertIn(b"threshold not met: vmaf pooled mean", p.stderr)
         p = self.ovt("-r", "ref.y4m", "-d", "dist.y4m", "-m", "vmaf", "--align", "none", "--fail-below", "vmaf=1")
         self.assertEqual(p.returncode, 0, p.stderr.decode())
 
@@ -105,6 +106,9 @@ class MetricsCli(unittest.TestCase):
         self.assertIn("CLI-0009", codes)
         self.assertIn("CLI-0005", codes)
         self.assertEqual(doc["input"]["path"], "ref.y4m")
+        code, doc = self.ovt_json("-r", "ref.y4m", "-d", "dist.y4m", "-d", "missing.y4m", "--fail-below", "psnr=99")
+        self.assertEqual(code, 9)  # exit 9 wins over 8; the CLI-0015 diagnostic is still written (#2110)
+        self.assertIn("CLI-0015", [d["code"] for d in doc["diagnostics"]])
 
     def test_at5_sidecar_fake_mse(self) -> None:
         manifests = self.dir / "sidecars"

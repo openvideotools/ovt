@@ -11,9 +11,8 @@
 //          --pool, then the finish() values with display_index "sequence"
 //   text   one table per distorted file (mean, harmonic, min, ... as --pool selects, frames, engine)
 // Exit codes: 9 when some paths failed and others succeeded, the first failure's code when all failed, 8 when a
-// --fail-below threshold is not met. -f vmaf-json / --vmaf-json wait for ovt_metrics_export_vmaf_json (WI-3.310a,
-// part b); --maps, --csv, the {distorted}/{metric}/{model} path templates and the normalisation shorthands (--roi,
-// --scale-kernel, ...) are part d.
+// --fail-below threshold is not met. vmaf-json is part b; --maps, --csv, the path templates and the normalisation
+// shorthands (--roi, --scale-kernel, ...) are WI-3.530d.
 
 #include "cmd/metrics.h"
 
@@ -431,8 +430,7 @@ std::optional<UsageIssue> check_args(const MetricsArgs& a, const Globals& g) {
     return usage("CLI-0001", "--distorted is required");
   }
   if (g.format == Format::VmafJson || !a.vmaf_json.empty()) {
-    // SPEC-ASSUMPTION(#2107): the libvmaf JSON layout arrives with ovt_metrics_export_vmaf_json (WI-3.310a) and the
-    // second part of this work item.
+    // SPEC-ASSUMPTION(#2107): the libvmaf JSON layout arrives with ovt_metrics_export_vmaf_json (WI-3.310a).
     return usage("CLI-0006", "--format vmaf-json and --vmaf-json are not available yet (needs WI-3.310a)");
   }
   return std::nullopt;
@@ -672,8 +670,7 @@ bool write_csv(std::FILE* out, const std::vector<const Run*>& runs, const Plan& 
 
 // ---- --fail-below ----------------------------------------------------------------------------------------------
 
-// One --fail-below test of one result: a Warning when the output is unknown, an Error and exit 8 when the pooled
-// mean is below the threshold (or NaN).
+// One --fail-below test of one result (CLI-0015 when the pooled mean is below the threshold or NaN).
 void check_threshold(const FailBelow& f, const Run& run, const fb::MetricsResult& r, MetricsOutcome& o) {
   const std::vector<std::string> outputs = outputs_of(r);
   std::size_t k = 0;
@@ -691,10 +688,10 @@ void check_threshold(const FailBelow& f, const Run& run, const fb::MetricsResult
     return;
   }
   const std::string name = f.output.empty() ? f.metric : fmt::format("{}.{}", f.metric, f.output);
-  o.diagnostics.push_back(
-      make_diag("Error", "CLI-0015",  // SPEC-ASSUMPTION(#2110): the threshold code proposed on the issue
-                fmt::format("'{}': pooled mean {} {} is below --fail-below {}", run.distorted, name,
-                            std::isnan(mean) ? std::string("nan") : fmt::format("{:.6f}", mean), f.value)));
+  // SPEC-ASSUMPTION(#2110): CLI-0015, Error, one per failing distorted and threshold; exit 9 wins over 8.
+  o.diagnostics.push_back(make_diag(
+      "Error", "CLI-0015",
+      fmt::format("threshold not met: {} pooled mean {:.6f} < {} for '{}'", name, mean, f.value, run.distorted)));
   if (o.code == ExitCode::Ok) {
     o.code = ExitCode::Mismatch;
   }
@@ -1092,7 +1089,7 @@ MetricsOutcome run_metrics(const MetricsArgs& args, const Globals& g, std::FILE*
     o.diagnostics.push_back(
         make_diag("Warning", "CLI-0005", fmt::format("partial result: {} of {} items failed", failed, runs.size())));
   }
-  if (o.code == ExitCode::Ok) {
+  if (o.code == ExitCode::Ok || o.code == ExitCode::Partial) {
     check_thresholds(runs, plan, o);
   }
   const Envelope env = envelope_of(args, runs, o);
