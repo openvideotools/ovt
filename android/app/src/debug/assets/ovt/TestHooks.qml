@@ -74,19 +74,33 @@ Item {
         return labels.join("|")
     }
 
+    property bool selectPending: false
+
+    // Called by the request and again on each tick until it succeeds: the unit's tree may be parsed after the unit is
+    // shown, so row 0 can be missing at first.
     function selectFirstSps() {
         panel("hex") // the Hex view exists before the selection, as it does for a user with the panel open
         const p = panel("syntax")
-        if (p === null || p.syntaxTree === undefined)
+        if (p === null || p.syntaxTree === undefined) {
+            selected = "-1:no syntax panel"
             return
+        }
         const tree = p.syntaxTree
-        const unit = firstSpsUnit(tree)
+        const unit = spsUnit >= 0 ? spsUnit : firstSpsUnit(tree)
         spsUnit = unit
         if (unit < 0) {
             selected = "-1:units " + tree.unitCount + ":" + unitLabels(tree)
             return
         }
-        const index = tree.indexOfRow(0)
+        if (tree.unitIndex !== unit)
+            tree.unitIndex = unit
+        const index = tree.index(0, 0)
+        if (!index.valid || tree.nodeCount === 0) {
+            selectPending = true // the tree of the unit is not there yet
+            selected = "-1:no node yet, nodeCount " + tree.nodeCount + " state " + tree.state
+            return
+        }
+        selectPending = false
         selected = unit + ":" + tree.data(index, nodePathRole) + ":" + tree.data(index, nodeBitOffsetRole)
         tree.select(index, "syntax")
     }
@@ -100,8 +114,11 @@ Item {
     }
 
     onRequestChanged: {
-        if (request.indexOf("selectFirstSps:") === 0)
+        if (request.indexOf("selectFirstSps:") === 0) {
+            selectPending = false
+            spsUnit = -1
             selectFirstSps()
+        }
     }
 
     Timer {
@@ -109,6 +126,8 @@ Item {
         repeat: true
         running: hooks.workspace !== null
         onTriggered: {
+            if (hooks.selectPending)
+                hooks.selectFirstSps()
             const lines = ["containerBoxes=" + hooks.topLevelBoxes(), "spsUnit=" + hooks.spsUnit,
                            "spsNode=" + hooks.selected]
             const first = hooks.highlight()
