@@ -233,6 +233,58 @@ Page {
         const p = s.mapToItem(pic, 0, 0)
         return [p.x, p.y, s.width, s.height, pic.width, pic.height].map(v => v.toFixed(1)).join(",")
     }
+    // WI-A.464: what the open sheet draws besides its fill, for AT2's sample points (only the fill may lie between a
+    // sample and the picture). Writing "<sequence>" to sheetMeasureForTest sets sheetOccupiedForTest to
+    // "<sequence>|x,y,w,h;…" in dp in the Picture panel's item: each visible text's painted lines, each control (Button,
+    // Switch, …) and each opaque Rectangle that is not the sheet's own fill. Debug builds only, like playerRequestForTest.
+    property string sheetMeasureForTest: ""
+    property string sheetOccupiedForTest: ""
+    onSheetMeasureForTestChanged: {
+        if (!Platform.isDebugBuild)
+            return
+        const s = player.sheetItem
+        const pic = player.picture
+        const out = []
+        function rect(item, x, y, w, h) {
+            const p = item.mapToItem(pic, x, y)
+            out.push([p.x, p.y, w, h].map(v => v.toFixed(1)).join(","))
+        }
+        function walk(item) {
+            for (const c of item.children) {
+                if (!c.visible || c.opacity === 0 || c.width <= 0 || c.height <= 0)
+                    continue
+                if (c.font !== undefined && c.contentWidth !== undefined && c.text !== undefined) {  // Text, Label
+                    if (String(c.text).length > 0) {
+                        const lp = c.leftPadding || 0, rp = c.rightPadding || 0, tp = c.topPadding || 0
+                        const bp = c.bottomPadding || 0
+                        const cw = Math.min(c.contentWidth, c.width - lp - rp)
+                        const ch = Math.min(c.contentHeight, c.height - tp - bp)
+                        const fx = c.horizontalAlignment === Text.AlignHCenter ? (c.width - lp - rp - cw) / 2
+                                 : c.horizontalAlignment === Text.AlignRight ? c.width - lp - rp - cw : 0
+                        const fy = c.verticalAlignment === Text.AlignVCenter ? (c.height - tp - bp - ch) / 2
+                                 : c.verticalAlignment === Text.AlignBottom ? c.height - tp - bp - ch : 0
+                        rect(c, lp + fx, tp + fy, cw, ch)
+                    }
+                    continue
+                }
+                if (c.background !== undefined) {  // a Control draws its whole box
+                    rect(c, 0, 0, c.width, c.height)
+                    continue
+                }
+                if (c.radius !== undefined && c.border !== undefined && c.color !== undefined && c.color.a > 0) {
+                    const p = c.mapToItem(s, 0, 0)
+                    const fill = Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(c.width - s.width) < 1
+                                 && Math.abs(c.height - s.height) < 1
+                    if (!fill)
+                        rect(c, 0, 0, c.width, c.height)
+                }
+                walk(c)
+            }
+        }
+        if (playerActive && s !== null && pic !== null)
+            walk(s)
+        sheetOccupiedForTest = sheetMeasureForTest + "|" + out.join(";")
+    }
     // And whether the controls and each card show (the test waits for them before its screenshot).
     readonly property string playerChromeForTest: "sheet=" + player.openSheet + " controls=" + player.controlsVisible
                                                   + " cards=" + player.cards.names.filter(n => player.cards.shows(n))

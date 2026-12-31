@@ -277,7 +277,7 @@ class SiblingSurfaceTest {
 
     /**
      * The coordinator's and Reviewer D's proof (#2055) that AT2 fails on a picture that is not live under the sheet,
-     * with the Layers sheet open: "black", the sibling shows a flat black PQ picture (10-bit code 64) through the real
+     * with the Info sheet open at full height (it covers the picture in every posture): "black", the sibling shows a flat black PQ picture (10-bit code 64) through the real
      * NATIVE path, and the blend check must fail; "hidden", the sibling is made INVISIBLE behind PictureHost's back, and
      * the NATIVE checks or the blend check must fail.
      */
@@ -287,10 +287,10 @@ class SiblingSurfaceTest {
         expectPq: Boolean,
         leavesBefore: Int,
     ) {
-        player(main, "layers")
+        player(main, "infofull")
         val judged = mutableListOf<String>()
-        judgeState(main, "layers", clean, expectPq, leavesBefore, judged) // the real picture passes first
-        if (judged.isEmpty()) throw AssertionError("A464: the Layers sheet covers no patch here; run this unfolded")
+        judgeState(main, "infofull", clean, expectPq, leavesBefore, judged) // the real picture passes first
+        if (judged.isEmpty()) throw AssertionError("A464: the Info sheet at full height covers no patch here")
 
         fun generation() = Regex(" picture=(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())?.groupValues?.get(1)
         val before = generation()
@@ -299,8 +299,8 @@ class SiblingSurfaceTest {
         SystemClock.sleep(2 * SETTLE_MS)
         onMain { main.redrawPictureForTest() }
         val black = screenshot("a464-broken-black") ?: throw AssertionError("no screenshot of the black variant")
-        val blackVerdict = sheetBlend(main, "layers (black picture)", clean, black)
-        if (blackVerdict.isNullOrEmpty()) throw AssertionError("A464: a black picture under the Layers sheet passed AT2")
+        val blackVerdict = sheetBlend(main, "infofull (black picture)", clean, black)
+        if (blackVerdict.isNullOrEmpty()) throw AssertionError("A464: a black picture under the Info sheet passed AT2")
         Log.i(TAG, "OVT: A464 BROKEN black caught: $blackVerdict")
 
         onMain { main.hdrSurfaceView.visibility = View.INVISIBLE }
@@ -309,13 +309,13 @@ class SiblingSurfaceTest {
             val hidden = screenshot("a464-broken-hidden") ?: throw AssertionError("no screenshot of the hidden variant")
             val reasons =
                 listOfNotNull(
-                    runCatching { requireNativeKept(main, "layers (hidden sibling)", expectPq, leavesBefore) }
+                    runCatching { requireNativeKept(main, "infofull (hidden sibling)", expectPq, leavesBefore) }
                         .exceptionOrNull()
                         ?.message,
-                    runCatching { sheetBlend(main, "layers (hidden sibling)", clean, hidden) }
+                    runCatching { sheetBlend(main, "infofull (hidden sibling)", clean, hidden) }
                         .fold({ it?.takeIf { v -> v.isNotEmpty() } }, { it.message }),
                 )
-            if (reasons.isEmpty()) throw AssertionError("A464: a hidden sibling under the Layers sheet passed")
+            if (reasons.isEmpty()) throw AssertionError("A464: a hidden sibling under the Info sheet passed")
             Log.i(TAG, "OVT: A464 BROKEN hidden caught: $reasons")
         } finally {
             onMain { main.hdrSurfaceView.visibility = View.VISIBLE }
@@ -386,10 +386,12 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet covers
-     * no patch column of the picture, "" when the blend holds, else why not. Each patch is read as the median of a
-     * vertical run at its centre column, inside the sheet (24 dp in from its edges) and inside the picture (10 % in),
-     * in [shot] and at the same pixels in [clean].
+     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet
+     * covers no patch column of the picture, "" when the blend holds, else why not. Each patch is read at its centre
+     * column, on the rows where only the sheet's fill lies over the picture: inside the sheet (away from its rounded
+     * edge), inside the picture, and clear of everything else the sheet draws (its texts' painted lines, its controls,
+     * any opaque Rectangle: AndroidShell.sheetOccupiedForTest, from the items' own rectangles), as the median of those
+     * rows in [shot] and at the same pixels in [clean]. The Mini's run 2 sampled the Layers chips (a +30 "blend").
      */
     private fun sheetBlend(
         main: MainActivity,
@@ -406,72 +408,98 @@ class SiblingSurfaceTest {
         }
         val rect = read.split(",").mapNotNull { it.toDoubleOrNull() }
         if (rect.size != 6) throw AssertionError("A464 $s: no sheet rect ($read)")
-        // A bottom sheet (folded, below 600 dp) spans the picture's width: when it is pulled over the picture (Info at
-        // full height, Layers, More) it must judge at least 3 patches, 2 of them unclipped (Reviewer D on #2059).
-        val mustJudge = rect[2] >= rect[4] - 1 && s != "info"
+        val occupied = sheetOccupied(main, s)
         val (left, top, width, height) = siblingArea(main).toList()
         val k = width / rect[4] // px per dp of the Picture panel's item
-        val margin = SHEET_MARGIN_DP * k
-        val sx0 = left + rect[0] * k + margin
-        val sx1 = left + (rect[0] + rect[2]) * k - margin
-        val sy0 = top + rect[1] * k + margin
-        val sy1 = top + (rect[1] + rect[3]) * k - margin
+        val sheet = SheetBlend.Box(left + rect[0] * k, top + rect[1] * k, rect[2] * k, rect[3] * k)
         val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
-        val x0 = left + (width - shown) / 2
-        val clipTop = top + (height - shown / CLIP_ASPECT) / 2
-        val clipBottom = clipTop + shown / CLIP_ASPECT
-        val inset = (clipBottom - clipTop) * 0.1
+        val picture = SheetBlend.Box(left + (width - shown) / 2, top + (height - shown / CLIP_ASPECT) / 2, shown, shown / CLIP_ASPECT)
+        val boxes = occupied.map { SheetBlend.Box(left + it.x * k, top + it.y * k, it.w * k, it.h * k) }
+        // A bottom sheet (folded, below 600 dp) spans the picture's width. Pulled over the picture (Info at full height,
+        // Layers, More) it must judge at least 3 patches, 2 of them unclipped (Reviewer D on #2059). Where it stays below
+        // the picture (the 540 dp emulator's Layers and More) there is nothing to judge, but on the Fold, the HDR
+        // device, it must always judge: the rule cannot switch itself off there.
+        val overlapDp = (minOf(sheet.bottom, picture.bottom) - maxOf(sheet.y, picture.y)) / k
+        val mustJudge = rect[2] >= rect[4] - 1 && s != "info" && (overlapDp >= MIN_OVERLAP_DP || !isEmulator())
+        val reads =
+            SheetBlend.patchReads(
+                sheet,
+                picture,
+                boxes,
+                edgeX = SHEET_EDGE_X_DP * k,
+                edgeY = SHEET_EDGE_Y_DP * k,
+                pad = OCCUPIED_PAD_DP * k,
+                step = RUN_STEP_PX,
+            )
 
-        fun sampleRun(
+        fun at(
             bitmap: Bitmap,
             x: Int,
-            from: Double,
-            to: Double,
-        ): SheetBlend.Rgb? {
-            if (to - from < RUN_MIN_PX) return null
-            val samples =
-                generateSequence(from) { it + RUN_STEP_PX }
-                    .takeWhile { it <= to }
-                    .map { y ->
-                        val p = bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.toInt().coerceIn(0, bitmap.height - 1))
-                        SheetBlend.Rgb((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
-                    }.toList()
-            return SheetBlend.median(samples)
-        }
-        val y0 = maxOf(sy0, clipTop + inset)
-        val y1 = minOf(sy1, clipBottom - inset)
-        val columns =
-            (0 until 6)
-                .map { i -> i to (x0 + shown * (2 * i + 1) / 12).toInt() }
-                .filter { (_, x) -> x >= sx0 && x <= sx1 }
-        val covered = columns.mapNotNull { (i, x) -> sampleRun(shot, x, y0, y1)?.let { Triple(i, x, it) } }
+            ys: List<Int>,
+        ) = SheetBlend.median(
+            ys.map { y ->
+                val p = bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1))
+                SheetBlend.Rgb((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            },
+        )
+        val judged = reads.filter { it.rows.size >= RUN_MIN_SAMPLES }
         val geometry =
-            "sheet $rect dp = y ${sy0.toInt()}..${sy1.toInt()} px inside its margin, picture y " +
-                "${clipTop.toInt()}..${clipBottom.toInt()} px, sampled y ${y0.toInt()}..${y1.toInt()} px"
-        if (covered.isEmpty()) {
-            if (mustJudge) throw AssertionError("A464 AT2, $s bottom sheet: it covers no patch ($geometry)")
-            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch ($geometry)")
+            "sheet $rect dp, picture y ${picture.y.toInt()}..${picture.bottom.toInt()} px, overlap ${overlapDp.toInt()} dp, " +
+                "${occupied.size} occupied boxes, rows per patch ${reads.map { "${it.index + 1}:${it.rows.size}" }}"
+        if (judged.isEmpty()) {
+            if (mustJudge) throw AssertionError("A464 AT2, $s bottom sheet: no free fill over any patch ($geometry)")
+            Log.i(TAG, "OVT: A464 AT2 $s: the sheet covers no patch where only its fill is ($geometry)")
             return null
         }
-        val uncovered = covered.map { (_, x, _) -> sampleRun(clean, x, y0, y1)!! }
+        val covered = judged.map { at(shot, it.x, it.rows) }
+        val uncovered = judged.map { at(clean, it.x, it.rows) }
         val unclipped = uncovered.count { it.luma < SheetBlend.CLIP }
         Log.i(TAG, "OVT: A464 AT2 $s geometry: $geometry")
-        if (mustJudge && (covered.size < 3 || unclipped < 2)) {
+        if (mustJudge && (judged.size < 3 || unclipped < 2)) {
             throw AssertionError(
-                "A464 AT2, $s bottom sheet: judged ${covered.size} patches, $unclipped unclipped, " +
-                    "fewer than 3 and 2 ($geometry)",
+                "A464 AT2, $s bottom sheet: judged ${judged.size} patches, $unclipped unclipped, fewer than 3 and 2 " +
+                    "($geometry)",
             )
         }
-        val verdict = SheetBlend.verdict(uncovered, covered.map { it.third })
+        val verdict = SheetBlend.verdict(uncovered, covered)
         // Reviewer D: the record needs, for each sheet, a run that judged at least 3 patches with at least 2 unclipped.
-        Log.i(TAG, "OVT: A464 AT2 $s judged ${covered.size} patches, $unclipped unclipped")
+        Log.i(TAG, "OVT: A464 AT2 $s judged ${judged.size} patches, $unclipped unclipped")
         Log.i(
             TAG,
-            "OVT: A464 AT2 $s patches ${covered.map { it.first + 1 }} without the sheet $uncovered, under it " +
-                "${covered.map { it.third }}, expected ${uncovered.map { SheetBlend.blend(it) }}: " + (verdict ?: "blend OK"),
+            "OVT: A464 AT2 $s patches ${judged.map { it.index + 1 }} without the sheet $uncovered, under it $covered, " +
+                "expected ${uncovered.map { SheetBlend.blend(it) }}: " + (verdict ?: "blend OK"),
         )
         return verdict ?: ""
     }
+
+    /** What the open sheet draws besides its fill (AndroidShell.sheetOccupiedForTest), in dp in the Picture panel's item. */
+    private fun sheetOccupied(
+        main: MainActivity,
+        s: String,
+    ): List<SheetBlend.Box> {
+        fun measure(): String {
+            val seq = "${++sheetMeasures}"
+            onMain { main.writeShellForTest("sheetMeasureForTest", seq) }
+            var value = ""
+            waitUntil("the $s sheet's items are measured", detail = { value }) {
+                value = main.shellValueNow("sheetOccupiedForTest").toString()
+                value.startsWith("$seq|")
+            }
+            return value.substringAfter('|')
+        }
+        var last = measure()
+        waitUntil("the $s sheet's items have settled", detail = { last }) {
+            SystemClock.sleep(RECT_SETTLE_MS)
+            val again = measure()
+            (again == last).also { last = again }
+        }
+        return last.split(';').filter { it.isNotEmpty() }.map { box ->
+            val v = box.split(',').map { it.toDouble() }
+            SheetBlend.Box(v[0], v[1], v[2], v[3])
+        }
+    }
+
+    private var sheetMeasures = 0
 
     /** Runs [block] in the dark theme (the sheets' fill AT2 assumes), the System theme again afterwards. */
     private fun withDarkTheme(
@@ -1970,9 +1998,12 @@ class SiblingSurfaceTest {
         const val TAG = "OVT"
         val A464_STATES = listOf("controls", "info", "infofull", "layers", "more", "cards") // WI-A.464, in AT1's order
         val A464_SHEETS = mapOf("info" to "info", "infofull" to "info", "layers" to "layers", "more" to "more")
-        const val SHEET_MARGIN_DP = 24.0 // in from a sheet's edges: its rounded corners and border
-        const val RUN_MIN_PX = 16.0
-        const val RUN_STEP_PX = 3.0
+        const val SHEET_EDGE_X_DP = 16.0 // in from a sheet's left and right: its 16 dp corner radius and border
+        const val SHEET_EDGE_Y_DP = 4.0 // in from its top and bottom: its 1 px border
+        const val OCCUPIED_PAD_DP = 3.0 // around each text line, control and Rectangle the sheet draws
+        const val RUN_STEP_PX = 2.0
+        const val RUN_MIN_SAMPLES = 5 // free-fill rows a patch needs to be judged
+        const val MIN_OVERLAP_DP = 48.0 // a bottom sheet this far over the picture is pulled over it
         const val RECT_SETTLE_MS = 100L
         const val BLACK_CODE = 64 // 10-bit limited-range black, for a464BrokenSheetIsCaught
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window

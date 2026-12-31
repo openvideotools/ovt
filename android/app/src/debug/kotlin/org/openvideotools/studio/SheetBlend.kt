@@ -42,6 +42,59 @@ internal object SheetBlend {
     const val ORDER_SLACK = 2
     const val ROUNDING = 1
 
+    /** A rectangle in screen pixels (or dp). */
+    data class Box(
+        val x: Double,
+        val y: Double,
+        val w: Double,
+        val h: Double,
+    ) {
+        val right: Double get() = x + w
+        val bottom: Double get() = y + h
+
+        fun contains(
+            px: Double,
+            py: Double,
+            pad: Double,
+        ) = px >= x - pad && px <= right + pad && py >= y - pad && py <= bottom + pad
+    }
+
+    /** A patch's centre column [x] (patch [index], 0 the darkest) and the rows where only the sheet's fill covers it. */
+    data class PatchRead(
+        val index: Int,
+        val x: Int,
+        val rows: List<Int>,
+    )
+
+    /**
+     * The rows to read each of the six patches of the fitted [picture] on, under [sheet]: inside the sheet by [edgeX] and
+     * [edgeY], inside the picture by 2 % of its height (its edge rows are filtered), every [step] px, and outside every
+     * [occupied] box grown by [pad]. A patch whose centre column is not inside the sheet is left out.
+     */
+    fun patchReads(
+        sheet: Box,
+        picture: Box,
+        occupied: List<Box>,
+        edgeX: Double,
+        edgeY: Double,
+        pad: Double,
+        step: Double,
+    ): List<PatchRead> {
+        val from = maxOf(sheet.y + edgeY, picture.y + picture.h * 0.02)
+        val to = minOf(sheet.bottom - edgeY, picture.bottom - picture.h * 0.02)
+        return (0 until 6).mapNotNull { i ->
+            val x = (picture.x + picture.w * (2 * i + 1) / 12).toInt()
+            if (x < sheet.x + edgeX || x > sheet.right - edgeX) return@mapNotNull null
+            val rows =
+                generateSequence(from) { it + step }
+                    .takeWhile { it <= to }
+                    .filter { y -> occupied.none { it.contains(x.toDouble(), y, pad) } }
+                    .map { it.toInt() }
+                    .toList()
+            PatchRead(i, x, rows)
+        }
+    }
+
     /** The per-channel median of [samples]: the sheet's text and edges are a minority of a run of samples. */
     fun median(samples: List<Rgb>): Rgb {
         require(samples.isNotEmpty()) { "no samples" }
