@@ -6,9 +6,9 @@ the panel layout.
 
 - Step 1: PictureHost works out the shown picture's content light from its colour description. It counts as HDR when
   the transfer is PQ (16) or HLG (18). The peak is MaxCLL, else the ST 2086 mastering maximum, else unknown
-  (`content_light_of`, app/src/native_surface_host.cpp; this native hop is outside the WI's "Android Kotlin only"
-  note, accepted `spec-question` #2057, SPEC-ASSUMPTION(#2057)). The value goes to the NativeSurfaceHost, which passes it on
-  (`NativeWindowBackend::set_content_light`) only while it presents NATIVE. On Android that reaches
+  (`content_light_of`, app/src/native_surface_host.cpp). This native hop is outside the WI's "Android Kotlin only"
+  note (accepted `spec-question` #2057, SPEC-ASSUMPTION(#2057)). The value goes to the NativeSurfaceHost, which
+  passes it on (`NativeWindowBackend::set_content_light`) only while it presents NATIVE. On Android that reaches
   `SiblingWindow.setContentLight` through JNI. An EMBEDDED picture is tone-mapped in Qt and counts as "no HDR content
   shown", so a host that leaves NATIVE sends "no HDR content" once.
 - Step 2: `DisplayCaps.desiredHeadroom` = `min(peak / 203, cap)`, or the cap when the peak is unknown or no HDR content
