@@ -226,7 +226,8 @@ TEST_CASE("WI-3.310a: a report without a libvmaf result is OVT_E_UNSUPPORTED, a 
   ovt::fb::MetricsReportT rep = report();
   rep.results.erase(rep.results.begin(), rep.results.begin() + 2);
   const std::vector<uint8_t> only_ovt = pack_prefixed(rep);
-  ovt_Buffer out{static_cast<uint8_t*>(nullptr) + 1, 7};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  uint8_t dummy = 0;
+  ovt_Buffer out{&dummy, 7};  // a stale value the call must zero on entry
   CHECK(ovt_metrics_export_vmaf_json(only_ovt.data(), only_ovt.size(), &out) == OVT_E_UNSUPPORTED);
   CHECK(out.data == nullptr);  // zeroed on entry, filled only on OVT_OK
   CHECK(out.size == 0);
