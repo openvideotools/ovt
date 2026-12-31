@@ -6,8 +6,6 @@
 // syn_h265_amp_sao_on.265 through `ovt analyze --format yuview` needs the CLI and the HEVC plugin; its command and
 // record are in docs/acceptance/wi/WI-2.584.md.
 
-#include <sys/wait.h>
-
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
 
@@ -57,13 +55,13 @@ Bytes stream_index(fb::Codec codec) {
   return {builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize()};
 }
 
-// Runs tools/yuview_csv_lint.py on `csv`; the exit status, or -1 when no interpreter was configured.
+// Runs tools/yuview_csv_lint.py on `csv`: 0 when it exits 0, 1 otherwise, -1 when no interpreter was configured.
 int lint(const fs::path& csv) {
 #ifdef OVT_PYTHON_EXECUTABLE
   const std::string command = std::string("\"") + OVT_PYTHON_EXECUTABLE + "\" -I \"" + OVT_SOURCE_DIR +
                               "/tools/yuview_csv_lint.py\" \"" + csv.string() + "\"";
   const int status = std::system(command.c_str());  // NOLINT(concurrency-mt-unsafe): the test is single-threaded
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -2;
+  return status == 0 ? 0 : 1;
 #else
   static_cast<void>(csv);
   return -1;
