@@ -537,11 +537,15 @@ if(Python3_Interpreter_FOUND)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
       set_tests_properties(gui_${_ovt_script}_corpus_pytest PROPERTIES LABELS "gui;needs-corpus" TIMEOUT 180
                                                                        SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
-      # Script 3 needs an analysis plugin, which the gui job does not build: it skips there (the Mac Mini record runs it).
+      # Script 3 needs an analysis plugin: a build without one skips it, unless OVT_REQUIRE_ANALYSIS=1 (the gui job sets it
+      # and builds the plugins), where the skip is a failure.
       if(OVT_ENABLE_TEST_IPC AND NOT ANDROID AND NOT _ovt_script STREQUAL "block_click_selection_info")
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
       if(_ovt_script STREQUAL "block_click_selection_info")
+        set_tests_properties(
+          gui_${_ovt_script}_pytest gui_${_ovt_script}_corpus_pytest
+          PROPERTIES ENVIRONMENT_MODIFICATION "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
         set_tests_properties(gui_${_ovt_script}_pytest PROPERTIES SKIP_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
       endif()
     endforeach()
@@ -587,7 +591,11 @@ if(Python3_Interpreter_FOUND)
           set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme}
                                PROPERTIES LABELS "gui;screenshot" TIMEOUT 120 ENVIRONMENT "${_ovt_scene_env}")
           if(_ovt_scene MATCHES "^picture_overlay_")
-            set_tests_properties(gui_screenshot_${_ovt_scene}_${_ovt_theme} PROPERTIES SKIP_RETURN_CODE 4)
+            # The analysis plugins of this build; a build without them skips (exit 4) unless OVT_REQUIRE_ANALYSIS=1.
+            set_tests_properties(
+              gui_screenshot_${_ovt_scene}_${_ovt_theme}
+              PROPERTIES SKIP_RETURN_CODE 4 ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
           endif()
         endforeach()
       endforeach()

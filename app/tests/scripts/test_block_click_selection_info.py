@@ -93,7 +93,7 @@ def test_a_block_click_shows_the_values_of_ovt_analyze(ovt_studio_exe: str, ovt_
         try:
             wait_for(studio, "selectionInfoModel.state", lambda v: v == "ready", timeout_s=30.0)
         except pytest.fail.Exception as err:
-            if "last 'none'" in str(err):
+            if "last 'none'" in str(err) and not os.environ.get("OVT_REQUIRE_ANALYSIS"):
                 pytest.skip("no analysis for the clicked frame: this build has no analysis plugin for the codec")
             raise
         block_id = studio.get("Selection.blockId")

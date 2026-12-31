@@ -333,6 +333,8 @@ jobs:
       # ffmpeg-container below gives the pinned FFmpeg 6.1 + x265: tools_pytest's byte-exact pattern check must run
       # here, so a missing or different encoder fails it instead of skipping it (#1909).
       OVT_REQUIRE_PATTERN_ENCODER: "1"
+      # WI-2.584: this job builds the analysis plugins, so the overlay screenshot scenes must not skip here.
+      OVT_REQUIRE_ANALYSIS: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -577,7 +579,7 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
-          ovt_tests_app_display_density ovt
+          ovt_tests_app_display_density ovt ovt_plugin_de265 ovt_plugin_aom
 
       # WI-1.457c: syn_h264_lazy_10100 is generated, not fetched, so the job makes it with the recipe's tools; the script
       # fails instead of skipping here (OVT_REQUIRE_GENERATED_CORPORA), and compares with the `ovt` CLI built above.
@@ -585,9 +587,12 @@ jobs:
         run: sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends x264
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
+      # WI-2.584: the overlay scenes and script 3 need the HEVC and AV1 analysis plugins (built above); without them
+      # they would skip, so a skip is an error here.
       - name: GUI tests (ctest -L gui)
         env:
           OVT_REQUIRE_GENERATED_CORPORA: "1"
+          OVT_REQUIRE_ANALYSIS: "1"
         run: ctest --preset linux-x64-release -L gui --output-junit "$PWD/build/linux-x64-release/junit-gui.xml"
 
       - name: Upload JUnit

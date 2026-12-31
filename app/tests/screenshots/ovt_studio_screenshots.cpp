@@ -375,7 +375,8 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
   }
   if (fa == nullptr) {
     report(QStringLiteral("the shown frame has no analysis (is the analysis plugin of the codec installed?)"));
-    *exit_code = kExitSkipped;
+    // OVT_REQUIRE_ANALYSIS=1 (CI jobs that build the plugins) turns the skip into a failure.
+    *exit_code = qEnvironmentVariableIntValue("OVT_REQUIRE_ANALYSIS") != 0 ? kExitFailure : kExitSkipped;
     return false;
   }
   if (check == OverlayCheck::MotionVectors) {
