@@ -49,6 +49,12 @@ from #1999: in the player layout dumpsys reported 5 although 8 was requested, wh
 
 ## `hw-test:AndroidPqHeadroom` (photographed)
 
-**Owed.** It needs a person's eye and a photo: the 1000-nit patch is visibly brighter than UI white, on the
-`android-hdr` device of §14.9.2. docs/hardware.md lists no `android-hdr` device. The Lenovo Googlebook 15 stands in
-for it, and the Pixel Fold is not listed for the role.
+**Owed (Karl; steps in `/mnt/project-files/patches/wi-A.404b/photo-steps.md`).** Device: the Pixel Fold, an
+`android-hdr` stand-in (docs/hardware.md, coordinator ruling 2026-12-31). The record must show the Fold's own `hdr:`
+line with HDR10 in the types and a ratio above 1, and name the model. Main photo: `syn_h265_main10_pq_hdr` in the player
+layout, its brightest area next to white UI text, taken in the same session as its `desiredHeadroom=4.93` line. An
+extra photo of `pq_patches_1000` is optional. Its MaxCLL is 10000, so the app asks for the cap (8.0) there.
+
+| Date | Device | Build | `hdr:` line | Photos | What was seen |
+| --- | --- | --- | --- | --- | --- |
+| owed | Pixel Fold | owed | owed | owed | owed |
