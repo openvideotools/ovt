@@ -505,7 +505,7 @@ struct ListCheck {
 // One serialised RefPicList against the builder's list `mine` and, where given, JM's POCs `jm`.
 ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::AvcRefMarking& m,
                                 const flatbuffers::Vector<int8_t>& list, std::span<const idx::RefSlotRec> mine,
-                                const std::vector<int64_t>* jm) {
+                                const std::vector<int64_t>* jm, int32_t current) {
   ListCheck out;
   REQUIRE(list.size() == mine.size());
   for (uint32_t k = 0; k < list.size(); ++k) {
@@ -530,7 +530,17 @@ ListCheck check_serialised_list(const ovt::fb::StreamIndex& si, const ovt::fb::A
     if (mine[k].long_term) {
       CHECK(pic.is_long_term());
     } else if (pic.is_long_term()) {
-      const bool frame_store = pic.structure() == ovt::fb::PictureStructure::Frame;
+      // The exact match below is the frame-picture formula (8.2.5.4.3, CurrPicNum = frame_num): it applies when
+      // both the current picture's own store and the converted store are frames; a field picture numbers fields
+      // (picNumX = 2 * frame_num + 1 - ...), so there an MMCO 3 being present is the fallback.
+      bool current_is_frame = false;
+      for (uint32_t n = 0; n < m.dpb_after()->size(); ++n) {
+        const ovt::fb::AvcRefPic& q = *m.dpb_after()->Get(n);
+        if (q.frame()->decode_index() == current) {
+          current_is_frame = q.structure() == ovt::fb::PictureStructure::Frame;
+        }
+      }
+      const bool frame_store = current_is_frame && pic.structure() == ovt::fb::PictureStructure::Frame;
       bool assigned = false;
       for (uint32_t n = 0; m.mmco() != nullptr && n < m.mmco()->size(); ++n) {
         const ovt::fb::AvcMmco& op = *m.mmco()->Get(n);
@@ -609,8 +619,9 @@ size_t check_serialised_lists(const std::filesystem::path& path, const idx::Buil
     for (size_t x = 0; x < 2; ++x) {
       const auto* list = x == 0 ? m.RefPicList0() : m.RefPicList1();
       REQUIRE(list != nullptr);
-      const ListCheck c = check_serialised_list(si, m, *list, core.refs.get_slots(rec.ref_lists[x]),
-                                                theirs != nullptr ? &theirs->lists[x] : nullptr);
+      const ListCheck c =
+          check_serialised_list(si, m, *list, core.refs.get_slots(rec.ref_lists[x]),
+                                theirs != nullptr ? &theirs->lists[x] : nullptr, static_cast<int32_t>(i));
       non_existing += c.non_existing;
       long_term += c.long_term;
     }
