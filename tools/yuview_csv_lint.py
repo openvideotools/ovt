@@ -156,10 +156,11 @@ def lint(text: str) -> None:
                     f"seq-specs needs name;layer;width;height;fps, found {len(fields) - 2} fields",
                 )
                 _ints(fields[3:6], n, "seq-specs")
+                # 0 x 0 is what the exporter writes for frames without a coded size (mock analyses).
                 _need(
-                    int(fields[4]) > 0 and int(fields[5]) > 0,
+                    int(fields[4]) >= 0 and int(fields[5]) >= 0,
                     n,
-                    "seq-specs width and height must be positive",
+                    "seq-specs width and height must not be negative",
                 )
                 _need(
                     _NUM.fullmatch(fields[6]) is not None,

@@ -68,6 +68,7 @@ namespace {
 constexpr int kExitOk = 0;
 constexpr int kExitFailure = 1;
 constexpr int kExitUsage = 2;
+constexpr int kExitSkipped = 4;  // the scene needs an analysis plugin this build does not have; CTest SKIP_RETURN_CODE
 
 // §14.10.2: fixed window size in device-independent pixels at 96 DPI and scale factor 1.
 constexpr int kWindowWidth = 1600;
@@ -350,7 +351,7 @@ QQuickItem* shown_picture(QQuickWindow* window) {
 
 // Waits for the analysis of the selected frame and fails unless it holds what the scene's overlay draws: more than
 // one block and a CU or PU for Partitions (H.265), at least one motion vector for MotionVectors (AV1).
-bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check) {
+bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, int* exit_code) {
   if (check == OverlayCheck::None) {
     return true;
   }
@@ -374,6 +375,7 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check) {
   }
   if (fa == nullptr) {
     report(QStringLiteral("the shown frame has no analysis (is the analysis plugin of the codec installed?)"));
+    *exit_code = kExitSkipped;
     return false;
   }
   if (check == OverlayCheck::MotionVectors) {
@@ -569,10 +571,11 @@ int main(int argc, char* argv[]) {
   // Wait for a few swapped frames (the scene graph is then up to date), run the script, and wait again.
   window->show();
   ovt::app::testipc::CommandDispatch dispatch(&engine, window);
+  int failure = kExitFailure;
   if (!wait_frames(window, kSettleFrames) || !run_requests(&dispatch, scene->script) ||
-      !wait_frames(window, kSettleFrames) || !check_overlay_content(&engine, scene->overlay) ||
+      !wait_frames(window, kSettleFrames) || !check_overlay_content(&engine, scene->overlay, &failure) ||
       !wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
-    return kExitFailure;
+    return failure;
   }
 
   QImage image = window->grabWindow();

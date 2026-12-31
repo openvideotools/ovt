@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 HARNESS_TIMEOUT_S = 90
+SKIPPED = 4  # the harness's kExitSkipped; CTest SKIP_RETURN_CODE of the overlay scenes
 
 
 def main() -> int:
@@ -46,6 +47,9 @@ def main() -> int:
     except subprocess.TimeoutExpired:
         print(f"FAIL {name}: the harness did not finish within {HARNESS_TIMEOUT_S} s")
         return 1
+    if harness.returncode == SKIPPED:
+        print(f"SKIP {name}: the build has no analysis plugin for this scene's codec")
+        return SKIPPED
     if harness.returncode != 0 or not render.is_file():
         print(f"FAIL {name}: the harness exited {harness.returncode} without a render")
         return 1
