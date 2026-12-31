@@ -597,7 +597,7 @@ TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)"
   const Run defaulted = run(nlohmann::json::object(), pq_model);
   const Run explicit_bt = run({{"eotf", "bt1886"}}, pq_model);
 
-  CHECK(plain.engine_options == "{}");  // AT3: no display model, unchanged
+  CHECK(plain.engine_options == "{}");                    // AT3: no display model, unchanged
   CHECK(defaulted.engine_options == R"({"eotf":"pq"})");  // AT1: libvmaf got eotf=pq and the record says so
   CHECK(defaulted.values == by_hand.values);
   CHECK(explicit_bt.engine_options == R"({"eotf":"bt1886"})");  // AT2: explicit wins
