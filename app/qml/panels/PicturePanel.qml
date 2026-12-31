@@ -64,6 +64,16 @@ Rectangle {
     color: OvtStyle.panel
     Accessible.name: DockModel.panelTitle(panelId)
 
+    // FR-GUI-009 (§11.3.9, #2043): a left click on the desktop Picture selects the block under it, and repeated clicks at
+    // the same place go one level down. A function property so a test can stand in for the analysis.
+    property var blockClicker: (x, y, repeat) => blockPicker.clickBlockAt(x, y, repeat)
+    SelectionInfoModel {
+        id: blockPicker
+
+        store: AnalysisHost.store
+        selection: Selection
+    }
+
     PictureController {
         id: controller
 
@@ -563,6 +573,8 @@ Rectangle {
             property point pressAt
             // The pan when the left button went down, for takeBackOneFingerPan().
             property point panAtPress
+            // The device position of the last block click: another click within 2 device px is a repeat (§11.3.9).
+            property point lastClick: Qt.point(-100, -100)
 
             anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -617,6 +629,16 @@ Rectangle {
 
             function toDevice(v) { return v * canvas.dpr }
 
+            // FR-GUI-009: the block under a click. A click of the same spot (± 2 device px) goes one level down.
+            function clickBlock(dx, dy) {
+                const sample = controller.pick(dx, dy)
+                if (sample.x < 0)
+                    return
+                const repeat = Math.abs(dx - lastClick.x) <= 2 && Math.abs(dy - lastClick.y) <= 2
+                lastClick = Qt.point(dx, dy)
+                panel.blockClicker(sample.x, sample.y, repeat)
+            }
+
             // A second finger landed: the first finger's press is part of a pinch or a two-finger drag. The one-finger
             // pan it started is undone, or the pinch keeps that shift and magnifies it, and the point under the
             // centroid moves (§11.4.4 AT1, #1522). The zoom has not changed yet: the pinch starts after its threshold.
@@ -669,6 +691,8 @@ Rectangle {
                     controller.moveRect(toDevice(mouse.x), toDevice(mouse.y))
             }
             onReleased: function (mouse) {
+                if (mode === 3 && mouse.button === Qt.LeftButton && !panel.bare && !touchGestures.partOfMultiTouch())
+                    clickBlock(toDevice(mouse.x), toDevice(mouse.y))  // no drag happened: a click
                 if (mode === 1)
                     controller.endPan()
                 else if (mode === 2)
