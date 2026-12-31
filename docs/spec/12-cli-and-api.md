@@ -1916,7 +1916,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Overlap:** this WI delivers only `cli/src/cmd/bdrate.cpp`, the `ovt_bdrate` C function and its tests; the maths is `core/src/metrics/bd/` of WI-3.313 (no `core/src/metrics/bdrate.cpp`). See chapter 16 §16.3.
 **Depends on:** WI-3.530, WI-3.313 (BD-rate maths).
 **Produces:** `cli/src/cmd/bdrate.cpp`, `core/src/api/bdrate_api.cpp` (the `ovt_bdrate` C wrapper over `core/src/metrics/bd/`), `core/tests/test_bdrate.cpp` with reference values from libaom `tools/` and JVET Excel template vectors (chapter 14).
-**Interface:** §12.3.13 `ovt_bdrate`, `ovt_metrics_bd`, `BdRateResult`.
+**Interface:** §12.3.13 `ovt_bdrate` and `ovt_metrics_bd(curves_json, options_json, out)` (chapter 9 §9.10; declared in `core/include/ovt/metrics.h` and exported by this WI as thin wrappers over the `core/src/metrics/bd/` entry points of WI-3.313, #2030), `BdRateResult`.
 **Steps:** 1. Flags of §12.2.10 incl. `--interp` alias, `--hull`/`--targets`, `--collect`; 2. RD-point readers (`ovt metrics` JSON/CSV, inline `--rd`); 3. call `ovt_metrics_bd` (JSON form) and, for the two-curve C form, `ovt_bdrate` filling `ovt_BdResult`; 4. CSV/text renderers; 5. tests against libaom and JVET vectors.
 **Acceptance tests:** 1. Given the libaom example curves, When `--interpolator pchip`, Then `bd_rate_percent` matches libaom's script to 0.01 %. 2. Given a non-monotonic curve, When `ovt bdrate` runs, Then `diagnostics[]` contains `VQ-BD-0003` (chapter 09 §9.11.4 registry) and exit 0.
 **Size:** M.
