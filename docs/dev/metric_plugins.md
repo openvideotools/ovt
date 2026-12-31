@@ -146,8 +146,9 @@ cmake -S plugins/ovt-metric-example -B build-msad -DOVT_INCLUDE_DIR=<ovt source>
 cmake --build build-msad
 ```
 
-This produces `build-msad/libovt_metric_msad.so` (`.dylib` on macOS; the example's `CMakeLists.txt` sets the suffix
-explicitly, because CMake would otherwise name a macOS module `.so`, which OVT does not look for). Any build system works as long as the output file is named
+This produces `build-msad/libovt_metric_msad.so` (`.dylib` on macOS; the example's `CMakeLists.txt` sets the
+suffix explicitly, because CMake would otherwise name a macOS module `.so`, which OVT does not look for). Any build
+system works as long as the output file is named
 `libovt_metric_<id>` and the library exports `ovt_metric_v1` (build with hidden visibility and export only that
 symbol, as the example does through `OVT_PLUGIN_EXPORT`, so your internals cannot clash with other plugins).
 
