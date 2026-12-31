@@ -41,6 +41,7 @@ on the SDR emulator. Each test logs `AT<n> PASS|SKIPPED …` under `OVT_HEADROOM
 | 4. No HDR content → the cap at every layout change | `HeadroomTest.at4…` | PASS | PASS |
 
 Runs on the Mac Mini, 2026-12-31, patch 0001 (local e0e37e8) on main 9d17477:
+
 - Emulator: every AT1–AT4 PASS line printed in all 3 runs. `HdrHeadroomTest` and `PlayerLayoutTest` were OK. Runs 2
   and 3 failed only in teardown ("timed out waiting until the Activity finishes", 10 s) while the Mini's load was
   about 78. 486f4dd (patch 0003) gives the teardown 60 s; the assertions are unchanged. A rerun with 0003 followed (below).
