@@ -1319,12 +1319,14 @@ ovt_Buffer ghost_descriptor() noexcept {
 }
 
 ovt_status ghost_create(const char* /*options*/, ovt_Metric** out) noexcept {
-  *out = reinterpret_cast<ovt_Metric*>(new (std::nothrow) GhostMetric());  // NOLINT(*-reinterpret-cast,*-owning-memory)
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-owning-memory)
+  *out = reinterpret_cast<ovt_Metric*>(new (std::nothrow) GhostMetric());
   return *out == nullptr ? OVT_E_NOMEM : OVT_OK;
 }
 
 void ghost_destroy(ovt_Metric* m) noexcept {
-  delete reinterpret_cast<GhostMetric*>(m);  // NOLINT(*-reinterpret-cast,*-owning-memory)
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-owning-memory)
+  delete reinterpret_cast<GhostMetric*>(m);
 }
 
 ovt_status ghost_score(ovt_Metric* m, const ovt_MetricPlanes* /*ref*/, const ovt_MetricPlanes* /*dist*/, ovt_FrameId id,
@@ -1339,7 +1341,8 @@ ovt_status ghost_score(ovt_Metric* m, const ovt_MetricPlanes* /*ref*/, const ovt
         sink->put(key, ovt::metrics::encode_ovtmap(1, 1, 16, 3, 0, 0.0F, 1.0F, std::vector<float>{0.5F}));
       }
     }
-    auto* self = reinterpret_cast<GhostMetric*>(m);  // NOLINT(*-reinterpret-cast)
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    auto* self = reinterpret_cast<GhostMetric*>(m);
     self->last = std::make_unique<flatbuffers::FlatBufferBuilder>();
     const ovt::fb::FrameId fid(id.decode_index, id.display_index);
     const auto values = self->last->CreateVector(std::vector<double>{static_cast<double>(id.decode_index)});
