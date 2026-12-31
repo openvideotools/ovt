@@ -25,6 +25,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#error "fbmin.h writes little-endian FlatBuffers by copying native integers; it needs a little-endian host"
+#endif
+
 #define FB_MAX_SLOTS 12 /* MetricDescriptor has 12 fields; FrameScore has 8 */
 
 typedef struct fb_writer {
@@ -92,16 +96,32 @@ static inline void fb_patch_u32(fb_writer* w, size_t pos, uint32_t v) {
 /* Starts the buffer: the 4-byte root offset (patched by fb_finish), then the vtable, then the table's soffset. */
 static inline void fb_begin_table(fb_writer* w, fb_table* t, unsigned slots) {
   memset(t, 0, sizeof *t);
-  t->slots = slots;
+  t->slots = slots <= FB_MAX_SLOTS ? slots : FB_MAX_SLOTS;
+  if (slots > FB_MAX_SLOTS) {
+    w->overflow = 1; /* the schema table has more fields than this writer supports */
+  }
   fb_align(w, 4);
-  t->vtable_pos = fb_put(w, NULL, 4u + 2u * slots); /* patched in fb_end_table */
+  t->vtable_pos = fb_put(w, NULL, 4u + 2u * t->slots); /* patched in fb_end_table */
   fb_align(w, 4);
   t->table_pos = fb_put(w, NULL, 4); /* int32 soffset to the vtable, patched in fb_end_table */
+}
+
+/* A field offset is 16 bits: a table body of 64 KiB or more cannot be described. Also rejects a slot the table has not.
+ */
+static inline int fb_slot_ok(fb_writer* w, const fb_table* t, unsigned slot) {
+  if (slot >= t->slots || w->len - t->table_pos > 0xffffu) {
+    w->overflow = 1;
+    return 0;
+  }
+  return 1;
 }
 
 /* Writes a scalar field (1, 2, 4 or 8 bytes) of table slot `slot`. Fields equal to the schema default may simply
  * be left out; the reader then sees the default. */
 static inline void fb_add_scalar(fb_writer* w, fb_table* t, unsigned slot, const void* v, size_t size) {
+  if (!fb_slot_ok(w, t, slot)) {
+    return;
+  }
   fb_align(w, size);
   t->field_off[slot] = (uint16_t)(w->len - t->table_pos);
   (void)fb_put(w, v, size);
@@ -109,6 +129,9 @@ static inline void fb_add_scalar(fb_writer* w, fb_table* t, unsigned slot, const
 
 /* A struct field (FrameId is two int32): `align` is the largest member alignment. */
 static inline void fb_add_struct(fb_writer* w, fb_table* t, unsigned slot, const void* v, size_t size, size_t align) {
+  if (!fb_slot_ok(w, t, slot)) {
+    return;
+  }
   fb_align(w, align);
   t->field_off[slot] = (uint16_t)(w->len - t->table_pos);
   (void)fb_put(w, v, size);
@@ -116,6 +139,9 @@ static inline void fb_add_struct(fb_writer* w, fb_table* t, unsigned slot, const
 
 /* Reserves the 4-byte offset of a string/vector field; fb_resolve() fills it in once the child is written. */
 static inline void fb_add_ref(fb_writer* w, fb_table* t, unsigned slot) {
+  if (!fb_slot_ok(w, t, slot)) {
+    return;
+  }
   fb_align(w, 4);
   t->field_off[slot] = (uint16_t)(w->len - t->table_pos);
   t->ref_pos[slot] = fb_put(w, NULL, 4);

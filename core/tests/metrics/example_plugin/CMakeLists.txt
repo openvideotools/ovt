@@ -59,19 +59,31 @@ set(_ovt_msad_args
     -G "${CMAKE_GENERATOR}" -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
     -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=${OVT_METRIC_EXAMPLE_DIR} -DOVT_INCLUDE_DIR=${PROJECT_SOURCE_DIR}/core/include
     -DOVT_EXAMPLE_WERROR=ON)
+# A multi-config generator (Xcode, Visual Studio) appends the configuration to the output directory unless every
+# per-config variable names it.
+if(CMAKE_CONFIGURATION_TYPES)
+  foreach(_cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+    list(APPEND _ovt_msad_args "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_${_cfg}=${OVT_METRIC_EXAMPLE_DIR}")
+  endforeach()
+endif()
 if(CMAKE_OSX_ARCHITECTURES)
   list(APPEND _ovt_msad_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
 endif()
 if(CMAKE_OSX_DEPLOYMENT_TARGET)
   list(APPEND _ovt_msad_args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
 endif()
+# Configured once, when this tree is configured (the plugin's sources are not generated); the target only builds.
+execute_process(COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}/plugins/ovt-metric-example" -B "${_ovt_msad_build}"
+                        ${_ovt_msad_args} RESULT_VARIABLE _ovt_msad_rc OUTPUT_QUIET)
+if(NOT _ovt_msad_rc EQUAL 0)
+  message(FATAL_ERROR "configuring plugins/ovt-metric-example out of tree failed (${_ovt_msad_rc})")
+endif()
 add_custom_target(
   ovt_metric_example_out_of_tree ALL
-  COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}/plugins/ovt-metric-example" -B "${_ovt_msad_build}"
-          ${_ovt_msad_args}
-  COMMAND "${CMAKE_COMMAND}" --build "${_ovt_msad_build}"
+  COMMAND "${CMAKE_COMMAND}" --build "${_ovt_msad_build}" --config $<CONFIG>
   BYPRODUCTS "${OVT_METRIC_EXAMPLE_DIR}/libovt_metric_msad${CMAKE_SHARED_LIBRARY_SUFFIX}"
   COMMENT "Building plugins/ovt-metric-example out of tree"
   VERBATIM)
 unset(_ovt_msad_args)
 unset(_ovt_msad_build)
+unset(_ovt_msad_rc)

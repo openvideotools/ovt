@@ -28,13 +28,15 @@ if(NOT EXISTS "${OVT_INCLUDE_DIR}/ovt/abi/metric_v1.h")
 endif()
 
 # The file name is part of the ABI: libovt_metric_<id> with <id> equal to the id in the descriptor and matching
-# [a-z0-9_]{1,32}. A MODULE library gets no version suffix and no `lib` prefix rules of its own, so both are set.
+# [a-z0-9_]{1,32}, and the suffix is the platform's shared-library suffix (.so, .dylib). A CMake MODULE library does not
+# get either by default on every platform (macOS would produce .so), so both are set explicitly.
 # SPEC-ASSUMPTION(#2063): libovt_metric_msad, not libovt_metric_example (WI-3.318 AT1 wording).
 add_library(ovt_metric_msad MODULE src/msad.c)
 set_target_properties(
   ovt_metric_msad
   PROPERTIES PREFIX "lib"
              OUTPUT_NAME "ovt_metric_msad"
+             SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}" # a MODULE gets .so on macOS; OVT looks for .dylib there
              C_STANDARD 11
              C_STANDARD_REQUIRED ON
              C_EXTENSIONS OFF
