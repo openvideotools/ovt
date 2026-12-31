@@ -484,3 +484,21 @@ TEST_CASE("SelectionInfo: Copy as JSON is the selected Block table and it round-
                                                                   "ovt.fb.Block");
   CHECK(*back == *std::unique_ptr<ovt::fb::BlockT>(cu->UnPack()));
 }
+
+// A desktop click selects the leaf (a TU) while level 0 shows its CTU: the record copied is the block on show, never
+// the leaf behind it (#1991 review).
+TEST_CASE("SelectionInfo: Copy as JSON is the block at the current level, not the selected leaf",
+          "[fast][gui][selection][copyjson]") {
+  Fixture f(hevc_frame());
+  const auto id_of = [&](const QString& json) {
+    const auto back = ovt::app::testing::parse_back<ovt::fb::Block>(json, ovt::model::SchemaId::Model, "ovt.fb.Block");
+    return back->id;
+  };
+  f.selection.setBlock(3, 0, QStringLiteral("test"));  // the TU, shown at level 0
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  CHECK(f.model.levelName() == QStringLiteral("CTU"));
+  CHECK(id_of(f.model.blockTableJson()) == 0U);
+  f.selection.setBlock(3, 1, QStringLiteral("test"));  // the CU
+  CHECK(f.model.levelName() == QStringLiteral("CU"));
+  CHECK(id_of(f.model.blockTableJson()) == 1U);
+}
