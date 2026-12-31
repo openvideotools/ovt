@@ -11,10 +11,11 @@
  * kernel (WI-3.306) work items land. WI-1.511 adds the public-layout structs ovt_MapView, ovt_PlanePair and
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
  * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
- * (WI-4.309); ovt_metrics_job_planes and ovt_metrics_map (WI-3.316); ovt_metrics_push / ovt_metrics_finish
+ * (WI-4.309); ovt_metrics_job_planes (part b of WI-3.316); ovt_metrics_push / ovt_metrics_finish
  * (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531).
  * WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621
- * ruling 1: in this header, not a header of their own).
+ * ruling 1: in this header, not a header of their own). WI-3.316 (part a) added ovt_metrics_map and the layout of
+ * ovt_MapBlobHeader.
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -152,9 +153,33 @@ OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_si
 OVT_API ovt_status ovt_metrics_export_json(const void* report_fb, size_t report_size, int pretty,
                                            ovt_Buffer* out) OVT_NOEXCEPT;
 
-/** Header of a per-frame quality map blob (chapter 9 §9.7); opaque here, read through the chapter 9 layout. */
+/**
+ * Header of a per-frame quality map blob: the 32-byte little-endian `.ovtmap` header of chapter 9 §9.4.7 (WI-3.316).
+ * It is a file layout, not a D4 struct: it carries no struct_size and never grows; a reader checks @c magic first.
+ * The values that follow it are `blocks_w * blocks_h` float32, row-major, with NaN for a block that holds no data
+ * (an edge block outside the picture, an SSIM block without a window centre).
+ */
+/* NOLINTBEGIN(modernize-avoid-c-arrays): a C11 header */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
-typedef struct ovt_MapBlobHeader ovt_MapBlobHeader;
+typedef struct ovt_MapBlobHeader {
+  char magic[8];       /**< "OVTMAP01" (no terminator). */
+  uint32_t blocks_w;   /**< ceil(W / B) over the (cropped) reference picture. */
+  uint32_t blocks_h;   /**< ceil(H / B). */
+  uint16_t block_size; /**< B in luma samples. */
+  uint8_t component;   /**< 0 = Y, 1 = U, 2 = V, 3 = combined. */
+  uint8_t value_kind;  /**< 0 = higher is better, 1 = lower is better. */
+  float value_min;     /**< Lower end of the colour-map scaling range; NaN when unknown. */
+  float value_max;     /**< Upper end of the colour-map scaling range; NaN when unknown. */
+  uint32_t reserved;   /**< Zero. */
+} ovt_MapBlobHeader;
+/* NOLINTEND(modernize-avoid-c-arrays) */
+/* The layout is the §9.4.7 file header, versioned by its magic (a future layout gets "OVTMAP02"), so it carries no
+ * struct_size: a §12.3.1 rule-7 exception recorded in #2032. SPEC-ASSUMPTION(#2032). */
+#ifdef __cplusplus
+static_assert(sizeof(ovt_MapBlobHeader) == 32, "ovt_MapBlobHeader is the 32-byte .ovtmap header");
+#else
+_Static_assert(sizeof(ovt_MapBlobHeader) == 32, "ovt_MapBlobHeader is the 32-byte .ovtmap header");
+#endif
 
 /**
  * A per-frame quality map (§12.3.13; filled by ovt_metrics_map). Rule 7: the library sets struct_size; @c header
@@ -163,9 +188,22 @@ typedef struct ovt_MapBlobHeader ovt_MapBlobHeader;
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef struct ovt_MapView {
   uint32_t struct_size;            /**< sizeof(ovt_MapView), set by the library. */
-  const ovt_MapBlobHeader* header; /**< MapBlobHeader of chapter 9 §9.7. */
-  const float* values;             /**< Row-major map values, header->width * header->height of them. */
+  const ovt_MapBlobHeader* header; /**< The §9.4.7 header. */
+  const float* values;             /**< Row-major map values, header->blocks_w * header->blocks_h of them. */
 } ovt_MapView;
+
+/**
+ * The per-block map stored under @p map_blob_id (a `FrameScore.map_blob_id`, or the same id with another component
+ * in its second field, §9.4.7; a `MapBlob.blob_id` of `MetricsResult.maps`). The job's map store keeps every map of
+ * the run, resident or spilled to `<cache>/metrics/<job_hash>/maps/` (§9.9.4), for the job handle's lifetime.
+ * *@p out_storage receives the `.ovtmap` image (caller-owned, released with ovt_buffer_free()); @p out is filled
+ * with struct_size, @c header pointing at the image's first byte and @c values at byte 32, both valid as long as the
+ * storage buffer lives. Valid once the job is Done; OVT_E_INVALID_ARG before, for a NULL argument or an id the job
+ * did not store (the last error names it); OVT_E_IO when a spilled map cannot be read back, OVT_E_CORRUPT when its
+ * file no longer matches. Not thread-safe with another call on the same job (rule 4).
+ */
+OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_blob_id, ovt_MapView* out,
+                                   ovt_Buffer* out_storage) OVT_NOEXCEPT;
 
 /**
  * The normalised reference and distorted planes of one frame (§12.3.13; filled by ovt_metrics_job_planes). Rule 7:

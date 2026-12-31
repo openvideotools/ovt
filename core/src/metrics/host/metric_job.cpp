@@ -10,11 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +29,7 @@
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/frame_source.h"
 #include "metrics/host/job_maps.h"
+#include "metrics/host/map_store.h"
 #include "metrics/host/normalization_table.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
@@ -36,6 +40,8 @@
 #include "metrics/pool/pooling.h"
 #include "metrics/pool/scene_cut.h"
 #include "metrics/vmaf/vmaf_host.h"
+#include "ovt/cxx/cache/cache.hpp"
+#include "ovt/cxx/cache/error.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/frame_rate.hpp"
@@ -107,7 +113,11 @@ std::unique_ptr<MetricJob> MetricJob::create(const JobSpec& spec, jobs::Pool& po
 }
 
 MetricJob::MetricJob(JobSpec spec, jobs::Pool& pool, EventFn on_event, PluginRegistry& registry)
-    : spec_(std::move(spec)), pool_(pool), on_event_(std::move(on_event)), registry_(registry) {}
+    : spec_(std::move(spec)),
+      pool_(pool),
+      on_event_(std::move(on_event)),
+      registry_(registry),
+      maps_(std::make_unique<MapStore>()) {}
 
 MetricJob::~MetricJob() = default;
 
@@ -407,6 +417,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     }
     // MetricsResult.sequence (#1394): the finish() score, or the host's combination for psnr, identity and si_ti.
     r.sequence = std::move(m.sequence);
+    describe_maps(r);  // MetricsResult.maps (§6.5; WI-3.316)
     results_.push_back(std::move(r));
   }
 }
@@ -536,17 +547,16 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
       on_event_(e);
     }
   };
-  JobMaps maps;
+  maps_ = std::make_unique<MapStore>(resolve_map_dir());
   JobDiags diags;
   Result<ChunkedOutput> out = [&] {
-    const ScopedMapSink map_scope(&maps);
+    const ScopedMapSink map_scope(maps_.get());
     const ScopedDiagSink diag_scope(&diags);
     return score_chunked(in, chunks, scored, cb);
   }();
   if (!out) {
     return out.status() == OVT_E_CANCELLED ? OVT_E_CANCELLED : fail(out.status(), out.message());
   }
-  maps_ = maps.take();
   for (JobDiags::Entry& d : diags.take()) {
     add_diagnostic(static_cast<ovt::fb::Severity>(d.severity), std::move(d.code), std::move(d.message));
   }
@@ -584,8 +594,89 @@ Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> Me
   return R::ok({std::move(ref), std::move(dist.value())});
 }
 
-const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexcept {
-  return maps_;
+const MapStore& MetricJob::maps() const noexcept {
+  return *maps_;
+}
+
+std::string MetricJob::resolve_map_dir() const {
+  if (!spec_.map_dir.empty()) {
+    return spec_.map_dir;
+  }
+  // §9.9.4: `<cache>/metrics/<job_hash>/maps/`, beside `metrics/<job_hash>.fm.zst`, with job_hash the §6.7.1 run_id:
+  // the first 16 hex digits of SHA-256(reference source_hash ∥ distorted source_hash ∥ canonical options JSON), the
+  // options being the scoring-relevant subset of the JobSpec (tracks, metric ids and options, the resolved
+  // normalisation, subsample, frame range) with sorted keys and no whitespace, without the file paths (the hashes
+  // identify the inputs, so a moved file keeps its maps). SPEC-ASSUMPTION(#2032): ruled so by the Fable reviewer;
+  // in-memory only when no cache root resolves.
+  std::filesystem::path root;
+  try {
+    root = cache::default_root();
+  } catch (const cache::CacheError&) {
+    return {};
+  }
+  nlohmann::json options;
+  options["tracks"] = {spec_.ref_track, spec_.dist_track};
+  options["metrics"] = nlohmann::json::array();
+  for (const MetricRequest& m : spec_.metrics) {
+    options["metrics"].push_back({{"id", m.id}, {"options", m.options_json}});
+  }
+  options["normalize"] = normalization_.empty() ? spec_.normalization_json : normalization_;
+  options["subsample"] = spec_.subsample;
+  options["frames"] = {spec_.frame_begin.value_or(0), spec_.frame_end.value_or(-1)};
+  const std::string text = options.dump();  // nlohmann::json keeps keys sorted; dump() adds no whitespace
+  ovt::index::Sha256 sha;
+  sha.update(ref_hash_);
+  sha.update(dist_hash_);
+  sha.update(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+  const std::array<uint8_t, 32> digest = sha.finish();
+  std::string hex;
+  for (size_t i = 0; i < 8; ++i) {  // 16 hex digits
+    std::array<char, 3> h{};
+    (void)std::snprintf(h.data(), h.size(), "%02x", digest.at(i));
+    hex += h.data();
+  }
+  return (root / "metrics" / hex / "maps").string();
+}
+
+void MetricJob::describe_maps(ovt::fb::MetricsResultT& r) const {
+  // FrameScore.map_blob_id names the first selected component's map; the other components' ids differ only in the
+  // component field (§9.4.7), so the store, not frames[], lists the maps. The frame of a map is the distorted picture
+  // of its pair: FrameScore.frame of the score whose pair index (ref_frame.display_index, or frame.display_index in a
+  // no-reference job) is the key's.
+  std::map<int64_t, ovt::fb::FrameId> frame_of_pair;
+  for (const auto& f : r.frames) {
+    if (!f->frame) {
+      continue;
+    }
+    const int32_t pair = f->ref_frame ? f->ref_frame->display_index() : f->frame->display_index();
+    frame_of_pair.emplace(pair, *f->frame);
+  }
+  // SPEC-ASSUMPTION(#2032): MapBlob.blob_id is the §9.4.7 key (= FrameScore.map_blob_id, as V-030 requires), not the
+  // §6.6.2 hash form the schema comment names; plane 255 = the combined component 3 of the .ovtmap header.
+  for (const std::string& key : maps_->keys()) {
+    const std::optional<MapKey> k = parse_map_key(key);
+    const std::optional<OvtMapHeader> h = maps_->header(key);
+    if (!k || !h || k->metric_id != r.descriptor->id) {
+      continue;
+    }
+    auto blob = std::make_unique<ovt::fb::MapBlobT>();
+    blob->blob_id = key;
+    if (const auto it = frame_of_pair.find(k->pair_index); it != frame_of_pair.end()) {
+      blob->frame = std::make_unique<ovt::fb::FrameId>(it->second);
+    }
+    blob->metric_id = k->metric_id;
+    blob->plane = h->component == 3 ? uint8_t{255} : h->component;
+    blob->width = h->blocks_w;
+    blob->height = h->blocks_h;
+    blob->block_size = h->block_size;
+    blob->sample_type = ovt::fb::MapSampleType::F32;
+    blob->stride_bytes = h->blocks_w * static_cast<uint32_t>(sizeof(float));
+    blob->value_min = static_cast<double>(h->value_min);
+    blob->value_max = static_cast<double>(h->value_max);
+    blob->nominal_range_min = r.descriptor->range_min;
+    blob->nominal_range_max = r.descriptor->range_max;
+    r.maps.push_back(std::move(blob));
+  }
 }
 
 const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& MetricJob::groups() const noexcept {
