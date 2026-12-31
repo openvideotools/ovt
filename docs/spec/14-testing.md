@@ -362,7 +362,7 @@ Recipes (the id is the corpus id; features are the manifest `features` vocabular
 | 26 | `syn_h264_gop60_1080p`, `syn_h265_gop60_1080p`, `syn_h265_gop60_1080p_nowpp`, `syn_av1_gop60_1080p` | `gop60`, `1080p`, `perf` | from `src_1080p_8bit.y4m` (recipe 25): `x264 --preset medium --crf 24 --keyint 60 --min-keyint 60 --no-scenecut --bframes 3 --output syn_h264_gop60_1080p.264`; `x265 --preset medium --crf 26 --keyint 60 --min-keyint 60 --no-open-gop --amp --sao --output syn_h265_gop60_1080p.265` (x265 defaults enable WPP); the same line plus `--no-wpp` → `syn_h265_gop60_1080p_nowpp.265` (feeds only the unbudgeted thread-sweep rows of `bench_analysis_de265_gop60_1080p`, #596); `aomenc --cpu-used=4 --end-usage=q --cq-level=32 --kf-max-dist=60 --kf-min-dist=60 --lag-in-frames=0 --enable-cdef=1 --enable-restoration=1 --ivf -o syn_av1_gop60_1080p.ivf`; each wrapped to MP4 |
 | 27 | `syn_h265_10min_1080p`, `syn_av1_10min_1080p`, `syn_h264_1h_1080p` | `long`, `perf` | `src_1080p_8bit.y4m` looped with `-stream_loop` to 18 000 / 18 000 / 108 000 frames and encoded with the recipe-26 settings (`-stream_loop 59`, `-stream_loop 359`); outputs are **generated on the perf runner, never fetched** (`generate.py --only syn_h264_1h_1080p` ≈ 20 min); the manifest stores their hashes with `"local_only": true` |
 | 28 | `syn_av1_4k_2min` | `4k`, `perf` | `ffmpeg -f lavfi -i "testsrc2=size=3840x2160:rate=30,format=yuv420p10le" -frames:v 3600 … \| aomenc --cpu-used=6 --end-usage=q --cq-level=35 --kf-max-dist=60 --tile-columns=2 --ivf -o syn_av1_4k_2min.ivf -`; `local_only` like recipe 27 |
-| 29 | `syn_h264_multislice_cavlc_mp4` | as recipe 4, `mp4` | `ffmpeg -i syn_h264_multislice_cavlc.264 -c copy -movflags +faststart syn_h264_multislice_cavlc.mp4` (the Android smoke test of §14.10.4 pushes this MP4) |
+| 29 | `syn_h264_multislice_cavlc_mp4` | as recipe 4, `mp4` | `ffmpeg -i syn_h264_multislice_cavlc.264 -c copy -movflags +faststart syn_h264_multislice_cavlc.mp4` (the Android smoke test of §14.10.4 uses the in-tree `container_stream/h264.mp4` instead, #2053) |
 | 30 | `syn_mp4_frag` (= the `syn_mp4_frag.mpd` + `seg_*.m4s` set of recipe 20, also fetched as one id) | `fragmented`, `sidx`, `dash` | alias row: the files of recipe 20 (b); named by chapter 8 WI-1.219/WI-1.235 acceptance tests |
 | 31 | `syn_mp4_frag_3600` | `fragmented`, `perf` | `MP4Box -dash 1000 -frag 1000 -rap -segment-name 'frag3600_' -out syn_mp4_frag_3600.mpd syn_h264_1h_1080p.mp4` then `MP4Box -cat 'frag3600_*.m4s' -new syn_mp4_frag_3600.mp4` (one file, 3 600 `moof`s; chapter 8 WI-1.239 `bench_container_fragments_3600`) |
 | 32 | `syn_heif_1000items` | `heif`, `items`, `perf` | `tools/gen_heif_items.py --items 1000 --tile 64 --out syn_heif_1000items.heic` (committed, ≈ 120 lines over `heif-convert`-free pure Python box writer: 1 000 `hvc1` tile items + one `grid`; chapter 8 WI-1.239) |
@@ -983,13 +983,13 @@ Scenes: `container_tree_selected`, `syntax_tree_hex_selected`, `timeline_1000_fr
 
 ### 14.10.4 Android instrumentation smoke
 
-`android/app/src/androidTest/java/.../SmokeTest.kt` (UI Automator), run nightly on the x86_64 emulator (API 36 `google_apis` image, GPU swiftshader; the image of chapter 13 §13.7.1 `android-emulator-smoke`) and on the `pixel-tablet` device with `./gradlew -p android :app:connectedFossDebugAndroidTest`:
+`android/app/src/androidTest/java/.../SmokeTest.kt` (UI Automator), run nightly on the x86_64 emulator (API 36 `google_apis` image, GPU swiftshader; the image of chapter 13 §13.7.1 `android-emulator-smoke`; WI-1.577) and on the `pixel-tablet` device (WI-1.577c) with `./gradlew -p android :app:connectedFossDebugAndroidTest`:
 
-1. install the debug APK (`./gradlew -p android :app:installFossDebug`), launch `MainActivity` with an intent extra `OVT_OPEN_URI` pointing at `syn_h264_multislice_cavlc.mp4` pushed to the app's cache dir (`adb push`), 
-2. wait ≤ 10 s for `objectName == "pictureSurface"` to report `frameReady == true` (exposed through the accessibility tree as a content description),
-3. take a screenshot (`UiDevice.takeScreenshot`) and assert the picture region is not uniform (≥ 100 distinct colours) and the container tree lists `moov`,
-4. open the syntax tree, tap the first SPS node, assert the hex view shows a highlight (content description `hexHighlight=<offset>`),
-5. on the `android-hdr` device only (§14.9.2; skipped on `pixel-tablet`, whose panel is SDR and must instead report the tone-mapped fallback diagnosis), open `syn_h265_main10_pq_hdr.mp4` and assert that `adb logcat -d -s OVT_HDR` contains the line `dataspace=BT2020_PQ` (tag `OVT_HDR`, message `dataspace=<BT2020_PQ|BT2020_HLG|SRGB>`, emitted by `ovt_jni_surface_attach` of chapter 13 WI-0.052 whenever the dataspace is set); on `pixel-tablet` and the emulator the same step asserts `dataspace=SRGB` (the SDR fallback).
+1. install the debug APK (`./gradlew -p android :app:installFossDebug`), launch `MainActivity` with an `ACTION_VIEW` intent whose data is the URI of `core/tests/data/container_stream/h264.mp4` pushed to the app's cache dir (`adb push`; `FilePicker.handleIntent`, the path users take; no test-only intent extra; accepted `spec-question` #2053),
+2. assert that the session has the file open (`OvtSession.current.displayName`) and that within 10 s the picture area of a screenshot passes step 3a (step 3a is the frame-ready signal; no accessibility property is needed),
+3. take a screenshot (`UiDevice.takeScreenshot`) and assert (3a) the picture region is not uniform (≥ 100 distinct colours) and (3b, WI-1.577b) the container tree lists `moov`, read through the debuggable shell bridge `MainActivity.shellValue(<root property>)` that the instrumentation tests already use,
+4. (WI-1.577b) through the same bridge, select the first SPS node of the syntax tree and assert the hex view's highlighted offset (`hexHighlight=<offset>` as the shell value),
+5. on the `android-hdr` device only (§14.9.2; skipped on `pixel-tablet`, whose panel is SDR and must instead report the tone-mapped fallback diagnosis), open `syn_h265_main10_pq_hdr.mp4` and assert that `adb logcat -d -s OVT_HDR` contains the line `dataspace=BT2020_PQ` (tag `OVT_HDR`, message `dataspace=<BT2020_PQ|BT2020_HLG|SRGB>`, logged by libovt-render every time it sets an Android window's dataspace, chapter 13 WI-0.052 and #1845); on `pixel-tablet` and the emulator, with View ▸ HDR output requested (SmokeTest turns it on through the existing debug hook `setHdrOutputForTest(true)` before it opens the file and off in `finally`), the same step asserts the SDR output as chapter 13 WI-0.052 acceptance test 2 does: `DisplayCaps` reports no HDR type and the app state `hdrCapable` is false; the Picture panel draws EMBEDDED with encoding `Srgb8` and PictureHost never claims the sibling's window (`pictureStateForTest`); logcat has no `OVT_HDR dataspace=BT2020_*`, no `RND-0050` and no `NATIVE GL:` line (accepted `spec-question` #1845; an SDR display logs no `dataspace=SRGB` line, #2053).
 
 ### 14.10.5 Manual HDR checklist (cannot run in CI)
 
@@ -1407,15 +1407,35 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** `tst_Shortcuts.qml` reads the §11.4.3 table (chapter 11) as its expected list — the single keyboard map. Gaps G1–G3 of #1535 close in the first part or are recorded as owed by a named part; the ContainerTreeModel row (G4) is owed by a later part, and WI-1.576 is not Done without it. The Hex panel's reveal past about 1.9 GB (#1547) is WI-1.458's follow-up, not this WI's: the 2 GiB reveal test selects at 1.5 GiB until that follow-up lands, then extends to the end of the file.
 
 ### WI-1.577 — Android instrumentation smoke (phase 1)
-**Goal:** §14.10.4 steps 1–4 (+5 on HDR devices) automated.
+**Goal:** §14.10.4 steps 1, 2, 3a and 5 (SDR assertion) automated on the emulator. Steps 3b and 4 are WI-1.577b and the device jobs are WI-1.577c (§16.2.6, accepted `spec-question` #2053); WI-1.577 is Done only when WI-1.577c has landed.
 **Overlap:** primary for Android instrumentation CI (absorbs WI-A.457). See chapter 16 §16.3.
 **Depends on:** WI-0.050, WI-0.051, WI-A.452, WI-A.454 (Android shell), WI-0.553 (`syn_*`).
-**Produces:** `android/app/src/androidTest/java/org/openvideotools/studio/SmokeTest.kt`, `.github/workflows/android-nightly.yml` (emulator + `pixel-tablet` + `android-hdr` device jobs).
-**Interface:** §14.10.4 steps; intent extra `OVT_OPEN_URI`; logcat line `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` as defined by chapter 13 WI-0.052 (emitted by `ovt_jni_surface_attach`; this WI only reads it); fixture `syn_h264_multislice_cavlc.mp4` (recipe 29).
-**Steps:** 1. Smoke test class. 2. Emulator job (API 36 `google_apis` x86_64, swiftshader; chapter 13 §13.7.1). 3. Device jobs via the self-hosted Android runner of WI-0.560. 4. Artefact upload.
-**Acceptance tests:** 1. Given the emulator job, When `./gradlew -p android :app:connectedFossDebugAndroidTest`, Then all tests pass and the screenshot artefact is uploaded. 2. Given the Pixel Tablet, When the same command runs, Then all tests pass and `adb logcat -d -s OVT_HDR` shows `dataspace=SRGB` (device is SDR). 3. Given the `android-hdr` device, When step 5 runs, Then it passes with `dataspace=BT2020_PQ`.
+**Produces:** `android/app/src/androidTest/java/org/openvideotools/studio/SmokeTest.kt`, `.github/workflows/android-nightly.yml` (emulator job; the `pixel-tablet` and `android-hdr` device jobs are WI-1.577c).
+**Interface:** §14.10.4 steps; an `ACTION_VIEW` intent with the file's URI (`FilePicker.handleIntent`); logcat line `OVT_HDR dataspace=<BT2020_PQ|BT2020_HLG|SRGB>` as defined by chapter 13 WI-0.052 (logged by libovt-render when it sets a window's dataspace, #1845; this WI only reads it); fixture `core/tests/data/container_stream/h264.mp4` (in the test APK; recipe 29 is not needed, #2053).
+**Steps:** 1. Smoke test class. 2. Emulator job (API 36 `google_apis` x86_64, swiftshader; chapter 13 §13.7.1). 3. Artefact upload. (The device jobs moved to WI-1.577c.)
+**Acceptance tests:** 1. Given the emulator job, When `./gradlew -p android :app:connectedFossDebugAndroidTest`, Then all tests pass and the screenshot artefact is uploaded. (2. and 3. moved to WI-1.577c.)
 **Size:** M.
 **Notes / pitfalls:** the Pixel Tablet never runs HDR assertions (D12).
+
+### WI-1.577b — Android smoke read-outs for the container tree and the hex view (part b of WI-1.577)
+**Goal:** §14.10.4 steps 3b and 4 automated: debuggable-only read-outs on the QML root, carried by the shell bridge `MainActivity.shellValue(<root property>)` that `BackHandlingTest` and `DecodePictureTest` already read, and the `SmokeTest` cases that use them (#2053).
+**Depends on:** WI-1.577.
+**Produces:** the read-outs on the QML root (the container tree's top-level box types; an action that selects the first SPS node of the syntax tree; the hex view's highlighted offset as `hexHighlight=<offset>`), debuggable builds only; the step 3b and step 4 cases in `android/app/src/androidTest/java/org/openvideotools/studio/SmokeTest.kt`.
+**Interface:** §14.10.4 steps 3b and 4; `MainActivity.shellValue`; no accessibility property and no public header, schema, ABI or CLI change.
+**Steps:** 1. Read-outs and the select-first-SPS action on the QML root. 2. SmokeTest cases. 3. Emulator job green with them.
+**Acceptance tests:** 1. Given `container_stream/h264.mp4` open on the emulator job, When step 3b runs, Then the container tree's top-level box types read through the bridge include `moov`. 2. Given the same file, When step 4 selects the first SPS node, Then the hex view's `hexHighlight=<offset>` names the offset of that node's bytes in the file. 3. Given a release (non-debuggable) build, When the app runs, Then none of the read-outs exists.
+**Size:** S.
+**Notes / pitfalls:** the bridge is debuggable-only by construction; keep the read-outs out of release builds.
+
+### WI-1.577c — Android smoke device jobs on the self-hosted runners (part c of WI-1.577)
+**Goal:** the `pixel-tablet` and `android-hdr` device jobs of `android-nightly.yml` through the self-hosted Android runner of WI-0.560 (#2053).
+**Depends on:** WI-1.577, WI-0.560.
+**Produces:** the two device jobs in `.github/workflows/android-nightly.yml`; label `needs-hardware:pixel-tablet` and `needs-hardware:android-hdr` (§16.5.3).
+**Interface:** §14.10.4 steps 1 to 5 on the devices; the self-hosted runner labels of WI-0.560.
+**Steps:** 1. Device jobs. 2. Artefact upload per device.
+**Acceptance tests:** 1. Given the Pixel Tablet, When `./gradlew -p android :app:connectedFossDebugAndroidTest` runs, Then all tests pass and the SDR assertions of §14.10.4 step 5 hold (EMBEDDED `Srgb8`, `hdrCapable` false, no `OVT_HDR dataspace=BT2020_*`, no `RND-0050`; the device is SDR and logs no `dataspace=SRGB` line since #1845). 2. Given the `android-hdr` device, When step 5 runs, Then it passes with `dataspace=BT2020_PQ`.
+**Size:** S.
+**Notes / pitfalls:** blocked until the owner names the runner device and its label; the Pixel Tablet never runs HDR assertions (D12).
 
 ### WI-2.580 — Validator implementation and rule tests
 **Goal:** `ovt::analysis::validate` with all V-rules of §14.6.1 and one negative test each.
@@ -1459,15 +1479,25 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** FFmpeg reports the block centre in `dst_x/dst_y`; convert to the top-left rect before comparing.
 
 ### WI-2.584 — Overlay performance and GUI tests (phase 2 scope)
-**Goal:** `bench_overlay_*` in the perf harness; QML tests for `SelectionInfoModel` and the `OverlayModes` singleton (#2033); screenshots `picture_overlay_*` on the in-tree streams of §14.10.2; script 3 of §14.10.3; YUView CSV round-trip test.
+**Goal:** `bench_overlay_*` in the perf harness; QML tests for `SelectionInfoModel` and the `OverlayModes` singleton (#2033); screenshots `picture_overlay_*` on the in-tree streams of §14.10.2; YUView CSV round-trip test. Script 3 of §14.10.3 and its Mac Mini record are WI-2.584b (§16.2.6, Reviewer D on #2034): they need the desktop click-select of FR-GUI-009 (#2043).
 **Depends on:** WI-0.560, WI-1.576, WI-2.438, WI-2.481, WI-2.482, WI-2.485.
 **Overlap:** `tests/perf/render/bench_overlay.cpp` is produced by chapter 10 WI-2.438; this WI registers it in the harness and adds the GUI tests. See chapter 16 §16.3.
 **Produces:** budget rows for `bench_overlay_*` in `tests/perf/budgets.json`, `app/tests/qml/tst_FrameAnalysisModel.qml`, screenshot scenes `picture_overlay_*`, `app/tests/scripts/test_block_click_selection_info.py`, `core/tests/model/test_yuview_csv_roundtrip.cpp`, `tools/yuview_csv_lint.py` (D27: checks an OVT YUView statistics CSV against the YUView 2.x import grammar — header `%;syntax-version;v1.2` (chapter 06 §6.8.2 owns the grammar), `%;seq-specs;…`, `%;type;<id>;<name>;<kind>` declarations before use, row field counts per declared kind; exit 1 with line number on the first violation), `tools/tests/test_yuview_csv_lint.py`.
 **Interface:** §14.9.3 rows `bench_overlay_4k_mv_arrows`, `bench_overlay_build`; §14.10.3 script 3; `ovt analyze --format yuview`; `python3 tools/yuview_csv_lint.py <file.csv>` exit 0/1.
-**Steps:** 1. Budget rows and nightly registration. 2. QML tests. 3. Scenes. 4. Script 3. 5. YUView round trip. 6. `yuview_csv_lint.py` and its tests.
-**Acceptance tests:** 1. Given `fa_4k_dense.bin` on `m1-air-8gb` (and `fa_1080p_dense.bin` on `pixel-tablet`), When `bench_overlay_4k_mv_arrows` runs, Then p95 meets its §14.9.3 budget on each device. 2. Given script 3 on `syn_h265_amp_sao_on.265`, When a block is clicked, Then every `HevcCu` field of `ovt analyze` JSON for the clicked block is present in `selectionInfoModel.extRows` with an equal value (a Mac Mini record in `docs/acceptance/wi/WI-2.584.md` when the script cannot reach the corpus in CI, #2033). 3. Given the three golden fixtures of `core/tests/model/test_yuview_csv_roundtrip.cpp`, When each is exported as YUView CSV and imported back, Then the imported block values equal the original (library level, no HEVC plugin in core tests); and given `ovt analyze syn_h265_amp_sao_on.265 --format yuview -o a.csv`, When `tools/yuview_csv_lint.py a.csv` runs and the file is imported back, Then the linter exits 0 and the imported block values equal the original (Mac Mini record in `docs/acceptance/wi/WI-2.584.md`, owed before the WI is Done; #2033). 4. Given a CSV with a statistic row whose type id was never declared, When the linter runs, Then exit 1 naming that line.
+**Steps:** 1. Budget rows and nightly registration. 2. QML tests. 3. Scenes. 4. YUView round trip. 5. `yuview_csv_lint.py` and its tests. (Script 3 moved to WI-2.584b.)
+**Acceptance tests:** 1. Given `fa_4k_dense.bin` on `m1-air-8gb` (and `fa_1080p_dense.bin` on `pixel-tablet`), When `bench_overlay_4k_mv_arrows` runs, Then p95 meets its §14.9.3 budget on each device. (2. moved to WI-2.584b.) 3. Given the three golden fixtures of `core/tests/model/test_yuview_csv_roundtrip.cpp`, When each is exported as YUView CSV and imported back, Then the imported block values equal the original (library level, no HEVC plugin in core tests); and given `ovt analyze syn_h265_amp_sao_on.265 --format yuview -o a.csv`, When `tools/yuview_csv_lint.py a.csv` runs and the file is imported back, Then the linter exits 0 and the imported block values equal the original (Mac Mini record in `docs/acceptance/wi/WI-2.584.md`, owed before the WI is Done; #2033). 4. Given a CSV with a statistic row whose type id was never declared, When the linter runs, Then exit 1 naming that line.
 **Size:** M.
-**Notes / pitfalls:** the 1080p Android fixture is `fa_1080p_dense.bin` (same generator, `--size 1080p`).
+**Notes / pitfalls:** the 1080p Android fixture is `fa_1080p_dense.bin` (same generator, `--size 1080p`). WI-2.584 is not Done until the AT1 records (Mac Mini and `pixel-tablet`) and WI-2.584b are in.
+
+### WI-2.584b — Block-click Selection Info script (part b of WI-2.584)
+**Goal:** interaction script 3 of §14.10.3 (`test_block_click_selection_info.py`) and the Mac Mini record of its run, split out of WI-2.584 because the script needs the desktop left-click block selection of FR-GUI-009 (§11.4.4; #2043, fixed by its PR) that did not exist when WI-2.584 landed (Reviewer D on #2034, §16.2.6).
+**Depends on:** WI-2.584.
+**Produces:** `app/tests/scripts/test_block_click_selection_info.py`, its registration in `app/tests/CMakeLists.txt` with the other scripts (a skip fails it in the PR lane), the AT2 row of `docs/acceptance/wi/WI-2.584.md`.
+**Interface:** §14.10.3 script 3 (`F2`, `click pictureCanvas 200 120`, `selectionInfoModel.extRows`, `Selection.blockId`; accepted `spec-question` #2033); the desktop click-select of FR-GUI-009 (#2043).
+**Steps:** 1. Script 3 from the reviewed patch. 2. Registration. 3. Mac Mini run and record.
+**Acceptance tests:** 1. Given script 3 on `syn_h265_amp_sao_on.265`, When a block is clicked, Then every `HevcCu` field of `ovt analyze` JSON for the clicked block is present in `selectionInfoModel.extRows` with an equal value, the script fails when any analyze field is missing, and the placeholder rows `(decode)` and `(none)` never count as a match (a Mac Mini record in `docs/acceptance/wi/WI-2.584.md` when the script cannot reach the corpus in CI, #2033).
+**Size:** S.
+**Notes / pitfalls:** blocked until the FR-GUI-009 fix (#2043) is on `main`; do not register the script in the PR lane before that, since a skip fails it there.
 
 ### WI-3.590 — Golden suite: PSNR/SSIM kernels vs FFmpeg psnr, the x264 kernel oracle and libvmaf float_ssim
 **Goal:** §14.4.10 (psnr) and §14.4.12 green; per-block map tests; cross-architecture tolerance rule.
