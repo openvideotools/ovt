@@ -24,8 +24,10 @@ out of date. Update both files and commit them with your change:
 python3 tools/i18n.py update        # needs Qt's lupdate on PATH, or --lupdate <path-to-lupdate>
 ```
 
-On Ubuntu `lupdate` comes with `qt6-tools-dev-tools` (`/usr/lib/qt6/bin/lupdate`); the Qt kit of
-`tools/install_qt.py` has it in `bin/`. `python3 tools/i18n.py check [--lupdate <path>]` runs the same check as CI.
+Use the `lupdate` of the pinned Qt (6.8.3, `third_party/VERSIONS.md`): the Qt kit of `tools/install_qt.py` has it in
+`bin/`, and `pip install PySide6-Essentials==6.8.3` ships one as `PySide6/lupdate`. An older `lupdate` (Ubuntu's 6.4)
+names the context of a C++ class without its namespace (`ExtractActions`, not `ovt::app::ExtractActions`), so its output
+fails the check in CI. `python3 tools/i18n.py check [--lupdate <path>]` runs the same check as CI.
 
 When two pull requests both add strings, the second to merge has to regenerate after merging `main` if `main` gained a
 string meanwhile: run the command again and commit the result. The catalogues are rewritten from scratch each time, in

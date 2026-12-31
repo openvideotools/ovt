@@ -747,6 +747,81 @@
     </message>
 </context>
 <context>
+    <name>ExtractActions</name>
+    <message>
+        <source>No indexed stream is open.</source>
+        <translation>[Ñõ îñdéẍéd štréàm îš õpéñ. ~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Extract supports H.264, H.265 and AV1 streams.</source>
+        <translation>[Éẍtràçt šüppõrtš H.264, H.265 àñd ÀV1 štréàmš. ~~~~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Frames (display indices) with what decodes them</source>
+        <translation>[Fràméš (dîšplàý îñdîçéš) wîth whàt déçõdéš thém ~~~~~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Units (exactly these)</source>
+        <translation>[Üñîtš (éẍàçtlý théšé) ~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Every RAP picture with its parameter sets</source>
+        <translation>[Évérý RÀP pîçtüré wîth îtš pàràmétér šétš ~~~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>The whole track</source>
+        <translation>[Thé whõlé tràçk ~~~~~]</translation>
+    </message>
+    <message>
+        <source>Annex B (default)</source>
+        <translation>[Àññéẍ B (défàült) ~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Low-overhead OBU (default)</source>
+        <translation>[Lõw-õvérhéàd ÕBÜ (défàült) ~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>IVF</source>
+        <translation>[ÎVF ~]</translation>
+    </message>
+    <message>
+        <source>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</source>
+        <translation>[Üñîtš 0-%1 · fràméš 0-%2 · šéléçtõrš: Ñ, À-B, À-B/Š, À,B,Ç, ràp, évérý:Ñ, àll ~~~~~~~~~~~~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Choose what to extract and a file.</source>
+        <translation>[Çhõõšé whàt tõ éẍtràçt àñd à fîlé. ~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>%1 already exists.</source>
+        <translation>[%1 àlréàdý éẍîštš. ~~~~~]</translation>
+    </message>
+    <message>
+        <source>Extract</source>
+        <translation>[Éẍtràçt ~~~]</translation>
+    </message>
+    <message>
+        <source>The file is not ready to extract from.</source>
+        <translation>[Thé fîlé îš ñõt réàdý tõ éẍtràçt frõm. ~~~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>The extraction failed (status %1).</source>
+        <translation>[Thé éẍtràçtîõñ fàîléd (štàtüš %1). ~~~~~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Nothing to extract.</source>
+        <translation>[Ñõthîñg tõ éẍtràçt. ~~~~~~]</translation>
+    </message>
+    <message>
+        <source>Cannot write %1: %2</source>
+        <translation>[Çàññõt wrîté %1: %2 ~~~~~]</translation>
+    </message>
+    <message>
+        <source>The file was closed before the extraction finished.</source>
+        <translation>[Thé fîlé wàš çlõšéd béfõré thé éẍtràçtîõñ fîñîšhéd. ~~~~~~~~~~~~~~~~]</translation>
+    </message>
+</context>
+<context>
     <name>ExtractDialog</name>
     <message>
         <source>Extract</source>
@@ -3169,81 +3244,6 @@
     <message>
         <source>The file was closed or another file became the active one before the frame was exported.</source>
         <translation>[Thé fîlé wàš çlõšéd õr àñõthér fîlé béçàmé thé àçtîvé õñé béfõré thé fràmé wàš éẍpõrtéd. ~~~~~~~~~~~~~~~~~~~~~~~~~~~]</translation>
-    </message>
-</context>
-<context>
-    <name>ovt::app::ExtractActions</name>
-    <message>
-        <source>No indexed stream is open.</source>
-        <translation>[Ñõ îñdéẍéd štréàm îš õpéñ. ~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Extract supports H.264, H.265 and AV1 streams.</source>
-        <translation>[Éẍtràçt šüppõrtš H.264, H.265 àñd ÀV1 štréàmš. ~~~~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Frames (display indices) with what decodes them</source>
-        <translation>[Fràméš (dîšplàý îñdîçéš) wîth whàt déçõdéš thém ~~~~~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Units (exactly these)</source>
-        <translation>[Üñîtš (éẍàçtlý théšé) ~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Every RAP picture with its parameter sets</source>
-        <translation>[Évérý RÀP pîçtüré wîth îtš pàràmétér šétš ~~~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>The whole track</source>
-        <translation>[Thé whõlé tràçk ~~~~~]</translation>
-    </message>
-    <message>
-        <source>Annex B (default)</source>
-        <translation>[Àññéẍ B (défàült) ~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Low-overhead OBU (default)</source>
-        <translation>[Lõw-õvérhéàd ÕBÜ (défàült) ~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>IVF</source>
-        <translation>[ÎVF ~]</translation>
-    </message>
-    <message>
-        <source>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</source>
-        <translation>[Üñîtš 0-%1 · fràméš 0-%2 · šéléçtõrš: Ñ, À-B, À-B/Š, À,B,Ç, ràp, évérý:Ñ, àll ~~~~~~~~~~~~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Choose what to extract and a file.</source>
-        <translation>[Çhõõšé whàt tõ éẍtràçt àñd à fîlé. ~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>%1 already exists.</source>
-        <translation>[%1 àlréàdý éẍîštš. ~~~~~]</translation>
-    </message>
-    <message>
-        <source>Extract</source>
-        <translation>[Éẍtràçt ~~~]</translation>
-    </message>
-    <message>
-        <source>The file is not ready to extract from.</source>
-        <translation>[Thé fîlé îš ñõt réàdý tõ éẍtràçt frõm. ~~~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>The extraction failed (status %1).</source>
-        <translation>[Thé éẍtràçtîõñ fàîléd (štàtüš %1). ~~~~~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Nothing to extract.</source>
-        <translation>[Ñõthîñg tõ éẍtràçt. ~~~~~~]</translation>
-    </message>
-    <message>
-        <source>Cannot write %1: %2</source>
-        <translation>[Çàññõt wrîté %1: %2 ~~~~~]</translation>
-    </message>
-    <message>
-        <source>The file was closed before the extraction finished.</source>
-        <translation>[Thé fîlé wàš çlõšéd béfõré thé éẍtràçtîõñ fîñîšhéd. ~~~~~~~~~~~~~~~~]</translation>
     </message>
 </context>
 <context>

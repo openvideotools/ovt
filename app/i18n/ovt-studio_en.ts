@@ -747,6 +747,81 @@
     </message>
 </context>
 <context>
+    <name>ExtractActions</name>
+    <message>
+        <source>No indexed stream is open.</source>
+        <translation>No indexed stream is open.</translation>
+    </message>
+    <message>
+        <source>Extract supports H.264, H.265 and AV1 streams.</source>
+        <translation>Extract supports H.264, H.265 and AV1 streams.</translation>
+    </message>
+    <message>
+        <source>Frames (display indices) with what decodes them</source>
+        <translation>Frames (display indices) with what decodes them</translation>
+    </message>
+    <message>
+        <source>Units (exactly these)</source>
+        <translation>Units (exactly these)</translation>
+    </message>
+    <message>
+        <source>Every RAP picture with its parameter sets</source>
+        <translation>Every RAP picture with its parameter sets</translation>
+    </message>
+    <message>
+        <source>The whole track</source>
+        <translation>The whole track</translation>
+    </message>
+    <message>
+        <source>Annex B (default)</source>
+        <translation>Annex B (default)</translation>
+    </message>
+    <message>
+        <source>Low-overhead OBU (default)</source>
+        <translation>Low-overhead OBU (default)</translation>
+    </message>
+    <message>
+        <source>IVF</source>
+        <translation>IVF</translation>
+    </message>
+    <message>
+        <source>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</source>
+        <translation>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</translation>
+    </message>
+    <message>
+        <source>Choose what to extract and a file.</source>
+        <translation>Choose what to extract and a file.</translation>
+    </message>
+    <message>
+        <source>%1 already exists.</source>
+        <translation>%1 already exists.</translation>
+    </message>
+    <message>
+        <source>Extract</source>
+        <translation>Extract</translation>
+    </message>
+    <message>
+        <source>The file is not ready to extract from.</source>
+        <translation>The file is not ready to extract from.</translation>
+    </message>
+    <message>
+        <source>The extraction failed (status %1).</source>
+        <translation>The extraction failed (status %1).</translation>
+    </message>
+    <message>
+        <source>Nothing to extract.</source>
+        <translation>Nothing to extract.</translation>
+    </message>
+    <message>
+        <source>Cannot write %1: %2</source>
+        <translation>Cannot write %1: %2</translation>
+    </message>
+    <message>
+        <source>The file was closed before the extraction finished.</source>
+        <translation>The file was closed before the extraction finished.</translation>
+    </message>
+</context>
+<context>
     <name>ExtractDialog</name>
     <message>
         <source>Extract</source>
@@ -3169,81 +3244,6 @@
     <message>
         <source>The file was closed or another file became the active one before the frame was exported.</source>
         <translation>The file was closed or another file became the active one before the frame was exported.</translation>
-    </message>
-</context>
-<context>
-    <name>ovt::app::ExtractActions</name>
-    <message>
-        <source>No indexed stream is open.</source>
-        <translation>No indexed stream is open.</translation>
-    </message>
-    <message>
-        <source>Extract supports H.264, H.265 and AV1 streams.</source>
-        <translation>Extract supports H.264, H.265 and AV1 streams.</translation>
-    </message>
-    <message>
-        <source>Frames (display indices) with what decodes them</source>
-        <translation>Frames (display indices) with what decodes them</translation>
-    </message>
-    <message>
-        <source>Units (exactly these)</source>
-        <translation>Units (exactly these)</translation>
-    </message>
-    <message>
-        <source>Every RAP picture with its parameter sets</source>
-        <translation>Every RAP picture with its parameter sets</translation>
-    </message>
-    <message>
-        <source>The whole track</source>
-        <translation>The whole track</translation>
-    </message>
-    <message>
-        <source>Annex B (default)</source>
-        <translation>Annex B (default)</translation>
-    </message>
-    <message>
-        <source>Low-overhead OBU (default)</source>
-        <translation>Low-overhead OBU (default)</translation>
-    </message>
-    <message>
-        <source>IVF</source>
-        <translation>IVF</translation>
-    </message>
-    <message>
-        <source>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</source>
-        <translation>Units 0-%1 · frames 0-%2 · selectors: N, A-B, A-B/S, A,B,C, rap, every:N, all</translation>
-    </message>
-    <message>
-        <source>Choose what to extract and a file.</source>
-        <translation>Choose what to extract and a file.</translation>
-    </message>
-    <message>
-        <source>%1 already exists.</source>
-        <translation>%1 already exists.</translation>
-    </message>
-    <message>
-        <source>Extract</source>
-        <translation>Extract</translation>
-    </message>
-    <message>
-        <source>The file is not ready to extract from.</source>
-        <translation>The file is not ready to extract from.</translation>
-    </message>
-    <message>
-        <source>The extraction failed (status %1).</source>
-        <translation>The extraction failed (status %1).</translation>
-    </message>
-    <message>
-        <source>Nothing to extract.</source>
-        <translation>Nothing to extract.</translation>
-    </message>
-    <message>
-        <source>Cannot write %1: %2</source>
-        <translation>Cannot write %1: %2</translation>
-    </message>
-    <message>
-        <source>The file was closed before the extraction finished.</source>
-        <translation>The file was closed before the extraction finished.</translation>
     </message>
 </context>
 <context>
