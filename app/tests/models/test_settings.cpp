@@ -10,6 +10,8 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QJSEngine>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -74,6 +76,27 @@ TEST_CASE("Settings: the theme change survives a restart and the file validates"
 }
 
 // WI-1.472b AT1 (settings half): the picture background choice is stored and read back.
+// WI-A.462: QML passes a JavaScript array (the player's card lists, §11.2.5) as a QVariant holding a QJSValue.
+TEST_CASE("Settings: a JavaScript array is stored as a JSON array", "[fast][gui][settings]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  QJSEngine engine;
+  QJSValue list = engine.newArray(2);
+  list.setProperty(0, QStringLiteral("frame"));
+  list.setProperty(1, QStringLiteral("probe"));
+  {
+    Settings first(dir.path());
+    REQUIRE(first.setValue(QStringLiteral("android"), QStringLiteral("player_cards"), QVariant::fromValue(list)));
+    CHECK_FALSE(first.setValue(QStringLiteral("android"), QStringLiteral("player_pins"),
+                               QVariant::fromValue(engine.toScriptValue(QStringList{QStringLiteral("nonsense")}))));
+  }
+  const Settings second(dir.path());
+  const QVariantList cards = second.value(QStringLiteral("android"), QStringLiteral("player_cards"), {}).toList();
+  REQUIRE(cards.size() == 2);
+  CHECK(cards.at(0).toString() == QStringLiteral("frame"));
+  CHECK(cards.at(1).toString() == QStringLiteral("probe"));
+}
+
 TEST_CASE("Settings: the picture background survives a restart", "[fast][gui][settings]") {
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());

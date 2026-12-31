@@ -146,7 +146,7 @@ def nal_track_ids(src: Path, work: Path) -> list[int]:
             rest
             and rest.split("/")[-1].split("[")[0] in NAL_CONFIG_BOXES
             # An encrypted entry (encv/resv): `ovt index` refuses the track (FR-CNT-008, WI-1.224f), so it has no
-            # nal-list golden; the refusal is tested instead. SPEC-ASSUMPTION(#1940): §14.4.0 says so after the next pass.
+            # nal-list golden; the refusal is tested instead. See §14.4.0 `nal-list` (#1940).
             and rest.split("/")[0].split("[")[0] not in ("encv", "resv")
         ):
             nal_traks.add(trak)

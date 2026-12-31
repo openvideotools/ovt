@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         // Bottom child: the HDR picture surface with the PQ test pattern of WI-0.052. WI-A.400: it follows the Picture
         // panel's picture area as the QML root reports it (onShellStatus), and stays GONE until the first report.
         hdrSurface = HdrSurfaceView(this)
-        hdrSurface.configure(caps, PATTERN_HEADROOM)
+        hdrSurface.configure(caps)
         surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams) // HdrSurfaceView sets the margins and size from the picture area
@@ -917,6 +917,8 @@ class MainActivity : AppCompatActivity() {
         }
         setSystemBarIconsDark(!shellDark && mode == SYSTEM_BARS_PANELS)
         Log.i(TAG, "OVT: system bars $mode")
+        // WI-A.404 (§10.4.3): the player fills the window, controls shown or hidden; the panel layout is mixed SDR/HDR.
+        if (::hdrSurface.isInitialized) hdrSurface.setPictureFillsWindow(mode != SYSTEM_BARS_PANELS)
     }
 
     /**
@@ -1353,7 +1355,7 @@ class MainActivity : AppCompatActivity() {
                 window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
                 val host = findViewById<FrameLayout>(R.id.ovt_host)
                 host.removeView(hdrSurface) // surfaceDestroyed -> nativeSurfaceDestroyed
-                hdrSurface.configure(now, PATTERN_HEADROOM)
+                hdrSurface.configure(now)
                 host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
             } else {
                 now.pushToNative(hdrSurface.session)
@@ -1720,12 +1722,6 @@ class MainActivity : AppCompatActivity() {
 
         /** Height of the shell's status bar on touch (§11.5.4 hit height), kept clear by the debug overlay. */
         const val STATUS_BAR_DP = 56
-
-        /**
-         * Headroom asked of the compositor for the test pattern (API 35+): the full-screen picture value of §10.4.3,
-         * so that the 1000-nit patch can reach its level. WI-A.404 switches between 2.0 and 8.0 with the layout.
-         */
-        const val PATTERN_HEADROOM = 8.0f
 
         /** The Qt application library: Qt appends `_<abi>` (libovt_studio_x86_64.so, §13.2.1). */
         const val QT_APP_LIBRARY = "ovt_studio"

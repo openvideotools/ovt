@@ -19,8 +19,8 @@ import org.junit.runner.RunWith
  * forced R16F fallback (the emulator has no EXT_texture_norm16, so both runs are R16F there). Each run logs
  * `OVT_PROBE_AT: A407-PROBE ...` for docs/acceptance/wi/WI-A.407.md.
  *
- * SPEC-ASSUMPTION(#2003): the emulator half of WI-A.407 AT1 is this instrumented test, not a `[needs-android]` case of
- * render/tests/test_pick_gles.cpp (the render Catch2 tests are not built for Android).
+ * The emulator half of WI-A.407 AT1 is this instrumented test, not a `[needs-android]` case of
+ * render/tests/test_pick_gles.cpp (the render Catch2 tests are not built for Android; WI-A.407, #2003).
  */
 @RunWith(AndroidJUnit4::class)
 class ProbeCodesTest {

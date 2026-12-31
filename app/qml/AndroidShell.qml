@@ -651,9 +651,10 @@ Page {
         insetTop: root.insetTop
         insetRight: root.insetRight
         insetBottom: root.insetBottom
-        // The sheets of §11.5.8 item 4, by name: Info (WI-A.461), More (WI-A.463).
+        // The sheets of §11.5.8 item 4, by name: Info (WI-A.461), Layers (WI-A.462), More (WI-A.463).
         sheetComponents: ({
             "info": infoSheetComponent,
+            "layers": layersSheet,
             "more": moreSheet
         })
     }
@@ -661,6 +662,12 @@ Page {
         id: infoSheetComponent
 
         InfoSheet {}
+    }
+
+    Component {
+        id: layersSheet
+
+        LayersSheet {}
     }
 
     Component {
