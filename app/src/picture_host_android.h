@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <string>
 
 class QRhi;
 class QOpenGLContext;
@@ -46,15 +47,22 @@ struct EmbeddedProbeFrame {
 
 #if defined(__ANDROID__)
 
-// Issue #2061 (Reviewer D): a torn EMBEDDED picture on CI's emulator. Debuggable APKs only, and only while the system
-// property debug.ovt.embedded_probe is "1" or "2" (the device test sets it around a NATIVE start); a release APK and an
-// unset property do nothing beyond one property read per frame. For each frame the item draws it logs, with the tag
-// OVT, "OVT: embedded probe ..." with the counters of EmbeddedProbeFrame and the glClientWaitSync(sync, 0, 0) status of
-// the GLsync waited on, after the wait was queued; once per Qt context GL_RENDERER, GL_VERSION and the sync/fence
-// extensions. "2" also reads the sampled texture back, on Qt's context after the wait, into a pixel buffer (no CPU
-// wait; the result is mapped in a later frame once its own fence has signalled): its middle row at the six patch points
-// and its middle column as a drawn/empty row mask. Lines per probing stretch are capped. Render thread, Qt's context
-// current.
+// Issue #2061 (Reviewer D): a torn EMBEDDED picture on CI's emulator. To be removed once #2061 is closed (#2069).
+// Debuggable APKs only (a release APK never reads the property), and only while the system property
+// debug.ovt.embedded_probe is "1" or "2"; the device test sets it around a NATIVE start and clears it before and after
+// every test, and instrumented.sh before every instrumentation call. For each frame the item draws it logs, with the
+// tag OVT, "OVT: embedded probe frame ..." with the counters of EmbeddedProbeFrame and the glClientWaitSync(sync, 0, 0)
+// status of the GLsync waited on; once per Qt context GL_RENDERER, GL_VERSION and the sync/fence extensions.
+// sync=unsignaled is normal: glWaitSync is a GPU-side wait, so at record time Qt's commands are only queued behind the
+// surface's work. The faults are sync=none with source=surface (no fence handed over) and sync=not-a-sync; source=held
+// always says sync=none, since the copy waits on no fence in its own frame (its source was waited on when it was
+// drawn). "2" also reads the sampled texture back into a pixel buffer, mapped in a later frame once its own fence has
+// signalled (the render thread never waits for it): its middle row at the six patch points and its middle column as
+// drawn/empty row runs. The probe's GL calls run when they are made, before QRhi submits the frame it records, so the
+// readback is queued after the wait and before the item's own draw of this frame, not "after Qt sampled"; nothing
+// writes the sampled texture in between. Call it outside any render pass. Lines per probing stretch are capped, and
+// readbacks stop at the cap. The surface's own GLsync is deleted at its next render (offscreen.cpp), so it cannot be
+// asked again when a readback is collected. Render thread, Qt's context current.
 class EmbeddedProbe {
  public:
   EmbeddedProbe() = default;
@@ -77,6 +85,7 @@ class EmbeddedProbe {
   void collect(bool all);
   void read_back(const EmbeddedProbeFrame& frame);
   bool line_allowed();
+  void readback_not_done(const EmbeddedProbeFrame& frame, const std::string& why);
 
   int level_ = 0;
   int lines_ = 0;                    // in this probing stretch

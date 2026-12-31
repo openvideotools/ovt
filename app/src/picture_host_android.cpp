@@ -98,16 +98,16 @@ void probe_log(const std::string& line) {
   __android_log_write(ANDROID_LOG_INFO, "OVT", line.c_str());
 }
 
+// The fence and sync extensions #2061 asks about, of an extension list: the listed ones, or "none".
 std::string sync_words(const char* list) {
-  std::string out;
   if (list == nullptr) {
     return "?";
   }
-  std::istringstream words(list);
-  std::string word;
-  while (words >> word) {
-    if (word.find("sync") != std::string::npos || word.find("fence") != std::string::npos) {
-      out += out.empty() ? word : " " + word;
+  std::string out;
+  for (const char* name :
+       {"GL_OES_EGL_sync", "EGL_KHR_fence_sync", "EGL_KHR_wait_sync", "EGL_ANDROID_native_fence_sync"}) {
+    if (std::strstr(list, name) != nullptr) {
+      out += out.empty() ? name : std::string(" ") + name;
     }
   }
   return out.empty() ? "none" : out;
@@ -140,8 +140,8 @@ int luma(const std::vector<unsigned char>& bytes, std::size_t i) {
 }
 
 // A readback's middle row (`width` texels) and middle column (`height`) as one log field: the row's luma at the six
-// patch centres (where the picture fills the width), then the column's drawn (d) and empty (e) rows as run lengths, top
-// first, as #2061's comment counts them in the screenshots.
+// patch centres (where the picture fills the width), then the column's drawn (d) and empty (e) rows as run lengths, row
+// 0 first (the item's uv (0, 0)), as #2061's comment counts them in the screenshots.
 std::string describe_readback(const std::vector<unsigned char>& bytes, int width, int height) {
   const auto row = static_cast<std::size_t>(width);
   std::string out = "row=[";
@@ -176,14 +176,14 @@ const char* str(const unsigned char* gl_string) {
 }  // namespace
 
 int EmbeddedProbe::level(QRhi* rhi) {
+  if (!debuggable_app()) {
+    return 0;  // a release APK never reads the property (Reviewer D); debuggable_app() is cached after its first call
+  }
   std::array<char, PROP_VALUE_MAX> value{};
   int now = 0;
   if (__system_property_get("debug.ovt.embedded_probe", value.data()) > 0) {
     const std::string v(value.data());
     now = v == "1" ? 1 : (v == "2" ? 2 : 0);
-  }
-  if (now != 0 && !debuggable_app()) {
-    now = 0;
   }
   if (now == 0 && level_ != 0) {
     if (!pending_.empty() && rhi != nullptr && rhi->makeThreadLocalNativeContextCurrent()) {
@@ -194,6 +194,12 @@ int EmbeddedProbe::level(QRhi* rhi) {
   }
   level_ = now;
   return level_;
+}
+
+void EmbeddedProbe::readback_not_done(const EmbeddedProbeFrame& frame, const std::string& why) {
+  if (line_allowed()) {
+    probe_log("OVT: embedded probe readback q=" + std::to_string(frame.qt_frame) + " " + why + " (#2061)");
+  }
 }
 
 bool EmbeddedProbe::line_allowed() {
@@ -227,24 +233,18 @@ void EmbeddedProbe::note(QRhi* rhi, const EmbeddedProbeFrame& frame) {
          << " (#2061)";
     probe_log(line.str());
   }
-  if (level_ >= 2) {
-    read_back(frame);
+  if (level_ >= 2 && lines_ < kProbeLines) {
+    read_back(frame);  // past the cap nothing would be logged, and its round trips change the timing (Reviewer D)
   }
 }
 
 void EmbeddedProbe::read_back(const EmbeddedProbeFrame& frame) {
   if (!frame.rgba8 || frame.texture == 0 || frame.width <= 0 || frame.height <= 0) {
-    if (line_allowed()) {
-      probe_log("OVT: embedded probe readback q=" + std::to_string(frame.qt_frame) +
-                " skipped (not an RGBA8 texture) (#2061)");
-    }
+    readback_not_done(frame, "skipped (not an RGBA8 texture)");
     return;
   }
   if (pending_.size() >= kProbePending) {
-    if (line_allowed()) {
-      probe_log("OVT: embedded probe readback q=" + std::to_string(frame.qt_frame) + " skipped (" +
-                std::to_string(pending_.size()) + " in flight) (#2061)");
-    }
+    readback_not_done(frame, "skipped (" + std::to_string(pending_.size()) + " in flight)");
     return;
   }
   // Qt's GL state that this touches, put back below: QRhi's GLES backend binds its own framebuffers per pass.
@@ -269,7 +269,8 @@ void EmbeddedProbe::read_back(const EmbeddedProbeFrame& frame) {
     const auto column_bytes = static_cast<GLsizeiptr>(frame.height) * 4;
     glBufferData(GL_PIXEL_PACK_BUFFER, row_bytes + column_bytes, nullptr, GL_STREAM_READ);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    // Row 0 of the texture is the top of the picture (the item's uv (0, 0)), so GL's y counts rows from the top here.
+    // GL's y here counts texture rows from row 0, which the item shows at uv (0, 0) (the top, as picture_host.cpp
+    // says).
     glReadPixels(0, frame.height / 2, frame.width, 1, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     // NOLINTNEXTLINE(performance-no-int-to-ptr): an offset into the bound pixel pack buffer, as GL takes it
     glReadPixels(frame.width / 2, 0, 1, frame.height, GL_RGBA, GL_UNSIGNED_BYTE, reinterpret_cast<void*>(row_bytes));
@@ -283,10 +284,8 @@ void EmbeddedProbe::read_back(const EmbeddedProbeFrame& frame) {
     if (p.buffer != 0) {
       glDeleteBuffers(1, &p.buffer);
     }
-    if (line_allowed()) {
-      probe_log("OVT: embedded probe readback q=" + std::to_string(frame.qt_frame) + " failed (framebuffer " +
-                (complete ? "complete" : "incomplete") + ", GL error " + std::to_string(glGetError()) + ") (#2061)");
-    }
+    readback_not_done(frame, std::string("failed (framebuffer ") + (complete ? "complete" : "incomplete") +
+                                 ", GL error " + std::to_string(glGetError()) + ")");
     return;
   }
   pending_.push_back(p);

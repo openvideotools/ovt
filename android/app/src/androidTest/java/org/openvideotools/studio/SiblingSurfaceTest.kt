@@ -66,6 +66,7 @@ class SiblingSurfaceTest {
 
     @Before
     fun setUp() {
+        shellOutput("setprop $EMBEDDED_PROBE_PROP 0") // #2061: a probe left on by a test that died (Reviewer D)
         FirstQtActivity.ensureClosed() // Qt keeps the first Activity for good (#1622, #1647)
         keys.wakeScreen()
         onMain { OvtSession.close() }
@@ -91,6 +92,11 @@ class SiblingSurfaceTest {
             PackageManager.DONT_KILL_APP,
         )
         documents.deleteRecursively()
+        // #2061 (Reviewer D): debug.* properties last until the device reboots, so the probe is off after every test.
+        shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
+        val probe = shellOutput("getprop $EMBEDDED_PROBE_PROP").trim()
+        Log.i(TAG, "OVT: SiblingSurfaceTest $EMBEDDED_PROBE_PROP=$probe after the test (#2061)")
+        if (probe != "0") throw AssertionError("$EMBEDDED_PROBE_PROP is '$probe' after the test, not 0 (#2061)")
     }
 
     /**
