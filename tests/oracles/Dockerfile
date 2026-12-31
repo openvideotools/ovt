@@ -74,7 +74,7 @@ COPY lib.sh build_jm.sh /src/
 RUN bash /src/build_jm.sh
 
 FROM toolchain AS hm
-COPY lib.sh build_hm.sh hm_cu_dump.cpp /src/
+COPY lib.sh build_hm.sh hm_cu_dump.cpp hm_rps_dump.cpp /src/
 RUN bash /src/build_hm.sh
 
 FROM toolchain AS mp4ff
