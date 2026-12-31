@@ -136,6 +136,15 @@ constexpr const char* kContainerLayout =
     R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1},)"
     R"({"area":"left","panelIds":["container"],"currentIndex":0,"sizeFraction":1}]}})";
 
+// The overlay scenes (WI-2.584) show the Picture panel alone: the overlay is what they check. The side and bottom
+// panels (Hex, Syntax, Selection Info, Timeline) are left out because they settle at runner-dependent moments (the Hex
+// view scrolls twice to a revealed row, #2070) and are not part of what these scenes are about.
+constexpr const char* kPictureOnlyLayout =
+    R"({"layouts_version":1,"current":{"preset":"Analyze",)"
+    R"("leftVisible":false,"rightVisible":false,"bottomVisible":false,)"
+    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
+    R"({"area":"center","panelIds":["picture"],"currentIndex":0,"sizeFraction":1}]}})";
+
 constexpr const char* kHdrLayout = R"({"layouts_version":1,"current":{"preset":"Analyze",)"
                                    R"("leftVisible":false,"rightVisible":true,"bottomVisible":false,)"
                                    R"("leftSize":0.25,"rightSize":0.35,"bottomSize":0.3,"groups":[)"
@@ -195,7 +204,7 @@ constexpr std::array<Scene, 9> kScenes{{
     // inter frame with several long vectors.
     {"picture_overlay_partitions_h265",
      kMain,
-     nullptr,
+     kPictureOnlyLayout,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/container_stream/hevc.265"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["F2"]})",
       R"({"cmd":"wait-idle","args":[20000]})"},
@@ -204,7 +213,7 @@ constexpr std::array<Scene, 9> kScenes{{
      OverlayCheck::Partitions},
     {"picture_overlay_mv_av1",
      kMain,
-     nullptr,
+     kPictureOnlyLayout,
      {R"({"cmd":"open","args":["%SRC%/core/tests/data/av1/hidden_altref_64x48.ivf"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
       R"({"cmd":"wait-idle","args":[10000]})", R"({"cmd":"key","args":["Shift+Right"]})",
@@ -339,26 +348,6 @@ QQuickItem* find_item(QQuickWindow* window, const QString& name) {
   return nullptr;
 }
 
-// The Hex panel follows a selection with a 50 ms timer until the wanted row is in place (`pendingRow` back at -1), so
-// wait-idle and a few swapped frames can return while it is still scrolling; a grab then shows the rows of that moment.
-// Waits for that state (bounded), never for a fixed time. A scene without a Hex panel passes at once.
-bool wait_hex_settled(QQuickWindow* window) {
-  QQuickItem* hex = find_item(window, QStringLiteral("hexPanel"));
-  if (hex == nullptr || !hex->property("pendingRow").isValid()) {
-    return true;
-  }
-  QElapsedTimer clock;
-  clock.start();
-  while (hex->property("pendingRow").toInt() >= 0 && clock.elapsed() < kPictureWaitMs) {
-    QCoreApplication::processEvents(QEventLoop::AllEvents, kPicturePollMs);
-  }
-  if (hex->property("pendingRow").toInt() >= 0) {
-    report(QStringLiteral("the Hex panel is still scrolling to its row"));
-    return false;
-  }
-  return true;
-}
-
 // The picture item of a picture scene, once it shows a decoded picture; nullptr (and a report) otherwise.
 QQuickItem* shown_picture(QQuickWindow* window) {
   QQuickItem* host = find_item(window, QStringLiteral("pictureHost"));
@@ -452,17 +441,6 @@ bool check_overlay_content(QQmlApplicationEngine* engine, OverlayCheck check, in
     return false;
   }
   return true;
-}
-
-// The content check of an overlay scene plus the wait for the Hex panel; false (with `exit_code` set) fails the scene
-// after its picture is saved. Both pass at once for a scene without an overlay.
-bool check_overlay_scene(QQmlApplicationEngine* engine, QQuickWindow* window, OverlayCheck check, int* exit_code) {
-  bool ok = check_overlay_content(engine, check, exit_code);
-  if (check != OverlayCheck::None && !wait_hex_settled(window)) {
-    ok = false;
-    *exit_code = kExitFailure;
-  }
-  return ok;
 }
 
 // Puts the pointer at a fixed place before the grab, never wherever the display server left it: a hovered control
@@ -642,7 +620,7 @@ int main(int argc, char* argv[]) {
     return failure;
   }
   // A failed content check still saves the picture (a red run then leaves the render to look at) and fails at the end.
-  const bool content_ok = check_overlay_scene(&engine, window, scene->overlay, &failure);
+  const bool content_ok = check_overlay_content(&engine, scene->overlay, &failure);
   if (!wait_frames(window, kSettleFrames) || !place_pointer(window, scene->picture)) {
     return kExitFailure;
   }
