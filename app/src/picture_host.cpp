@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -2019,7 +2020,7 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
   const bool changed =
       stats.interop != stats_.interop || stats.error != stats_.error || stats.no_picture != stats_.no_picture ||
       stats.surface_resizes != stats_.surface_resizes || stats.frames_rendered != stats_.frames_rendered ||
-      stats.native != stats_.native || (stats.native_presented > 0) != (stats_.native_presented > 0) ||
+      stats.native != stats_.native || stats.native_presented != stats_.native_presented ||
       stats.native_shown != stats_.native_shown || stats.native_first != stats_.native_first ||
       stats.native_leaves != stats_.native_leaves || stats.native_leaves_drawn != stats_.native_leaves_drawn ||
       stats.hole_off_while_native != stats_.hole_off_while_native || stats.native_picture != stats_.native_picture ||
@@ -2033,7 +2034,16 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
                               Q_ARG(QString, stats.error));
     QMetaObject::invokeMethod(this, "nativeFellBack", Qt::QueuedConnection);
   }
+  const bool was_active = native_active();
   stats_ = stats;
+  if (!native_active()) {
+    native_active_at_ns_ = 0;
+  } else if (!was_active) {
+    // steady_clock is CLOCK_MONOTONIC on Android and Linux, the clock of SurfaceFlinger's frame timestamps.
+    native_active_at_ns_ = static_cast<qint64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+  }
   if (changed) {
     // By name: the functor overload trips clang-analyzer's NewDeleteLeaks inside Qt's header.
     QMetaObject::invokeMethod(this, "statsChanged", Qt::QueuedConnection);

@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.opengl.EGL14
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -84,8 +85,26 @@ class SiblingSurfaceTest {
         documents.deleteRecursively()
     }
 
+    /**
+     * #1989: on an emulator AT1 must run in an instrumentation call of its own (its `<class>#<method>` line in
+     * tools/android/instrumented_classes.txt), so in a fresh app process before anything has rotated. The Mini's
+     * #1989 run 5 (issue-1989-result-7): after a rotation and back, the emulator (SwiftShader) drew 40 of 255 frames of
+     * one app process wrong, every one [18-19, 128, 137, 206, 221, 255], through fresh renderers and 20 cache flushes,
+     * then it cleared by itself; 0 of 250 in another rotating process, 0 of 200 without rotation, and the Pixel Fold
+     * 0 of 500 (300 rotating). AT1 alone passed 20 of 20. So the class run (at2 first, by JUnit's method order) can
+     * hand AT1 that fault: it keeps its full reference row, and runs where the fault does not reach it.
+     */
     @Test
     fun at1PopupHidesTheSiblingAndClosingItBringsNativeBack() {
+        if (isEmulator()) {
+            val asked = InstrumentationRegistry.getArguments().getString("class").orEmpty()
+            if (asked != "${SiblingSurfaceTest::class.java.name}#at1PopupHidesTheSiblingAndClosingItBringsNativeBack") {
+                throw AssertionError(
+                    "#1989: on an emulator AT1 runs only in an instrumentation call of its own " +
+                        "(-e class <class>#<method>, as instrumented_classes.txt lists it), not with -e class '$asked'",
+                )
+            }
+        }
         // The hand-over, also on a GPU without a 10-bit window config (the emulators): an SDR NATIVE start stays on the
         // window (Reviewer D's conditions on #1826); tearDown's resetHdr() clears the switch.
         onMain { OvtNativeTest.allowSdrNativeForTest(true) }
@@ -93,55 +112,69 @@ class SiblingSurfaceTest {
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
             val main = activity!!
-            openDecoded(main, PQ_CLIP)
-            forceHdrDisplay(main)
-            keys.awaitFocus(main)
-
-            // NATIVE HDR mode: View ▸ HDR output (Ctrl+H).
-            requireHdrOutput(main, on = false)
-            // awaitFocus() above is the window focus; a rare lost Ctrl+H right after a busy Activity start is #1782.
-            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
-            waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
-            waitUntil("PictureHost claims the sibling's window", detail = { state(main) }) {
-                onMain { SiblingWindow.claimed && main.hdrSurfaceView.hostHoldsWindow }
-            }
-            waitUntil("the renderer presents the picture to the sibling", detail = { state(main) }) {
-                SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
-            }
-            waitUntil("the hole is cut over the sibling", detail = { state(main) }) {
-                main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
-            }
-            requirePqPatches(main, screenshot("native"), "NATIVE")
-
-            // A popup: the sibling goes, and the renderer leaves the window (EMBEDDED, the item draws the picture).
-            keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
-            waitUntil("the Keyboard map is open") { main.shellValueNow("dialogOpen") == true }
-            waitUntil("the sibling is GONE", detail = { state(main) }) {
-                onMain { main.hdrSurfaceView.visibility == View.GONE && !main.hdrSurfaceView.hostHoldsWindow }
-            }
-            waitUntil("the renderer left the window", detail = { state(main) }) {
-                !SiblingWindow.nativeRendererHoldsWindow()
-            }
-            screenshot("popup") // the dialog covers the middle of the picture: by eye only
-
-            // Closed: the sibling returns and NATIVE resumes on its new window.
-            keys.type(KeyEvent.KEYCODE_ESCAPE)
-            waitUntil("the Keyboard map is closed") { main.shellValueNow("dialogOpen") == false }
-            waitUntil("the sibling is back with PictureHost", detail = { state(main) }) {
-                onMain {
-                    main.hdrSurfaceView.visibility == View.VISIBLE && main.hdrSurfaceView.hostHoldsWindow
-                }
-            }
-            waitUntil("the renderer presents to the sibling again", detail = { state(main) }) {
-                SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
-            }
-            requirePqPatches(main, screenshot("closed"), "NATIVE after the popup")
-            Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
-
-            keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
-            waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
-            onMain { main.forceHdrDisplayForTest(false) }
+            withoutDebugOverlay(main) { withSplineToneMap(main) { at1(main) } }
         }
+    }
+
+    private fun at1(main: MainActivity) {
+        openDecoded(main, PQ_CLIP)
+        forceHdrDisplay(main)
+        keys.awaitFocus(main)
+
+        // #1968 (Reviewer D): libovt-render reads every NATIVE frame back at the screenshot's sample points.
+        val points = samplePoints(main)
+        onMain { OvtNativeTest.nativeReadbackPointsForTest(points.window) }
+        pointsSize = "size=${points.sibling[2]}x${points.sibling[3]} " // the window the points are for (#1989)
+
+        // NATIVE HDR mode: View ▸ HDR output (Ctrl+H).
+        requireHdrOutput(main, on = false)
+        // awaitFocus() above is the window focus; a rare lost Ctrl+H right after a busy Activity start is #1782.
+        val nativeFrom = System.nanoTime() // CLOCK_MONOTONIC, as SurfaceFlinger's timestamps
+        keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL)
+        waitUntil("HDR output is on", detail = { state(main) }) { main.shellValueNow("hdrOutputForTest") == true }
+        waitUntil("PictureHost claims the sibling's window", detail = { state(main) }) {
+            onMain { SiblingWindow.claimed && main.hdrSurfaceView.hostHoldsWindow }
+        }
+        waitUntil("the renderer presents the picture to the sibling", detail = { state(main) }) {
+            SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
+        }
+        waitUntil("the hole is cut over the sibling", detail = { state(main) }) {
+            main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+        }
+        requirePqPatches(main, "native", "NATIVE", nativeFrom)
+
+        // A popup: the sibling goes, and the renderer leaves the window (EMBEDDED, the item draws the picture).
+        keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
+        waitUntil("the Keyboard map is open") { main.shellValueNow("dialogOpen") == true }
+        waitUntil("the sibling is GONE", detail = { state(main) }) {
+            onMain { main.hdrSurfaceView.visibility == View.GONE && !main.hdrSurfaceView.hostHoldsWindow }
+        }
+        waitUntil("the renderer left the window", detail = { state(main) }) {
+            !SiblingWindow.nativeRendererHoldsWindow()
+        }
+        screenshot("popup") // the dialog covers the middle of the picture: by eye only
+
+        // Closed: the sibling returns and NATIVE resumes on its new window.
+        val closedFrom = System.nanoTime()
+        keys.type(KeyEvent.KEYCODE_ESCAPE)
+        waitUntil("the Keyboard map is closed") { main.shellValueNow("dialogOpen") == false }
+        waitUntil("the sibling is back with PictureHost", detail = { state(main) }) {
+            onMain {
+                main.hdrSurfaceView.visibility == View.VISIBLE && main.hdrSurfaceView.hostHoldsWindow
+            }
+        }
+        waitUntil("the renderer presents to the sibling again", detail = { state(main) }) {
+            SiblingWindow.nativeRendererHoldsWindow() && SiblingWindow.nativeRendererPresented()
+        }
+        waitUntil("the hole is cut over the sibling again", detail = { state(main) }) {
+            main.shellValueNow("pictureStateForTest").toString().contains("nativeActive=true")
+        }
+        requirePqPatches(main, "closed", "NATIVE after the popup", closedFrom)
+        Log.i(TAG, "OVT: SiblingSurfaceTest AT1 PASS ${state(main)}")
+
+        keys.type(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_CTRL_LEFT, KeyInjector.CTRL) // HDR output off again
+        waitUntil("the claim is dropped", detail = { state(main) }) { onMain { !SiblingWindow.claimed } }
+        onMain { main.forceHdrDisplayForTest(false) }
     }
 
     /**
@@ -907,32 +940,607 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * The picture area of [shot] shows the decoded pq_patches_1000 picture: six vertical patches of 1, 100, 203, 1000,
-     * 4000 and 10000 cd/m² (tests/corpora/patterns/pq_patches_1000.expected.json), neutral. Whatever the tone mapping
-     * (SDR fallback on the emulator, PQ on an HDR display), the 1 cd/m² patch is darker than the 100 one, which is
-     * darker than or as bright as the 1000 one, and none is coloured. A hole over an undrawn window, or no picture,
-     * is uniform and fails. The picture is fitted into the sibling's on-screen rectangle (16:9 in the picture area).
+     * The picture area shows the decoded pq_patches_1000 picture: six vertical patches of 1, 100, 203, 1000, 4000
+     * and 10000 cd/m² (tests/corpora/patterns/pq_patches_1000.expected.json), neutral. Whatever the tone mapping (SDR
+     * fallback on the emulator, PQ on an HDR display), the 1 cd/m² patch is darker than the 100 one, no patch is
+     * darker than the one before it, the 4000 and 10000 cd/m² patches are near white, and none is coloured. A hole
+     * over an undrawn window, or no picture, is uniform and fails. The picture is fitted into the sibling's on-screen
+     * rectangle (16:9 in the picture area).
+     *
+     * #1968 (Reviewer D): the FIRST NATIVE frame must be right, as a user sees it. With the debug overlay hidden
+     * ([withoutDebugOverlay]) and no redraw, screenshots are taken for up to [FIRST_FRAME_MS] (compositor time) while
+     * pictureStateForTest's presented= stays where it was; the first one that shows the patches passes. Otherwise
+     * the test fails with "first NATIVE frame wrong", and names what libovt-render read back from that frame before its
+     * swap (drawn wrong, or shown wrong by the compositor) and, as evidence only, a later frame after redraws.
      */
     private fun requirePqPatches(
         main: MainActivity,
-        shot: Bitmap?,
+        name: String,
+        what: String,
+        since: Long,
+    ) {
+        requireDebugOverlayHidden(main, what)
+        pickReference(main)
+        val start = presented(main)
+        val deadline = SystemClock.uptimeMillis() + FIRST_FRAME_MS
+        var shots = 0
+        var first: List<Triple<Int, Int, Int>>? = null
+        var firstReadback = ""
+        var caught = true
+        var shown = false
+        var recordedBlack = false
+        while (true) {
+            val patches = patchesIn(main, screenshot(name, settleMs = 0), "$what, first frame shot ${++shots}")
+            if (!recordedBlack && patches.all { (r, g, b) -> (r + g + b) / 3 < BLACK_LUMA }) {
+                recordedBlack = true // once per check: the dump takes a while
+                recordBlack(main, what)
+            }
+            val readback = OvtNativeTest.nativeReadbackForTest().orEmpty()
+            val same = presented(main) == start
+            if (shots == 1 && !same) {
+                // Another frame came before the first screenshot: the screenshots judge that one, and the first
+                // frame is judged by its readback below.
+                caught = false
+                missedFirstFrames++
+                Log.i(
+                    TAG,
+                    "OVT: SiblingSurfaceTest $what: first frame not caught by a screenshot, $missedFirstFrames so far",
+                )
+            }
+            if (same || !caught) {
+                first = patches
+                firstReadback = readback
+                if (showsPqPatches(patches, screenReference)) {
+                    shown = true
+                    break
+                }
+            }
+            if (!same || SystemClock.uptimeMillis() > deadline) break
+            SystemClock.sleep(FIRST_FRAME_POLL_MS)
+        }
+        requireFirstFrameDrawn(main, what)
+        requireSiblingShownFirst(main, what, since)
+        if (shown) return
+        val drawn = readbackPatches(firstReadback)
+        val drawnVerdict =
+            when {
+                drawn == null -> "no readback"
+                drawnRight(firstReadback, what) -> "drawn right, shown wrong"
+                else -> "drawn wrong"
+            }
+        val later =
+            runCatching {
+                awaitFreshPresents(main, "$what, a later frame")
+                val patches = patchesIn(main, screenshot("$name-later"), "$what, a later frame")
+                val readback = OvtNativeTest.nativeReadbackForTest().orEmpty()
+                Triple(patches, showsPqPatches(patches, screenReference), readback)
+            }.getOrNull()
+        val verdict =
+            if (caught && later?.second == true) {
+                "first NATIVE frame wrong"
+            } else {
+                "the picture area does not show the PQ patches"
+            }
+        throw AssertionError(
+            "$what: $verdict: $first after $shots screenshots ($drawnVerdict; readback {$firstReadback}); " +
+                "later frame: " +
+                (later?.let { "${it.first} readback {${it.third}}" } ?: "none") + " ${state(main)}",
+        )
+    }
+
+    /**
+     * Reviewer D: the first NATIVE frame on the window (the readback's frame=1, which libovt-render keeps beside the
+     * last line) is always judged, also when no screenshot caught it. It must show the patches as drawn, and the
+     * readback's window must have the sibling's on-screen size and the size its points were taken for ([pointsSize]),
+     * or its points would be elsewhere (#1989 run 4: points taken before a relayout sampled two patch widths off).
+     */
+    private fun requireFirstFrameDrawn(
+        main: MainActivity,
         what: String,
     ) {
-        if (shot == null) throw AssertionError("no screenshot for $what")
-        val patches = patchesIn(main, shot)
-        Log.i(TAG, "OVT: SiblingSurfaceTest $what patches: $patches")
-        val luma = patches.map { (r, g, b) -> (r + g + b) / 3 }
-        val neutral = patches.all { (r, g, b) -> maxOf(r, g, b) - minOf(r, g, b) <= GREY_SPREAD }
-        val ordered = luma[0] + MIN_STEP <= luma[1] && luma[1] <= luma[3] + 1
-        if (!neutral || !ordered) {
-            throw AssertionError("$what: the picture area does not show the PQ patches $patches ${state(main)}")
+        val firstLine = OvtNativeTest.nativeFirstReadbackForTest().orEmpty()
+        val lastLine = OvtNativeTest.nativeReadbackForTest().orEmpty()
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what readback first {$firstLine} last {$lastLine}")
+        val sibling = samplePoints(main).sibling
+        val onScreen = "size=${sibling[2]}x${sibling[3]} "
+        for (line in listOf(firstLine, lastLine)) {
+            if (!line.contains(" $onScreen")) {
+                throw AssertionError(
+                    "$what: the readback {$line} is not of the sibling's on-screen $onScreen${state(main)}",
+                )
+            }
+            if (!line.contains(" $pointsSize")) {
+                throw AssertionError(
+                    "$what: the readback {$line} is not of the window its points were taken for, $pointsSize" +
+                        state(main),
+                )
+            }
+        }
+        requireSameInputs(main, what, firstLine, lastLine)
+        if (!drawnRight(firstLine, what)) {
+            throw AssertionError(
+                "$what: first NATIVE frame wrong: drawn wrong on frame 1 {$firstLine}; last frame {$lastLine} " +
+                    state(main),
+            )
         }
     }
 
+    /**
+     * Reviewer D (#1968), the check for a black flash on every device: the sibling's first frame since [since] is
+     * presented no later than the app window frame that cuts the hole. That frame is the first window frame finished
+     * after PictureHost reported nativeActive (pictureStateForTest's activeAt=, the synchronize() that let QML cut it),
+     * so a window frame already being drawn then makes the check stricter, never looser.
+     *
+     * Both sides are DISPLAY PRESENT times (the present fence), CLOCK_MONOTONIC ns like System.nanoTime. First choice
+     * for each is SurfaceFlinger's `dumpsys SurfaceFlinger --latency` ("actual present"). The Pixel Fold (API 37) gives
+     * no rows for the sibling's layer (#1986's record), and no window rows came to this test there either (v9 run), so
+     * each side falls back on its own record of the same step: the sibling's frame 1 from the renderer's
+     * EGL_DISPLAY_PRESENT_TIME_ANDROID, the window's frame from `dumpsys gfxinfo <pkg> framestats` (DisplayPresentTime,
+     * FrameCompleted as its "ready"). The log line names both sources.
+     */
+    private fun requireSiblingShownFirst(
+        main: MainActivity,
+        what: String,
+        since: Long,
+    ) {
+        val activeAt =
+            main
+                .shellValueNow("pictureStateForTest")
+                .toString()
+                .substringAfter(" activeAt=", "")
+                .substringBefore(' ')
+                .toLongOrNull() ?: 0L
+        if (activeAt <= since) {
+            throw AssertionError("$what: no nativeActive time after the start (activeAt=$activeAt) ${state(main)}")
+        }
+        val pkg = context.packageName
+        val deadline = SystemClock.uptimeMillis() + ORDER_WAIT_MS
+        while (true) {
+            val siblingLayers = layerFrames { it.contains("SurfaceView[$pkg/") && it.contains("(BLAST)") }
+            val windowLayers = layerFrames { it.contains("$pkg/org.openvideotools.studio.MainActivity#") }
+            val sibling =
+                siblingLayers.values
+                    .flatten()
+                    .filter { it.present in (since + 1) until PENDING_PRESENT }
+                    .minByOrNull { it.present }
+            val eglPresent = OvtNativeTest.nativeFirstPresentNsForTest()
+            val siblingAt = sibling?.present ?: eglPresent.takeIf { it > since }
+            val sfWindow =
+                windowLayers.values
+                    .flatten()
+                    .filter { it.ready > activeAt }
+                    .sortedBy { it.ready }
+            val window = sfWindow.ifEmpty { gfxinfoFrames(pkg).filter { it.ready > activeAt }.sortedBy { it.ready } }
+            val hole = window.firstOrNull()
+            val known = siblingAt != null && hole != null && hole.present != PENDING_PRESENT
+            if (known || SystemClock.uptimeMillis() > deadline) {
+                val sources =
+                    "sibling from " + (if (sibling != null) "SurfaceFlinger" else "EGL display present") +
+                        ", window from " + (if (sfWindow.isNotEmpty()) "SurfaceFlinger" else "gfxinfo framestats")
+                val line =
+                    "since=$since activeAt=$activeAt sibling first=$sibling egl present=$eglPresent " +
+                        "composition=${OvtNativeTest.nativeFirstCompositionNsForTest()} hole frame=$hole " +
+                        "next=${window.drop(1).take(2)} ($sources; layers ${rowCounts(siblingLayers + windowLayers)})"
+                Log.i(TAG, "OVT: SiblingSurfaceTest $what order $line")
+                when {
+                    siblingAt == null ->
+                        throw AssertionError(
+                            "$what: no present time of the sibling's first frame, from SurfaceFlinger or EGL ($line)",
+                        )
+                    hole == null || hole.present == PENDING_PRESENT ->
+                        throw AssertionError(
+                            "$what: no presented window frame after nativeActive, from SurfaceFlinger or gfxinfo " +
+                                "($line)",
+                        )
+                    siblingAt > hole.present ->
+                        throw AssertionError(
+                            "$what: the hole frame was presented " +
+                                "${(siblingAt - hole.present) / 1_000_000.0} ms " +
+                                "before the sibling's first frame (black flash) ($line) ${state(main)}",
+                        )
+                }
+                return
+            }
+            // EGL knows frame 1's present only a frame or so after its composition: a still picture needs one more.
+            if (sibling == null && eglPresent == 0L) onMain { main.redrawPictureForTest() }
+            SystemClock.sleep(FIRST_FRAME_POLL_MS)
+        }
+    }
+
+    /** One frame's times (ns): desired present, actual present, frame ready (`--latency`'s columns, or gfxinfo's). */
+    private data class LayerFrame(
+        val desired: Long,
+        val present: Long,
+        val ready: Long,
+    )
+
+    /**
+     * The frames SurfaceFlinger keeps for every layer whose `--list` name passes [match], by layer name (an empty list
+     * for a layer that lists none). Layer names hold spaces, which UiAutomation's shell splits, so the --latency calls
+     * go through a script in the external files directory. A line counts with three or more numbers (the first three
+     * are the columns), so that a release adding a column still reads.
+     */
+    private fun layerFrames(match: (String) -> Boolean): Map<String, List<LayerFrame>> {
+        val names =
+            shellOutput("dumpsys SurfaceFlinger --list")
+                .lines()
+                .map { layerName(it) }
+                .filter(match)
+                .distinct()
+        if (names.isEmpty()) return emptyMap()
+        val dir = context.getExternalFilesDir(null) ?: return emptyMap()
+        val script = File(dir, "sf-latency.sh")
+        script.writeText(names.joinToString("") { "echo '=== $it'; dumpsys SurfaceFlinger --latency '$it'\n" })
+        val frames = names.associateWith { mutableListOf<LayerFrame>() }
+        var layer: String? = null
+        for (line in shellOutput("sh ${script.absolutePath}").lines()) {
+            if (line.startsWith("=== ")) {
+                layer = line.removePrefix("=== ")
+                continue
+            }
+            val words = line.trim().split(Regex("\\s+"))
+            val v = words.mapNotNull { it.toLongOrNull() }
+            if (v.size >= 3 && v.size == words.size && v[1] != 0L) frames[layer]?.add(LayerFrame(v[0], v[1], v[2]))
+        }
+        return frames
+    }
+
+    /** The number in [values] under the [columns] heading [name] (gfxinfo's CSV), null when there is none. */
+    private fun csvLong(
+        columns: List<String>,
+        values: List<String>,
+        name: String,
+    ): Long? = columns.indexOf(name).takeIf { it >= 0 }?.let { values.getOrNull(it)?.toLongOrNull() }
+
+    /** "name=rows" per layer, for the order line: which candidates there were and which listed frames. */
+    private fun rowCounts(layers: Map<String, List<LayerFrame>>): String =
+        layers.entries.joinToString(", ", "[", "]") { (name, rows) -> "$name=${rows.size}" }
+
+    /**
+     * The app window's frames from `dumpsys gfxinfo <pkg> framestats` (the frames HWUI drew, with FrameCompleted and
+     * DisplayPresentTime), only those of the MainActivity window where the dump names windows, and only valid ones
+     * (Flags 0). [LayerFrame.desired] is IntendedVsync.
+     */
+    private fun gfxinfoFrames(pkg: String): List<LayerFrame> {
+        val frames = mutableListOf<LayerFrame>()
+        var columns: List<String> = emptyList()
+        var ours = true
+        var inData = false
+        for (raw in shellOutput("dumpsys gfxinfo $pkg framestats").lines()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("Window:") -> ours = line.contains("MainActivity")
+                line == "---PROFILEDATA---" -> inData = !inData
+                inData && line.startsWith("Flags,") -> columns = line.split(',')
+                inData && ours && columns.isNotEmpty() -> {
+                    val v = line.split(',')
+
+                    fun at(name: String): Long? = csvLong(columns, v, name)
+                    val present = at("DisplayPresentTime") ?: continue
+                    val ready = at("FrameCompleted") ?: continue
+                    if (at("Flags") == 0L && present > 0) {
+                        frames.add(LayerFrame(at("IntendedVsync") ?: 0L, present, ready))
+                    }
+                }
+            }
+        }
+        return frames
+    }
+
+    /**
+     * A `--list` line's layer name: on API 36 the lines read `RequestedLayerState{<name> parentId=<id>}` (the Mini's
+     * #1968 v6 run), earlier ones are the bare name.
+     */
+    private fun layerName(line: String): String {
+        val trimmed = line.trim()
+        if (!trimmed.startsWith("RequestedLayerState{")) return trimmed
+        return trimmed.removePrefix("RequestedLayerState{").substringBeforeLast(" parentId=").removeSuffix("}")
+    }
+
+    private fun shellOutput(command: String): String {
+        val fd = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
+    }
+
+    /**
+     * #1968 (the coordinator's question): whether a black screenshot is the capture path's. On a black one, the same
+     * moment through `screencap` (SurfaceFlinger's capture from the shell, not UiAutomation's) and SurfaceFlinger's
+     * layer dump (each layer's buffer, visibility, alpha and crop) go to sibling-black-<n>.png / .txt and the log.
+     */
+    private fun recordBlack(
+        main: MainActivity,
+        what: String,
+    ) {
+        val n = ++blackShots
+        val dir = context.getExternalFilesDir(null)
+        val cap =
+            runCatching {
+                val fd = instrumentation.uiAutomation.executeShellCommand("screencap -p")
+                ParcelFileDescriptor.AutoCloseInputStream(fd).use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        val capPatches =
+            cap?.let { runCatching { patchesIn(main, it, "$what, screencap at black shot $n") }.getOrNull() }
+        if (cap != null && dir != null) {
+            File(dir, "sibling-black-$n-screencap.png").outputStream().use {
+                cap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        val dump = runCatching { shellOutput("dumpsys SurfaceFlinger") }.getOrDefault("")
+        if (dir != null) File(dir, "sibling-black-$n-surfaceflinger.txt").writeText(dump)
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what black shot $n: screencap $capPatches (dump ${dump.length} chars)")
+    }
+
+    /** The screenshot's six sample points: on the screen, and in the sibling's window (the readback's points). */
+    private class SamplePoints(
+        val y: Int,
+        val xs: List<Int>,
+        val sibling: List<Int>,
+        val window: IntArray,
+    )
+
+    private fun samplePoints(main: MainActivity): SamplePoints {
+        val area =
+            onMain {
+                val at = IntArray(2)
+                main.hdrSurfaceView.getLocationOnScreen(at)
+                intArrayOf(at[0], at[1], main.hdrSurfaceView.width, main.hdrSurfaceView.height)
+            }
+        val (left, top, width, height) = area.toList()
+        val shown = minOf(width.toDouble(), height * CLIP_ASPECT)
+        val x0 = left + (width - shown) / 2
+        val y = top + height / 2
+        val xs = (0 until 6).map { i -> (x0 + shown * (2 * i + 1) / 12).toInt() }
+        return SamplePoints(y, xs, area.toList(), xs.flatMap { listOf(it - left, y - top) }.toIntArray())
+    }
+
+    /** The six patch colours of [shot] at the middle row of the sibling's fitted picture, also in the log. */
+    private fun patchesIn(
+        main: MainActivity,
+        shot: Bitmap?,
+        what: String,
+    ): List<Triple<Int, Int, Int>> {
+        if (shot == null) throw AssertionError("no screenshot for $what")
+        val points = samplePoints(main)
+        val y = points.y.coerceIn(0, shot.height - 1)
+        val patches =
+            points.xs.map { x ->
+                val p = shot.getPixel(x.coerceIn(0, shot.width - 1), y)
+                Triple((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            }
+        Log.i(TAG, "OVT: SiblingSurfaceTest $what patches at y=$y x=${points.xs} sibling=${points.sibling}: $patches")
+        return patches
+    }
+
+    /** The six colours of a readback line ("... <x>,<y>=<r>,<g>,<b> ..."), null unless all six are there. */
+    private fun readbackPatches(line: String): List<Triple<Int, Int, Int>>? {
+        val values =
+            Regex("""\d+,\d+=(\d+),(\d+),(\d+)""")
+                .findAll(line)
+                .map { m ->
+                    Triple(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
+                }.toList()
+        return values.takeIf { it.size == 6 }
+    }
+
+    /**
+     * The rules (neutral, rising, bright end) and, where this device, output encoding and tone mapping have one, the
+     * recorded reference row [ref] within [REFERENCE_TOLERANCE] per patch (Reviewer D, #1968): the Mini's run 2 of v1
+     * passed the rules with a far too bright [40, 170, 208, 255, 255, 255]. Screenshots and readbacks have rows of
+     * their own ([SCREEN_REFERENCE_LUMA], [READBACK_REFERENCE_LUMA]): the same frame reads back darker than it is
+     * captured.
+     */
+    private fun showsPqPatches(
+        patches: List<Triple<Int, Int, Int>>,
+        ref: List<Int>?,
+        brightEnd: Boolean = true,
+    ): Boolean {
+        val luma = patches.map { (r, g, b) -> (r + g + b) / 3 }
+        val neutral = patches.all { (r, g, b) -> maxOf(r, g, b) - minOf(r, g, b) <= GREY_SPREAD }
+        val rising = luma[0] + MIN_STEP <= luma[1] && luma.zipWithNext().all { (a, b) -> b + ROUNDING >= a }
+        // The bright end only in screen space: the Fold's Pq10 readback ends at 190 (its row covers it).
+        val bright = !brightEnd || (luma[4] >= NEAR_WHITE && luma[5] >= NEAR_WHITE)
+        val matches = ref == null || luma.zip(ref).all { (l, r) -> abs(l - r) <= REFERENCE_TOLERANCE }
+        return neutral && rising && bright && matches
+    }
+
+    private fun isEmulator(): Boolean = Build.FINGERPRINT.contains("generic") || Build.HARDWARE == "ranchu"
+
+    /** The reference rows of this run's device, output encoding and tone mapping (null: none, the rules alone). */
+    private var screenReference: List<Int>? = null
+    private var readbackReference: ReadbackRow? = null
+    private var pointsSize = "" // "size=WxH ": the sibling size the readback points were taken for
+
+    /** A recorded readback row: [luma] holds for lines whose in{...} contains every part of [inputs]. */
+    data class ReadbackRow(
+        val inputs: List<String>,
+        val luma: List<Int>,
+    )
+
+    private fun pickReference(main: MainActivity) {
+        val encoding =
+            main
+                .shellValueNow("pictureStateForTest")
+                .toString()
+                .substringAfter(" encoding=", "")
+                .substringBefore(' ')
+        val emulator = isEmulator()
+        val tm = TONE_MAP_NAMES.getOrElse(toneMap(main) ?: -1) { "?" }
+        val key = "${if (emulator) "emulator" else Build.MODEL}/$encoding/$tm"
+        screenReference = SCREEN_REFERENCE_LUMA[key]
+        readbackReference = READBACK_REFERENCE_LUMA[key]
+        for ((space, row) in listOf("screenshot" to screenReference, "readback" to readbackReference)) {
+            if (row == null) {
+                Log.i(TAG, "OVT: SiblingSurfaceTest no $space reference for $key: the rules alone, no reference pass")
+            } else {
+                Log.i(TAG, "OVT: SiblingSurfaceTest $space reference for $key: $row ±$REFERENCE_TOLERANCE")
+            }
+        }
+    }
+
+    /**
+     * Reviewer D (#1968): the renderer's inputs for slot A (the readback's in{...}: source and target colour space,
+     * HDR metadata, target peak and min, tone mapping) are the same on frame 1 as on the last frame. Different inputs
+     * on a bad frame are a product bug in how the parameters settle. Peak detection must be off (pd=0, R-TM-1).
+     */
+    private fun requireSameInputs(
+        main: MainActivity,
+        what: String,
+        firstLine: String,
+        lastLine: String,
+    ) {
+        val first = inputsOf(firstLine)
+        val last = inputsOf(lastLine)
+        if (first == null || first == "in{}" || last == null || !first.contains(" pd=0 ") || !last.contains(" pd=0 ")) {
+            throw AssertionError(
+                "$what: no renderer inputs, or peak detection on (R-TM-1), on frame 1 {$firstLine} or the last frame " +
+                    "{$lastLine} ${state(main)}",
+            )
+        }
+        // Reviewer D: frames drawn with the same inputs read back the same (±SAME_INPUTS_TOLERANCE). Inputs may move
+        // only by the display's headroom (the Fold's peak= and min= ramp after a start); anything else is a bug in how
+        // the parameters settle.
+        if (first == last) {
+            val a = readbackPatches(firstLine)?.map { (r, g, b) -> (r + g + b) / 3 }
+            val b = readbackPatches(lastLine)?.map { (r, g, b) -> (r + g + b) / 3 }
+            if (a == null || b == null || a.zip(b).any { (x, y) -> abs(x - y) > SAME_INPUTS_TOLERANCE }) {
+                throw AssertionError(
+                    "$what: frame 1 and the last frame have the same inputs but read back $a and $b " +
+                        "(±$SAME_INPUTS_TOLERANCE) ${state(main)}",
+                )
+            }
+        } else if (first != last && withoutHeadroom(first) != withoutHeadroom(last)) {
+            throw AssertionError(
+                "$what: the renderer's inputs differ between frame 1 {$firstLine} and the last frame {$lastLine} by " +
+                    "more than the headroom ${state(main)}",
+            )
+        } else if (first != last) {
+            Log.i(TAG, "OVT: SiblingSurfaceTest $what: inputs moved by the headroom only: $first -> $last")
+        }
+    }
+
+    private fun inputsOf(line: String): String? = Regex("""in\{[^}]*\}""").find(line)?.value
+
+    private fun withoutHeadroom(inputs: String): String = inputs.replace(Regex(""" (peak|min)=[^ }]*"""), "")
+
+    /**
+     * Reviewer D (#1968): a readback is judged by the rules (neutral, rising) and, where this device, encoding and
+     * tone mapping have a recorded row whose inputs equal the line's, by that row within [REFERENCE_TOLERANCE]. Lines
+     * with other inputs (a ramped headroom) are judged by the rules alone, and say so in the log.
+     */
+    private fun drawnRight(
+        line: String,
+        what: String,
+    ): Boolean {
+        val patches = readbackPatches(line) ?: return false
+        val row = readbackReference
+        val inputs = inputsOf(line)
+        val ref = row?.takeIf { r -> inputs != null && r.inputs.all { inputs.contains(it) } }?.luma
+        if (row != null && ref == null) {
+            Log.i(TAG, "OVT: SiblingSurfaceTest $what: inputs $inputs lack the row's ${row.inputs}: rules only")
+        }
+        return showsPqPatches(patches, ref, brightEnd = false)
+    }
+
+    /**
+     * #1968: runs [block] with the debug overlay of the debuggable build hidden. It sits bottom-end over the shell and
+     * passes 37% of what is under it (black at alpha 160), so over the right of the picture on CI's 320x640 emulator it
+     * turned the 4000 and 10000 cd/m² patches grey. Shown again afterwards, also when [block] fails. A test seam only:
+     * the overlay exists in debuggable builds alone ([MainActivity.debugOverlayForTest] is null otherwise).
+     */
+    private fun withoutDebugOverlay(
+        main: MainActivity,
+        block: () -> Unit,
+    ) {
+        val overlay = onMain { main.debugOverlayForTest }
+        val before = onMain { overlay?.visibility }
+        try {
+            onMain { overlay?.visibility = View.GONE }
+            block()
+        } finally {
+            onMain { if (before != null) overlay?.visibility = before }
+        }
+    }
+
+    /**
+     * #1968 (Reviewer D, §10.3.4 R-TM-1: peak detection is off in tests): runs [block] with View ▸ Tone mapping on
+     * Spline: Auto's curve without its contrast recovery and peak detection, whose peak depends on earlier frames (none
+     * on frame 1). Auto again afterwards, also when [block] fails.
+     */
+    private fun withSplineToneMap(
+        main: MainActivity,
+        block: () -> Unit,
+    ) {
+        waitUntil("Qt has started", SHELL_TIMEOUT_MS) { main.qtStarted }
+        waitUntil("the shell is ready", SHELL_TIMEOUT_MS) { main.shellValueNow("dialogOpen") == false }
+        try {
+            onMain { main.setToneMapForTest(TONE_MAP_SPLINE) }
+            waitUntil("tone mapping is Spline") { toneMap(main) == TONE_MAP_SPLINE }
+            block()
+        } finally {
+            onMain { main.setToneMapForTest(TONE_MAP_AUTO) }
+        }
+    }
+
+    /** HdrView.toneMap from its own shell property: pictureStateForTest is "no host" until a file is open. */
+    private fun toneMap(main: MainActivity): Int? = (main.shellValueNow("toneMapForTest") as? Number)?.toInt()
+
+    /** The debug overlay is really off the screen: GONE, not shown, and its handle not in the window's node tree. */
+    private fun requireDebugOverlayHidden(
+        main: MainActivity,
+        what: String,
+    ) {
+        waitUntil("the debug overlay is hidden before the $what screenshot", detail = { state(main) }) {
+            val viewHidden =
+                onMain { main.debugOverlayForTest.let { it == null || (it.visibility == View.GONE && !it.isShown) } }
+            viewHidden && !handleOnScreen()
+        }
+    }
+
+    private fun handleOnScreen(): Boolean {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        return root.findAccessibilityNodeInfosByText(DebugInfoOverlay.HANDLE_LABEL).any {
+            it.contentDescription?.toString() == DebugInfoOverlay.HANDLE_DESCRIPTION && it.isVisibleToUser
+        }
+    }
+
+    /**
+     * Evidence after a failed first frame only: the renderer presents [FRESH_PRESENTS] more NATIVE frames
+     * (pictureStateForTest's presented=, which the renderer reports one frame late), each asked for with a redraw: a
+     * still picture brings no frame of its own.
+     */
+    private fun awaitFreshPresents(
+        main: MainActivity,
+        what: String,
+    ) {
+        val start = presented(main)
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
+        while (presented(main) < start + FRESH_PRESENTS) {
+            if (SystemClock.uptimeMillis() > deadline) {
+                throw AssertionError("timed out waiting for $FRESH_PRESENTS more NATIVE presents, $what ${state(main)}")
+            }
+            onMain { main.redrawPictureForTest() }
+            SystemClock.sleep(REDRAW_MS)
+        }
+        if (!SiblingWindow.nativeRendererPresented()) {
+            throw AssertionError("$what: the last NATIVE frame failed ${state(main)}")
+        }
+    }
+
+    private fun presented(main: MainActivity): Int =
+        main
+            .shellValueNow("pictureStateForTest")
+            .toString()
+            .substringAfter(" presented=", "")
+            .substringBefore(' ')
+            .toIntOrNull() ?: -1
+
     /** For the by-eye record (docs/acceptance/wi/WI-A.454.md): <external files dir>/sibling-<name>.png. */
-    private fun screenshot(name: String): Bitmap? {
-        SystemClock.sleep(SETTLE_MS) // a frame or two after the state change
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return null
+    private fun screenshot(
+        name: String,
+        settleMs: Long = SETTLE_MS,
+    ): Bitmap? {
+        SystemClock.sleep(settleMs) // a frame or two after the state change
+        val bitmap = screencap() ?: return null // UiAutomation's screenshot is black for the Fold's PQ sibling
         save(bitmap, name)
         return bitmap
     }
@@ -1004,6 +1612,50 @@ class SiblingSurfaceTest {
         const val M1_CODE = 2048 // 12-bit limited PQ, mid level; refused before it is drawn
         const val GREY_SPREAD = 40
         const val MIN_STEP = 20
+        const val ROUNDING = 1 // luma is the integer mean of R, G and B
+        const val REFERENCE_TOLERANCE = 12
+        const val SAME_INPUTS_TOLERANCE = 2 // Reviewer D: frames with the same inputs read back the same
+
+        // Recorded rows of the six patches' luma, by "<emulator|Build.MODEL>/<output encoding>/<tone map>" (Reviewer
+        // D, #1968), one map per space: the screenshot and the readback before the swap differ for the same frame.
+        // AT1 runs on Spline (peak detection off, R-TM-1); the rows under Spline are still to be recorded (the Mac
+        // Mini's run of this version): until then every device uses the rules alone and logs so. For the record,
+        // under Auto the Mini's ovt-api36-arm64 emulator (-gpu swiftshader_indirect, 320x640 at 160 dpi, CI's screen)
+        // captured [35, 140, 164, 211, 239, 255] and read back [19, 128, 155, 206, 237, 255] (#1968 PR 2 v1 to v3,
+        // 2026-12-30).
+        val SCREEN_REFERENCE_LUMA = emptyMap<String, List<Int>>()
+
+        // Mac Mini runs of #1989 (2026-12-30), readback space, Spline, peak detection off. The emulator's inputs are
+        // fixed; the Fold's row is its frame 1 at the panel's 1000 cd/m² peak (later frames ramp the headroom).
+        val READBACK_REFERENCE_LUMA =
+            mapOf(
+                "emulator/Srgb8/Spline" to
+                    ReadbackRow(
+                        listOf("src=6/12 ", " tgt=3/2 ", " peak=203 ", " tm=spline ", " cr=0 ", " pd=0 ", " enc=Srgb8"),
+                        listOf(19, 128, 155, 206, 238, 255),
+                    ),
+                "Pixel Fold/Pq10/Spline" to
+                    ReadbackRow(
+                        listOf(" peak=1000 ", " tm=spline ", " cr=0 ", " pd=0 ", " enc=Pq10"),
+                        listOf(32, 115, 131, 159, 179, 190),
+                    ),
+            )
+        val TONE_MAP_NAMES = listOf("Auto", "BT2390", "BT2446A", "Spline", "Clip", "None") // §10.2.3 ToneMap
+        const val TONE_MAP_AUTO = 0
+        const val TONE_MAP_SPLINE = 3
+        const val NEAR_WHITE = 200 // the 4000 and 10000 cd/m² patches: Mini emulator and Pixel Fold read 240 and 255
+        const val FRESH_PRESENTS = 2 // presented= is one frame late, so two make sure one came after the last change
+        const val REDRAW_MS = 100L
+        const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
+        const val BLACK_LUMA = 8 // a black picture area: all six patches darker (the 1 cd/m² one is well above)
+        const val ORDER_WAIT_MS = 1_000L // for the hole frame's present time to be known
+        const val PENDING_PRESENT = Long.MAX_VALUE // SurfaceFlinger's "not presented yet"
+        const val FIRST_FRAME_POLL_MS = 50L
+
+        /** How often the first NATIVE frame was gone before the first screenshot, over this process (#1968). */
+        var missedFirstFrames = 0
+
+        var blackShots = 0 // sibling-black-<n> files, over the whole run
         const val TAG = "OVT"
         const val POPUP_STARTS = 4 // each closing popup is a NATIVE start on a new window
         const val NO_BLACK_WATCH_MS = 500L
@@ -1020,6 +1672,5 @@ class SiblingSurfaceTest {
         const val LEVEL_GAP = 40
         const val PICTURE_SHOWN_MS = 1_000L // from the renderer's present of the new picture to the display (#1986)
         const val LEVEL_TOLERANCE = 16 // EMBEDDED and NATIVE draw the same level within this (#1968's rows: ±1)
-        const val BLACK_LUMA = 8 // the six patches' darkest is 1 cd/m², well above it on every tone mapping
     }
 }
