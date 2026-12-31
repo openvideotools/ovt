@@ -21,6 +21,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -97,42 +98,139 @@ fb::FrameId frame_id_of(std::span<const FrameRec> frames, int32_t decode_index) 
   return {decode_index, frames[d].display_index};
 }
 
-// FrameInfo.ref_state for H.265 (§7.5 A6, #1599): HevcRps with RefPicList0/1 of the first slice segment.
-// §7.4.4 "FrameInfo.ref_state written by the index builder" (#1599): only PicOrderCntVal, NumPicTotalCurr and the
-// two lists are filled; the RPS subsets, the st_ref_pic_set syntax, the collocated fields and the DPB counters keep
-// their schema defaults until WI-4.113 writes them (#1610).
-std::vector<uint8_t> hevc_ref_state(const FrameRec& f, const RefArena& refs, std::span<const FrameRec> frames) {
-  flatbuffers::FlatBufferBuilder nb(256);
+// The node `name` in `n` or below it (at most `depth` levels down), null if there is none.
+// NOLINTNEXTLINE(misc-no-recursion)
+const fb::SyntaxNode* find_node(const fb::SyntaxNode& n, std::string_view name, int depth) {
+  if (n.name() != nullptr && n.name()->string_view() == name) {
+    return &n;
+  }
+  if (depth <= 0 || n.children() == nullptr) {
+    return nullptr;
+  }
+  for (const fb::SyntaxNode* c : *n.children()) {
+    if (const fb::SyntaxNode* r = find_node(*c, name, depth - 1); r != nullptr) {
+      return r;
+    }
+  }
+  return nullptr;
+}
+
+// The recorded header tree of the first slice (base-layer VCL unit) of `f`, null where the lazy policy of §7.4.5 left
+// it out (WI-4.113: the syntax-node fields of ref_state are null then). The pointer holds until the next write to the
+// core's index.
+const fb::SyntaxNode* first_slice_tree(const BuilderCore& core, const FrameRec& f, fb::Codec codec) {
+  for (const uint32_t u : f.units) {
+    const UnitRec& rec = core.units[u];
+    const bool vcl = codec == fb::Codec::H265 ? rec.type < 32 : (rec.type >= 1 && rec.type <= 5);
+    if (vcl) {
+      return core.recorded_tree(u);
+    }
+  }
+  return nullptr;
+}
+
+// FrameInfo.ref_state for H.265 (§7.5 A6, #1599; WI-4.113, #1610): HevcRps with the five RPS subsets, the
+// st_ref_pic_set node of the first slice segment (when the slice signals its own set and its tree is recorded),
+// RefPicList0/1 of the first slice segment, and the counters of RefStateRec.
+std::vector<uint8_t> hevc_ref_state(const BuilderCore& core, const FrameRec& f, std::span<const FrameRec> frames) {
+  const RefArena& refs = core.refs;
+  const RefStateRec& st = refs.states[static_cast<size_t>(f.ref_state)];
+  flatbuffers::FlatBufferBuilder nb(512);
+  flatbuffers::Offset<fb::SyntaxNode> st_node = 0;
+  if (const fb::SyntaxNode* tree = first_slice_tree(core, f, fb::Codec::H265); tree != nullptr) {
+    if (const fb::SyntaxNode* n = find_node(*tree, "st_ref_pic_set", 3); n != nullptr) {
+      st_node = syntax::copy_syntax_node(nb, *n);
+    }
+  }
+  const std::span<const RpsPicRec> all(refs.rps);
+  std::array<flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fb::HevcRpsPic>>>, 5> subsets{};
+  for (size_t k = 0; k < subsets.size(); ++k) {
+    std::vector<flatbuffers::Offset<fb::HevcRpsPic>> pics;
+    for (const RpsPicRec& r : all.subspan(st.rps[k].begin, st.rps[k].size)) {
+      const fb::FrameId id = frame_id_of(frames, r.decode_index);
+      pics.push_back(fb::CreateHevcRpsPic(nb, &id, r.poc, r.used_by_curr, r.long_term, r.msb));
+    }
+    subsets[k] = nb.CreateVector(pics);
+  }
+  const std::span<const RpsPicRec> lt_curr = all.subspan(st.rps[3].begin, st.rps[3].size);
   std::array<flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fb::HevcRpsPic>>>, 2> lists{};
   for (size_t x = 0; x < lists.size(); ++x) {
     std::vector<flatbuffers::Offset<fb::HevcRpsPic>> pics;
     for (const RefSlotRec& r : refs.get_slots(f.ref_lists[x])) {
       const fb::FrameId id = frame_id_of(frames, r.decode_index);
-      pics.push_back(fb::CreateHevcRpsPic(nb, &id, static_cast<int32_t>(r.poc), true, r.long_term));
+      uint8_t msb = 255;
+      if (r.long_term) {
+        for (const RpsPicRec& e : lt_curr) {
+          if (e.decode_index == r.decode_index && e.poc == static_cast<int32_t>(r.poc)) {
+            msb = e.msb;
+          }
+        }
+      }
+      pics.push_back(fb::CreateHevcRpsPic(nb, &id, static_cast<int32_t>(r.poc), true, r.long_term, msb));
     }
     lists[x] = nb.CreateVector(pics);
   }
-  nb.Finish(fb::CreateHevcRps(nb, static_cast<int32_t>(f.poc), 255, 255, 0, f.num_pic_total_curr, 0, 0, 0, 0, 0,
-                              lists[0], lists[1]));
+  nb.Finish(fb::CreateHevcRps(nb, static_cast<int32_t>(f.poc), st.st_rps_sps_flag, st.st_rps_idx, st_node,
+                              f.num_pic_total_curr, subsets[0], subsets[1], subsets[2], subsets[3], subsets[4],
+                              lists[0], lists[1], st.collocated_from_l0, st.collocated_ref_idx, st.no_rasl_output,
+                              st.pic_output, st.dpb_fullness, st.max_dec_pic_buffering_minus1, st.max_num_reorder,
+                              st.max_latency_increase_plus1));
   const std::span<const uint8_t> bytes(nb.GetBufferPointer(), nb.GetSize());
   return {bytes.begin(), bytes.end()};
 }
 
-// FrameInfo.ref_state for H.264 (§7.5 A6, #1599): AvcRefMarking whose RefPicList0/1 index dpb_after. dpb_after
-// holds the frame stores after marking (is_reference) and, after them, any referenced store the marking dropped
-// (is_reference = false). A non-existing frame (frame_num gap) is the byte -1 (0xFF): no reference picture, and so
-// is a store beyond the 127 a byte can index (never reached by a conforming stream, whose DPB holds at most 16).
-// §7.4.4 "FrameInfo.ref_state written by the index builder" (#1599; the rest in WI-4.113, #1610): per store only
-// frame, is_reference, is_long_term and the order counts are filled (both order counts carry the store's
-// FrameInfo.poc, the first field's for a field pair); FrameNum, FrameNumWrap, PicNum, LongTermPicNum,
-// is_output_needed and structure keep their schema defaults, as do the marking's own fields (idr_pic_id, mmco, the
-// modification syntax, max_num_ref_frames, gaps_in_frame_num_detected).
-std::vector<uint8_t> avc_ref_state(const FrameRec& f, const RefArena& refs, std::span<const FrameRec> frames) {
+// The parsed ref_pic_list_modification() node split into the two schema nodes: the children before
+// ref_pic_list_modification_flag_l1 (flag and operations of list 0) and from it on (list 1), each under a node named
+// like its list. A P slice has no list 1 (null); a slice without the node (I) has neither.
+// Ruled in #2036 (folded into the spec by rc153): chapter 6 has one node per list, the syntax table one structure for
+// both.
+std::pair<flatbuffers::Offset<fb::SyntaxNode>, flatbuffers::Offset<fb::SyntaxNode>> modification_nodes(
+    flatbuffers::FlatBufferBuilder& nb, const BuilderCore& core, const FrameRec& f) {
+  const fb::SyntaxNode* tree = first_slice_tree(core, f, fb::Codec::H264);
+  const fb::SyntaxNode* node = tree == nullptr ? nullptr : find_node(*tree, "ref_pic_list_modification", 3);
+  if (node == nullptr || node->children() == nullptr) {
+    return {0, 0};
+  }
+  std::array<std::vector<flatbuffers::Offset<fb::SyntaxNode>>, 2> kids;
+  size_t list = 0;
+  for (const fb::SyntaxNode* c : *node->children()) {
+    if (c->name() != nullptr && c->name()->string_view() == "ref_pic_list_modification_flag_l1") {
+      list = 1;
+    }
+    kids[list].push_back(syntax::copy_syntax_node(nb, *c));
+  }
+  std::array<flatbuffers::Offset<fb::SyntaxNode>, 2> out{};
+  for (size_t x = 0; x < out.size(); ++x) {
+    if (kids[x].empty()) {
+      continue;
+    }
+    const auto name = nb.CreateString(x == 0 ? "ref_pic_list_modification_l0" : "ref_pic_list_modification_l1");
+    const auto spec_ref = nb.CreateString("H.264 7.3.3.1");
+    const auto children = nb.CreateVector(kids[x]);
+    fb::SyntaxNodeBuilder b(nb);
+    b.add_name(name);
+    b.add_spec_ref(spec_ref);
+    b.add_children(children);
+    out[x] = b.Finish();
+  }
+  return {out[0], out[1]};
+}
+
+// FrameInfo.ref_state for H.264 (§7.5 A6, #1599; WI-4.113, #1610): AvcRefMarking whose RefPicList0/1 index dpb_after.
+// dpb_after holds the frame stores after marking (is_reference) and, after them, any referenced store the marking
+// dropped (is_reference = false). A non-existing frame (frame_num gap) is the byte -1 (0xFF): no reference picture,
+// and so is a store beyond the 127 a byte can index (never reached by a conforming stream, whose DPB holds at most
+// 16). A store that survives the marking carries the DPB's own state (FrameNum, FrameNumWrap, PicNum,
+// LongTermPicNum, long-term mark, decoded fields and both order counts); a dropped store only what the index
+// keeps of its frame (frame_num, POC, the long-term flag of the lists that named it).
+// Ruled in #2036 (folded into the spec by rc153): the order counts of a surviving store are the DPB's own (#1599 wrote
+// FrameInfo.poc into both). Ruled in #2036 (folded into the spec by rc153): is_output_needed is "not computed" (always
+// false) for H.264 until an output model for C.4 exists; H.265 follows C.5.2 (ruling on #2036 point 2). The
+// RefPicList0/1 bytes of `f`: indices into `stores`, which gains the referenced stores that the marking dropped.
+std::array<std::vector<int8_t>, 2> avc_list_bytes(const RefArena& refs, const FrameRec& f,
+                                                  std::vector<int32_t>& stores) {
   constexpr int8_t kNoPic = -1;
   constexpr ptrdiff_t kMaxStore = 127;
-  const std::span<const int32_t> after = refs.get(f.dpb_after);
-  std::vector<int32_t> stores(after.begin(), after.end());
-  const size_t kept = stores.size();
   std::array<std::vector<int8_t>, 2> lists{};
   for (size_t x = 0; x < lists.size(); ++x) {
     for (const RefSlotRec& r : refs.get_slots(f.ref_lists[x])) {
@@ -148,46 +246,94 @@ std::vector<uint8_t> avc_ref_state(const FrameRec& f, const RefArena& refs, std:
       lists[x].push_back(pos < kMaxStore ? static_cast<int8_t>(pos) : kNoPic);
     }
   }
-  flatbuffers::FlatBufferBuilder nb(256);
+  return lists;
+}
+
+// The first slice's memory_management_control_operations; an operand an operation does not have is -1.
+flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fb::AvcMmco>>> avc_mmco_vector(
+    flatbuffers::FlatBufferBuilder& nb, const RefArena& refs, const RefStateRec& st) {
+  std::vector<flatbuffers::Offset<fb::AvcMmco>> mmco;
+  for (const MmcoRec& m : std::span<const MmcoRec>(refs.mmcos).subspan(st.mmco.begin, st.mmco.size)) {
+    const auto signed_of = [&](bool has, uint32_t v) { return has ? static_cast<int32_t>(v) : -1; };
+    mmco.push_back(fb::CreateAvcMmco(
+        nb, static_cast<uint8_t>(m.op), signed_of(m.op == 1 || m.op == 3, m.difference_of_pic_nums_minus1),
+        signed_of(m.op == 2, m.long_term_pic_num), signed_of(m.op == 3 || m.op == 6, m.long_term_frame_idx),
+        signed_of(m.op == 4, m.max_long_term_frame_idx_plus1)));
+  }
+  return nb.CreateVector(mmco);
+}
+
+// One AvcRefPic of `stores[i]`: the DPB's own state for a store that survived the marking (the first `kept` ones),
+// else what the index keeps of its frame.
+flatbuffers::Offset<fb::AvcRefPic> avc_ref_pic(flatbuffers::FlatBufferBuilder& nb, const RefArena& refs,
+                                               const FrameRec& f, std::span<const StoreRec> snapshot,
+                                               std::span<const FrameRec> frames, std::span<const int32_t> stores,
+                                               size_t i, size_t kept) {
+  const fb::FrameId id = frame_id_of(frames, stores[i]);
+  const auto snap = std::ranges::find(snapshot, stores[i], &StoreRec::decode_index);
+  if (i < kept && snap != snapshot.end()) {
+    return fb::CreateAvcRefPic(nb, &id, snap->frame_num, snap->frame_num_wrap, snap->pic_num, snap->long_term_pic_num,
+                               snap->long_term, true, false, snap->structure, snap->top_poc, snap->bottom_poc);
+  }
+  bool long_term = false;
+  for (const auto& list : f.ref_lists) {
+    for (const RefSlotRec& r : refs.get_slots(list)) {
+      long_term = long_term || (r.decode_index == stores[i] && r.long_term);
+    }
+  }
+  const auto d = static_cast<size_t>(stores[i]);
+  const bool known = stores[i] >= 0 && d < frames.size();
+  const int32_t poc = known ? static_cast<int32_t>(frames[d].poc) : 0;
+  const int32_t frame_num = known ? std::max(0, frames[d].frame_num) : 0;
+  return fb::CreateAvcRefPic(nb, &id, frame_num, 0, -1, -1, long_term, i < kept, false, fb::PictureStructure::Frame,
+                             poc, poc);
+}
+
+std::vector<uint8_t> avc_ref_state(const BuilderCore& core, const FrameRec& f, std::span<const FrameRec> frames) {
+  const RefArena& refs = core.refs;
+  const RefStateRec& st = refs.states[static_cast<size_t>(f.ref_state)];
+  const std::span<const StoreRec> snapshot =
+      std::span<const StoreRec>(refs.stores).subspan(st.stores.begin, st.stores.size);
+  const std::span<const int32_t> after = refs.get(f.dpb_after);
+  std::vector<int32_t> stores(after.begin(), after.end());
+  const size_t kept = stores.size();
+  const std::array<std::vector<int8_t>, 2> lists = avc_list_bytes(refs, f, stores);
+  flatbuffers::FlatBufferBuilder nb(512);
+  const auto [mod_l0, mod_l1] = modification_nodes(nb, core, f);
+  const auto mmco_vec = avc_mmco_vector(nb, refs, st);
   std::vector<flatbuffers::Offset<fb::AvcRefPic>> pics;
   pics.reserve(stores.size());
   for (size_t i = 0; i < stores.size(); ++i) {
-    const fb::FrameId id = frame_id_of(frames, stores[i]);
-    bool long_term = false;
-    for (const auto& list : f.ref_lists) {
-      for (const RefSlotRec& r : refs.get_slots(list)) {
-        long_term = long_term || (r.decode_index == stores[i] && r.long_term);
-      }
-    }
-    const auto d = static_cast<size_t>(stores[i]);
-    const int32_t poc = stores[i] >= 0 && d < frames.size() ? static_cast<int32_t>(frames[d].poc) : 0;
-    pics.push_back(
-        fb::CreateAvcRefPic(nb, &id, 0, 0, -1, -1, long_term, i < kept, false, fb::PictureStructure::Frame, poc, poc));
+    pics.push_back(avc_ref_pic(nb, refs, f, snapshot, frames, stores, i, kept));
   }
   const auto dpb = nb.CreateVector(pics);
   const auto l0 = nb.CreateVector(lists[0]);
   const auto l1 = nb.CreateVector(lists[1]);
-  nb.Finish(fb::CreateAvcRefMarking(nb, static_cast<uint32_t>(std::max(0, f.frame_num)), -1, 255, 255, 255, 0, l0, l1,
-                                    0, 0, dpb));
+  nb.Finish(fb::CreateAvcRefMarking(nb, static_cast<uint32_t>(std::max(0, f.frame_num)), st.idr_pic_id,
+                                    st.no_output_of_prior_pics, st.long_term_reference, st.adaptive_marking, mmco_vec,
+                                    l0, l1, mod_l0, mod_l1, dpb, st.max_num_ref_frames, st.gaps_in_frame_num));
   const std::span<const uint8_t> bytes(nb.GetBufferPointer(), nb.GetSize());
   return {bytes.begin(), bytes.end()};
 }
 
 flatbuffers::Offset<fb::FrameInfo> write_frame(flatbuffers::FlatBufferBuilder& fbb, const FrameRec& f,
-                                               const RefArena& refs, const SampleTiming& t, fb::Codec codec,
+                                               const BuilderCore& core, const SampleTiming& t, fb::Codec codec,
                                                std::span<const FrameRec> frames) {
+  const RefArena& refs = core.refs;
   const auto units = fbb.CreateVector(f.units);
   const std::span<const int32_t> declared = refs.get(f.declared_refs);
   const std::span<const int32_t> after = refs.get(f.dpb_after);
   const auto declared_refs = declared.empty() ? 0 : fbb.CreateVector(declared.data(), declared.size());
   const auto dpb_after = after.empty() ? 0 : fbb.CreateVector(after.data(), after.size());
-  // ref_state only where the first slice has a reference list (P/B pictures): an I picture's lists are empty and
-  // the host has nothing to resolve, so the bytes are not spent (#1599).
+  // ref_state for every picture whose first slice was parsed, I pictures included (WI-4.113: the RPS and the
+  // marking operations are there too); a picture without one (an unparsed or other-layer slice) carries none.
+  // Ruled in #2036 (folded into the spec by rc153): §7.4.4 (#1599) wrote it only for a first slice with a non-empty
+  // list.
   flatbuffers::Offset<flatbuffers::Vector<uint8_t>> ref_state;
   flatbuffers::Offset<flatbuffers::String> ref_state_type;
-  if (f.ref_lists[0].size + f.ref_lists[1].size > 0 && (codec == fb::Codec::H264 || codec == fb::Codec::H265)) {
+  if (f.ref_state >= 0 && (codec == fb::Codec::H264 || codec == fb::Codec::H265)) {
     const std::vector<uint8_t> nested =
-        codec == fb::Codec::H265 ? hevc_ref_state(f, refs, frames) : avc_ref_state(f, refs, frames);
+        codec == fb::Codec::H265 ? hevc_ref_state(core, f, frames) : avc_ref_state(core, f, frames);
     ref_state = fbb.CreateVector(nested);
     ref_state_type = fbb.CreateString(codec == fb::Codec::H265 ? "HevcRps" : "AvcRefMarking");
   }
@@ -296,6 +442,13 @@ flatbuffers::Offset<fb::SyntaxNode> BuilderCore::copy_tree(flatbuffers::FlatBuff
   // The tree is complete in the unfinished index (a FlatBuffer table is self-contained, read relative to its own
   // position); the pointer holds until the next write to index_.
   return syntax::copy_syntax_node(dst, *flatbuffers::GetTemporaryPointer(index_, header));
+}
+
+const fb::SyntaxNode* BuilderCore::recorded_tree(uint32_t unit) const {
+  if (unit >= units.size() || units[unit].header.IsNull()) {
+    return nullptr;
+  }
+  return flatbuffers::GetTemporaryPointer(index_, units[unit].header);
 }
 
 std::vector<uint8_t> BuilderCore::tree_bytes(uint32_t unit) const {
@@ -516,7 +669,7 @@ flatbuffers::DetachedBuffer StreamIndexBuilder::Impl::serialise(std::span<const 
   std::vector<flatbuffers::Offset<fb::FrameInfo>> frames;
   frames.reserve(core.frames.size());
   for (size_t i = 0; i < core.frames.size(); ++i) {
-    frames.push_back(write_frame(fbb, core.frames[i], core.refs, timing[i], options.codec, core.frames));
+    frames.push_back(write_frame(fbb, core.frames[i], core, timing[i], options.codec, core.frames));
   }
   const auto hash_off = fbb.CreateVector(source_hash.data(), source_hash.size());
   const auto units_off = fbb.CreateVector(units);

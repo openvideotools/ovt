@@ -322,7 +322,7 @@ table AvcRefPic {                                 // one DPB entry
   frame:FrameId;
   FrameNum:int; FrameNumWrap:int;                 // 8.2.4.1
   PicNum:int = -1; LongTermPicNum:int = -1;       // 8.2.4.1 (field-aware when field decoding)
-  is_long_term:bool; is_reference:bool; is_output_needed:bool;
+  is_long_term:bool; is_reference:bool; is_output_needed:bool;   // is_output_needed: H.264 not computed (always false) until a C.4 output model exists
   structure:PictureStructure;                     // which fields are reference (Frame = both)
   TopFieldOrderCnt:int; BottomFieldOrderCnt:int;  // 8.2.1
 }
@@ -333,7 +333,7 @@ table AvcRefMarking {
   adaptive_ref_pic_marking_mode_flag:ubyte = 255;
   mmco:[AvcMmco];                                 // MMCO operations in signalled order (empty for sliding window)
   RefPicList0:[byte]; RefPicList1:[byte];         // indices into dpb_after, after modification (8.2.4.3); first slice's lists
-  ref_pic_list_modification_l0:SyntaxNode; ref_pic_list_modification_l1:SyntaxNode;   // 7.3.3.1 as parsed (null if absent)
+  ref_pic_list_modification_l0:SyntaxNode; ref_pic_list_modification_l1:SyntaxNode;   // 7.3.3.1 as parsed, split per list (null if absent or the tree was not recorded)
   dpb_after:[AvcRefPic];                          // DPB content after marking (8.2.5) and before bumping
   max_num_ref_frames:ubyte;                       // SPS 7.4.2.1.1
   gaps_in_frame_num_detected:bool;                // 8.2.5.2 invoked
