@@ -316,6 +316,11 @@ class SafFlowsTest {
         val tree = JSONObject(exported.readText())
         val golden = JSONObject(assets.open("probe_h264_mp4_json.stdout").bufferedReader().use { it.readText() })
         val expected = golden.getJSONObject("result")
+        // `ovt probe` without a view flag writes format, root and diagnostics; the export also carries the tracks view
+        // of the same ContainerTree (CI run 53036322794: "/tracks not in ovt probe", nothing else differed). Check that
+        // it is there, then compare the rest.
+        assertTrue("the export has tracks", tree.getJSONArray("tracks").length() > 0)
+        tree.remove("tracks")
         val difference = firstDifference("", expected, tree)
         assertEquals("the exported tree differs from ovt probe's: $difference", null, difference)
     }
