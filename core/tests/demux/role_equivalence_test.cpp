@@ -8,6 +8,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
@@ -297,10 +299,11 @@ namespace {
 struct CompressedMkv {
   std::filesystem::path path;
   explicit CompressedMkv(const ovt::test::demux_fixture::Compression& c, std::string_view tag) {
-    path = std::filesystem::temp_directory_path() / ("ovt_wi4215b_" + std::string(tag) + ".mkv");
+    path = std::filesystem::temp_directory_path() /
+           ("ovt_wi4215b_" + std::to_string(::getpid()) + "_" + std::string(tag) + ".mkv");
     const auto fx = ovt::test::demux_fixture::make_mkv(c);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(fx.bytes.data()),  // NOLINT(*-reinterpret-cast)
+    out.write(reinterpret_cast<const char*>(fx.bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
               static_cast<std::streamsize>(fx.bytes.size()));
   }
   ~CompressedMkv() { std::filesystem::remove(path); }
