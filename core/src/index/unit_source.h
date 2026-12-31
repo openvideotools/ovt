@@ -133,6 +133,11 @@ class UnitSource {
 /// record), and what Demuxer::open returns. `container` must outlive the source.
 [[nodiscard]] ovt::Result<std::unique_ptr<UnitSource>> open_unit_source(ovt_Container& container, int track_index);
 
+/// The libavformat packet path (Role B) of `container`'s format, whatever unit_source_policy() says: the oracle of the
+/// Role A / Role B equivalence test (WI-4.215b, §8.1.1 rule 4). Tracks are libavformat stream indices (-1 as above).
+[[nodiscard]] ovt::Result<std::unique_ptr<UnitSource>> open_libavformat_unit_source(ovt_Container& container,
+                                                                                    int stream_index);
+
 }  // namespace ovt::index
 
 #endif  // OVT_INDEX_UNIT_SOURCE_H
