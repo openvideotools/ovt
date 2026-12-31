@@ -561,7 +561,11 @@ size_t check_serialised_lists(const std::filesystem::path& path, const idx::Buil
     const JmPicture* theirs = rec.layer_id == 0 && jm_line < jm.size() ? &jm[jm_line] : nullptr;
     jm_line += rec.layer_id == 0 ? 1 : 0;
     const bool has_lists = rec.ref_lists[0].size + rec.ref_lists[1].size > 0;
-    REQUIRE((f.ref_state_type() != nullptr) == has_lists);
+    // WI-4.113: every picture whose first slice was parsed carries a ref_state, lists or not.
+    REQUIRE((f.ref_state_type() != nullptr) == (rec.ref_state >= 0));
+    if (has_lists) {
+      REQUIRE(rec.ref_state >= 0);
+    }
     if (!has_lists) {
       continue;
     }

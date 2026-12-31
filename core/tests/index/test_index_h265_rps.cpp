@@ -1240,7 +1240,7 @@ void check_index_against_hm(std::string_view id, std::string_view hm_text) {
     const auto lists = ref_lists_of(f);
     CHECK(lists[0] == hm[i].l0);
     CHECK(lists[1] == hm[i].l1);
-    CHECK((hm[i].l0.empty() && hm[i].l1.empty()) == (f.ref_state_type() == nullptr));
+    CHECK(f.ref_state_type() != nullptr);  // WI-4.113: every picture with a parsed first slice, I pictures included
   }
   CHECK(count_diag(si, "SYN-H265-0102", fb::Severity::Error) == 0);
 }
