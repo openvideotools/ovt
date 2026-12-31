@@ -6,15 +6,15 @@ the panel layout.
 
 - Step 1: PictureHost works out the shown picture's content light from its colour description. It counts as HDR when
   the transfer is PQ (16) or HLG (18). The peak is MaxCLL, else the ST 2086 mastering maximum, else unknown
-  (`content_light_of`, app/src/native_surface_host.cpp). This native hop is outside the WI's "Android Kotlin only"
-  note (accepted `spec-question` #2057, SPEC-ASSUMPTION(#2057)). The value goes to the NativeSurfaceHost, which
+  (`content_light_of`, app/src/native_surface_host.cpp). This native hop is part of step 1 since spec pass 114
+  (accepted `spec-question` #2057). The value goes to the NativeSurfaceHost, which
   passes it on (`NativeWindowBackend::set_content_light`) only while it presents NATIVE. On Android that reaches
   `SiblingWindow.setContentLight` through JNI. An EMBEDDED picture is tone-mapped in Qt and counts as "no HDR content
   shown", so a host that leaves NATIVE sends "no HDR content" once.
 - Step 2: `DisplayCaps.desiredHeadroom` = `min(peak / 203, cap)`, or the cap when the peak is unknown or no HDR content
   is shown. HdrSurfaceView gives the value to the SurfaceView and to the Activity's window on every change of the
   peak or the layout. The value is rounded to 0.01 and is never below 1.0, because the platform throws between 0 and
-  1 (coordinator ruling, SPEC-ASSUMPTION(#2039)).
+  1 (§10.4.3, accepted `spec-question` #2039).
 - Step 3: `hdr: types=[HDR10,HLG] ratio=<r> desiredHeadroom=<v>` (tag `OVT`) is logged at every change of the
   request and of the display's live `hdrSdrRatio`, so the ratio the display reports sits next to the request.
 

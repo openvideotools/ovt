@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc156 — 2026-12-31
+
+PATCH-level (comment-only schema edit that comes with the WI-4.113 acceptance tests, #2042, PR #2075):
+
+- `06-data-model.md` and `core/schema/ovt_model.fbs` (`AvcRefPic.PicNum`, `AvcRefPic.LongTermPicNum`): when the current picture is a field, the index writes the number of the entry's field with the same parity as the current picture (`2 * FrameNumWrap + 1`, `2 * LongTermFrameIdx + 1`, 8.2.4.1). It is what the JM comparison in `ref_state: MR9_BT_B marking ...` checks. No field, type or default changes.
+
 ## 1.0.0-rc155 — 2026-12-31
 
 PATCH-level: spec-amendment pass 114 folds the accepted spec-question answers #2053 (the Android instrumentation smoke of §14.10.4 and the WI-1.577 a/b/c split), #2055 (WI-A.464 acceptance test 2), #2057 (WI-A.404b's scope and Produces) and #2048 (WI-1.132b's Produces file name) into the specification, splits WI-2.584 into parts a and b (Reviewer D on #2034: script 3 needs the FR-GUI-009 click-select, #2043), and records Reviewer C's amendment on #2036 point 6 (WI-4.113 acceptance tests 1 and 2 stay word for word and the HM/JM goldens are owed through follow-up #2042; the rc153 entry below said the point was open).
