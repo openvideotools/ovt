@@ -59,6 +59,9 @@ done
 g++ -std=c++14 -O2 -Wall -I stock/source/Lib -I stock/source/Lib/TLibCommon -I stock/source/Lib/TLibDecoder \
   -o hm_cu_dump "${here}/hm_cu_dump.cpp" -Wl,--start-group "${hm_libs[@]}" -Wl,--end-group
 install -D -m 0755 hm_cu_dump "${OVT_ORACLES_PREFIX}/bin/hm_cu_dump"
+g++ -std=c++14 -O2 -Wall -I stock/source/Lib -I stock/source/Lib/TLibCommon -I stock/source/Lib/TLibDecoder \
+  -o hm_rps_dump "${here}/hm_rps_dump.cpp" -Wl,--start-group "${hm_libs[@]}" -Wl,--end-group
+install -D -m 0755 hm_rps_dump "${OVT_ORACLES_PREFIX}/bin/hm_rps_dump"
 
 # The encoder configs ({hm_cfg} of tests/corpora/synthetic/recipes.json, §14.3.3 rule 4): TAppEncoder -c
 # ${OVT_ORACLES_PREFIX}/share/hm/cfg/encoder_randomaccess_main.cfg and the rest of HM's cfg/ tree.
@@ -69,5 +72,6 @@ cp -a stock/cfg/. "${OVT_ORACLES_PREFIX}/share/hm/cfg/"
 
 for tool in TAppEncoder TAppDecoder; do ovt_stamp "${tool}" "${HM_VERSION} (${HM_COMMIT})"; done
 ovt_stamp hm_cu_dump "hm_cu_dump (OVT tests/oracles) on ${HM_VERSION} (${HM_COMMIT})"
+ovt_stamp hm_rps_dump "hm_rps_dump (OVT tests/oracles) on ${HM_VERSION} (${HM_COMMIT})"
 ovt_stamp TAppDecoder_trace "${HM_VERSION} (${HM_COMMIT}) ENC_DEC_TRACE=1"
 rm -rf "${work}"

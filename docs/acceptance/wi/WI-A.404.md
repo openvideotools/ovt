@@ -11,8 +11,8 @@ Spec: 1.0-rc149. WI-A.404 is the Kotlin side of the Android display capabilities
   hidden) and `2.0f` in the panel layout. Before this WI it was always 8.0, and only on HDR displays.
   §10.4.3 (accepted `spec-question` #1998, spec 1.0-rc149): the player layout is the full-screen case, and the call
   is made on SDR displays too. Both values are ceilings; the content-derived request (#2000) is WI-A.404b.
-- The Activity's window is asked for the same value (`Window.setDesiredHdrHeadroom`; SPEC-ASSUMPTION(#2022), since
-  §10.4.3 names only the SurfaceView). The Fold run showed that the
+- The Activity's window is asked for the same value (`Window.setDesiredHdrHeadroom`; §10.4.3,
+  accepted `spec-question` #2022). The Fold run showed that the
   window (COLOR_MODE_HDR) otherwise asks for 5 by itself. The display follows the largest request of its layers, so in
   the panel layout it stayed at about 5 although the sibling asked for 2.
 - Each change logs `OVT: desired HDR headroom <value> (picture fills window: <bool>)` under the tag `OVT`.
@@ -56,7 +56,7 @@ request:**
 | Layout | App log | SurfaceFlinger | Display headroom |
 | --- | --- | --- | --- |
 | Player (controls shown) | `desired HDR headroom 8.0 (picture fills window: true)` | sibling `desiredHdrSdrRatio=8`, parent `maxDesiredHdrSdrRatio=8`; app window `desiredHdrSdrRatio=5` | ramps 5.346 → 7.755 within about 100 ms of NATIVE starting |
-| Panels | `desired HDR headroom 2.0 (picture fills window: false)` | sibling `desiredHdrSdrRatio=2`, parent `maxDesiredHdrSdrRatio=2`; display `desiredHdrSdrRatio=5` | 5.009 (held by the app window's own 5) |
+| Panels | `desired HDR headroom 2.0 (picture fills window: false)` | sibling `desiredHdrSdrRatio=2`, parent `maxDesiredHdrSdrRatio=2`; app window layer `desiredHdrSdrRatio=5` | 5.009 (held by the app window's own 5) |
 
 **Cold start with the test's panels extra:** 2.0 (onCreate), then 8.0 for 27 ms, then 2.0. The extra is written to the
 QML root only once it is READY (`MainActivity.applyLayoutForTest`), so for that moment the shell shows the default
@@ -80,7 +80,7 @@ doesn't show.
 
 ## Fold, after the window request (9122fba, pq_patches_1000.mp4 NATIVE)
 
-| Layout | Sibling `desiredHdrSdrRatio` | App window (VRI) `desiredHdrSdrRatio` | Display current / desired (dumpsys) | `Display.hdrSdrRatio` (OVT_CAPS) |
+| Layout | Sibling `desiredHdrSdrRatio` | App window (VRI) `desiredHdrSdrRatio` | App window layer current / desired (dumpsys) | `Display.hdrSdrRatio` (OVT_CAPS) |
 | --- | --- | --- | --- | --- |
 | Player | 8 | 5 | 5 / 5 | 7.732 |
 | Panels | 2 | 2 | 2 / 2 | ramps 7.29 → 2.096 over about 0.4 s |
@@ -91,5 +91,7 @@ lowers a requested ratio to HWUI's "automatic" one (`if (desiredRatio == 0 || de
 desiredRatio = automaticRatio`). For `COLOR_MODE_HDR`, which renders into 8-bit buffers, that is
 `Properties::maxHdrHeadroomOn8bit` = 5 (`libs/hwui/renderthread/CanvasContext.cpp`, `libs/hwui/Properties.cpp`,
 AOSP main, read 2026-12-30). The 8 that lifts the display comes from the sibling, a separate SurfaceFlinger layer, as
-the `Display.hdrSdrRatio` of 7.73 shows. That source does not explain why the dump's display line read 5 at the same
-moment. `Display.hdrSdrRatio` is the value the renderer uses (§10.4.5).
+the `Display.hdrSdrRatio` of 7.73 shows. The "current / desired 5 / 5" in the dump is the app window layer's own
+line, not the display's: the Mini's recheck (12-31, three samples 2 s apart) read the display at 7.83 (the `hdr:` line
+and `DisplayDeviceInfo`; OVT_CAPS `headroom=7.727`) with the sibling layer at 8 and the window layer at 5.
+`Display.hdrSdrRatio` is the value the renderer uses (§10.4.5).

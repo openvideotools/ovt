@@ -121,7 +121,9 @@ class HdrHeadroomTest {
             block(a)
         } finally {
             instrumentation.runOnMainSync { a.finish() }
-            waitUntil("the Activity finishes") { a.isDestroyed }
+            // Teardown only: a finishing Activity is destroyed once the system sees the next one idle, or after its
+            // 10 s idle timeout; on a loaded emulator that can take longer than the 10 s TIMEOUT_NS (Mini, 12-31).
+            waitUntil("the Activity finishes", DESTROY_TIMEOUT_NS) { a.isDestroyed }
         }
     }
 
@@ -174,6 +176,7 @@ class HdrHeadroomTest {
         const val AT_TAG = "OVT_HEADROOM_AT"
         const val TIMEOUT_NS = 10_000_000_000L
         const val SHELL_TIMEOUT_NS = 60_000_000_000L // the first QML load on a cold emulator
+        const val DESTROY_TIMEOUT_NS = 60_000_000_000L // as DecodePictureTest: the system's 10 s idle timeout plus load
         const val POLL_MS = 20L
         const val STEADY_POLLS = 50 // 1 s
     }
