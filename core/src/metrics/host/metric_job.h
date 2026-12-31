@@ -197,7 +197,7 @@ class MetricJob {
   // The MapBlob descriptors (§6.5) of every map of metric `r` in the store (WI-3.316).
   void describe_maps(ovt::fb::MetricsResultT& r) const;
   // JobSpec.map_dir, or the §9.9.4 default; empty when no cache root resolves.
-  [[nodiscard]] std::string resolve_map_dir() const;
+  [[nodiscard]] std::string resolve_map_dir(const std::vector<ScoredMetric>& scored) const;
   [[nodiscard]] ovt_status walk_without_metrics(ovt_Job* cancel);
   [[nodiscard]] ovt_status cancel_now();
 

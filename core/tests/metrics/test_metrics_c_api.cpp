@@ -556,3 +556,50 @@ TEST_CASE("a cambi job whose heat maps cannot be made keeps its scores and clear
   std::error_code ec;
   std::filesystem::remove(blocker, ec);
 }
+
+// WI-4.311 (accepted spec-question #2143) at the C boundary: a named PQ preset gives a `cambi` job without `eotf` the
+// options of an explicit `eotf=pq` job (same options record, same scores), an explicit `eotf` wins over the preset,
+// and a job without a display model keeps its options record `{}`.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)", "[metrics][c_api][cambi][fast]") {
+  point_registry_at_example_plugin();
+  const RawInput clip(352, 288, 2, 3, 40);
+  struct Run {
+    std::string engine_options;
+    std::vector<float> values;
+  };
+  const auto run = [&clip](const nlohmann::json& options, const nlohmann::json& normalize) {
+    nlohmann::json spec = {{"distorted", clip.path()},
+                           {"dist_raw_format", "352x288:yuv420p:25"},
+                           {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
+    if (!normalize.is_null()) {
+      spec["normalize"] = normalize;
+    }
+    Run out;
+    ovt_MetricsJob* job = nullptr;
+    REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+    REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+    ovt_Buffer report{};
+    REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+    const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+    REQUIRE(r->normalization_config() != nullptr);
+    out.engine_options = r->normalization_config()->engine_options_json()->str();
+    for (const auto* f : *r->frames()) {
+      out.values.push_back(f->values()->Get(0));
+    }
+    ovt_buffer_free(&report);
+    ovt_metrics_job_release(job);
+    return out;
+  };
+  const nlohmann::json pq_model = {{"display_model", {{"preset", "pq_1000"}}}};
+  const Run plain = run(nlohmann::json::object(), nullptr);
+  const Run by_hand = run({{"eotf", "pq"}}, nullptr);
+  const Run defaulted = run(nlohmann::json::object(), pq_model);
+  const Run explicit_bt = run({{"eotf", "bt1886"}}, pq_model);
+
+  CHECK(plain.engine_options == "{}");  // AT3: no display model, unchanged
+  CHECK(defaulted.engine_options == R"({"eotf":"pq"})");  // AT1: libvmaf got eotf=pq and the record says so
+  CHECK(defaulted.values == by_hand.values);
+  CHECK(explicit_bt.engine_options == R"({"eotf":"bt1886"})");  // AT2: explicit wins
+  CHECK(explicit_bt.values == plain.values);
+}

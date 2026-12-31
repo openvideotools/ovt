@@ -27,6 +27,7 @@
 #include "metrics/host/align_inputs.h"
 #include "metrics/host/chunked_scoring.h"
 #include "metrics/host/coded_frame_source.h"
+#include "metrics/host/display_defaults.h"
 #include "metrics/host/frame_source.h"
 #include "metrics/host/job_maps.h"
 #include "metrics/host/map_store.h"
@@ -511,7 +512,9 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
   for (const MetricRequest& req : spec_.metrics) {
     ScoredMetric m;
     m.plugin = registry_.find(req.id);
-    m.options_json = req.options_json;
+    // WI-4.311: the options the kernel receives, host-applied defaults included, are the ones that are hashed (§9.9.4)
+    // and recorded (`engine_options_json`).
+    m.options_json = with_display_model_defaults(req.id, req.options_json, cfg.display_model);
     if (const std::optional<ChunkOverlap> o = chunk_overlap(*m.plugin); o) {
       overlap.lookbehind = std::max(overlap.lookbehind, o->lookbehind);
       overlap.lookahead = std::max(overlap.lookahead, o->lookahead);
@@ -548,7 +551,7 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
       on_event_(e);
     }
   };
-  maps_ = std::make_unique<MapStore>(resolve_map_dir());
+  maps_ = std::make_unique<MapStore>(resolve_map_dir(scored));
   JobDiags diags;
   Result<ChunkedOutput> out = [&] {
     const ScopedMapSink map_scope(maps_.get());
@@ -599,7 +602,7 @@ const MapStore& MetricJob::maps() const noexcept {
   return *maps_;
 }
 
-std::string MetricJob::resolve_map_dir() const {
+std::string MetricJob::resolve_map_dir(const std::vector<ScoredMetric>& scored) const {
   if (!spec_.map_dir.empty()) {
     return spec_.map_dir;
   }
@@ -618,8 +621,8 @@ std::string MetricJob::resolve_map_dir() const {
   nlohmann::json options;
   options["tracks"] = {spec_.ref_track, spec_.dist_track};
   options["metrics"] = nlohmann::json::array();
-  for (const MetricRequest& m : spec_.metrics) {
-    options["metrics"].push_back({{"id", m.id}, {"options", m.options_json}});
+  for (size_t i = 0; i < spec_.metrics.size(); ++i) {  // `scored` is in spec order (§9.9.4: the options the kernel got)
+    options["metrics"].push_back({{"id", spec_.metrics[i].id}, {"options", scored[i].options_json}});
   }
   options["normalize"] = normalization_.empty() ? spec_.normalization_json : normalization_;
   options["subsample"] = spec_.subsample;
