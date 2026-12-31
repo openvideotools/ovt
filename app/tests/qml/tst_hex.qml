@@ -139,4 +139,23 @@ TestCase {
         compare(Selection.byteOffset, first)
         compare(recorder.order.length, 0, "F3 is the panel's key while it has focus, not Motion vectors")
     }
+
+    // #2070: a revealed byte whose row is cut by the bottom edge is scrolled fully into view (TableView's bottomRow
+    // counts a partly visible row, so the old check left it half hidden).
+    function test_revealedRowCutByTheBottomEdgeEndsFullyVisible() {
+        openPanel()
+        const rowHeight = panel.rowHeight
+        tryVerify(function () { return panel.table.height > 3 * rowHeight })
+        if (panel.table.height % rowHeight === 0)
+            stage.height += 5  // a table height that is a whole number of rows has no partly visible row
+        tryVerify(function () { return panel.table.height % rowHeight !== 0 })
+        const cutRow = Math.floor(panel.table.height / rowHeight)  // its top is on screen, its bottom is not
+        verify(cutRow * rowHeight < panel.table.height && (cutRow + 1) * rowHeight > panel.table.height)
+        const bytesPerRow = 16  // HexModel::kBytesPerRow
+        Selection.selectBytes(cutRow * bytesPerRow + 3, 1, "test")
+        tryVerify(function () {
+            const top = panel.table.contentY
+            return cutRow * rowHeight >= top && (cutRow + 1) * rowHeight <= top + panel.table.height
+        }, 5000, "the revealed row ends fully inside the view")
+    }
 }
