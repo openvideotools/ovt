@@ -75,6 +75,7 @@ fits the Fold compositing the PQ layer a little brighter than the formula predic
 asked for these values to be kept, so that a later pass can tighten the bound.
 
 Broken variants, folded (Info at full height):
+
 - **Black PQ picture:** under the sheet `[(22,26,33) ×4, (24,28,35), (22,26,33)]`, so it fails with "patch 2 R is 22 under
   the sheet, not 36 ± 12".
 - **Hidden sibling:** the NATIVE check fails ("the sibling is not shown and held … hostHolds=false visible=false"), and
@@ -92,6 +93,7 @@ covers only patches 5 and 6, both clipped, so this posture checks the lower boun
 | More | 5, 6 | 0 | (71,73,80), (82,86,93) | blend OK |
 
 Broken variants, unfolded:
+
 - **Black picture:** reads (24,28,35) and (22,26,33), so it fails with "patch 1 R is 24 under the sheet, not 47 ± 12".
 - **Hidden sibling:** the NATIVE check fails, and the blend fails with "patch 1 R is 28 …".
 
