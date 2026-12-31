@@ -6,6 +6,7 @@
 // §13.7.1). Start-up order: `--version` (needs no display) → high-DPI policy → QGuiApplication → RHI backend
 // (Platform::selectGraphicsApi) → style → QML. Settings load when QML first uses the Settings singleton.
 
+#include <QtQml/qqml.h>
 #include <QByteArray>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -16,6 +17,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlApplicationEngine>
+#include <QQmlEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QString>
@@ -206,6 +208,16 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
     report(QStringLiteral("the main QML object is not a window"));
     return kExitFailure;
   }
+  // The UI language (WI-1.476): the Translator singleton reads general.language, applies it (English installs nothing,
+  // so a default start is unchanged) and follows its changes. Created once the module's types are registered.
+  QString language = QStringLiteral("en");
+  if (const int translator_id = qmlTypeId("OvtStudio", 1, 0, "Translator"); translator_id >= 0) {
+    if (const QObject* translator = engine.singletonInstance<QObject*>(translator_id); translator != nullptr) {
+      language = translator->property("language").toString();
+    }
+  } else {
+    report(QStringLiteral("the UI language is not available: Translator is not registered"));
+  }
   QObject::connect(&file_open_relay, &ovt::app::FileOpenRelay::fileRequested, window, [window](const QString& path) {
     QMetaObject::invokeMethod(window, "openFromSystem", Q_ARG(QVariant, path));
   });
@@ -224,10 +236,11 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
     // Queued: leave the render loop before quitting. exit() is idempotent if a second frame arrives.
     QObject::connect(
         window, &QQuickWindow::frameSwapped, &app,
-        [&startup_clock] {
-          report(QStringLiteral("self-test passed (first frame, platform %1, core %2, %3 ms)")
+        [&startup_clock, &language] {
+          report(QStringLiteral("self-test passed (first frame, platform %1, core %2, %3 ms, language %4)")
                      .arg(QGuiApplication::platformName(), QString::fromUtf8(ovt_version_string()))
-                     .arg(startup_clock.elapsed()));
+                     .arg(startup_clock.elapsed())
+                     .arg(language));
           QCoreApplication::exit(kExitOk);
         },
         Qt::QueuedConnection);

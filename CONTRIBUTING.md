@@ -35,6 +35,9 @@ file. `.clang-format`, `.cmake-format.yaml` and ruff (120 columns) do the format
 pre-commit install --install-hooks
 ```
 
+A new or changed user-visible string in `app/` needs the translation catalogues updated in the same pull request:
+`python3 tools/i18n.py update` (needs Qt's `lupdate`), see [`docs/dev/translations.md`](docs/dev/translations.md).
+
 ## Licensing of contributions
 
 The licence of your contribution is the one in the SPDX header of the file you change, which follows the

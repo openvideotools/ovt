@@ -13,6 +13,9 @@
 # packages), so distro builds work. WI-1.450 adds QuickControls2; Svg, Graphs and ovt_render follow with the
 # work items that use them (§13.2.1).
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+# lrelease turns the catalogues of app/i18n into the .qm files the program embeds (WI-1.476). Without LinguistTools the
+# program builds with English only (Translator::setLanguage then returns false) and the i18n tests report a skip.
+find_package(Qt6 6.4 QUIET OPTIONAL_COMPONENTS LinguistTools)
 
 # The Picture panel's PictureHost (WI-1.405) is a QQuickRhiItem (Qt 6.7+) drawing libovt-render's offscreen texture
 # with a passthrough shader compiled by Qt Shader Tools. On Android it draws through the shared-context GL interop of
@@ -254,6 +257,8 @@ function(ovt_studio_add_qml_module target)
     ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"
+    "${app_dir}/src/translator.h"
+    "${app_dir}/src/translator.cpp"
     "${app_dir}/src/models/diagnostics_model.h"
     "${app_dir}/src/models/diagnostics_model.cpp"
     "${app_dir}/src/models/file_diagnostics.h"
@@ -400,6 +405,14 @@ function(ovt_studio_add_qml_module target)
     "${schema}"
     "${project_schema}"
     "${glossary}")
+  # The catalogues of FR-GUI-023 (WI-1.476): app/i18n/*.ts are the sources (tools/i18n.py writes them), lrelease turns
+  # them into .qm files embedded under /qt/qml/OvtStudio/i18n, where Translator looks for them.
+  if(COMMAND qt_add_lrelease)
+    qt_add_lrelease(${target} TS_FILES "${app_dir}/i18n/ovt-studio_en.ts" "${app_dir}/i18n/ovt-studio_pseudo.ts"
+                    QM_FILES_OUTPUT_VARIABLE ovt_qm_files)
+    qt_add_resources(${target} "${target}_translations" PREFIX /qt/qml/OvtStudio/i18n BASE
+                     "${CMAKE_CURRENT_BINARY_DIR}" FILES ${ovt_qm_files})
+  endif()
   # src/platform too: the generated type registration includes the headers by file name.
   target_include_directories(${target} PRIVATE "${app_dir}/src" "${app_dir}/src/platform" "${app_dir}/src/models"
                                                "${app_dir}/src/dock" "${app_dir}/src/items")
@@ -663,6 +676,34 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
     ovt_studio_self_test
     PROPERTIES LABELS "fast;gui" TIMEOUT ${_ovt_self_test_timeout} RUN_SERIAL TRUE ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;OVT_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/self_test_config")
+  # Fail, don't vanish (as #1875): on a CI runner Qt must bring LinguistTools, or the catalogues would not be built and
+  # the language tests and the freshness check would silently not exist. Locally they stay optional.
+  if(NOT COMMAND qt_add_lrelease AND DEFINED ENV{CI})
+    message(WARNING "Qt LinguistTools not found on a CI runner: the UI catalogues (WI-1.476) are not built")
+    add_test(NAME "i18n:linguist_tools_missing" COMMAND "${CMAKE_COMMAND}" -E false)
+    set_tests_properties("i18n:linguist_tools_missing" PROPERTIES LABELS "fast;gui")
+  endif()
+  # WI-1.476: with general.language "pseudo" in settings.json the start-up applies the pseudo-locale catalogue, and the
+  # self-test says so (needs the catalogues, so Qt LinguistTools).
+  if(COMMAND qt_add_lrelease)
+    set(_ovt_pseudo_config "${CMAKE_CURRENT_BINARY_DIR}/self_test_config_pseudo")
+    file(MAKE_DIRECTORY "${_ovt_pseudo_config}")
+    file(WRITE "${_ovt_pseudo_config}/settings.json"
+         "{\"settings_version\": 1, \"general\": {\"language\": \"pseudo\"}}\n")
+    add_test(NAME ovt_studio_self_test_pseudo COMMAND ovt_studio --self-test)
+    set_tests_properties(
+      ovt_studio_self_test_pseudo
+      PROPERTIES LABELS
+                 "fast;gui"
+                 TIMEOUT
+                 ${_ovt_self_test_timeout}
+                 RUN_SERIAL
+                 TRUE
+                 PASS_REGULAR_EXPRESSION
+                 "self-test passed[^\n]*language pseudo"
+                 ENVIRONMENT
+                 "QT_QPA_PLATFORM=offscreen;OVT_CONFIG_DIR=${_ovt_pseudo_config}")
+  endif()
   # WI-1.450 acceptance test 1: --version prints the versions and exits 0, without a display (no QT_QPA_PLATFORM). The
   # acceptance test sets no time limit; the CTest TIMEOUT only catches a hang. It was 5 s until a loaded Mac Mini runner
   # timed it out in the parallel pr-macos lane while the release lane passed in 1.3 s (#1476), so it is 30 s, as for the

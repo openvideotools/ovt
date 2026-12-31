@@ -5,7 +5,7 @@
 // Keyboard and Privacy, each setting bound to `Settings` (settings.json). The rows are data: a setting that no panel
 // reads yet is still stored, so the file already carries the user's choice when the panel arrives. Changes apply
 // immediately and are validated by the settings schema (a rejected value reverts the control). The language entry
-// stores the choice; switching the UI language without restart needs the translation catalogues (FR-GUI-023).
+// is applied by Translator (WI-1.476): the catalogues of app/i18n are swapped and the engine retranslates, no restart.
 
 import QtQuick
 import QtQuick.Controls
