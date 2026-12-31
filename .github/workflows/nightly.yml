@@ -392,6 +392,9 @@ jobs:
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
+          # Qt, so the GUI targets build and the needs_corpus cases of ovt_tests_app_models (QCoreApplication, no
+          # display) run here on the generated syn_* streams: the gui job of ci.yml has only the fast set (#2023).
+          qt: "true"
           corpora: all
 
       - name: Restore the generated syn_* streams

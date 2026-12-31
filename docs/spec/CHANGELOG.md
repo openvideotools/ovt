@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc151 — 2026-12-31
+
+PATCH-level: spec-amendment pass 112 folds the accepted spec-question answer #2022 (the Activity's window is asked for the same HDR headroom as the SurfaceView, or its automatic request holds the display above the panel layout's ceiling) and #2028 (the Layers sheet's twelve shipped chip labels) and #2030 (BD-rate maths: no PCHIP fallback for Akima, oracle data, `ovt_metrics_bd` ownership, no-overlap result) into the specification.
+
+- `10-rendering-and-hdr.md` §10.4.3, WI-A.404 Interface and acceptance test 1, WI-A.404b Steps (Reviewer C ruling on `spec-question` #2022): the Activity's `COLOR_MODE_HDR` window is asked for the same value with `Window.setDesiredHdrHeadroom` (API 35), since its automatic request otherwise holds the display above the panel layout's ceiling; in the player layout the platform caps the window at that automatic value (informative: `maxHdrHeadroomOn8bit`) and the higher value reaches the display through the SurfaceView; acceptance test 1 checks 8.0 on both in the player layout and 2.0 on both in the panel layout; WI-A.404b applies `min(content_peak / 203, cap)` to both requests.
+- `11-gui.md` §11.5.8 item 4 Layers (coordinator ruling on `spec-question` #2028, landed code of WI-A.462, PR #2018): the chip labels are Off, Partitions, Prediction, Motion, Residual, QP, Bits, References, Loop filter, In-loop, Metrics and HDR colour (F11, F1–F10, F12); the §11.4.2 names stay the modes' full names, shown under the chips.
+- `09-metrics.md` §9.8.4 steps 1 and 4, the Oracle paragraph, the `VQ-BD-0002` row and WI-3.313's Interface line, `12-cli-and-api.md` WI-3.531's Interface line (Reviewer C ruling on `spec-question` #2030): `akima` runs as Akima for n ≥ 3 with the FAU package's extrapolated end slopes (FR-VQ-017 precedence over the old PCHIP fallback; `VQ-BD-0002` stays a warning with `{fallback}` = `akima with extrapolated end slopes`); the 12 four-point oracle sets are synthesised in the shape of AWCY runs until real exports exist, the package README's example is a golden case compared with the oracle's values and Excel-sheet values are added only when someone supplies the sheet (amended point 2); when the bit rates do not overlap `bd_quality` is NaN with `VQ-BD-0001` (Error) and the call still succeeds; WI-3.313 delivers the C++ entry points in `core/src/metrics/bd/` and WI-3.531 declares and exports `ovt_metrics_bd` and `ovt_bdrate`.
+
+
 ## 1.0.0-rc150 — 2026-12-30
 
 PATCH-level: spec-amendment pass 111 folds the accepted spec-question answer #2014 (WI-A.451b's Produces: a regression test plus the Fold record, no layout change, since #1251 was not reproducible) and #1985 (owner decision: a given HDR frame always draws the same way, so `ToneMap::Auto` never uses peak detection; contrast recovery 0.3 stays) into the specification.
