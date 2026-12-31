@@ -5,8 +5,7 @@
 // WI-3.313). Internal header of the metrics module (not installed). The C entry points `ovt_metrics_bd` and
 // `ovt_bdrate` (WI-3.531) and `ovt bdrate` wrap `compute_bd` and `compute_bd_json`.
 //
-// SPEC-ASSUMPTION(#2030): ovt_metrics_bd is not declared here; WI-3.531 declares and exports it over these functions
-// (ruled by Reviewer C).
+// ovt_metrics_bd is not declared here; WI-3.531 declares and exports it over these functions.
 //
 // The result mirrors ovt.fb.BdRateResult (chapter 06 §6.5) without the FlatBuffers dependency: the wrappers
 // copy the fields and the diagnostics into the table.

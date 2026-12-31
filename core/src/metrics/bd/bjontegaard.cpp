@@ -131,7 +131,6 @@ namespace {
 
 // §9.8.4 step 1: Akima is run as Akima with fewer than five points too (its end slopes are extrapolated); the
 // warning names the curve.
-// SPEC-ASSUMPTION(#2030): ruled by Reviewer C (chapter 4 FR-VQ-017 wins over the PCHIP fallback of step 1).
 void note_short_akima(const Prepared& curve, const char* name, BdResult& out) {
   if (curve.points.size() < 5) {
     out.diagnostics.push_back(diag("VQ-BD-0002", 1,
