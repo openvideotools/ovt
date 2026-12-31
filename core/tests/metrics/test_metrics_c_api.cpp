@@ -636,3 +636,71 @@ TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)"
   CHECK(explicit_bt.engine_options == R"({"eotf":"bt1886"})");  // AT2: explicit wins
   CHECK(explicit_bt.values == plain.values);
 }
+
+// WI-4.311 (accepted spec-question #2145): VQ-HDR-0005 is raised once per job for a `cambi` request without `eotf` on
+// a PQ reference, not when `eotf` is given or the stream is SDR, and not twice when set_alignment() re-runs the job;
+// the warning changes neither the options record nor the scores.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI-4.311)",
+          "[metrics][c_api][cambi][fast]") {
+  point_registry_at_example_plugin();
+  const auto fixture = [](const char* name) {
+    const auto path = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/hdr" / name;
+    REQUIRE(std::filesystem::exists(path));  // a missing fixture fails the test
+    return path.string();
+  };
+  struct Seen {
+    size_t warnings = 0;
+    std::string message;
+    std::string engine_options;
+  };
+  // Reads the first result of the job's report.
+  const auto read = [](ovt_MetricsJob* job) {
+    Seen seen;
+    ovt_Buffer report{};
+    REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+    const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+    if (r->diagnostics() != nullptr) {
+      for (const auto* d : *r->diagnostics()) {
+        if (d->code() != nullptr && d->code()->str() == "VQ-HDR-0005") {
+          ++seen.warnings;
+          seen.message = d->message()->str();
+        }
+      }
+    }
+    REQUIRE(r->normalization_config() != nullptr);
+    seen.engine_options = r->normalization_config()->engine_options_json()->str();
+    ovt_buffer_free(&report);
+    return seen;
+  };
+  const auto create = [](const std::string& path, const nlohmann::json& options) {
+    const nlohmann::json spec = {{"distorted", path}, {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
+    ovt_MetricsJob* job = nullptr;
+    REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+    return job;
+  };
+
+  ovt_MetricsJob* job = create(fixture("hdr_pq.265"), nlohmann::json::object());
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  const Seen first = read(job);
+  CHECK(first.warnings == 1);
+  CHECK(first.message.find("smpte2084") != std::string::npos);
+  CHECK(first.engine_options == "{}");  // the warning does not touch the options
+  // set_alignment re-arms the job (WI-4.309): the second run reports the warning once, with the same options.
+  REQUIRE(ovt_metrics_job_set_alignment(job, 0, 0, 0) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  const Seen again = read(job);
+  CHECK(again.warnings == 1);
+  CHECK(again.engine_options == "{}");
+  ovt_metrics_job_release(job);
+
+  job = create(fixture("hdr_pq.265"), {{"eotf", "pq"}});
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  CHECK(read(job).warnings == 0);
+  ovt_metrics_job_release(job);
+
+  job = create(fixture("sdr_bars.265"), nlohmann::json::object());
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  CHECK(read(job).warnings == 0);
+  ovt_metrics_job_release(job);
+}

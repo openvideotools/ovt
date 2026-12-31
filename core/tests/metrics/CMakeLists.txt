@@ -92,7 +92,9 @@ endif()
 add_executable(ovt_tests_metrics_c_api test_metrics_c_api.cpp)
 target_link_libraries(ovt_tests_metrics_c_api PRIVATE ovt::core ovt::flags ovt_schemas ${flatbuffers_TARGET}
                                                       ${nlohmann_json_TARGET} ${Catch2_TARGET})
-target_compile_definitions(ovt_tests_metrics_c_api PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\"")
+target_compile_definitions(
+  ovt_tests_metrics_c_api PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\""
+                                  "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 add_dependencies(ovt_tests_metrics_c_api ${_ovt_example_metrics})
 ovt_set_license(ovt_tests_metrics_c_api "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_metrics_c_api)
