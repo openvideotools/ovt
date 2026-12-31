@@ -100,6 +100,7 @@ class NativeWindowBackend {
   // WI-A.404b (FR-AND-003, §10.4.3): the content light of the picture the window shows (GUI thread). `hdr`: an HDR
   // picture (PQ or HLG) is presented to the window; `peak_nits`: its peak, 0 = unknown. Android passes it to Kotlin
   // (SiblingWindow.setContentLight), which asks the compositor for min(peak / 203, layout cap).
+  // SPEC-ASSUMPTION(#2057): WI-A.404b step 1 needs this native hop; its notes say "Android Kotlin only".
   virtual void set_content_light(bool /*hdr*/, float /*peak_nits*/) {}
 };
 
