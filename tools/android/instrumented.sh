@@ -155,6 +155,7 @@ run_detached() {
   # #2061: SiblingSurfaceTest's embedded probe off before each call, so a call that died with it on (its finally and
   # @After never ran) cannot leave it on for the next one; debug.* properties last until the device reboots.
   limited 30 adb shell setprop debug.ovt.embedded_probe 0 > /dev/null 2>&1 || true
+  limited 30 adb shell setprop debug.ovt.native_diag 0 > /dev/null 2>&1 || true  # #1989
   # A result file of an earlier run must not be read as this run's. The clean-up must answer "cleaned" with no file
   # left (once more after a wait if the link blipped); beyond that, every file carries this run's token.
   token="ovt-run-$(date +%s)-$$-$RANDOM"
