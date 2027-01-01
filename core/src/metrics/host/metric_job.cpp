@@ -85,6 +85,26 @@ std::optional<uint8_t> first_reference_transfer(FrameSource& source, uint32_t in
   return transfer == 2 ? assumed.transfer : transfer;
 }
 
+// WI-4.313: the display model the cambi `eotf` default reads. Under `auto` (and only when a cambi request has no
+// `eotf`) only the reference stream is opened, the distorted one when the job has no reference (as the pipeline reads
+// it), for its first picture's transfer.
+DisplayModelConfig display_model_for_cambi(const JobSpec& spec, const std::vector<std::pair<uint32_t, uint32_t>>& pairs,
+                                           const NormalizeConfig& cfg, ovt_Job* cancel) {
+  if (cfg.display_model.preset != "auto" || pairs.empty() || !wants_cambi_eotf_default(spec.metrics)) {
+    return cfg.display_model;
+  }
+  const bool has_ref = spec.ref_path.has_value();
+  const auto source =
+      has_ref ? open_frame_source(*spec.ref_path, spec.ref_track, spec.ref_raw_format.value_or(""), cancel)
+              : open_frame_source(spec.dist_path, spec.dist_track, spec.dist_raw_format.value_or(""), cancel);
+  if (!source) {
+    return cfg.display_model;
+  }
+  const auto transfer = first_reference_transfer(*source.value(), has_ref ? pairs.front().first : pairs.front().second,
+                                                 cfg.assume_unknown);
+  return transfer ? display_model_for_defaults(cfg.display_model, *transfer) : cfg.display_model;
+}
+
 }  // namespace
 
 std::string_view job_state_name(JobState s) noexcept {
@@ -601,23 +621,9 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
   // the Scoring event says why; threads = 1 and threads = 8 still give the same result.
   ChunkOverlap overlap;
   std::string unchunked;
-  // WI-4.313 (#2145): under `auto` the cambi `eotf` default waits for the reference's transfer, which is read from its
+  // WI-4.313 (#2145): under `auto` the cambi `eotf` default waits for the reference's transfer, read from its
   // first picture ahead of the options (an extra decode, only when a cambi request has no `eotf`).
-  DisplayModelConfig defaults_model = cfg.display_model;
-  if (defaults_model.preset == "auto" && !pairs_.empty() && wants_cambi_eotf_default(spec_.metrics)) {
-    // Only the reference stream is opened (the distorted one when the job has no reference, as the pipeline reads it).
-    const bool has_ref = spec_.ref_path.has_value();
-    const auto source =
-        has_ref ? open_frame_source(*spec_.ref_path, spec_.ref_track, spec_.ref_raw_format.value_or(""), cancel)
-                : open_frame_source(spec_.dist_path, spec_.dist_track, spec_.dist_raw_format.value_or(""), cancel);
-    if (source) {
-      const auto& first = pairs_.front();
-      if (const auto transfer =
-              first_reference_transfer(*source.value(), has_ref ? first.first : first.second, cfg.assume_unknown)) {
-        defaults_model = display_model_for_defaults(defaults_model, *transfer);
-      }
-    }
-  }
+  const DisplayModelConfig defaults_model = display_model_for_cambi(spec_, pairs_, cfg, cancel);
   for (const MetricRequest& req : spec_.metrics) {
     ScoredMetric m;
     m.plugin = registry_.find(req.id);
