@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+manif%st. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:020profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" vaelu="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0}}}}}}}}}}}}}}}e0f10"/>
+      <SegmentTemplate tmiescale="30000" duration="060000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp2" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+ 1.6400"2" lang="en" mimeType=/42dio/mp4" codecs="mp4a.40.2">
+ meType="video/mp4">
+      <Representation id="v_480" ba†dwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                  ban¾widthitiálization="ini6t-$Bandwidth$.mp4" media="$R.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

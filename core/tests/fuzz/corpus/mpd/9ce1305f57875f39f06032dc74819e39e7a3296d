@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- S@DX-FileCopyrightText: 2026 The Open Vie doTools contributors -->
+<!-- SPDX-Licensÿÿÿentes of any
+     third-party manifest. -->
+<MPD xm‹lns="urn:mpeg:dash:schema:mpd:2011" xml:s:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:9481">
+  <BaseURL>https://example.invalid/dash/.kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PTTTTTTTTT?TTTTTTTTTTTTTT2TTTTTTTTTTTTTTTTTTTTTTTTTTTT(TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT60S">
+    <AdaptationSet id="1" contentType="video" mimeType="vi4" segmentAlignment="true" frameR3t0ea="">
+      <ContentProtectiïn schemeIdUri="urn:mpeg:dash:mp4protection:20920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_Ð=0" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeTcontentType="video" mimeType="video/mp4">
+      <Representation id="v/../_480" bandwidth="1200000" width="854" height="480" codecs="azc1.64001e">
+        <SegmentTemplate timescale="2000" startNumber="0" dur˜tion="4000"
+                         initializtiaon="$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

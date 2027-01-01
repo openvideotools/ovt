@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTeSegmentTemanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1755" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="un:mpeg:dase:2011">
+] <BaseURL>h?ttp­s://example.invalid/dash/./pkg/</BaseURL>
+  <Period id="p0" start="PTã0S" duration="PT40S">
+ nSet>
+  </Period>
+</MPD>

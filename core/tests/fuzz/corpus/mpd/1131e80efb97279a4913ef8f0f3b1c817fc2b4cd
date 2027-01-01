@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyprty manif%st. -->
+<MPD xmlns="urn:mpeg:d2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:211">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ e timescale="4800initialization       $         media="URL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp2">
+      <Representation id="v_480" ba†dwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+  "     <SegmentTemplattim eescale="1000" startNumber="0" duration="4000"
+                         initiálization="init-$Ba$Thme$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

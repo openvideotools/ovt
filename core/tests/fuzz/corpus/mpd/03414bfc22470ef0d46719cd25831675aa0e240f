@@ -1,0 +1,17 @@
+<?xml version9"1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 The Open Video Tf any
+     third-party manizest. -->
+<MPD xm‹lns="urn:mpeg:dash:schema:mpd:2011" :mlxs:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PTÿÿÿ" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-lvei:9481">
+  <BaseURL>ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿhÿÿttps://example.invalid/dash/.kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeTy="">
+      <ContentProtectiïn schemenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                       initialization="$RepresentatioÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnIbandwithdp4" media="$RepresentationID$ÿsec-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="192ÿ" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854h" eight="480" codecs="avc1.64001e"/>
+  entation id="v_480" bandwidth="1200000" width=tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

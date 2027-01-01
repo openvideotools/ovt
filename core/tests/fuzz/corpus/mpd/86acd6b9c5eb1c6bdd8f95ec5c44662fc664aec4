@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Smanifest. -->
+<MPD xmlns="urn:mpegtatic"
+     mediaPresentationDuration="PT1.0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S../">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection sch="urn:mpeg:dash:mp4promi“š«petection:2011" value="cenc"
+         s="avc1.640028"/>
+      <Representation id="v_479" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeTypm="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+ nitializtiaon="init-$Bandwidth$.mp </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
