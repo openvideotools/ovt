@@ -30,6 +30,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "index/source_hash.h"
@@ -1546,4 +1547,31 @@ TEST_CASE("WI-3.316b: planes_for_frame of a job without a reference reports no r
   const auto linear = job->planes_for_frame(10, OVT_METRIC_DOMAIN_LINEAR_LIGHT);
   CHECK_FALSE(linear.has_value());
   CHECK(linear.message().find("VQ-HDR-0001") != std::string::npos);
+}
+
+// #2153 (Reviewer C, #2146): a transfer signalled in a real stream reaches the normalisation pipeline, so what
+// `applied.ref.transfer` records (and VQ-HDR-0005 reads) is the stream's own value, not the assumed one.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("the transfer a stream signals is what the job records in applied.ref.transfer (#2153)",
+          "[metrics][job][run][fast]") {
+  const auto hdr = [](const char* name) {
+    const auto path = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/hdr" / name;
+    REQUIRE(std::filesystem::exists(path));  // a missing fixture fails the test
+    return path.string();
+  };
+  // hdr_pq.265: BT.2020 / PQ (16); sdr_bars.265: BT.709 (1); both 64x48, which psnr scores.
+  for (const auto& [name, transfer] : {std::pair{"hdr_pq.265", 16}, std::pair{"sdr_bars.265", 1}}) {
+    INFO(name);
+    Fixture f;
+    JobSpec spec;
+    spec.ref_path = hdr(name);
+    spec.dist_path = hdr(name);
+    spec.metrics.push_back({"psnr", "{}"});
+    auto job = f.make(spec);
+    REQUIRE(job->run(nullptr) == OVT_OK);
+    REQUIRE(job->results().size() == 1);
+    const auto norm = nlohmann::json::parse(job->results().front().normalization);
+    CHECK(norm.at("applied").at("ref").at("transfer") == transfer);
+    CHECK(norm.at("applied").at("dist").at("transfer") == transfer);
+  }
 }
