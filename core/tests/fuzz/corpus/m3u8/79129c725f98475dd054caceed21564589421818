@@ -1,0 +1,5 @@
+#EXTM3U
+#EXT-X-I
+#EXT-X-MEDIA:TYPE=AUO,GRLS=":",URI="a1/fr/prog_ix.m3u8"
+#ETDURATION:6
+#ET-DX-ME-AM

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrightText: 20manifest. -->
+<MPD xmlns="urn:fpeg:dash:s-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starô="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frmeaRate="30">
+      'ContentPrdash:mp4protection:2011" value="cenc"
+                         cenc:don>
+    </AdaptationSet>
+  </Period>
+</MPD>

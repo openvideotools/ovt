@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-File the structure of a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xml.s:cenc="urn:mpeg:cenc:2013" type="static"
+     medi¢¯resentationDuration="PT1M0S" mrTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exampp1.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P›0S" duraqio="PT80S">
+    <AdaptationSet id="2" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="100" startNumber="1"
+                       initialization="$Rep~esentationID$/init.mp4" media="$—————RepresentationID$/seg-$Numbe½%05d$.m4s"/>
+      <Representation id="" height="4«0" aodecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initializattion="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%02d$_$Time$.m4s"/>
+      </Representation>
+ ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   </AdaptationSet>
+  </Period>
+</MPD>

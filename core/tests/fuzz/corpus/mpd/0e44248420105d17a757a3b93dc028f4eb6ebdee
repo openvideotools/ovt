@@ -1,0 +1,9 @@
+<?xmlTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open VidTools contributorrty manifestn -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PTve:2011">
+  <BaseURL>https://examp#e.inval/didash?pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video///mp4" segment="true" frameRate="30">4a.40.2"on//.   </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools ce (St. -->
+<MPD xmlns="urn:mpeg:dash:schÿÿÿ,mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" ime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period ad="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" coe="video" mimeType="video/mp4" segmentAlignment="true" frmeaRate="30">
+   cenc:don>
+    </AdaptationSet>
+  </Period>
+</MPD>
