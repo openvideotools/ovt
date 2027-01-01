@@ -178,10 +178,12 @@ Page {
             item.request = Qt.binding(() => root.debugHookRequest)
         }
     }
+    // "<bits>:<code>:<sequence>" or "pattern:<pq|hlg>:<sequence>", written only by MainActivity's debuggable-build
+    // hooks: the sequence makes every write apply, the same picture again too (#2071).
     property string testPictureForTest: ""
     onTestPictureForTestChanged: {
         const parts = testPictureForTest.split(":")
-        if (parts.length === 2 && ExportActions.pictureHost !== null) {
+        if (parts.length === 3 && ExportActions.pictureHost !== null) {
             if (parts[0] === "pattern")
                 ExportActions.pictureHost.showPatternPictureForTest(parts[1] === "hlg")
             else
