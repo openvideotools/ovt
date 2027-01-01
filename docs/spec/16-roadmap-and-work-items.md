@@ -176,7 +176,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.109b, WI-4.109c, WI-4.109d, WI-4.110, WI-4.111, WI-4.112, WI-4.113, WI-2.521d, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
-| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.202e, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.597 |
+| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.202e, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.217b, WI-4.217c, WI-4.597 |
 | **M4.3** | Python package, Linux HDR, HDR scopes and dynamic metadata | weeks 5–7 | WI-4.540, WI-4.541, WI-4.541b, WI-4.542, WI-4.545, WI-4.546, WI-4.216, WI-4.216b, WI-1.460g, WI-4.310 (sup.), WI-4.544, WI-4.450, WI-4.451, WI-4.452, WI-4.453, WI-4.454, WI-4.455, WI-4.456, WI-4.457, WI-4.459, WI-4.470, WI-A.409 |
 | **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.301b, WI-4.302, WI-4.303, WI-4.303b, WI-4.304, WI-4.304b, WI-4.304c, WI-4.305, WI-4.306, WI-4.307, WI-4.311, WI-4.312, WI-4.313, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
 
@@ -433,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 186, 2 → 76, 3 → 56, 4 → 99, A → 58 (total 567 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 186, 2 → 76, 3 → 56, 4 → 101, A → 58 (total 569 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -919,6 +919,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) (part a, §16.2.6, #1304) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.216b | 8 §8.10 | `ovt_container_edit_list`, `ovt_container_ts_timing`, `ovt probe --edits` (part b of WI-4.216, §16.2.6, #1304; public header) | M | 4 | M4.3 | WI-4.216, WI-1.220, WI-4.206 | — |
 | WI-4.217 | 8 §8.10 | Run the §8.4.6 sync-sample probe over non-ISOBMFF SampleTables (Matroska, MPEG-TS) (#1312; classification via WI-1.240d) | M | 4 | M4.2 | WI-4.202b, WI-4.206, WI-1.240a, WI-1.240d | — |
+| WI-4.217b | 8 §8.10 | MPEG-TS Dolby Vision descriptor and AV1 for the HDR probe (#2120) | S–M | 4 | M4.2 | WI-4.217 | — |
+| WI-4.217c | 8 §8.10 | Expose the MPEG-TS HDR probe through `ovt_container_hdr_metadata` (#2127) | S | 4 | M4.2 | WI-4.217b | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |
 | WI-4.301 | 9 §9.12 | HDR domain metrics: PU21-PSNR/SSIM with maps (part a, §16.2.6, #1542) | M | 4 | M4.4 | WI-3.303, WI-3.306, WI-3.307 | — |
 | WI-4.301b | 9 §9.12 | HDR domain metrics: ΔE-ITP with maps (part b of WI-4.301, §16.2.6, #1542) | S | 4 | M4.4 | WI-3.303, WI-3.306, WI-3.307, WI-4.301 | — |
