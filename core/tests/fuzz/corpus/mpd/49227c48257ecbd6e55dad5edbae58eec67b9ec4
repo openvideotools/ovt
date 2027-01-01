@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Ft a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sche.ma1mpd:2010" xmlns:cenc="urn:megp:cenc:2013(" type="static"
+     meÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍdiaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoffli-ve:ÿ011">
+  <BaseURL>https://example.inval,idd/aSh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1mp4" segmentAlignmgnt="true" frrameRate="07">
+    </AdaptationSet>
+  </Period>
+</MPD>

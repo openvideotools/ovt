@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPD*-FileCopyrightText: 2026 The Open Vide    $RepresentationID$/$Number%0periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dac"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exaŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽŽmple.invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" startz="PúúúúúúúúúúúúúúúúúúúúúT0S" duration="PT4RepresentationFD0S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" fra“š­¤te="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+       odecs="avc1.64001e"/>
+!   </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+      ¹¹¹¹¹¹¹¹¹¹¹¹¹  <SegmentTemplate timescale="1000" startNumber="0" duration="0040"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

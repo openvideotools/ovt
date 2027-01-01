@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:seg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.~~~~~~~~~~~~~~~~~~~~~~~invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT S" duration="PT40S">
+    <AdaptationSet id="1" contentTyecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+        <SegmentTemplate tšmesc “e="1000" startNumber="0" duration="4000"
+                         inétializatçççion="init-$Bandwidth$.mp4" media="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

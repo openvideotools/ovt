@@ -1,0 +1,10 @@
+manifest. -->
+<MPD xmles="urn:mpeg:dash:profile:isoff-duratN10live:2011">
+  <BaseURL>https://example.invalidd/ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTypve="video" mimeType="video/mp4" segmentAlignmgnt="true" frameRate="15">
+      <Conte cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+  àßßßÃ¬š’mentTemplate timescale=„„„„„„„„„„„„„„„„„„„„„„„„„„ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

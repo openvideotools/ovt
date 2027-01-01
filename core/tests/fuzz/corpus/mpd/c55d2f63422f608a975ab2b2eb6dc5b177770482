@@ -1,0 +1,13 @@
+*****************periods). Not a opy of any     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cencon="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.~~~~~~~~~~~~~~~~~~~~~~~invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    mpeg:dash:mp4protection:2011" vSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+        <SegmentTemplate tšmescale="1000" startNumber="0" duration="4000"
+                         inétialization="init-$Band–idth$.mp4" meZia="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+` </Period>
+</MPD>

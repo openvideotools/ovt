@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightT= -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpive:2011">
+  <BaseURL>https://example.~~~~~~~~~~~~~~~~~~~~~~~invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period idduratN10art="PT S" duratN10__cxxabiv120__si_class_type_inion="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protc"
+       odecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+        <SegmentTeelmpta tšmesc “e="1000" startNumber="0" duration="4000"
+                         inétialization="init-$Bandwidth$.mp4" media="$RepresentationFD$_$Num4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

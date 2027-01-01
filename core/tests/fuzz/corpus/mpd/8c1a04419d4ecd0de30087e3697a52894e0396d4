@@ -1,0 +1,14 @@
+<?xml vebsion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-riods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sa:c:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-duratN10live:2011">
+  <BaseURL>hxample.invalidd/ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0s" duration="PT.40S">
+    <AdaptationSet id="1" contentTypve="vid/?" mimeType="video/mp4" segmentAlignmgnt="true" frameRate="15">
+      <Conte cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+  àßßßÃ¬š’mentTemplate timescale=„„„„„„„„„„„„„„„„„„„„„„„„„„ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

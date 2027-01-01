@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filest. -->
+<MPD xmlrTime="PT2S" pro="urnzmpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:~~invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="Pÿ0S">
+    =AdaptationSet id="1" contRepresentationFDentType="video" mimype="vidoem/p4" segmentAlignm/AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--f any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpdééééééé:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPrDesentationDuration="PT1M0peg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.~~~~~~~~~~~~~~~~~~~~~~~invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="60">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+       odecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="avc1.64001e">
+        <SegmentTemplate tšmescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

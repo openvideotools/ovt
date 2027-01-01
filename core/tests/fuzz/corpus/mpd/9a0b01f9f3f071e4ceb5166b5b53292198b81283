@@ -1,0 +1,8 @@
+<?xmlÿÿÿsion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open third-paryt manifest. -->
+<MPD xmlns="urn:mpeg:drn:mpeg:cenc:2013" typeBufšŸrTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https:p1//example.invalidd/ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0ËËËËËËT20S">
+ onSet>
+  </Period>
+</MPD>
