@@ -378,8 +378,8 @@ TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L
   model.refresh();
   REQUIRE(model.state() == QStringLiteral("ready"));
 
-  // SPEC-ASSUMPTION(#2090): recipe 10 gives x265 no level, and the pinned file is general_level_idc 120
-  // (Level 4) in both oracle goldens (tests/golden/h265/syn_h265_main10_pq_hdr.*), so AT1's "L5.1" never matched it.
+  // The pinned file is general_level_idc 120 (Level 4) in both oracle goldens
+  // (tests/golden/h265/syn_h265_main10_pq_hdr.*); recipe 10 gives x265 no level (spec-question #2090).
   CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Profile / level")) ==
         QStringLiteral("Main 10 @ L4 Main tier"));
   CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Chroma format / depth")) ==
