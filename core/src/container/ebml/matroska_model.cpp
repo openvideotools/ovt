@@ -821,6 +821,24 @@ void decode_records(const io::RandomAccessFile& file, const Node& entry, const f
   }
 }
 
+ContentCompression build_compression(const io::RandomAccessFile& file, const Node& entry) {
+  ContentCompression c;
+  const Node* encodings = child(entry, "ContentEncodings");
+  const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
+  const Node* comp = encoding != nullptr ? child(*encoding, "ContentCompression") : nullptr;
+  // ContentEncodingScope (default 1): the compression applies to the frames only with bit 0x1; a scope of CodecPrivate
+  // only (2) or of the next encoding (4) leaves them as stored, as libavformat reads it (#2115).
+  if (comp == nullptr || (uint_or(*encoding, "ContentEncodingScope", 1) & 1U) == 0) {
+    return c;
+  }
+  c.present = true;
+  c.algo = uint_or(*comp, "ContentCompAlgo", 0);
+  if (const Node* s = child(*comp, "ContentCompSettings"); s != nullptr) {
+    c.settings = payload_bytes(file, *s);
+  }
+  return c;
+}
+
 std::unique_ptr<fb::EncryptionInfoT> build_encryption(const io::RandomAccessFile& file, const Node& entry) {
   const Node* encodings = child(entry, "ContentEncodings");
   const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
@@ -998,6 +1016,7 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
     if (uint_or(*entry, "TrackType", 0) == 1) {
       m.hdr.push_back(build_hdr(file, segment, *entry, uint_or(*entry, "TrackNumber", 0), cancel));
     }
+    m.compression.push_back(build_compression(file, *entry));
     if (auto e = build_encryption(file, *entry); e) {
       m.encryption.push_back(std::move(e));
     }

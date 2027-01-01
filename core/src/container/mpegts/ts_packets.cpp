@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -561,6 +562,26 @@ class MpegtsReader final : public Reader {
     return build_sample_table(f_.pes[static_cast<size_t>(track_index)], first, count);
   }
 
+  // WI-4.215b: the PES's payload reassembled from its transport packets (read_pes_payload). Not contiguous in the
+  // file; `file_offset` is the first payload byte. Everything read is bounded by the PES size the walk recorded.
+  [[nodiscard]] std::optional<SampleRead> read_sample(int track_index, uint64_t sample_index,
+                                                      std::vector<uint8_t>& bytes) const override {
+    if (track_index < 0 || static_cast<size_t>(track_index) >= f_.pes.size()) {
+      return std::nullopt;
+    }
+    const PesStream& stream = f_.pes[static_cast<size_t>(track_index)];
+    if (sample_index >= stream.packets.size()) {
+      return std::nullopt;
+    }
+    const PesPacket& pes = stream.packets[static_cast<size_t>(sample_index)];
+    bytes = read_pes_payload(file_, f_, stream.pid, pes);
+    SampleRead r;
+    r.file_offset = pes.offset;
+    r.contiguous = false;
+    r.truncated = bytes.size() < pes.size;
+    return r;
+  }
+
   [[nodiscard]] std::vector<uint8_t> ts_timing() const override { return build_ts_timing(f_); }
   [[nodiscard]] std::vector<uint8_t> ts_report() const override { return build_ts_report(f_); }
 
@@ -719,12 +740,40 @@ class MpegtsReader final : public Reader {
       default:
         break;
     }
+    // The PMT's ES loop of this PID (WI-4.215b): the ISO_639_language_descriptor (tag 0x0A) names the language.
+    std::string language;
+    for (const Program& program : f_.psi.programs) {
+      for (const EsInfo& es : program.streams) {
+        if (es.pid != s.pid || !language.empty()) {
+          continue;
+        }
+        for (const Descriptor& d : es.descriptors) {
+          if (d.tag == 0x0A && d.body.size() >= 3) {
+            language.assign(d.body.begin(), d.body.begin() + 3);
+          }
+        }
+      }
+    }
+    const std::string handler_fourcc =
+        handler == fb::HandlerType::Video ? "vide" : (handler == fb::HandlerType::Audio ? "soun" : "");
+    flatbuffers::Offset<flatbuffers::String> handler_fourcc_str;
+    if (!handler_fourcc.empty()) {
+      handler_fourcc_str = fbb.CreateString(handler_fourcc);
+    }
+    flatbuffers::Offset<flatbuffers::String> language_str;
+    if (!language.empty()) {
+      language_str = fbb.CreateString(language);
+    }
     fb::TrackInfoBuilder b(fbb);
     b.add_index(static_cast<uint32_t>(i));
     b.add_track_id(s.pid);
     b.add_handler(handler);
+    b.add_handler_fourcc(handler_fourcc_str);
     b.add_codec(codec);
     b.add_timescale(90000);
+    b.add_language(language_str);
+    b.add_enabled(true);
+    b.add_in_movie(true);
     b.add_sample_count(s.packets.size());
     return b.Finish();
   }
