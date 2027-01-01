@@ -31,6 +31,7 @@ target_sources(
           host/c_api.cpp
           host/chunked_scoring.cpp
           host/coded_frame_source.cpp
+          host/display_defaults.cpp
           host/frame_source.cpp
           host/job_maps.cpp
           host/map_store.cpp
