@@ -393,6 +393,20 @@ Item {
 
     // Keyboard (§11.2.2): the keys come from the Keymap through the shortcut layer (WI-1.466); Actions handles the
     // model toggles (Picture only, areas) and this item the ones that need the panel items.
+    // "Copy as command" (WI-2.522): the panels' menu items call CommandBuilder; the status bar says what happened.
+    Connections {
+        target: CommandBuilder
+        enabled: workspace.actions !== null
+
+        function onCopied(panel, command) {
+            workspace.actions.showNote(qsTr("Copied: %1").arg(command))
+        }
+        function onErrorChanged() {
+            if (CommandBuilder.lastError !== "")
+                workspace.actions.showNote(CommandBuilder.lastError)
+        }
+    }
+
     Connections {
         target: workspace.actions
         enabled: workspace.actions !== null

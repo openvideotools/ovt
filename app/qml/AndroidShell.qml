@@ -826,6 +826,7 @@ Page {
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         StreamSessions.setDiagnostics(DiagnosticsModel)  // Spec rc126 (#1623): the "no analysis plugin" rows
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        CommandBuilder.bind(Project, Selection, OverlayModes)  // Copy as command (WI-2.522)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)

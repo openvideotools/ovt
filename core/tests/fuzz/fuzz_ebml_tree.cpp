@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "container/ebml/ebml_walk.hpp"
 #include "container/ebml/matroska_model.hpp"
@@ -127,6 +128,32 @@ void check_attach(const ovt::io::RandomAccessFile& file, ebml::WalkResult& walk)
   }
 }
 
+// read_sample (WI-4.215b): the first and the last samples of a track come back as the table says, inside the file,
+// with the header-stripping prefix in front; an index past the table is refused. Sizes and offsets are the file's.
+void check_read_sample(const ovt::container::Reader& reader, int track, const std::vector<uint8_t>& table_bytes) {
+  const auto* t = flatbuffers::GetRoot<ovt::fb::SampleTable>(table_bytes.data());
+  const uint64_t n = t->count();
+  std::vector<uint8_t> bytes;
+  require(!reader.read_sample(track, n, bytes).has_value());
+  require(!reader.read_sample(-1, 0, bytes).has_value());
+  for (const uint64_t i : {uint64_t{0}, n == 0 ? uint64_t{0} : n - 1}) {
+    if (i >= n) {
+      continue;
+    }
+    const auto r = reader.read_sample(track, i, bytes);
+    if (!r.has_value()) {
+      continue;  // a compression other than header stripping
+    }
+    const uint64_t stored = t->size()->Get(static_cast<flatbuffers::uoffset_t>(i));
+    require(r->prefix_length <= bytes.size() && bytes.size() - r->prefix_length <= stored);
+    require(r->truncated == (bytes.size() - r->prefix_length < stored));
+    require(r->file_offset == t->offset()->Get(static_cast<flatbuffers::uoffset_t>(i)));
+    require(r->contiguous);
+  }
+  const auto seek = reader.seek_sample(track, n == 0 ? 0 : n - 1);
+  require(n == 0 ? !seek.has_value() : (!seek.has_value() || *seek < n));
+}
+
 // The reader (WI-4.202e): the tree, every track's views and the expansion of every Cluster, twice (determinism).
 void check_reader(const ovt::io::RandomAccessFile& file) {
   ovt_status why = OVT_OK;
@@ -146,6 +173,7 @@ void check_reader(const ovt::io::RandomAccessFile& file) {
     require(!st.empty() && st == reader->sample_table(i, 0, 0));
     (void)reader->hdr_metadata(i, cancel);
     (void)reader->encryption(i, 0, 0, cancel);
+    check_read_sample(*reader, i, st);
   }
   size_t expanded = 0;
   for (const auto* top : *tree->root()) {

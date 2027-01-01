@@ -104,7 +104,32 @@ std::string alignment_json(const AlignmentReport& r) {
   j["confidence"] = r.confidence;
   j["shift_x"] = r.shift_x;
   j["shift_y"] = r.shift_y;
+  // AlignmentReport.segments as objects, in order, always present (WI-4.309 step 1; ruling on #2141).
+  j["segments"] = nlohmann::json::array();
+  for (const auto& [ref_frame, offset] : r.segments) {
+    j["segments"].push_back({{"offset_frames", offset}, {"ref_frame", ref_frame}});
+  }
   return j.dump();
+}
+
+std::string apply_alignment_override(const std::string& normalization_json, const AlignmentOverride& override) {
+  nlohmann::json cfg = nlohmann::json::parse(normalization_json, nullptr, false);
+  if (cfg.is_discarded() || !cfg.is_object()) {
+    return normalization_json;  // the resolver names the fault
+  }
+  // §9.3.1 step 8 (`--align N`) and §9.3.2 as the API sets them: nothing is searched, the given values are the answer.
+  if (!cfg.contains("temporal") || !cfg["temporal"].is_object()) {
+    cfg["temporal"] = nlohmann::json::object();
+  }
+  if (!cfg.contains("spatial") || !cfg["spatial"].is_object()) {
+    cfg["spatial"] = nlohmann::json::object();
+  }
+  cfg["temporal"]["mode"] = "fixed";
+  cfg["temporal"]["offset_frames"] = override.offset_frames;
+  cfg["spatial"]["mode"] = "none";
+  cfg["spatial"]["shift_x"] = override.shift_x;
+  cfg["spatial"]["shift_y"] = override.shift_y;
+  return cfg.dump();
 }
 
 std::unique_ptr<MetricJob> MetricJob::create(const JobSpec& spec, jobs::Pool& pool, EventFn on_event,
@@ -142,9 +167,34 @@ bool MetricJob::cancelled(const ovt_Job* cancel) noexcept {
   return cancel != nullptr && ovt_job_is_cancelled(cancel) != 0;
 }
 
+void MetricJob::set_alignment(int offset_frames, int shift_x, int shift_y) noexcept {
+  switch (state_) {
+    case JobState::Done:
+    case JobState::Failed:
+    case JobState::Cancelled:
+      reset_run_state();  // back to Created: one more run() (ruling on #2141, item 3)
+      break;
+    case JobState::Created:
+      break;
+    case JobState::Probing:
+    case JobState::Aligning:
+    case JobState::Scoring:
+    case JobState::Pooling:
+      return;  // concurrent use the caller must not make (§12.3.1 rule 4); nothing to do safely
+  }
+  override_ = AlignmentOverride{offset_frames, shift_x, shift_y};
+  // Reported as the alignment until Probing writes it into the configuration (§9.3.1 step 8).
+  alignment_ = AlignmentReport{};
+  alignment_.offset_frames = offset_frames;
+  alignment_.shift_x = shift_x;
+  alignment_.shift_y = shift_y;
+}
+
 ovt_status MetricJob::probe() {
-  // 1. NormalizationConfig (§9.2.4): resolved once; the canonical string goes into every MetricsResult.
-  Result<std::string> norm = resolve_normalization_config_json(spec_.normalization_json);
+  // 1. NormalizationConfig (§9.2.4): resolved once; the canonical string goes into every MetricsResult. A manual
+  // override (set_alignment, WI-4.309) is written into the text first, so the resolved form is the fixed alignment.
+  Result<std::string> norm = resolve_normalization_config_json(
+      override_ ? apply_alignment_override(spec_.normalization_json, *override_) : spec_.normalization_json);
   if (!norm) {
     return fail(norm.status(), norm.message());
   }
@@ -441,9 +491,30 @@ ovt_status MetricJob::cancel_now() {
   return status_;
 }
 
+void MetricJob::reset_run_state() {
+  state_ = JobState::Created;
+  started_ = false;
+  status_ = OVT_OK;
+  normalization_.clear();
+  alignment_ = AlignmentReport{};
+  domains_ = 0;
+  results_.clear();
+  groups_.clear();
+  ref_.reset();
+  dist_.reset();
+  plan_.reset();
+  pairs_.clear();
+  scenes_.clear();
+  ref_hash_.clear();
+  dist_hash_.clear();
+  maps_ = std::make_unique<MapStore>();
+  cfg_.reset();
+  diagnostics_.clear();
+}
+
 ovt_status MetricJob::run(ovt_Job* cancel) {
   if (started_) {
-    return OVT_E_INVALID_ARG;
+    return OVT_E_INVALID_ARG;  // once per arming: set_alignment() after a terminal state re-arms (WI-4.309)
   }
   started_ = true;
   (void)pool_;  // the chunked Scoring of WI-3.321b submits its chunks here

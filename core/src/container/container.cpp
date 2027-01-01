@@ -142,8 +142,7 @@ bool has_reader(Format f) noexcept {
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
     // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
-    // Spec rc122 (#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
-    // WI-4.215b).
+    // Spec rc122 (#1358)); the analysis path reads its units through the reader too (WI-4.215b).
     case Format::Ebml:
       return true;
     default:  // phase 4 formats and unknown
@@ -230,6 +229,32 @@ std::optional<uint64_t> Reader::sample_count(int track_index) const {
     return std::nullopt;
   }
   return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
+}
+
+// SPEC-ASSUMPTION(#2114): the SampleTable's is_sync flags decide; the equivalence test checks them against the Cues.
+std::optional<uint64_t> Reader::seek_sample(int track_index, uint64_t sample_index) const {
+  const std::vector<uint8_t> bytes = sample_table(track_index, 0, 0);
+  if (bytes.empty()) {
+    return std::nullopt;
+  }
+  flatbuffers::Verifier v(bytes.data(), bytes.size());
+  if (!v.VerifyBuffer<fb::SampleTable>(nullptr)) {
+    return std::nullopt;
+  }
+  const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(bytes.data());
+  const uint64_t n = t.count();
+  if (sample_index >= n) {
+    return std::nullopt;
+  }
+  if (t.is_sync() == nullptr || t.is_sync()->size() < n) {
+    return sample_index;  // no sync flags: every sample is a random-access point
+  }
+  for (uint64_t i = sample_index + 1; i-- > 0;) {
+    if (t.is_sync()->Get(static_cast<flatbuffers::uoffset_t>(i)) != 0) {
+      return i;
+    }
+  }
+  return std::nullopt;
 }
 
 // The §12.3.7 slice rule of ovt_container_sample_table and ovt_container_encryption (Spec rc129 (#1671), ruled
