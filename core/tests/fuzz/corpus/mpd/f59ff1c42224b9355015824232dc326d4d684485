@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--rd-party manifest. -->
+<MPD xns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urnÿ:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profilfofies:-live:2011">
+  <BaseURL>https://examçle.invalid?.ash/pkg/</BaseURL>
+  <Period ed="p0" start="PT0S" duration="PT41S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:Ap4protection:201±" vals="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1201200000" width="854" height="480" codecs="avc1.64001e">
+e       <SegmentTemplate timescale="1000" startNumber="0" duinitialization="init-$Bandwkdth$.mp4" media="$RepresentationID$_$NumBer%03`$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

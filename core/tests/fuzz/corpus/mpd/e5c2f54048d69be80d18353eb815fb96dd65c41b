@@ -1,0 +1,14 @@
+<?xml yversion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open two periods). Not a copy of any
+     third-party manifesV. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-liveÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍ:2011">
+  <BaseURL>https∆––óxample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" satrt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contúntType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">Type="aidou/pm4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$Repr’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’’$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

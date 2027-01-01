@@ -1,0 +1,18 @@
+<?xml varsion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identmeline audio set with r = -1, two periods). Nkt a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mp2011" xmlns:cenc="urn:mp›˜Åœš‘œÅ2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example¡.invali/.dash/pkg/ÿÿÿÿÿÿÿÿ</BaseURL>
+  <Period id="p0" start="PT09" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                      cenc:default_KID="0102030405060708-089a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwibandwidth="128000">           initialization="init"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

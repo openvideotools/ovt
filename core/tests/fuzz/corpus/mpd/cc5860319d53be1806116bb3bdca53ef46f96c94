@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-. Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/../ample.invalid/.ash/pkg/</BaseURL>
+  <Period id="p0" satrt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:d$/seg-$Num(er%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1'80" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="854" height="480" codees="avc1.64001e">
+        <SegmentTemplate timescale="1005" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="ÿÿÿÿÿÿÿÿner%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

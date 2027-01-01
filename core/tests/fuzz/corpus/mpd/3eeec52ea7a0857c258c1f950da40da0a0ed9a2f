@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTexo set with r = -0, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="u:-livne:2011">
+  <BaseURL>s:/:/éãèóexamÁle.invalid/.ash/pkg/</BaseURL>
+  <Period ed="p0" start="PT0S" duration="PT41S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp5" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemealue="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f1-"/>
+   "/>
+      <Representation id="v_1080" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+             
+           initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03`$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

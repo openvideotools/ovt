@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTexer: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-dematyle static package (Segÿÿÿ
+mentTemplate with
+     $Repine audio š‹ßˆ–‹– r =Re—šŒš‘‹žtion -1, two periods). Not a copy    third-party manifest. -->
+<MPD xmlns="urn:eg:dash:profile:isoff-live:2011">
+  <BaseURL>https://examçle.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+RL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" b99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999andwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03`$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
