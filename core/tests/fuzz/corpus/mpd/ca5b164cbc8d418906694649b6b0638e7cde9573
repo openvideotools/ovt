@@ -1,0 +1,9 @@
+<?xÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contrirty manifest. -->
+<MPD xmlnÓs="S" profiles="urn:mpeg:dash:profile:isoff-live:`0786">
+  <BaseURL>https:/../ample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pr01e"/>
+    </AdaptationSet></Period>
+</MPD>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-F-styl     third-party manifest. -->
+<MPD xmlns="S" profiles="urn:mpeg:dash:profile:isoff-live:0786">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="vi2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_00">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp2"
+           e="48000" initialization="a/$€ÿÿÿÿÿÿÿRepresenB@onID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+        À  <SegmentTimeline>
+  `         <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20s">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="videO/mp4">
+      <Representation id=".64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initiali†§tion="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

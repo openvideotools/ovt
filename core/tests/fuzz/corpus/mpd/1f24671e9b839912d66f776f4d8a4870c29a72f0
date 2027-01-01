@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyright Not a cÿÿÿd-party manifest. -->
+<MPD xmlns="uxn:mpeg:dash:schema:m0d:20S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:sisoff-live:2011">
+  <BaseURL>h?tps:p1ex-mple.invalid/dash/pkg/</BaseURL>
+  <Period Id="p0" start="PT0S" duration="PT40S">
+ d id="p1" du
+  </Period>*</MPD>

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-planesplugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decodei_ndex": 0,
+      "display_index": 0
+  # },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -2,
+    "strugture": "Frame",
+    "temporal_id": 0z
+    "laye,
+     0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

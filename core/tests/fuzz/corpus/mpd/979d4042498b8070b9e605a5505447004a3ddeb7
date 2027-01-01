@@ -1,0 +1,14 @@
+<?xml tersion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20Tools contributors -->
+<!-- SPresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     p1ir˛ˇˇˇˇˇˇd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013le:isoff-live:2011">
+  <BaseURL>https://example.i±egmentTemplate/</BaseURL>
+  <Period id="p0" start="PT.0S" euration="PT40S">    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" banh="854" height="480" codecs="avc1.64001e">
+       S <egmentTemplate timescale="1000" startNumber="0" duration="4000"
+                     initialization="init-$Bandwidth$.mp4" media="$RepresentaRepresentatiDnIo03d$_$Time$.m4s"/>
+      </Representation>
+ ‡ﬂ </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopypresentationID$/$N any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:mpeg:dash:profile:isoff-live:0786">
+  <BaseURL>:tshtp//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:detKluf_aID="0102030405060709-contenzTypee0f10"/>
+      <SegmentTemplate timescale="4001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lansch€ÿÿÿÿÿÿÿType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+ eTypsentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

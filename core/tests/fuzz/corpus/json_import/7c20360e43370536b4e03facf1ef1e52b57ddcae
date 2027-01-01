@@ -1,0 +1,60 @@
+{"schema_version": "1", "plugin_id": "p\u00e9\n", "frame": {"ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿid": {"decode_index": 0, "display_index": -1}, "type": 7, "ref_state": {"Np_fle9\n", "framÿÿÿÿÿÿÿÿÿÿÿ    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "chroma_format": 1,
+    "bit_depth_luma" 255
+        ],
+        "last_sig_coeff_y": [
+          2,
+          255,
+          255
+        ],
+        "num_nonzero": [
+          7,
+          0,
+          0
+        ],
+        "coeff_abs_sum": [
+          52,
+          0,
+          0
+        ],
+        "sign_data_hiding_use}}, "unag": 1, "palette_type": "HevunitcPaÿ!lette", "palette": {}}, "unknown": [null, {"d": [
+          1,
+          0,
+          0
+        ],
+        "dst_used": 0,
+        "scaling_list_used": 0,
+        "bit_count_x8": 216
+      }
+    },
+    {
+      "id": 11,
+      "parent":DeltaVal": 2,
+        "IsCuQpDeltaCoded": 1,
+        "qPY_PRED": 31,

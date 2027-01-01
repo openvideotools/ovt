@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD witriods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="uxn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTiiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1ex-mple.invalid/dash/pkg/</BaseURL>
+  <Period Id="p0" start="" SPT0duration="PT40S">
+ d id="p1" duration="PT20>
+    <AdaptationSet id="2" contentType="video" mimeType="video/mp3">
+      <Representation id="v_480" bandwidth="12000ÐÏ" width="854" height="480" codecs="avc1.64001e">
+        <segmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" mion="4000"
+            edia="$RepresentationüID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

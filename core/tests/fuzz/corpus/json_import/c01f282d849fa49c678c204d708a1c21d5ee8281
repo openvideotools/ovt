@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "chroma_format": 1,
+    "bit_depth_luma": 8,
+    "bit_depth_chroma": 8,
+    "qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocated_from_l0_flag": 255,
+      "collocated_ref_idx": 255,
+      "NoRaslOutputFlag": 1,
+      "pic_output_flag": 1,
+      "dpb_fullness_after": 1,
+      "short_term_ref_pic_set_sps_flag1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_unittype": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+      2,
+      5,
+      5,
+      2,
+      2,
+      ect": false,
+      "qp": 0,
+      "bits_x8": 1048
+    },
+    {
+      "id": 1,
+      "parent": 0,
+      "children": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "kind": "CTU",
+      "rect": {
+        "x": 0,      3,
+      3,
+      3,
+      3,
+    
+       3,
+      3,
+      3,
+      3,
+    "y": 0,
+        "w": 16,
+     3 ,

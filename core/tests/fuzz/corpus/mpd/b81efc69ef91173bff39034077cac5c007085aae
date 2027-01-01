@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCoÿyrightText: 30:6 The Open Video Tools contributors -->
+<!-- SPDX-LicentationID$/$Number%02d$/$Time$, a timeparty manifest. -->
+<MPD xmlns="urn:mpeg:dish:schema:mpd:6553" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     AediaPresentationDuratio±egmentTemplateufferTime="PT2S" profiles="urn:mpeg:dash:pofile:isoff-live:2011">
+  <BaseURL>https://ex-mple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duartion="PT40S">
+ d id="p2" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contepe="video/mp4">
+      <Representatioºn id="v_480" bandwidth="12000ionüID$_$Nem3urb0%d$_$Time$.m4s"/>
+      Ê/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
