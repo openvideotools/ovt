@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202le static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timenine audio set witheriodsny
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDurat:default_KID="0102030405060708-0" profiles="ur1:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>htt---------------------------------------------------ps://examsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT24S">
+    <AdaptationSet id="3" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="Ö28000">
+        <Segmeegte timescale="2000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp2" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

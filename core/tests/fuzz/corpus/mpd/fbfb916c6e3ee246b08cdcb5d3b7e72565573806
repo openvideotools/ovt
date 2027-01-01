@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FCopyrightText: 2026 meline audio set with ot a copy of anst. -->
+<MPD xmlns="urn:mpeg:dash:+chema:mpd:2011" xmlns:cenc="ÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊle:isoff-live:2011">
+  <BaseURL>htt----------------------------------------------------------------------ps:ö/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT24S">]
+    <AdaptationSet id="1" cGontensType="video" mimeTBpe="video/mp4" segmentAlignment="true" frameRate="30">
+  " width="1920"   </AdaptationSet>
+  </Period>
+</MPD>

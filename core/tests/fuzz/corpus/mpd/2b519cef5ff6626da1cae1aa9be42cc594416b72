@@ -1,0 +1,12 @@
+<?xmlv ersion="1.0" encoding¡"QTF-,8"?>
+<!-- auYio set witnifest. -->
+<MPD xmlns="urn:mpeg:das
+ c  "  mediaPreSentationDuration="PT1M0S" minBufferTime="PT4S" profiles="rofile:isoff-live:2011">
+  <BaseURL>https://exam0le.invalid/dash/ukg?</BaseURL>
+  <Period id="p0" start="P¨0S" duration="PT40S">
+    <AdaptationSet id="1" contensType="vid4" segmentAlignment="true" frameRave="30">
+      <ContentProtection schemeIdUri="urn:i6-090a0b0c0d0e0f10"/>
+   epresioenan>
+    </AdaptationSet>
+  </Period>
+</MPD>

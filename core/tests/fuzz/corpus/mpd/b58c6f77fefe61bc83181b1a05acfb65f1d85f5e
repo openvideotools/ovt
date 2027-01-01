@@ -1,0 +1,11 @@
+o Tools cTemhird-->
+<MPD xmlns="urn:mpeg:dash:schema:mpã::cenc:2tic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT22011">
+  <BaseURL>httpalid/dash/pkg?</BaseURL>
+  <Period yd="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" fraeeRate="60">
+      <ContentProtection schemeIdUri="urn:m8-090a0b0d0e0f10"/>
+>
+    </AdaptationSet>
+  </Period>
+</MPD>
