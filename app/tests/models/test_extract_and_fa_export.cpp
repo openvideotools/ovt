@@ -6,7 +6,7 @@
 //   the
 //        whole track, --no-min-cvs --no-sei and AV1 in IVF (the built `ovt`, skipped in a build without the CLI).
 // AT2 (Export ▸ FrameAnalysis as YUView CSV) and AT3 (Export ▸ Diagnostics) are part b of WI-2.492
-// (SPEC-ASSUMPTION(#1936): split per §16.2.6).
+// (the split of #1936, §16.2.6).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -127,21 +127,21 @@ struct Clip {
 
 TEST_CASE("WI-2.492: the §12.1.5 selector grammar", "[fast][gui][extract]") {
   using ovt::app::parse_selector;
-  using ovt::app::selector_matches;
+  using ovt::app::selected;
   const auto parsed = parse_selector("2,5-7,10-/4,every:3");
   REQUIRE(parsed.has_value());
   const std::vector<ovt::app::SelectorPart> parts = parsed.value_or(std::vector<ovt::app::SelectorPart>{});
-  CHECK(selector_matches(parts, 2, false));
-  CHECK(selector_matches(parts, 6, false));
-  CHECK_FALSE(selector_matches(parts, 4, false));
-  CHECK(selector_matches(parts, 14, false));  // 10-/4: 10, 14, 18
-  CHECK(selector_matches(parts, 9, false));   // every:3
-  CHECK_FALSE(selector_matches(parts, 11, false));
+  CHECK(selected(parts, 2, false));
+  CHECK(selected(parts, 6, false));
+  CHECK_FALSE(selected(parts, 4, false));
+  CHECK(selected(parts, 14, false));  // 10-/4: 10, 14, 18
+  CHECK(selected(parts, 9, false));   // every:3
+  CHECK_FALSE(selected(parts, 11, false));
   const auto rap_parsed = parse_selector("rap");
   REQUIRE(rap_parsed.has_value());
   const std::vector<ovt::app::SelectorPart> rap = rap_parsed.value_or(std::vector<ovt::app::SelectorPart>{});
-  CHECK(selector_matches(rap, 3, true));
-  CHECK_FALSE(selector_matches(rap, 3, false));
+  CHECK(selected(rap, 3, true));
+  CHECK_FALSE(selected(rap, 3, false));
   CHECK(parse_selector("all").has_value());
   CHECK_FALSE(parse_selector("7-3").has_value());
   CHECK_FALSE(parse_selector("every:0").has_value());

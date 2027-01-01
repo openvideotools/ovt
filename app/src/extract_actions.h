@@ -30,6 +30,7 @@
 
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
+#include "shared/selector.h"
 
 struct ovt_Stream;
 
@@ -41,19 +42,10 @@ class StreamSession;
 class StreamSessions;
 struct ExportCallRequest;
 
-// One comma-separated part of a §12.1.5 selector: `all`, `rap`, `every:N`, `N`, `A-B`, `A-` and `A-B/S`.
-struct SelectorPart {
-  enum class Kind : std::uint8_t { All, Rap, Every, Range };
-  Kind kind = Kind::All;
-  std::uint64_t first = 0;
-  std::uint64_t last = UINT64_MAX;
-  std::uint64_t step = 1;
-};
-
-// nullopt when `text` does not parse.
-[[nodiscard]] std::optional<std::vector<SelectorPart>> parse_selector(std::string_view text);
-// Whether index `i` is selected; `sync` = the item is a RAP.
-[[nodiscard]] bool selector_matches(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync);
+// The §12.1.5 selector grammar and the unit picking are the `ovt extract` ones (cli/src/shared, ovt_cli_shared).
+using ovt::cli::cmd::parse_selector;
+using ovt::cli::cmd::selected;
+using ovt::cli::cmd::SelectorPart;
 
 // What the dialog extracts.
 enum class ExtractBy : std::uint8_t {

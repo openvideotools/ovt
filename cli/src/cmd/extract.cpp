@@ -17,13 +17,11 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -47,6 +45,7 @@
 #include "ovt/jobs.h"
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
+#include "shared/extract_pick.h"
 
 namespace ovt::cli::cmd {
 
@@ -56,7 +55,6 @@ using Bytes = std::vector<std::uint8_t>;
 using Clock = std::chrono::steady_clock;
 
 constexpr const char* kCommand = "ovt extract";
-constexpr std::uint8_t kAv1SequenceHeader = 1;  // OBU_SEQUENCE_HEADER
 
 struct FileClose {
   void operator()(ovt_File* f) const noexcept { ovt_file_close(f); }
@@ -266,73 +264,6 @@ std::optional<UsageIssue> check_range(const std::vector<SelectorPart>& parts, st
   return std::nullopt;
 }
 
-// The first id-like field of a parameter set's header tree (the rule of the analysis session and the playback
-// host, analysis/session.cpp): vps / sps / pps ids of H.264 and H.265.
-std::optional<std::uint64_t> header_ps_id(const fb::SyntaxNode* root) {
-  static constexpr std::array<std::string_view, 5> kIdNames = {"vps_video_parameter_set_id", "seq_parameter_set_id",
-                                                               "sps_seq_parameter_set_id", "pic_parameter_set_id",
-                                                               "pps_pic_parameter_set_id"};
-  std::vector<const fb::SyntaxNode*> stack;
-  if (root != nullptr) {
-    stack.push_back(root);
-  }
-  while (!stack.empty()) {
-    const fb::SyntaxNode* node = stack.back();
-    stack.pop_back();
-    if (node->name() != nullptr &&
-        std::find(kIdNames.begin(), kIdNames.end(), node->name()->string_view()) != kIdNames.end()) {
-      return node->uvalue();
-    }
-    if (node->children() != nullptr) {
-      for (std::uint32_t i = node->children()->size(); i > 0; --i) {
-        stack.push_back(node->children()->Get(i - 1));
-      }
-    }
-  }
-  return std::nullopt;
-}
-
-// --raps: "every RAP picture with its parameter sets" (§12.2.7): the last parameter set of each (type, id) before
-// the picture's first VCL unit (AV1: the last sequence header), as core/src/index/min_cvs.cpp does. A copy the
-// picture carries itself therefore wins over one re-sent earlier and is written once, as one of the picture's own
-// units; only copies before the picture's first unit are added here.
-void add_parameter_sets_before(const fb::StreamIndex& idx, std::uint32_t first_unit, std::uint32_t first_vcl,
-                               std::vector<char>& pick) {
-  const auto* sets = idx.parameter_sets();
-  if (sets == nullptr) {
-    return;
-  }
-  const bool av1 = idx.codec() == fb::Codec::AV1;
-  std::map<std::pair<std::uint8_t, std::int64_t>, std::uint32_t> last;
-  for (const fb::Unit* u : *sets) {
-    if (u->index() >= first_vcl || (av1 && u->type() != kAv1SequenceHeader)) {
-      continue;
-    }
-    const auto id = av1 ? std::optional<std::uint64_t>{0} : header_ps_id(u->header());
-    last[{u->type(), id ? static_cast<std::int64_t>(*id) : -1}] = u->index();
-  }
-  for (const auto& [key, unit] : last) {
-    if (unit < first_unit) {
-      pick[unit] = 1;
-    }
-  }
-}
-
-// True for a unit that carries picture data: an H.264 slice (types 1 to 5), an H.265 VCL NAL (types 0 to 31) or an
-// AV1 frame, frame header or tile group OBU (same rule as core/src/index/min_cvs.cpp).
-bool is_vcl_unit(fb::Codec codec, std::uint32_t type) {
-  switch (codec) {
-    case fb::Codec::H264:
-      return type >= 1 && type <= 5;
-    case fb::Codec::H265:
-      return type <= 31;
-    case fb::Codec::AV1:
-      return type == 3 || type == 4 || type == 6;
-    default:
-      return false;
-  }
-}
-
 // Picks: one byte per unit, 1 when the unit is written.
 using Picks = std::vector<char>;
 
@@ -400,29 +331,6 @@ ovt_status pick_min_cvs(const Plan& p, const Opened& in, std::int32_t t, Picks& 
   return OVT_OK;
 }
 
-// `--no-min-cvs`: the frame's own units without SEI; `--raps` adds the parameter sets they depend on.
-void pick_own_units(const Plan& p, const fb::StreamIndex& idx, const fb::FrameInfo& frame,
-                    const std::set<std::uint32_t>& sei, Picks& pick) {
-  if (frame.units() == nullptr) {
-    return;
-  }
-  const auto n = static_cast<std::uint32_t>(pick.size());
-  std::uint32_t first = n;
-  std::uint32_t first_vcl = n;
-  for (const std::uint32_t u : *frame.units()) {
-    if (u < n && !sei.contains(u)) {
-      pick[u] = 1;
-    }
-    first = std::min(first, u);
-    if (u < n && is_vcl_unit(idx.codec(), idx.units()->Get(u)->type())) {
-      first_vcl = std::min(first_vcl, u);
-    }
-  }
-  if (p.raps && first < n) {
-    add_parameter_sets_before(idx, first, first_vcl == n ? first : first_vcl, pick);
-  }
-}
-
 std::optional<UsageIssue> select_by_frames(const Plan& p, const Opened& in, Selection& sel, Picks& pick,
                                            std::vector<Diagnostic>& diags, ExitCode& failed) {
   const fb::StreamIndex& idx = in.idx();
@@ -449,7 +357,7 @@ std::optional<UsageIssue> select_by_frames(const Plan& p, const Opened& in, Sele
     }
     sel.targets.push_back(t);
     if (!p.min_cvs) {
-      pick_own_units(p, idx, frame, sei, pick);
+      pick_own_units(p.raps, idx, frame, sei, pick);
       continue;
     }
     std::uint32_t chain_frames = 0;

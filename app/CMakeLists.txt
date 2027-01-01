@@ -412,6 +412,9 @@ function(ovt_studio_add_qml_module target)
   # as for the core module objects).
   target_link_libraries(${target} PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 ovt::core
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
+  # The §12.1.5 selector and the extract unit picking, shared with `ovt extract` (WI-2.492b, #1936): the one cli/
+  # target the app links, built also with OVT_BUILD_CLI=OFF.
+  target_link_libraries(${target} PRIVATE ovt_cli_shared)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
   # about_info.cpp (Help ▸ About and --version) prints the product name and OVT_VERSION_FULL; the test executables that

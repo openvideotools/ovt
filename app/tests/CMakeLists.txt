@@ -171,6 +171,7 @@ target_link_libraries(
           ovt::core
           "$<BUILD_INTERFACE:ovt_schemas>"
           ovt::flags
+          ovt_cli_shared
           ${Catch2_TARGET}
           ovt_test_support)
 target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")

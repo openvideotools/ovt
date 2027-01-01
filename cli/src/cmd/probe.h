@@ -19,6 +19,7 @@
 #include "cmd/cache.h"  // UsageIssue
 #include "exit_codes.h"
 #include "output/envelope.h"
+#include "shared/selector.h"  // the §12.1.5 selector (ovt_cli_shared)
 
 namespace ovt::cli {
 class Cli;
@@ -51,18 +52,6 @@ struct ProbeArgs {
   std::string bytes;         // OFFSET:LEN
   bool list_diagnostics = false;
 };
-
-// One comma-separated part of a §12.1.5 selector (`N`, `A-B`, `A-`, `A-B/S`, `rap`, `every:N`, `all`).
-struct SelectorPart {
-  enum class Kind : std::uint8_t { All, Rap, Every, Range } kind = Kind::All;
-  std::uint64_t first = 0;
-  std::uint64_t last = UINT64_MAX;
-  std::uint64_t step = 1;
-};
-// nullopt when `s` does not parse.
-[[nodiscard]] std::optional<std::vector<SelectorPart>> parse_selector(std::string_view s);
-// Whether index `i` is selected; `sync` = the item is a RAP / sync sample.
-[[nodiscard]] bool selected(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync);
 
 // Adds `probe` to cli.app().
 void add_probe_command(Cli& cli, ProbeArgs& args);

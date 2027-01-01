@@ -2,15 +2,29 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The ovt command-line tool (chapter 12 §12.1, WI-1.500).
+#   ovt_cli_shared       the internal GPL-3.0 static library `ovt` and Studio both link (WI-2.492b, #1936): the §12.1.5
+#                        selector and the extract unit picking. Built whenever the CLI or the app is built.
 #   ovt_cli_lib          the front-end: CLI11 tree, global options, exit codes, output writers
 #   ovt_gen_completions  build-time generator: walks the CLI11 tree and writes ovt.{bash,zsh,fish} plus
 #                        completions_data.cpp into ${OVT_GENERATED_DIR}/completions (chapter 13 §13.2.3)
 #   ovt_cli              the executable (output name ${OVT_CLI_NAME}); embeds the generated scripts
 
-ovt_find_package(CLI11 SPDX "BSD-3-Clause" TARGETS CLI11::CLI11 HEADER_ONLY)
+# Headers internal (no install); the includes are `shared/<name>.h` under cli/src, as the CLI's own are. Only the
+# generated schema headers and the FlatBuffers runtime of ovt_schemas, so an OVT_BUILD_CLI=OFF build (Android
+# included) looks up nothing else of cli/.
+add_library(ovt_cli_shared STATIC src/shared/selector.cpp src/shared/extract_pick.cpp)
+target_include_directories(ovt_cli_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(ovt_cli_shared PUBLIC "$<BUILD_INTERFACE:ovt_schemas>" PRIVATE ovt::flags)
+ovt_set_license(ovt_cli_shared "GPL-3.0-or-later")
+
+if(NOT OVT_BUILD_CLI)
+  return() # the app links only ovt_cli_shared
+endif()
+
 # Imported targets are directory-scoped, so the core's dependencies are looked up again here.
 ovt_find_package(fmt SPDX "MIT" TARGETS fmt::fmt)
 ovt_find_package(flatbuffers SPDX "Apache-2.0" TARGETS flatbuffers::flatbuffers NAMES FlatBuffers)
+ovt_find_package(CLI11 SPDX "BSD-3-Clause" TARGETS CLI11::CLI11 HEADER_ONLY)
 ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json HEADER_ONLY)
 # `ovt doctor` (WI-4.544) reports the CPU targets Highway detected.
 ovt_find_package(hwy SPDX "Apache-2.0" TARGETS hwy::hwy)
@@ -76,7 +90,7 @@ add_library(
   "${PROJECT_SOURCE_DIR}/core/src/analysis/stats_csv.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
                            PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
-target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
+target_link_libraries(ovt_cli_lib PUBLIC ovt_cli_shared ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
                       PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET} ${hwy_TARGET})
 # aom_inspect_json.cpp writes the product version into "configString", as libovt_core's own copy does.
 target_compile_definitions(ovt_cli_lib PRIVATE "OVT_VERSION_STRING_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")

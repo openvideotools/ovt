@@ -8,10 +8,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
-#include <array>
-#include <charconv>
 #include <cstddef>
-#include <map>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -21,27 +18,17 @@
 #include "models/selection_model.h"
 #include "models/stream_index_adapter.h"
 #include "ovt/index.h"
+#include "shared/extract_pick.h"
 #include "stream_session.h"
 
 namespace ovt::app {
 
 namespace {
 
-constexpr std::uint8_t kAv1SequenceHeader = 1;  // OBU_SEQUENCE_HEADER
-
 const QString kModeUnits = QStringLiteral("units");
 const QString kModeFrames = QStringLiteral("frames");
 const QString kModeRaps = QStringLiteral("raps");
 const QString kModeTrack = QStringLiteral("track");
-
-bool parse_uint(std::string_view s, std::uint64_t& out) {
-  if (s.empty()) {
-    return false;
-  }
-  const auto* end = s.data() + s.size();
-  const auto [ptr, ec] = std::from_chars(s.data(), end, out);
-  return ec == std::errc() && ptr == end;
-}
 
 std::optional<ExtractBy> mode_of(const QString& mode) {
   if (mode == kModeUnits) {
@@ -70,93 +57,6 @@ QString range_error(const std::vector<SelectorPart>& parts, std::uint64_t count,
   return {};
 }
 
-// The first id-like field of a parameter set's header tree (the rule of the analysis session and of
-// cli/src/cmd/extract.cpp): vps / sps / pps ids of H.264 and H.265.
-std::optional<std::uint64_t> header_ps_id(const fb::SyntaxNode* root) {
-  static constexpr std::array<std::string_view, 5> kIdNames = {"vps_video_parameter_set_id", "seq_parameter_set_id",
-                                                               "sps_seq_parameter_set_id", "pic_parameter_set_id",
-                                                               "pps_pic_parameter_set_id"};
-  std::vector<const fb::SyntaxNode*> stack;
-  if (root != nullptr) {
-    stack.push_back(root);
-  }
-  while (!stack.empty()) {
-    const fb::SyntaxNode* node = stack.back();
-    stack.pop_back();
-    if (node->name() != nullptr && std::ranges::find(kIdNames, node->name()->string_view()) != kIdNames.end()) {
-      return node->uvalue();
-    }
-    if (node->children() != nullptr) {
-      for (std::uint32_t i = node->children()->size(); i > 0; --i) {
-        stack.push_back(node->children()->Get(i - 1));
-      }
-    }
-  }
-  return std::nullopt;
-}
-
-// True for a unit that carries picture data: an H.264 slice (types 1 to 5), an H.265 VCL NAL (types 0 to 31) or an
-// AV1 frame, frame header or tile group OBU (same rule as core/src/index/min_cvs.cpp).
-bool is_vcl_unit(fb::Codec codec, std::uint32_t type) {
-  switch (codec) {
-    case fb::Codec::H264:
-      return type >= 1 && type <= 5;
-    case fb::Codec::H265:
-      return type <= 31;
-    case fb::Codec::AV1:
-      return type == 3 || type == 4 || type == 6;
-    default:
-      return false;
-  }
-}
-
-// --raps: the last parameter set of each (type, id) before the picture's first VCL unit (AV1: the last sequence
-// header), as core/src/index/min_cvs.cpp does; only copies before the picture's first unit are added.
-void add_parameter_sets_before(const fb::StreamIndex& idx, std::uint32_t first_unit, std::uint32_t first_vcl,
-                               std::vector<char>& pick) {
-  const auto* sets = idx.parameter_sets();
-  if (sets == nullptr) {
-    return;
-  }
-  const bool av1 = idx.codec() == fb::Codec::AV1;
-  std::map<std::pair<std::uint8_t, std::int64_t>, std::uint32_t> last;
-  for (const fb::Unit* u : *sets) {
-    if (u->index() >= first_vcl || (av1 && u->type() != kAv1SequenceHeader)) {
-      continue;
-    }
-    const auto id = av1 ? std::optional<std::uint64_t>{0} : header_ps_id(u->header());
-    last[{u->type(), id ? static_cast<std::int64_t>(*id) : -1}] = u->index();
-  }
-  for (const auto& [key, unit] : last) {
-    if (unit < first_unit) {
-      pick[unit] = 1;
-    }
-  }
-}
-
-// The frame's own units without SEI when asked; `raps` adds the parameter sets they depend on.
-void pick_own_units(const ExtractPlan& plan, const fb::StreamIndex& idx, const fb::FrameInfo& frame,
-                    const std::set<std::uint32_t>& sei, std::vector<char>& pick) {
-  if (frame.units() == nullptr) {
-    return;
-  }
-  const auto n = static_cast<std::uint32_t>(pick.size());
-  std::uint32_t first = n;
-  std::uint32_t first_vcl = n;
-  for (const std::uint32_t u : *frame.units()) {
-    if (u < n && !sei.contains(u)) {
-      pick[u] = 1;
-    }
-    first = std::min(first, u);
-    if (u < n && is_vcl_unit(idx.codec(), idx.units()->Get(u)->type())) {
-      first_vcl = std::min(first_vcl, u);
-    }
-  }
-  if (plan.by == ExtractBy::Raps && first < n) {
-    add_parameter_sets_before(idx, first, first_vcl == n ? first : first_vcl, pick);
-  }
-}
-
 // The min-CVS chain of frame `t` into `pick`.
 ovt_status pick_min_cvs(StreamCoreApi& api, ovt_Stream* stream, const fb::StreamIndex& idx, const ExtractPlan& plan,
                         std::int32_t t, std::vector<char>& pick) {
@@ -181,67 +81,6 @@ ovt_status pick_min_cvs(StreamCoreApi& api, ovt_Stream* stream, const fb::Stream
 }
 
 }  // namespace
-
-std::optional<std::vector<SelectorPart>> parse_selector(std::string_view text) {
-  std::vector<SelectorPart> parts;
-  for (std::size_t at = 0; at <= text.size();) {
-    const std::size_t comma = std::min(text.find(',', at), text.size());
-    std::string_view p = text.substr(at, comma - at);
-    at = comma + 1;
-    SelectorPart part;
-    if (p == "all") {
-      parts.push_back(part);
-      continue;
-    }
-    if (p == "rap") {
-      part.kind = SelectorPart::Kind::Rap;
-      parts.push_back(part);
-      continue;
-    }
-    if (p.starts_with("every:")) {
-      part.kind = SelectorPart::Kind::Every;
-      if (!parse_uint(p.substr(6), part.step) || part.step == 0) {
-        return std::nullopt;
-      }
-      parts.push_back(part);
-      continue;
-    }
-    part.kind = SelectorPart::Kind::Range;
-    if (const std::size_t slash = p.find('/'); slash != std::string_view::npos) {
-      if (!parse_uint(p.substr(slash + 1), part.step) || part.step == 0) {
-        return std::nullopt;
-      }
-      p = p.substr(0, slash);
-    }
-    const std::size_t dash = p.find('-');
-    if (!parse_uint(p.substr(0, dash), part.first)) {
-      return std::nullopt;
-    }
-    if (dash == std::string_view::npos) {
-      part.last = part.first;
-    } else if (dash + 1 < p.size() && (!parse_uint(p.substr(dash + 1), part.last) || part.last < part.first)) {
-      return std::nullopt;
-    }
-    parts.push_back(part);
-  }
-  return parts;
-}
-
-bool selector_matches(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync) {
-  return std::ranges::any_of(parts, [&](const SelectorPart& p) {
-    switch (p.kind) {
-      case SelectorPart::Kind::All:
-        return true;
-      case SelectorPart::Kind::Rap:
-        return sync;
-      case SelectorPart::Kind::Every:
-        return i % p.step == 0;
-      case SelectorPart::Kind::Range:
-        return i >= p.first && i <= p.last && (i - p.first) % p.step == 0;
-    }
-    return false;
-  });
-}
 
 const char* default_framing(std::uint8_t codec) {
   switch (static_cast<fb::Codec>(codec)) {
@@ -311,11 +150,11 @@ ovt_status pick_frames(StreamCoreApi& api, ovt_Stream* stream, const fb::StreamI
       continue;
     }
     const fb::FrameInfo& frame = *frames->Get(static_cast<std::uint32_t>(t));
-    if (!selector_matches(plan.parts, d, frame.is_rap())) {
+    if (!selected(plan.parts, d, frame.is_rap())) {
       continue;
     }
     if (!plan.min_cvs) {
-      pick_own_units(plan, index, frame, sei, pick);
+      ovt::cli::cmd::pick_own_units(plan.by == ExtractBy::Raps, index, frame, sei, pick);
       continue;
     }
     if (const ovt_status st = pick_min_cvs(api, stream, index, plan, t, pick); st != OVT_OK) {
@@ -365,7 +204,7 @@ ovt_status resolve_extract_units(StreamCoreApi& api, ovt_Stream* stream, const f
     std::ranges::fill(pick, 1);
   } else if (plan.by == ExtractBy::Units) {
     for (std::uint32_t i = 0; i < n; ++i) {
-      pick[i] = selector_matches(plan.parts, i, false) ? 1 : 0;
+      pick[i] = selected(plan.parts, i, false) ? 1 : 0;
     }
   } else if (const ovt_status st = pick_frames(api, stream, index, plan, pick, error); st != OVT_OK) {
     return st;
