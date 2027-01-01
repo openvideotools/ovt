@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,23 +76,37 @@ std::vector<uint8_t> VerifiedReport::prefixed() const {
   return size_prefixed ? std::vector<uint8_t>(bytes.begin(), bytes.end()) : repack(root(), true);
 }
 
-Result<VerifiedReport> verify_report(std::span<const uint8_t> buf) {
+Result<VerifiedReport> verify_report(std::span<const uint8_t> input) {
   using R = Result<VerifiedReport>;
-  if (buf.data() == nullptr || buf.empty()) {
+  if (input.data() == nullptr || input.empty()) {
     return R::error(OVT_E_CORRUPT, "metrics export: empty report buffer");
+  }
+  // The verifier checks the alignment of a scalar against its offset in the buffer, so a caller's pointer that is not
+  // 8-byte aligned (a fuzz input, a slice of a file) verifies and then loads doubles from misaligned addresses.
+  // Verify and read a copy in that case.
+  std::shared_ptr<const std::vector<uint64_t>> owned;
+  std::span<const uint8_t> buf = input;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the address is only tested for alignment
+  const bool misaligned = reinterpret_cast<std::uintptr_t>(input.data()) % alignof(uint64_t) != 0;
+  if (misaligned) {
+    auto copy = std::make_shared<std::vector<uint64_t>>((input.size() + sizeof(uint64_t) - 1) / sizeof(uint64_t));
+    std::memcpy(copy->data(), input.data(), input.size());
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): byte view of the aligned copy
+    buf = std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(copy->data()), input.size());
+    owned = std::move(copy);
   }
   {
     flatbuffers::Verifier verifier(buf.data(), buf.size());
     const bool has_id = has_identifier(buf, true);
     if (verifier.VerifySizePrefixedBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier()
                                                                          : nullptr)) {
-      return R::ok(VerifiedReport{buf, true});
+      return R::ok(VerifiedReport{buf, true, owned});
     }
   }
   flatbuffers::Verifier verifier(buf.data(), buf.size());
   const bool has_id = has_identifier(buf, false);
   if (verifier.VerifyBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier() : nullptr)) {
-    return R::ok(VerifiedReport{buf, false});
+    return R::ok(VerifiedReport{buf, false, owned});
   }
   return R::error(OVT_E_CORRUPT, "metrics export: the bytes are not a MetricsReport FlatBuffer");
 }
