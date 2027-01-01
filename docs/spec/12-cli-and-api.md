@@ -150,7 +150,7 @@ The envelope table is `ovt.fb.CliEnvelope` (`core/schema/ovt_model.fbs`, chapter
 
 **`yuview`.** YUView statistics CSV ("Statistics Extension Syntax", semicolon-separated, `%;syntax-version;v1.2` header). Exact mapping of `CellGrid`/`Block`/`MotionVector` to YUView types is normative in chapter 06 §6.8.2; `analyze --format yuview` MUST produce a file that YUView 2.14 opens over the matching decoded YUV without warnings.
 
-**`vmaf-json`.** Only for `metrics`: the libvmaf `--json` layout (chapter 09 §9.9 key mapping; also available as a side file through `--vmaf-json <path>`, §12.2.9).
+**`vmaf-json`.** Only for `metrics`: the libvmaf `--json` layout, one chapter 09 §9.5.8 document per successful `--distorted`, in `-d` order, each on one line ending in `\n` (JSON Lines; with one `-d` exactly one document); a failed input writes no line (exit 9); `--pretty` does not apply (accepted `spec-question` #2150; chapter 09 §9.9 key mapping; also available as a side file through `--vmaf-json <path>`, §12.2.9).
 
 **`mv-csv`.** Only for `analyze`: one row per `MotionVector` (`--csv-rows mv`, §12.2.8).
 
@@ -570,7 +570,7 @@ ovt analyze clip.hevc --range 0-59 --plugin de265 --validate -f json | jq '[.dia
 | `--maps` | flag | off | Export per-frame quality maps (`FrameScore.map_blob_id`) to `--maps-dir` as 16-bit PGM, one file per frame at `<maps-dir>/<metric>/<display_index:06>.pgm` (e.g. `out/psnr/000010.pgm`; chapter 4 FR-VQ-011), block size `map_block_size`. The cache keeps the binary `.ovtmap` form of chapter 9 §9.9.4. |
 | `--maps-dir <dir>` | path | `<output>.maps/` | |
 | `--pool <list>` | comma list of `mean,harmonic_mean,min,max,p5,p95,median,all` (chapter 09 §9.5.5; `harmonic` is accepted as an alias of `harmonic_mean`) | `mean,harmonic_mean,min` | Which pooled values to print (all are stored in `MetricsResult`; this only affects `text`/`csv`). |
-| `--vmaf-json <path>` | path | | Additionally write a **libvmaf-compatible JSON** (`vmaf --json` layout: `version`, `fps`, `frames[].frameNum`, `frames[].metrics.{vmaf,psnr_y,...}`, `pooled_metrics`, `aggregate_metrics`) so existing dashboards consume it unchanged; `--format vmaf-json` writes the same document as the main output. Chapter 09 §9.9 gives the key mapping. (Not `--json <path>`: `--json` is the global alias of `--format json`, §12.1.2.) |
+| `--vmaf-json <path>` | path | | Additionally write a **libvmaf-compatible JSON** (`vmaf --json` layout: `version`, `fps`, `frames[].frameNum`, `frames[].metrics.{vmaf,psnr_y,...}`, `pooled_metrics`, `aggregate_metrics`) so existing dashboards consume it unchanged; `--format vmaf-json` writes the same document as the main output. Chapter 09 §9.9 gives the key mapping. (Not `--json <path>`: `--json` is the global alias of `--format json`, §12.1.2.) With one `-d` the file holds that document; with several `-d` the path must contain `{distorted}` (one libvmaf document per file), otherwise `CLI-0001` `--vmaf-json with several --distorted needs {distorted} in the path` (exit 2) before anything runs (accepted `spec-question` #2150). |
 | `--csv <path>` | path | | Additionally write the per-frame CSV regardless of `--format`. |
 | `--fail-below <metric>=<value>` | repeatable | | Exit 8 if the pooled mean of `metric` is below `value` (e.g. `vmaf=93`), with one `CLI-0015` diagnostic per (distorted, threshold) that fails in the envelope's `diagnostics[]` (§12.1.3); a metric named here that the run did not compute is `CLI-0001`, exit 2, decided before scoring; when an input failed, exit 9 wins (#2110). |
 | `--subsample <n>` | int | 1 | Score every n-th frame (libvmaf `--subsample` semantics). |
@@ -1347,7 +1347,7 @@ typedef struct ovt_Cache ovt_Cache;
 typedef struct ovt_CacheEntry ovt_CacheEntry;                 /* one source_hash directory */
 ovt_status ovt_cache_open(const char* root /*nullable = default dir*/, const char* opts_json /*nullable: {"max_bytes":n,"read_only":false}*/, ovt_Cache** out);
 ovt_status ovt_cache_entry(ovt_Cache*, const uint8_t source_hash[32], ovt_CacheEntry** out);      /* creates the entry directory if absent */
-ovt_status ovt_cache_put_index(ovt_CacheEntry*, const uint8_t* stream_index_fb, size_t len);
+ovt_status ovt_cache_put_index(ovt_CacheEntry*, const uint8_t* stream_index_fb, size_t len);   /* stream_index_fb may carry the OVTI identifier or not; the cache verifies the buffer as it came and writes the size prefix and identifier itself, so the stored index.fb is byte-identical either way and the caller makes no copy (#2072 ruling 2) */
 ovt_status ovt_cache_get_index(ovt_CacheEntry*, ovt_Buffer* out);                                /* OVT_E_IO when absent */
 ovt_status ovt_cache_put_frame(ovt_CacheEntry*, uint32_t decode_index, const uint8_t* frame_analysis_fb, size_t len);
 ovt_status ovt_cache_get_frame(ovt_CacheEntry*, uint32_t decode_index, ovt_Buffer* out);
