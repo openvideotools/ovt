@@ -1,0 +1,18 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3bÖ24950    "slice_count": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diagnostics": [
+    {
+      "severity": "Warning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and Âµ"
+    }
+  ]
+}

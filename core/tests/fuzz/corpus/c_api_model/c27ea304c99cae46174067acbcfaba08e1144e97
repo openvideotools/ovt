@@ -1,0 +1,21 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424;50575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d14",
+  "units": [
+    {
+      "index": 0,
+      "file_span": {
+        "offset": 3,
+        "length": 143
+      },
+      "prefix_span": {
+    "skip": false,
+      "merge_or_direct": false,
+ _depth_luma": 0,
+      "bit_dep"Warning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

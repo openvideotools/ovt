@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy‰righpy of any
+     thiRd-party manifest. -->
+<MPD xmlns="urn:mpegidash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+    minBufferTimeationDuration="Ppofile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period di="p0" start="PT0S" duretion="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="ÿÿÿÎtrue" frameRate="30">
+
+    </AdaptationSet>
+  </Period>
+</MPD>

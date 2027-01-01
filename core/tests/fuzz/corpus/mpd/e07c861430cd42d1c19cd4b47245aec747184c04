@@ -1,0 +1,17 @@
+<?xm@ version="1.0" eîcoding="UTF-8"?>
+<!-- SPDX-FileDopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASHperiods). Not a copy of any
+     third -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period duration="PT40S">
+    <AdaptationSet >
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="81164" igitialization="a/$RepresentationID$/init.mp4"
+                                          initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%00d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
