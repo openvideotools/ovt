@@ -10,10 +10,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Popup {
+OvtPopup {
     id: popup
-
-    palette: OvtStyle.popupPalette
 
     objectName: "jobsPopover"
     // #1884: the model's own row count. A ListView applies model changes when it next lays out, so rows removed while

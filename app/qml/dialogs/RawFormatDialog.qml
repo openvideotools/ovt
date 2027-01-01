@@ -9,10 +9,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     property alias path: format.path
     readonly property alias format: format
@@ -52,8 +50,7 @@ Dialog {
                 Accessible.name: "Height"
             }
             Label { text: "Chroma format" }
-            ComboBox {
-                popup.palette: OvtStyle.popupPalette
+            OvtComboBox {
                 objectName: "rawChroma"
                 model: ["400", "420", "422", "444"]
                 currentIndex: Math.max(0, model.indexOf(format.chromaFormat))

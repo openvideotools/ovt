@@ -12,10 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Popup {
+OvtPopup {
     id: popup
-
-    palette: OvtStyle.popupPalette
 
     objectName: "specRefPopup"
     // The reference as shown and copied, and its split (SpecRefs.parse).

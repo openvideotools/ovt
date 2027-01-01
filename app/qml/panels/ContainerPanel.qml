@@ -43,10 +43,8 @@ Item {
         boxMenu.popup()
     }
 
-    Menu {
+    OvtContextMenu {
         id: boxMenu
-
-        palette: OvtStyle.popupPalette
 
         property var index
 
@@ -82,10 +80,8 @@ Item {
     }
 
     // Export box bytes: a path in a field (no QtQuick.Dialogs), and a question before an existing file is replaced.
-    Popup {
+    OvtPopup {
         id: exportPopup
-
-        palette: OvtStyle.popupPalette
 
         property var index
         property alias path: exportPath
@@ -157,10 +153,8 @@ Item {
             }
         }
 
-        Dialog {
+        OvtDialog {
             id: replaceDialog
-
-            palette: OvtStyle.popupPalette
 
             objectName: "containerExportReplace"
             parent: Overlay.overlay

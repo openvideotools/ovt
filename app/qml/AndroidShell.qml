@@ -211,9 +211,8 @@ Page {
     property string testPopupForTest: ""
     onTestPopupForTestChanged: testPopupForTest.startsWith("open:") ? testPopup.open() : testPopup.close()
     readonly property bool testPopupOpenForTest: testPopup.opened
-    Popup {
+    OvtPopup {
         id: testPopup
-        palette: OvtStyle.popupPalette
         x: 0
         y: 0
         width: 8

@@ -10,10 +10,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "keymapDialog"
     // The action waiting for a key press, "" when none.

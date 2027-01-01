@@ -110,10 +110,8 @@ Item {
         }
     }
 
-    Menu {
+    OvtContextMenu {
         id: valueMenu
-
-        palette: OvtStyle.popupPalette
 
         property string value: ""
         property string specRef: ""

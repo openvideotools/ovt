@@ -12,10 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "gotoDialog"
     property var handler: null

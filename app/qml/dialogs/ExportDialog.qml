@@ -12,10 +12,8 @@ import QtQuick.Layouts
 import QtCore
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "exportDialog"
     // The Export ▸ action id shown (file.export.*).
@@ -72,8 +70,7 @@ Dialog {
             resultLabel.text = reason !== "" ? reason : qsTr("The export could not start.")
     }
 
-    property Dialog replaceDialog: Dialog {
-        palette: OvtStyle.popupPalette
+    property Dialog replaceDialog: OvtDialog {
         objectName: "exportReplace"
         parent: dialog.parent
         anchors.centerIn: parent
@@ -120,10 +117,8 @@ Dialog {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        ComboBox {
+        OvtComboBox {
             id: itemBox
-
-            popup.palette: OvtStyle.popupPalette
 
             objectName: "exportItem"
             Layout.fillWidth: true

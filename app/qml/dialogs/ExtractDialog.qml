@@ -12,10 +12,8 @@ import QtQuick.Layouts
 import QtCore
 import OvtStudio
 
-Dialog {
+OvtDialog {
     id: dialog
-
-    palette: OvtStyle.popupPalette
 
     objectName: "extractDialog"
     property string mode: "frames"
@@ -87,8 +85,7 @@ Dialog {
             resultLabel.text = error
     }
 
-    property Dialog replaceDialog: Dialog {
-        palette: OvtStyle.popupPalette
+    property Dialog replaceDialog: OvtDialog {
         objectName: "extractReplace"
         parent: dialog.parent
         anchors.centerIn: parent
@@ -138,10 +135,8 @@ Dialog {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        ComboBox {
+        OvtComboBox {
             id: modeBox
-
-            popup.palette: OvtStyle.popupPalette
 
             objectName: "extractMode"
             Layout.fillWidth: true
@@ -208,10 +203,8 @@ Dialog {
             }
 
             Label { text: qsTr("Framing") }
-            ComboBox {
+            OvtComboBox {
                 id: framingBox
-
-                popup.palette: OvtStyle.popupPalette
 
                 objectName: "extractFraming"
                 Layout.fillWidth: true

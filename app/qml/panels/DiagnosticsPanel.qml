@@ -62,8 +62,7 @@ Item {
                 spacing: OvtStyle.spacing
                 RowLayout {
                     Layout.fillWidth: true
-                    ComboBox {
-                        popup.palette: OvtStyle.popupPalette
+                    OvtComboBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "severityFilter"
                         model: ["All", "Warnings and errors", "Errors"]
@@ -168,8 +167,7 @@ Item {
                 spacing: OvtStyle.spacing
                 RowLayout {
                     Layout.fillWidth: true
-                    ComboBox {
-                        popup.palette: OvtStyle.popupPalette
+                    OvtComboBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "logLevel"
                         model: ["Trace", "Debug", "Info", "Warn", "Error"]
@@ -247,10 +245,8 @@ Item {
 
     // "Save…" writes the lines the Log filter shows (LogSink::save, format of ovt::log::format_line). A path field
     // instead of a native file dialog keeps the panel free of QtQuick.Dialogs and testable offscreen.
-    Popup {
+    OvtPopup {
         id: saveLogPopup
-
-        palette: OvtStyle.popupPalette
 
         objectName: "saveLogPopup"
         parent: Overlay.overlay
