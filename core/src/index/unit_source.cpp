@@ -559,7 +559,7 @@ ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, i
     return R::error(OVT_E_INVALID_ARG, fmt::format("track {} does not exist ({} tracks)", track_index, count));
   }
   if (count == 0 && c.format == container::Format::Mpegts) {
-    // SPEC-ASSUMPTION(#2116): tracks come from the PMT; PES the file carries without one are not listed.
+    // Tracks come from the PMT; PES the file carries without one are not listed (§8.6.7, #2116).
     return R::error(OVT_E_UNSUPPORTED,
                     "the transport stream lists no track: it has no PAT/PMT naming an elementary stream with PES "
                     "packets (CNT-TS-1003), so its streams cannot be analysed");
@@ -587,7 +587,7 @@ ovt::Result<std::unique_ptr<UnitSource>> open_reader_samples(ovt_Container& c, i
   }
   SampleEntryConfig config = std::move(built).value();
   // A sample the reader cannot reproduce (Matroska ContentCompAlgo other than 3) is not silently read another way
-  // (#1358): the stream does not open. SPEC-ASSUMPTION(#2115).
+  // (#1358): the stream does not open (§8.1.1 rule 4, #2115).
   const ReaderSamples probe(c, track_index, config);
   ReaderSample first;
   if (probe.count() != 0 && !probe.read(0, first)) {

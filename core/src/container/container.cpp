@@ -231,7 +231,7 @@ std::optional<uint64_t> Reader::sample_count(int track_index) const {
   return flatbuffers::GetRoot<fb::TrackInfo>(info.data())->sample_count();
 }
 
-// SPEC-ASSUMPTION(#2114): the SampleTable's is_sync flags decide; the equivalence test checks them against the Cues.
+// The SampleTable's is_sync flags decide; the equivalence test checks them against the Cues (§8.7.5, #2114).
 std::optional<uint64_t> Reader::seek_sample(int track_index, uint64_t sample_index) const {
   const std::vector<uint8_t> bytes = sample_table(track_index, 0, 0);
   if (bytes.empty()) {

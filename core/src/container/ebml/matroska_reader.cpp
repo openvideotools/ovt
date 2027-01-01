@@ -153,7 +153,7 @@ std::optional<SampleRead> MatroskaReader::read_sample(int track_index, uint64_t 
   const auto ordinal = static_cast<size_t>(track_index);
   const ContentCompression* comp = ordinal < model_.compression.size() ? &model_.compression[ordinal] : nullptr;
   if (comp != nullptr && comp->present && comp->algo != 3) {
-    return std::nullopt;  // SPEC-ASSUMPTION(#2115): zlib, bzlib and lzo frames are not reproduced
+    return std::nullopt;  // zlib, bzlib and lzo frames are not reproduced (§8.1.1 rule 4, #2115)
   }
   const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, jobs::Cancel::never());
   if (!t || sample_index >= t->count || sample_index >= t->offset.size() || sample_index >= t->size.size()) {
