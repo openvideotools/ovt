@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -208,36 +209,49 @@ std::atomic<bool> g_force_suspect{false};
 
 constexpr int kReuseDraws = 8;
 
-// #1989: a new renderer draws the frame kReuseDraws times more ("same": its pool textures reused, so invalidated and
-// drawn again each time), then kReuseDraws times with the source crop alternating by 2 luma samples at the right edge
-// ("alt": the intermediates change size, so they are recreated each time). Counts the draws more than
-// kSuspectTolerance off that renderer's first draw, as "reuse[same:<n>/8 alt:<n>/8]". The live renderer is untouched;
-// a count above 0 reproduces the fault on demand.
+// #1989: a new renderer's first draw of the frame is the reference; it then draws the frame kReuseDraws times more
+// ("same": its pool textures reused, so invalidated and drawn again each time, 1+8 draws). Then kReuseDraws draws
+// alternate the source crop, narrowed by 2 luma samples at the right edge, and the full one ("alt": the intermediates
+// change size, so they are recreated each time). A narrow draw is compared with a first narrow draw made before them
+// (the narrow picture is rescaled, so a point near a patch edge may move), a full one with the reference. Counts the
+// draws more than kSuspectTolerance off, as "reuse[same:<n>/8 alt:<narrow n>/4+<full n>/4 ms=<time>]". The live
+// renderer is untouched; a count above 0 reproduces the fault on demand.
 std::string reuse_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
                         const struct pl_render_params& params) {
+  const auto start = std::chrono::steady_clock::now();
   pl_renderer rr = pl_renderer_create(draw.gpu->log, draw.gpu);
   if (rr == nullptr) {
     return "reuse[none]";
   }
-  std::vector<std::array<int, 3>> first;
-  static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &first));
+  const auto draw_values = [&](const struct pl_frame* image) {
+    std::vector<std::array<int, 3>> v;
+    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v, image));
+    return v;
+  };
+  const std::vector<std::array<int, 3>> first = draw_values(nullptr);
   int same = 0;
   for (int i = 0; i < kReuseDraws; ++i) {
-    std::vector<std::array<int, 3>> v;
-    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v));
-    same += suspect_between(first, v) ? 1 : 0;
+    same += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
   }
   struct pl_frame narrow = *draw.image;
   narrow.crop.x1 -= 2.0F;
-  int alt = 0;
+  const std::vector<std::array<int, 3>> first_narrow = draw_values(&narrow);
+  int alt_narrow = 0;
+  int alt_full = 0;
   for (int i = 0; i < kReuseDraws; ++i) {
-    std::vector<std::array<int, 3>> v;
-    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v, i % 2 == 0 ? &narrow : nullptr));
-    alt += suspect_between(first, v) ? 1 : 0;
+    if (i % 2 == 0) {
+      alt_narrow += suspect_between(first_narrow, draw_values(&narrow)) ? 1 : 0;
+    } else {
+      alt_full += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
+    }
   }
   pl_renderer_destroy(&rr);
-  return "reuse[same:" + std::to_string(same) + "/" + std::to_string(kReuseDraws) + " alt:" + std::to_string(alt) +
-         "/" + std::to_string(kReuseDraws) + "]";
+  const auto ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+  const std::string half = "/" + std::to_string(kReuseDraws / 2);
+  return "reuse[same:" + std::to_string(same) + "/" + std::to_string(kReuseDraws) +
+         " alt:" + std::to_string(alt_narrow) + half + "+" + std::to_string(alt_full) + half +
+         " ms=" + std::to_string(ms) + "]";
 }
 
 }  // namespace

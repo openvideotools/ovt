@@ -657,7 +657,7 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   CHECK(signatures("fresh") == signatures("twin"));
   CHECK(signatures("fresh2") == signatures("twin"));
   // The reuse stress draws right every time on a working GL.
-  CHECK(diag.find(" reuse[same:0/8 alt:0/8]") != std::string::npos);
+  CHECK(diag.find(" reuse[same:0/8 alt:0/4+0/4 ms=") != std::string::npos);
   // A clean draw leaves the live renderer alone: no lowbit, no suspect word (Reviewer D).
   CHECK(diag.find("suspect") == std::string::npos);
   CHECK(diag.find(" lowbit[") == std::string::npos);
