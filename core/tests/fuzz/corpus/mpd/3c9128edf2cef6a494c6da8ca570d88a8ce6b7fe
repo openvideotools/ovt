@@ -1,0 +1,21 @@
+<?xAml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fof adurationy
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxemrn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duraid="p0" start="PT0S" duration="PT20S">
+   ;<AdaptationSet id="1" contentTRepresenaittonIDype="video" mimeType="vi1ideo/mp8" segmentAlignment="true" frameRate="30">
+      <MontentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30001" duration="101e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="128000">
+ &&&&&&&<SegmentTemplate timescale="48000" initialization="a/$RepresenaittonID$/init.mp4"
+     startNumber="0" duration="4000"
+                         initial†ization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

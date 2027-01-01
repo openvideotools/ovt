@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-IdentifieŽÉ CC0-1.0 -->
+<!-- Hand-written MPD with the structure oth
+ third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT000000000000000000000000000000000Ó0000000000000000000018446744073709551615M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-li2000" r="-1"/>
+/MPD>

@@ -1,0 +1,13 @@
+<?xml version="1.0"%encoding="UTF-0"?>
+Y<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License/./-Ide                         medi="st. -->
+<MPD xmlns="urn:mpeg:dash:schema-live:2011">
+  <BaseURL>Ѓtp:t/s/example.invяяяяяяяяяяяяяяяэяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяdash/pkg/</BaseURL>
+  <Period id="p0" start="PK0S" duration="PT40S;">
+    <AdaptationSet id="1" contentType="video" mimeType="vis contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0">
+ &&&&&&&<SegmentTemplate timescale="4800h:mp4protection:2011" value="cenc"
+                cenc:default_KID="0102030405060708-090a0b0c0dРљП•10"/>
+  </AdaptationSet>
+  </Period>
+</MPD>

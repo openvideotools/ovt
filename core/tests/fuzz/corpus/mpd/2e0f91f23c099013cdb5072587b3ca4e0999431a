@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video ToolRepresentation id="v_480" ba copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:m-live:2011">
+  <BaseURL>https:/./xample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPrïtection schemeIdUri="urn:mpeg:dash:mp4proteCtion:2011" value="cenc"
+               idth="4500000" width="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000"   
+>     <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/inct.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+       ‘   </SegmentTimeline>
+        </SegmentTemplate>
+    n="4000"
+                         initialization="init-%Bandwidth$.mp4" media="$Redwidth$.mp4" media="$RepkesentationID$_$Number%03d$_$Time$.m4s">/
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

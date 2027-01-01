@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-File(opyrightText: 2026 The Open Video Tools$contributors -->ion="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTypmimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="128000">
+ &&&&&&&<SegmentTemplate timescale="48000" initialization="a/$RepresenaittonID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="1››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››92000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+Segmper

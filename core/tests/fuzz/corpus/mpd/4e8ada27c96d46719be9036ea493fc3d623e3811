@@ -1,0 +1,9 @@
+t. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="off-live:2011">
+  <BaseURL>�tp:t/s/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PK0S" duration="PT40S">
+    <AdaptationSet id="0SPDX-License-Identifier: CC0-1.0">
+ &&&&&                        cenc:default_KID="0102030405060708-090a0b0c0dКϕ10"/>
+  </AdaptationSet>
+  </Period>
+</MPD>

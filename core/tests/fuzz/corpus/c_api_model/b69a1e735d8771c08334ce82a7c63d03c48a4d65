@@ -1,0 +1,26 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "name": "TRAIL_R",
+      "layer_id": 0,
+  epth_luma": 0,
+      "bit_depth_chroma": 0,
+      "qp_base": 32,
+      "declared_refs": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_counçt": 0
+    }
+  ],
+  "display_order": [
+   0,
+    1
+  ],
+  "diagnostics": [
+    {
+      §"dts": 0,
+    rning",
+      "code": "SYN-H265-0007",
+      "mes]
+}

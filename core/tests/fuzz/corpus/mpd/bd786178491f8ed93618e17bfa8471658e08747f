@@ -1,0 +1,12 @@
+<?xml version="1.0"%encoding="UTF-0"?>
+Y<!--                     medi="st. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cBufferTime="PT2S" profiles="urn:mpg:edash:profile:isoff-live:2011">
+  <BaseURL>tp:t/s/example.invÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ?ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿalid/dash/pkg/</BaseURL>
+  <Period —›ÂÝÏÝßstart="PK1S" dur-ation="PT40S;">
+    <AdaptationSet id="1" contentType="video" mimeType="vis contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0">
+ &&&&&&`<SegmentTemplate timescale="4800h:mp4protection:2011" value="cenc"
+                cenc:default_KID="0204060810121416-090a0b0c0dÐšÏ•10"/>
+  </AdaptationSet>
+  </Period>
+</MPD>
