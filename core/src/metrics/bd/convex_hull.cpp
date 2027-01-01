@@ -9,8 +9,8 @@
 // from that published description. libaom's convexhull_framework `CalcBDRate.py` is only the oracle of the golden
 // comparison (docs/acceptance/wi/WI-4.308.md) and was not read to write this.
 //
-// SPEC-ASSUMPTION(#2106): the hull ends at the best metric (points with a worse metric at a higher rate are not hull
-// points), and a non-finite value or a rate <= 0 is OVT_E_INVALID_ARG.
+// Chapter 9 §9.8.5 (accepted spec-question #2106): the hull ends at the best metric (points with a worse metric at a
+// higher rate are not hull points), and a non-finite value or a rate <= 0 is OVT_E_INVALID_ARG.
 
 #include "metrics/bd/convex_hull.h"
 
