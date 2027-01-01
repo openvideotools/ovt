@@ -38,12 +38,11 @@ ovt_tp_apply_patches(_ovt_de265_patch SERIES "${OVT_DE265_PATCH_SERIES}" INSTALL
 cmake_path(GET OVT_DE265_PATCH_SERIES PARENT_PATH _ovt_de265_patch_dir)
 file(GLOB _ovt_de265_patch_files CONFIGURE_DEPENDS "${_ovt_de265_patch_dir}/*.patch")
 
-# UBSan: libde265 left-shifts negative coefficients on purpose (in 1.0.15 for example transform_skip_residual_fallback()
-# in fallback-dct.cc; the current pin casts that one to unsigned and has not been checked for others), which
-# -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20 defines it as the arithmetic shift every
-# supported compiler emits). Suppression files cannot silence it under -fno-sanitize-recover=all, so this one check is
-# turned off for libde265 only; every other check stays on and OVT's own code keeps shift-base. The flags repeat
-# OVT_TP_SANITIZER_C_FLAGS, because this later -D replaces the one in
+# UBSan: libde265 left-shifts negative coefficients on purpose (for example transform_skip_residual_fallback() in
+# fallback-dct.cc, last checked in 1.0.16), which -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20
+# defines it as the arithmetic shift every supported compiler emits). Suppression files cannot silence it under
+# -fno-sanitize-recover=all, so this one check is turned off for libde265 only; every other check stays on and OVT's
+# own code keeps shift-base. The flags repeat OVT_TP_SANITIZER_C_FLAGS, because this later -D replaces the one in
 # OVT_TP_CMAKE_TOOLCHAIN_ARGS. Tracked in https://github.com/openvideotools/ovt/issues/236; remove when the pin
 # includes an upstream fix.
 set(_ovt_de265_flag_args "")
