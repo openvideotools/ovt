@@ -209,6 +209,8 @@ val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
     // SiblingSurfaceTest (WI-A.454): a real 10-bit PQ HEVC clip, CC0 (tests/corpora/LICENSES.md syn_pat_pq_patches_1000).
     // Test APK only: an HEVC stream is never shipped in the app APK (codec patents, check with Karl before any change).
     clips.from(ovtRoot.resolve("tests/corpora/patterns/pq_patches_1000.mp4"))
+    // SafFlowsTest (WI-A.452c): the ContainerTree `ovt probe` writes for h264.mp4 (its `result`), the expected export.
+    clips.from(ovtRoot.resolve("cli/tests/golden/cases/probe_h264_mp4_json.stdout"))
     outputDir.set(layout.buildDirectory.dir("generated/ovt/androidTestAssets"))
 }
 

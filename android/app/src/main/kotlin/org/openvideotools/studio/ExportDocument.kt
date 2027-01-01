@@ -37,7 +37,12 @@ internal class ExportDocument(
         val suggestedName: String,
         val mimeType: String,
         val hdrContent: Boolean = false,
-        val writer: (OutputStream) -> Unit,
+        /**
+         * Set (WI-A.452c): the document's bytes are not written here; [onUri] gets the picked URI on the main thread
+         * and the app writes through `ContentFds.openWriteFd`. Then [writer] is not used.
+         */
+        val onUri: ((Uri) -> Unit)? = null,
+        val writer: (OutputStream) -> Unit = {},
     )
 
     private var pending: Request? = null
@@ -47,6 +52,10 @@ internal class ExportDocument(
             val request = pending
             pending = null
             if (uri == null || request == null) return@registerForActivityResult
+            request.onUri?.let {
+                it(uri)
+                return@registerForActivityResult
+            }
             worker.execute {
                 val ok = write(activity.contentResolver, uri, request.writer)
                 activity.runOnUiThread {
