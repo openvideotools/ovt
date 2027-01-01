@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -335,4 +337,52 @@ TEST_CASE("WI-3.310a: a report rebuilt from the Netflix vmaf_v0.6.1 golden expor
   // libvmaf's `max` is not stored in the report: it is recomputed over the scored frames and equals the oracle's.
   CHECK(doc.at("pooled_metrics").at("vmaf").at("max") == 87.181418);
   CHECK(doc.at("pooled_metrics").at("integer_motion").at("min") == 0.0);
+}
+
+TEST_CASE("fuzz metrics_export: an engine string that is not UTF-8 is OVT_E_CORRUPT from the vmaf-json export",
+          "[metrics][export][vmaf][fast]") {
+  // The libvmaf result's engine string after "libvmaf " becomes the file's "version"; a byte such as 0x8A made
+  // nlohmann::json::dump throw type_error.316 out of the exporter (CI fuzz-smoke crash).
+  ovt::fb::MetricsReportT bad = report();
+  bad.results[1]->engine = std::string("libvmaf 3.\x8a");
+  const std::vector<uint8_t> bad_buf = pack_prefixed(bad);
+  ovt_Buffer out{};
+  CHECK(ovt_metrics_export_vmaf_json(bad_buf.data(), bad_buf.size(), &out) == OVT_E_CORRUPT);
+  const auto refused =
+      ovt::metrics::exporter::vmaf_json_document(ovt::metrics::exporter::verify_report(bad_buf).value());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.message().find("UTF-8") != std::string::npos);
+}
+
+namespace {
+
+std::uintptr_t address_of(const void* p) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): only the address value is used
+  return reinterpret_cast<std::uintptr_t>(p);
+}
+
+}  // namespace
+
+TEST_CASE("fuzz metrics_export: every exporter reads a report given at a misaligned address without a misaligned load",
+          "[metrics][export][vmaf][fast]") {
+  // The FlatBuffers verifier checks scalar alignment against buffer offsets, so a caller's buffer at an odd address
+  // verified and the doubles were then loaded misaligned (UBSan, buffer.h:114). verify_report copies it aligned.
+  const std::vector<uint8_t> buf = pack_prefixed(report());
+  const std::string expected = export_text(buf);
+  for (size_t shift = 1; shift < 8; ++shift) {
+    std::vector<uint8_t> raw(buf.size() + 16);
+    const size_t aligned = (8 - address_of(raw.data()) % 8) % 8;
+    uint8_t* at = raw.data() + aligned + shift;
+    std::copy(buf.begin(), buf.end(), at);
+    const std::span<const uint8_t> view(at, buf.size());
+    const auto verified = ovt::metrics::exporter::verify_report(view);
+    REQUIRE(verified);
+    CHECK(address_of(verified.value().bytes.data()) % 8 == 0);
+    const auto vmaf = ovt::metrics::exporter::vmaf_json_document(verified.value());
+    REQUIRE(vmaf);
+    CHECK(vmaf.value() == expected);
+    CHECK(ovt::metrics::exporter::json_document(verified.value(), false));
+    CHECK(ovt::metrics::exporter::csv_tables(verified.value().root()));
+    CHECK(ovt::metrics::exporter::fb_document(verified.value(), 0) == buf);
+  }
 }

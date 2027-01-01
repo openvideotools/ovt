@@ -100,6 +100,10 @@ Result<std::vector<Column>> select_columns(const ovt::fb::MetricsReport& report)
   std::stable_partition(selected.begin(), selected.end(), [](const ovt::fb::MetricsResult* r) { return is_model(*r); });
   std::vector<Column> columns;
   for (const ovt::fb::MetricsResult* r : selected) {
+    // The engine string supplies the file's "version"; append_string would throw on bytes that are not UTF-8.
+    if (!model::is_utf8(r->engine()->string_view())) {
+      return Result<std::vector<Column>>::error(OVT_E_CORRUPT, "vmaf-json: engine is not UTF-8");
+    }
     if (r->descriptor()->id() != nullptr && !model::is_utf8(r->descriptor()->id()->string_view())) {
       return Result<std::vector<Column>>::error(OVT_E_CORRUPT, "vmaf-json: descriptor.id is not UTF-8");
     }

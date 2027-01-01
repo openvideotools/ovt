@@ -10,6 +10,7 @@
 #define OVT_SRC_METRICS_EXPORT_EXPORT_H
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,8 +25,12 @@ namespace ovt::metrics::exporter {
 // adding the 4-byte prefix misaligns every 8-byte scalar), so the other form is produced by re-packing through the
 // object API, never by slicing.
 struct VerifiedReport {
-  std::span<const uint8_t> bytes;  // the caller's bytes
+  std::span<const uint8_t> bytes;  // the caller's bytes, or `owned` when the caller's were not 8-byte aligned
   bool size_prefixed = false;
+  // Set by verify_report() when the caller's pointer is not 8-byte aligned: the FlatBuffers verifier checks scalar
+  // alignment against buffer offsets, not addresses, so reading a double through a misaligned pointer would be
+  // undefined behaviour. `bytes` then views this copy.
+  std::shared_ptr<const std::vector<uint64_t>> owned;
 
   [[nodiscard]] const ovt::fb::MetricsReport& root() const noexcept;
   // The plain form (finished with the identifier): `bytes` copied when not size-prefixed, else re-packed.
@@ -35,7 +40,7 @@ struct VerifiedReport {
 };
 
 // Verifies `buf` in either form (the identifier is checked when the buffer carries one). OVT_E_CORRUPT otherwise.
-[[nodiscard]] Result<VerifiedReport> verify_report(std::span<const uint8_t> buf);
+[[nodiscard]] Result<VerifiedReport> verify_report(std::span<const uint8_t> input);
 
 struct CsvTables {
   std::string frames;   // `<base>_frames.csv`
