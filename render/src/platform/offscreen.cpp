@@ -24,6 +24,7 @@
 
 #include "log/render_log.h"
 #include "ovt/log.h"
+#include "platform/gl_uniforms.h"
 #include "surface/vk_no_timestamps.h"  // the host's device is loaded through it too
 
 // GlTexture needs libplacebo's OpenGL backend (built on Android only, chapter 13 §13.3) and GLES 3.0 for the fence.
@@ -296,6 +297,7 @@ bool OffscreenGpu::create_gl(std::string& stage, std::string& reason) {
   params.egl_display = eglGetCurrentDisplay();
   params.egl_context = eglGetCurrentContext();
   params.allow_software = true;
+  apply_gl_uniform_policy();  // #1989: push every uniform on this GL
   pl_opengl gl = pl_opengl_create(log_, &params);
   if (gl == nullptr) {
     stage = "pl_gpu";

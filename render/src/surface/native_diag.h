@@ -58,12 +58,14 @@ struct NativeDiagDraw {
 //  then the twin again with one thing changed each time: nodither, nodeband, noscale (no scalers), clip (tone
 //  mapping clip), nolut, fresh (a new pl_renderer, so no cached shaders or objects), fresh2 (that renderer's second
 //  draw). Only when the draw is suspect (twin and fresh more than 12 apart in a channel at a point), the words say
-//  "suspect" and lowbit follows: the live renderer with force_low_bit_depth_fbos, its pool textures recreated. It
-//  runs last and only then, since it changes the live renderer; the device test fails on "suspect" (Reviewer D).
-//  reuse[same:<n>/8 alt:<n>/4+<n>/4 ms=<t>]: another new renderer's draws that went wrong when it reuses its pool
-//  textures (same size) or recreates them (source crop alternating), before suspect/lowbit; it never touches the live
-//  renderer. errors[] gives the cached render errors of the live and the fresh renderer; twin, fresh, fresh2 and lowbit
-//  end with their passes' shader signatures, " s:<sig>.<sig>…".
+//  "suspect", nocache follows (the live renderer with every uniform pushed, libplacebo patch 0004's switch; ends in
+//  " u:<updates pushed>") and then lowbit. nocache tells something only in a control run
+//  (debug.ovt.gl_uniform_cache=1, platform/gl_uniforms.h): with the fix on, twin already pushes every uniform. It
+//  turns the switch on for the whole process while it draws, so another surface's draw at that moment pushes every
+//  uniform too (accepted, Reviewer D). Then lowbit: the live renderer with force_low_bit_depth_fbos, its pool textures
+//  recreated. It runs last and only then, since it changes the live renderer; the device test fails on "suspect"
+//  (Reviewer D). errors[] gives the cached render errors of the live and the fresh renderer; twin, fresh, fresh2
+//  and lowbit end with their passes' shader signatures, " s:<sig>.<sig>…".
 // `twin` is the caller's texture, made or resized here. Returns the words without the passes.
 std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex& twin);
 

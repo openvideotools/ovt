@@ -52,6 +52,7 @@
 #include "pipeline/sample_grid.h"
 #include "pipeline/view_transform.h"
 #include "platform/android_egl_rules.h"
+#include "platform/gl_uniforms.h"
 #include "platform/native_target.h"
 #include "platform/offscreen.h"
 #include "surface/native_diag.h"
@@ -1538,6 +1539,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     params.make_current = gl_native_make_current;
     params.release_current = gl_native_release_current;
     params.priv = gl_out_.get();
+    detail::apply_gl_uniform_policy();  // #1989: push every uniform on this GL
     gl_ = pl_opengl_create(log_, &params);
     if (gl_ != nullptr) {
       struct pl_opengl_swapchain_params sp = {};

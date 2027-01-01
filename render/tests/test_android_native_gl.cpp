@@ -15,6 +15,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <libplacebo/colorspace.h>
+#include <libplacebo/dispatch.h>
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@
 #include "ovt/render/video_surface.h"
 #include "pipeline/plane_format_hooks.h"
 #include "platform/android_egl_rules.h"
+#include "platform/gl_uniforms.h"
 #include "render_test_support.h"
 #include "surface/native_diag.h"
 #include "surface/output_download.h"
@@ -656,8 +658,6 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   CHECK(signatures("twin").size() > 4);
   CHECK(signatures("fresh") == signatures("twin"));
   CHECK(signatures("fresh2") == signatures("twin"));
-  // The reuse stress draws right every time on a working GL.
-  CHECK(diag.find(" reuse[same:0/8 alt:0/4+0/4 ms=") != std::string::npos);
   // A clean draw leaves the live renderer alone: no lowbit, no suspect word (Reviewer D).
   CHECK(diag.find("suspect") == std::string::npos);
   CHECK(diag.find(" lowbit[") == std::string::npos);
@@ -665,7 +665,8 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
 
 // #1989 (Reviewer D): a suspect draw (the seam stands in for a twin far from the fresh renderer's) says "suspect" and
 // only then runs lowbit on the live renderer, last.
-TEST_CASE("render_android_native_gl: a suspect #1989 diagnostic says so and runs lowbit last", "[fast][render][gles]") {
+TEST_CASE("render_android_native_gl: a suspect #1989 diagnostic says so and runs nocache, then lowbit last",
+          "[fast][render][gles]") {
   const WindowScope w;
   OwnedPicture pic(kW, kH, 8, 1, 1);
   auto surface = surface_or_skip(kW, kH);
@@ -682,11 +683,84 @@ TEST_CASE("render_android_native_gl: a suspect #1989 diagnostic says so and runs
   d::native_diag_force_suspect_for_test(false);
   REQUIRE(unsetenv("OVT_RENDER_NATIVE_DIAG") == 0);  // NOLINT(concurrency-mt-unsafe)
   INFO("line: " << line);
-  const std::string::size_type suspect = line.find(" suspect lowbit[");
+  const std::string::size_type suspect = line.find(" suspect nocache[");
   REQUIRE(suspect != std::string::npos);
-  CHECK(line.find(" lowbit[") == suspect + std::string(" suspect").size());
   CHECK(line.find(" errors[fresh:") < suspect);  // after every other variant
-  CHECK(line.substr(line.find(']', suspect)) == "]}");
+  // nocache pushed uniforms and drew what twin drew (llvmpipe keeps its uniforms), then lowbit, last.
+  const std::string::size_type nocache = suspect + std::string(" suspect ").size();
+  const std::string::size_type nocache_end = line.find(']', nocache);
+  const std::string nocache_words = line.substr(nocache, nocache_end - nocache);
+  INFO("nocache: " << nocache_words);
+  const std::string::size_type u = nocache_words.find(" u:");
+  REQUIRE(u != std::string::npos);
+  CHECK(std::stoull(nocache_words.substr(u + 3)) > 0);
+  const std::string::size_type twin = line.find(" twin[") + std::string(" twin[").size();
+  CHECK(line.substr(twin, line.find(" s:", twin) - twin) ==
+        nocache_words.substr(std::string("nocache[").size(), u - std::string("nocache[").size()));
+  CHECK(line.find(" lowbit[") == nocache_end + 1);
+  CHECK(line.substr(line.find(']', line.find(" lowbit["))) == "]}");
+}
+
+// #1989: OpenGL passes push every uniform (libplacebo patch 0004's switch) unless the debug switch keeps libplacebo's
+// skip of unchanged ones, and the picture is the same either way.
+TEST_CASE("render_android_native_gl: GL passes push every uniform by default, and the picture is the same (#1989)",
+          "[fast][render][gles]") {
+  struct Run {
+    unsigned long long third = 0;   // uniform updates pushed by frame 3
+    unsigned long long second = 0;  // and by frame 2
+    std::vector<std::uint32_t> frame;
+  };
+  const auto run = [](bool keep_cache) {
+    d::keep_gl_uniform_cache_for_test(keep_cache);
+    Run r;
+    {
+      const WindowScope w;
+      OwnedPicture pic(kW, kH, 10, 1, 2);  // a tone-mapped 10-bit PQ picture, as #1989's AT1 draws
+      pic.pic.color.primaries = 9;         // BT.2020
+      pic.pic.color.transfer = 16;         // PQ
+      pic.pic.color.matrix = 9;            // BT.2020 NCL
+      pic.pic.color.full_range = 0;
+      for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(kH); ++y) {
+        for (std::uint32_t x = 0; x < static_cast<std::uint32_t>(kW); ++x) {
+          pic.set(0, x, y, 64U + (x * 876U / static_cast<std::uint32_t>(kW)));
+        }
+      }
+      pic.fill_plane(1, 512);
+      pic.fill_plane(2, 512);
+      pic.pic.generation = 1;
+      auto surface = surface_or_skip(kW, kH);
+      surface->retarget(window_target(Enc::Pq10));
+      REQUIRE(std::string(surface->last_error()).empty());
+      REQUIRE(w->bits == 10);
+      ViewState v = view();
+      v.tone_map = ovt::render::ToneMap::Auto;
+      v.target_peak_override = 400.0F;
+      surface->set_frame(pic.pic);
+      surface->render(v);
+      unsigned long long before = pl_dispatch_ovt_var_updates();
+      surface->render(v);
+      r.second = pl_dispatch_ovt_var_updates() - before;
+      before = pl_dispatch_ovt_var_updates();
+      surface->render(v);
+      r.third = pl_dispatch_ovt_var_updates() - before;
+      REQUIRE(std::string(surface->last_error()).empty());
+      REQUIRE(w->swaps == 3);
+      r.frame = w->frame;
+    }
+    d::clear_gl_uniform_cache_for_test();
+    return r;
+  };
+  if (std::getenv("OVT_RENDER_GL_UNIFORM_CACHE") == nullptr) {  // NOLINT(concurrency-mt-unsafe): single-threaded
+    CHECK_FALSE(d::gl_uniform_cache_kept());                    // the default pushes every uniform
+  }
+  const Run pushed = run(false);
+  const Run cached = run(true);
+  INFO("pushed " << pushed.second << "/" << pushed.third << ", cached " << cached.second << "/" << cached.third);
+  CHECK(pushed.third > 0);
+  CHECK(pushed.third == pushed.second);  // every uniform of every pass, each frame
+  CHECK(cached.third < pushed.third);    // libplacebo's skip left some out
+  REQUIRE(pushed.frame.size() == static_cast<std::size_t>(kW) * kH);
+  CHECK(pushed.frame == cached.frame);
 }
 
 // #1995: right after a file opens on the Android emulator, the EMBEDDED picture read (0, 56, 38, 0, 0, 0) at the six
