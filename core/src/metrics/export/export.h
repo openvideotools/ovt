@@ -40,7 +40,7 @@ struct VerifiedReport {
 };
 
 // Verifies `buf` in either form (the identifier is checked when the buffer carries one). OVT_E_CORRUPT otherwise.
-[[nodiscard]] Result<VerifiedReport> verify_report(std::span<const uint8_t> buf);
+[[nodiscard]] Result<VerifiedReport> verify_report(std::span<const uint8_t> input);
 
 struct CsvTables {
   std::string frames;   // `<base>_frames.csv`
