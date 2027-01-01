@@ -123,7 +123,8 @@ std::string errors_word(pl_renderer renderer, const char* name) {
 // different resources behind the same one).
 std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
                        pl_renderer renderer, const struct pl_render_params& params, const char* name,
-                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr) {
+                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr,
+                       const struct pl_frame* image = nullptr) {
   std::string out = std::string(name) + "[";
   struct pl_frame t = *draw.target;
   t.num_planes = 1;
@@ -149,7 +150,7 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
       }
     };
   }
-  if (!pl_render_image(renderer, draw.image, &t, &rp)) {
+  if (!pl_render_image(renderer, image != nullptr ? image : draw.image, &t, &rp)) {
     return out + "fail]";
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
@@ -204,6 +205,40 @@ bool suspect_between(const std::vector<std::array<int, 3>>& a, const std::vector
 }
 
 std::atomic<bool> g_force_suspect{false};
+
+constexpr int kReuseDraws = 8;
+
+// #1989: a new renderer draws the frame kReuseDraws times more ("same": its pool textures reused, so invalidated and
+// drawn again each time), then kReuseDraws times with the source crop alternating by 2 luma samples at the right edge
+// ("alt": the intermediates change size, so they are recreated each time). Counts the draws more than
+// kSuspectTolerance off that renderer's first draw, as "reuse[same:<n>/8 alt:<n>/8]". The live renderer is untouched;
+// a count above 0 reproduces the fault on demand.
+std::string reuse_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
+                        const struct pl_render_params& params) {
+  pl_renderer rr = pl_renderer_create(draw.gpu->log, draw.gpu);
+  if (rr == nullptr) {
+    return "reuse[none]";
+  }
+  std::vector<std::array<int, 3>> first;
+  static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &first));
+  int same = 0;
+  for (int i = 0; i < kReuseDraws; ++i) {
+    std::vector<std::array<int, 3>> v;
+    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v));
+    same += suspect_between(first, v) ? 1 : 0;
+  }
+  struct pl_frame narrow = *draw.image;
+  narrow.crop.x1 -= 2.0F;
+  int alt = 0;
+  for (int i = 0; i < kReuseDraws; ++i) {
+    std::vector<std::array<int, 3>> v;
+    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v, i % 2 == 0 ? &narrow : nullptr));
+    alt += suspect_between(first, v) ? 1 : 0;
+  }
+  pl_renderer_destroy(&rr);
+  return "reuse[same:" + std::to_string(same) + "/" + std::to_string(kReuseDraws) + " alt:" + std::to_string(alt) +
+         "/" + std::to_string(kReuseDraws) + "]";
+}
 
 }  // namespace
 
@@ -317,6 +352,7 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   // "suspect" is in the words, which fails the device test (Reviewer D): lowbit changes the live renderer (its pool
   // textures recreated in a low-bit format), so a clean renderer is never touched and a cure can't hide a fault.
   // Right here with twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs.
+  out += " " + reuse_words(draw, points, twin, base);
   const bool compared = !fresh_values.empty();  // no fresh renderer: nothing to compare with
   const bool suspect =
       g_force_suspect.load(std::memory_order_relaxed) || (compared && suspect_between(twin_values, fresh_values));
