@@ -354,10 +354,14 @@ TEST_CASE("fuzz metrics_export: an engine string that is not UTF-8 is OVT_E_CORR
   CHECK(refused.message().find("UTF-8") != std::string::npos);
 }
 
+namespace {
+
 std::uintptr_t address_of(const void* p) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): only the address value is used
   return reinterpret_cast<std::uintptr_t>(p);
 }
+
+}  // namespace
 
 TEST_CASE("fuzz metrics_export: every exporter reads a report given at a misaligned address without a misaligned load",
           "[metrics][export][vmaf][fast]") {
