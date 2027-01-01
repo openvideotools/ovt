@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ThmentTemplate with
+   $  Repra timeline audio set with r = -2, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:s011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:prresee:isoff-live:2011">
+  <BaseURL>https://example.inÿÿÿÿÿÿÿsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="vid01e">
+    duration="4000"
+                         initialézation="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+    àßÃÐ­š—esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

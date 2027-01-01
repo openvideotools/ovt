@@ -1,0 +1,38 @@
+{
+  "codec": "H265",
+  "schid": 0,
+      "temporal_id": 0,
+      "frame": {
+        "decode_index": 0,
+        "display_index": 0
+      },
+  "units": [
+        1
+      ],
+      "coded_size": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "chroma_format": 0,
+"     "bit_depth_luma": 0,
+      "bit_dept": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_count": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diagnostics": [layer
+    {
+      "severity": "Warning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}
