@@ -42,6 +42,10 @@ class MatroskaReader final : public Reader {
   [[nodiscard]] std::optional<uint64_t> sample_count(int track_index) const override;
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;
   [[nodiscard]] std::vector<uint64_t> sample_positions(int track_index) const override;
+  // The frame's stored bytes with the ContentCompSettings of header stripping (ContentCompAlgo 3) put in front, as
+  // libavformat does; nullopt for another ContentCompAlgo (zlib, bzlib, lzo) and for an unknown track or sample.
+  [[nodiscard]] std::optional<SampleRead> read_sample(int track_index, uint64_t sample_index,
+                                                      std::vector<uint8_t>& bytes) const override;
   // HdrMetadata FlatBuffer of a video track (the model built at open); empty for other tracks.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
   // EncryptionInfo FlatBuffer of a track with ContentEncryption; empty otherwise. Matroska keeps no per-sample records

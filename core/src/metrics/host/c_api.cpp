@@ -222,6 +222,20 @@ OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buff
   });
 }
 
+OVT_API ovt_status ovt_metrics_job_set_alignment(ovt_MetricsJob* job, int offset_frames, int shift_x,
+                                                 int shift_y) noexcept {
+  // WI-4.309 (§9.10 item 2, #2141): records the override and re-arms a job whose run() has returned; an ordinary
+  // handle call (rule 4: never while ovt_metrics_job_run is in flight).
+  ovt::api::clear_last_error();
+  if (job == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  return guarded([&] {
+    job->job->set_alignment(offset_frames, shift_x, shift_y);
+    return OVT_OK;
+  });
+}
+
 OVT_API ovt_status ovt_metrics_map(const ovt_MetricsJob* job, const char* map_blob_id, ovt_MapView* out,
                                    ovt_Buffer* out_storage) noexcept {
   ovt::api::clear_last_error();

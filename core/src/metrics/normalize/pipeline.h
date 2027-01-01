@@ -251,6 +251,9 @@ class NormalizationPipeline {
   // #1314). Leaves it untouched when no RGB-like domain is requested.
   void echo_display_model(nlohmann::json& normalization) const;
   void record_frame_rates(const PairingPlan& plan);
+  // The transfer (H.273) the reference is decoded with: what its first picture signalled, or the
+  // colour.assume_unknown_as value when it signalled none (VQ-HDR-0005, WI-4.311).
+  [[nodiscard]] uint8_t reference_transfer() const noexcept { return ref_transfer_; }
 
   // Diagnostics of the set-up (VQ-NORM-0001 for a stream whose colour description was unspecified, VQ-NORM-0002 for
   // an area upscale, VQ-HDR-0003 for a preset whose EOTF family differs from the stream's).
@@ -278,6 +281,7 @@ class NormalizationPipeline {
   Rect ref_window_, dist_window_;         // the final luma windows in coded coordinates, for `applied`
   bool chroma_siting_mismatch_ = false;   // a spatial shift the chroma planes could not follow (§9.3.2)
   uint8_t ref_in_depth_ = 8, dist_in_depth_ = 8;
+  uint8_t ref_transfer_ = 2;
   double ref_fps_ = 0.0, dist_fps_ = 0.0;
 };
 

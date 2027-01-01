@@ -30,7 +30,7 @@ endif()
 # The file name is part of the ABI: libovt_metric_<id> with <id> equal to the id in the descriptor and matching
 # [a-z0-9_]{1,32}, and the suffix is the platform's shared-library suffix (.so, .dylib). A CMake MODULE library does not
 # get either by default on every platform (macOS would produce .so), so both are set explicitly.
-# SPEC-ASSUMPTION(#2063): libovt_metric_msad, not libovt_metric_example (WI-3.318 AT1 wording).
+# The file is libovt_metric_<id> with the descriptor's id, so libovt_metric_msad.
 add_library(ovt_metric_msad MODULE src/msad.c)
 set_target_properties(
   ovt_metric_msad

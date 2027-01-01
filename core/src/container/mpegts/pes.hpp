@@ -90,7 +90,7 @@ class PesAssembler {
     PesStream stream;
     bool active = false;     // inside a PES
     bool in_header = false;  // header bytes still being collected
-    bool bounded = false;    // PES_packet_length != 0
+    bool bounded = false;    // PES_packet_length covers the PES header (0 and shorter ones: unbounded, #2116)
     bool dup_ok = false;     // the last payload packet may be repeated once
     uint8_t last_cc = 0;
     uint64_t expected = 0;  // payload bytes announced by PES_packet_length

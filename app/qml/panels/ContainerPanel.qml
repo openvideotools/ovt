@@ -56,6 +56,13 @@ Item {
             onTriggered: boxes.copyBoxJson(boxMenu.index)
         }
         MenuItem {
+            objectName: "containerCopyCommandItem"
+            text: qsTr("Copy as command")
+            visible: CommandBuilder.available
+            enabled: CommandBuilder.available
+            onTriggered: CommandBuilder.copyCommand(panel.panelId, "probe", {"offset": boxes.currentOffset})
+        }
+        MenuItem {
             objectName: "containerExportBoxItem"
             text: qsTr("Export box bytes…")
             enabled: !boxes.busy

@@ -4,11 +4,14 @@
 #include "export_actions.h"
 
 #include <QByteArray>
+#include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <QVariantMap>
+
+#include <unistd.h>
 
 #include <array>
 #include <cstddef>
@@ -20,6 +23,7 @@
 #include "models/selection_model.h"
 #include "models/stats_aggregator.h"
 #include "ovt/syntax.h"
+#include "platform/android_content.h"
 #include "platform/file_mode.h"
 #include "stream_session.h"
 
@@ -91,7 +95,36 @@ std::optional<int> plane_of(const QString& option) {
   return std::nullopt;
 }
 
+// The opener of a `content://` write descriptor (WI-A.452c): ContentFds.openWriteFd; the tests replace it.
+ExportActions::ContentWriteOpener& content_write_opener() {
+  static ExportActions::ContentWriteOpener opener = [](const QString& uri) { return openContentWriteFd(uri); };
+  return opener;
+}
+
+// A Storage Access Framework document (Android, #1322): the provider owns the file, so the bytes go straight to a
+// write descriptor of it (the picker has already asked about replacing it), not through a sibling temporary file.
+QString write_content(const QString& uri, const QByteArray& bytes) {
+  const int fd = content_write_opener()(uri);
+  if (fd < 0) {
+    return QObject::tr("Cannot open the document for writing.");
+  }
+  QFile file;
+  if (!file.open(fd, QIODevice::WriteOnly, QFileDevice::AutoCloseHandle)) {
+    const QString why = file.errorString();
+    ::close(fd);  // QFile owns the descriptor only once open() succeeded
+    return why;
+  }
+  if (file.write(bytes) != bytes.size() || !file.flush()) {
+    return file.errorString();
+  }
+  file.close();
+  return file.error() == QFileDevice::NoError ? QString() : file.errorString();
+}
+
 QString write_file(const QString& path, const QByteArray& bytes) {
+  if (isContentUri(path)) {
+    return write_content(path, bytes);
+  }
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly)) {
     return file.errorString();
@@ -112,6 +145,14 @@ const QStringList ExportActions::kItems{kFramePng,   kPlane,         kStatistics
 ExportActions::ExportActions(QObject* parent) : QObject(parent) {}
 
 ExportActions::~ExportActions() = default;
+
+void ExportActions::setContentWriteOpener(ContentWriteOpener opener) {
+  if (opener) {
+    content_write_opener() = std::move(opener);
+  } else {
+    content_write_opener() = [](const QString& uri) { return openContentWriteFd(uri); };
+  }
+}
 
 void ExportActions::bind(QObject* sessions, QObject* selection) {
   if (sessions_ != nullptr) {
