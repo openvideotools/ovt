@@ -515,3 +515,36 @@ def test_local_paths_ignores_licence_texts_urls_and_prose() -> None:
     assert gn.local_paths("**libs/x.jar!/META-INF/NOTICE.txt**\n") == []
     assert gn.local_paths("**y.aar!/META-INF/NOTICE**\n") == []
     assert gn.local_paths("x!/home/me/build/libfoo.a\n") != []
+
+
+def test_ffmpeg_flavours_are_a_row_each_with_their_own_licence_and_patches(tree: dict, tmp_path: Path) -> None:
+    """#1624: the codec pack's notices showed only `tp::ffmpeg_core_avcodec`, listing the plugin flavour's patches."""
+    report = json.loads((tree["root"] / "report.json").read_text())
+    for lib in ("avcodec", "avutil"):
+        report["inventory"].append(entry(f"tp::ffmpeg_core_{lib}", "n7.1.1", "LGPL-2.1-or-later", ["ovt_core"]))
+        report["inventory"].append(
+            entry(f"tp::ffmpeg_plugin_{lib}", "n7.1.1", "GPL-2.0-or-later", ["ovt_plugin_ffmpeg"])
+        )
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    versions = (tree["root"] / "VERSIONS.md").read_text()
+    versions += (
+        "| FFmpeg | n7.1.1 | LGPL-2.1-or-later | <https://example.org/ffmpeg.tar.xz> | "
+        "plugins/f/patches/0001-mb.patch | `x` | third_party/ffmpeg.cmake | |\n"
+    )
+    (tree["root"] / "VERSIONS.md").write_text(versions)
+    patch = tree["root"] / "plugins" / "f" / "patches"
+    patch.mkdir(parents=True)
+    (patch / "0001-mb.patch").write_text("From: x\n---\n")
+    (tree["lic"] / "ffmpeg").mkdir()
+    (tree["lic"] / "ffmpeg" / "COPYING.LGPLv2.1").write_text("FFmpeg LGPL text\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out)
+    assert code == 0, err
+    text = out.read_text()
+    rows = {ln.split(" | ")[0].lstrip("| "): ln for ln in text.splitlines() if ln.startswith("| FFmpeg")}
+    assert set(rows) == {"FFmpeg (core flavour)", "FFmpeg (plugin flavour)"}
+    core, plugin = rows["FFmpeg (core flavour)"].split(" | "), rows["FFmpeg (plugin flavour)"].split(" | ")
+    assert core[2:4] == ["LGPL-2.1-or-later", "no"]
+    assert plugin[2] == "GPL-2.0-or-later" and plugin[3] == "**yes** — patches: 0001-mb.patch"
+    assert text.count("FFmpeg LGPL text") == 1 and "### FFmpeg\n" in text
+    assert "tp::ffmpeg" not in text

@@ -223,14 +223,30 @@ def read_derived(path: Path | None) -> list[dict]:
     return sorted(rows, key=lambda r: r["path"])
 
 
+FFMPEG_FLAVOUR = re.compile(r"tp::ffmpeg_(core|plugin)(_\w+)?$")
+
+
+def ffmpeg_flavour(name: str) -> str | None:
+    """`core` or `plugin` for the imported targets of one FFmpeg flavour (third_party/ffmpeg.cmake), else None."""
+    m = FFMPEG_FLAVOUR.match(name)
+    return m.group(1) if m else None
+
+
+def row_key(name: str) -> str:
+    """The summary row a component goes in: its `key_of`, except that the two FFmpeg flavours are a row each, since
+    they differ in licence (OVT_FFMPEG_GPL) and patches (only the plugin flavour is patched; #1624)."""
+    flavour = ffmpeg_flavour(name)
+    return f"ffmpeg_{flavour}" if flavour else key_of(name)
+
+
 def components(report: dict, gradle: bool = False) -> list[dict]:
-    """Inventory rows that some build target links (with @p gradle: the `gradle` rows), one per component, sorted
-    by name."""
+    """Inventory rows that some build target links (with @p gradle: the `gradle` rows), one per summary row
+    (`row_key`), sorted by name."""
     seen: dict[str, dict] = {}
     for e in lg.inventory(report):
         wanted = e.get("source") == "gradle" if gradle else bool(e.get("targets"))
         if wanted:
-            seen.setdefault(key_of(e["component"]), e)
+            seen.setdefault(row_key(e["component"]), e)
     return sorted(seen.values(), key=lambda e: (e["component"].lower(), e["component"]))
 
 
@@ -271,6 +287,9 @@ def display_name(component: str) -> str:
     looking for Qt finds it; the modules are listed under the summary."""
     if key_of(component) == "qt":
         return "Qt"
+    flavour = ffmpeg_flavour(component)
+    if flavour:
+        return f"FFmpeg ({flavour} flavour)"
     if component.startswith("/"):
         return key_of(component) or Path(component).name
     return component
@@ -349,6 +368,14 @@ def fence_for(text: str) -> str:
     return "`" * max(3, longest + 1)
 
 
+def row_patches(component: str, pins: dict) -> list[tuple[str, str]]:
+    """The patches the VERSIONS.md row lists, which for FFmpeg are the plugin flavour's series: the core flavour
+    applies third_party/patches/ffmpeg, which holds none (third_party/ffmpeg.cmake)."""
+    if ffmpeg_flavour(component) == "core":
+        return []
+    return pins.get(key_of(component), {}).get("patches", [])
+
+
 def modified_cell(patches: list[tuple[str, str]]) -> str:
     if not patches:
         return "no"
@@ -403,7 +430,7 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
         lic = c.get("chosen") or c["license"]
         out.append(
             f"| {cell(display_name(c['component']))} | {cell(str(c.get('version', '')))} | {cell(lic)} | "
-            f"{cell(modified_cell(pin.get('patches', [])))} | {cell(pin.get('url') or '–')} |"
+            f"{cell(modified_cell(row_patches(c['component'], pins)))} | {cell(pin.get('url') or '–')} |"
         )
     out.append("")
     if not args.gradle:
@@ -445,11 +472,14 @@ def render(args: argparse.Namespace, report: dict, pins: dict, derived: list[dic
                 fence = fence_for(body)
                 out.append(f"{fence}text\n{body}{fence}\n")
         return "\n".join(out), missing
+    printed: set[str] = set()
     for c in comps:
         files = texts.get(c["component"])
-        if not files:
-            continue
-        out.append(f"### {display_name(c['component'])}\n")
+        if not files or key_of(c["component"]) in printed:
+            continue  # both FFmpeg flavours have one set of texts: print it once, under "FFmpeg"
+        printed.add(key_of(c["component"]))
+        heading = "FFmpeg" if ffmpeg_flavour(c["component"]) else display_name(c["component"])
+        out.append(f"### {heading}\n")
         for fname, body in files:
             if len(files) > 1:
                 out.append(f"**{fname}**\n")

@@ -204,7 +204,8 @@ abstract class OvtAndroidTestAssets : DefaultTask() {
 }
 
 val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
-    // av1.mp4: AnalysisPluginTest and DecodePictureTest; h264.mp4, hevc.mp4: DecodePictureTest.
+    // av1.mp4: AnalysisPluginTest and DecodePictureTest; h264.mp4, hevc.mp4: DecodePictureTest and CodecPackFossTest
+    // (#1624 part b, with the codec pack only).
     clips.from(listOf("av1.mp4", "h264.mp4", "hevc.mp4").map { ovtRoot.resolve("core/tests/data/container_stream/$it") })
     // SiblingSurfaceTest (WI-A.454): a real 10-bit PQ HEVC clip, CC0 (tests/corpora/LICENSES.md syn_pat_pq_patches_1000).
     // Test APK only: an HEVC stream is never shipped in the app APK (codec patents, check with Karl before any change).
@@ -284,6 +285,49 @@ androidComponents {
     }
 }
 
+// ---- Codec pack for the owner's own devices (#1624 part b) --------------------------------------------------------
+
+// -Povt.codecPackFoss=true also builds the H.264 and H.265 analysis plugins (FFmpeg, libde265) and the sibling APK
+// :codecpackfoss (<applicationId>.codecpack, settings.gradle.kts) that carries them. NOT FOR DISTRIBUTION: H.264 and
+// H.265 are patent-pool codecs, and the owner OK'd it for the owner's devices only (no store, no release, no
+// public CI artefact). The plugins never go into this APK: android/app/src/main/cpp/CMakeLists.txt copies them to
+// build/generated/ovt/codecpackfoss/jniLibs/<abi>/ and never lists them in QT_ANDROID_EXTRA_LIBS, and
+// ovtCheck<Variant>NativeLibs fails if one turns up here. Release and bundle tasks fail while the switch is on (below).
+// The notices of that build carry the patent notice (OVT_NOTICES_PATENT, PATENT_NOTICE.md), which the pack copies.
+// SPEC-ASSUMPTION(#1859): CI never sets the switch, so the pack is built only on the owner's machine or the Mini.
+val ovtCodecPackFoss = setting("ovt.codecPackFoss") == "true"
+val ovtCodecPackDir: File =
+    layout.buildDirectory
+        .dir("generated/ovt/codecpackfoss")
+        .get()
+        .asFile
+val ovtCodecPackFossArguments =
+    if (ovtCodecPackFoss) {
+        listOf("-DOVT_ANDROID_CODEC_PACK_DIR=$ovtCodecPackDir", "-DOVT_NOTICES_PATENT=ON")
+    } else {
+        emptyList()
+    }
+
+// #1624 review M1: with the switch on there are no release variants at all, so no release task of any kind
+// (assemble, bundle, package, install, ...) exists to build or install a release APK with the plugins built beside it.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (ovtCodecPackFoss) variant.enable = false
+    }
+}
+if (ovtCodecPackFoss) {
+    gradle.taskGraph.whenReady {
+        val shipping =
+            allTasks.filter { task -> task.name.contains("Release") } // whatever the verb: assemble, bundle, package, install
+        if (shipping.isNotEmpty()) {
+            throw GradleException(
+                "-Povt.codecPackFoss=true builds the H.264/H.265 codec pack, which is NOT FOR DISTRIBUTION (#1624): " +
+                    "build debug only (${shipping.joinToString { it.path }})",
+            )
+        }
+    }
+}
+
 // ---- Qt (§13.4.3) ------------------------------------------------------------------------------------------------
 
 // The plugin runs `<kit>/bin/qt-cmake -S <repository> -B app/build/qt_generated/<repository dir name>` and then
@@ -315,14 +359,15 @@ val qtCMakeArguments =
         "-DOVT_BUILD_PYTHON=OFF",
         "-DOVT_BUILD_RENDER=ON",
         "-DOVT_BUILD_PLUGIN_AOM=ON",
-        "-DOVT_BUILD_PLUGIN_DE265=OFF",
-        "-DOVT_BUILD_PLUGIN_FFMPEG=OFF",
+        "-DOVT_BUILD_PLUGIN_DE265=${if (ovtCodecPackFoss) "ON" else "OFF"}",
+        "-DOVT_BUILD_PLUGIN_FFMPEG=${if (ovtCodecPackFoss) "ON" else "OFF"}",
         "-DOVT_BUILD_PLUGIN_HM=OFF",
         "-DOVT_BUILD_METRIC_XPSNR=OFF",
         "-DOVT_PRODUCT_NAME=$ovtProductName",
         // #1628: the heading of the APK's THIRD_PARTY_NOTICES.md (ovt_notices, which the Android build runs).
         "-DOVT_NOTICES_ARTIFACT=android",
     ) +
+        ovtCodecPackFossArguments +
         ovtAbis.map { "-DQT_PATH_ANDROID_ABI_$it=${qtKitDir(it)}" }
 
 // The secondary-ABI builds start from Qt's own arguments; these are the user settings they must see as well.
@@ -344,6 +389,8 @@ val qtForwardedVariables =
         "OVT_BUILD_METRIC_XPSNR",
         "OVT_PRODUCT_NAME",
         "OVT_NOTICES_ARTIFACT",
+        "OVT_NOTICES_PATENT",
+        "OVT_ANDROID_CODEC_PACK_DIR",
     )
 
 QtBuild {
@@ -604,6 +651,8 @@ abstract class OvtJvmNotices : DefaultTask() {
 // not fatal, so they stay visible. Anything else fails assemble<Variant>.
 val ovtNativeComponents =
     listOf(
+        // #1624 part b: the H.264/H.265 analysis plugins belong to the codec pack APK only, never to the app.
+        "^libovt_plugin_(ffmpeg|de265).*\\.so$" to "!codec pack only (#1624)",
         "^libovt.*\\.so$" to "",
         "^lib(Qt6\\w+|plugins_.+|qml_.+)\\.so$" to "qt",
         "^lib(avcodec|avformat|avutil|swscale|swresample)(_ovt)?\\.so$" to "ffmpeg",
@@ -636,7 +685,7 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
 
     /**
      * The component key of a THIRD_PARTY_NOTICES.md summary row, as tools/gen_notices.py key_of() derives it for the
-     * components named here: a row keeps the manifest's spelling (Qt6::Core, tp::ffmpeg_core_avcodec, ...).
+     * components named here: a row keeps the manifest's spelling (Qt6::Core, FFmpeg (core flavour), ...).
      */
     private fun key(row: String): String {
         val n = row.trim().lowercase()
@@ -683,6 +732,8 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
                     when {
                         item != null -> "open item ($item)".also { open += "$lib: $item" }
                         rule == null -> "NOT ACCOUNTED FOR".also { failures += "${apk.name}: $lib is not accounted for" }
+                        rule.second.startsWith("!") ->
+                            "FORBIDDEN".also { failures += "${apk.name}: $lib is ${rule.second.removePrefix("!")}" }
                         rule.second.isEmpty() -> "OVT"
                         rule.second in rows -> rule.second
                         else -> "NO NOTICE".also { failures += "${apk.name}: $lib needs the ${rule.second} row" }

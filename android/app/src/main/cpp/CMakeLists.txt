@@ -94,3 +94,39 @@ if(ANDROID_STL STREQUAL "c++_shared")
   target_link_libraries(ovt_studio PRIVATE c++_shared)
   ovt_set_dependency_license(c++_shared SOURCE system SPDX "Apache-2.0 WITH LLVM-exception" LINKAGE shared)
 endif()
+
+# #1624 part b: the H.264/H.265 codec pack for the owner's own devices (-Povt.codecPackFoss=true; NOT FOR
+# DISTRIBUTION, see android/app/build.gradle.kts). The FFmpeg and libde265 analysis plugins are built with the app
+# but never listed in QT_ANDROID_EXTRA_LIBS: they are copied to ${OVT_ANDROID_CODEC_PACK_DIR}/jniLibs/<abi>/, which
+# android/codecpackfoss packages into the sibling APK <applicationId>.codecpack, with the notices of this build (the
+# patent notice included, OVT_NOTICES_PATENT) under assets/licenses/. Each ABI build copies its own libraries.
+if(OVT_ANDROID_CODEC_PACK_DIR)
+  set(_ovt_pack_plugins ovt_plugin_ffmpeg ovt_plugin_ffmpeg_hevc ovt_plugin_de265)
+  set(_ovt_pack_libs "${OVT_ANDROID_CODEC_PACK_DIR}/jniLibs/${ANDROID_ABI}")
+  set(_ovt_pack_copy "")
+  foreach(_p IN LISTS _ovt_pack_plugins)
+    if(NOT TARGET ${_p})
+      message(FATAL_ERROR "android/app/src/main/cpp: OVT_ANDROID_CODEC_PACK_DIR is set but ${_p} is not built "
+                          "(OVT_BUILD_PLUGIN_FFMPEG and OVT_BUILD_PLUGIN_DE265 must be ON; #1624).")
+    endif()
+    list(APPEND _ovt_pack_copy COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${_p}>"
+         "${_ovt_pack_libs}/")
+  endforeach()
+  set(_ovt_pack_assets "${OVT_ANDROID_CODEC_PACK_DIR}/assets/licenses")
+  set(_ovt_app_licences "${CMAKE_SOURCE_DIR}/android/app/src/main/assets/licenses")
+  add_custom_target(
+    ovt_android_codec_pack
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ovt_pack_libs}" "${_ovt_pack_assets}" ${_ovt_pack_copy}
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_ovt_app_licences}/THIRD_PARTY_NOTICES.md"
+            "${_ovt_app_licences}/PATENT_NOTICE.md" "${_ovt_pack_assets}/"
+    COMMENT "Copying the codec pack plugins and notices (${ANDROID_ABI}; not for distribution, #1624)"
+    VERBATIM)
+  add_dependencies(ovt_android_codec_pack ${_ovt_pack_plugins} ovt_notices)
+  add_dependencies(ovt_studio ovt_android_codec_pack)
+  unset(_ovt_pack_plugins)
+  unset(_ovt_pack_libs)
+  unset(_ovt_pack_copy)
+  unset(_ovt_pack_assets)
+  unset(_ovt_app_licences)
+  unset(_p)
+endif()

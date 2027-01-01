@@ -35,3 +35,8 @@ if (codecPackEnabled) {
 if (providers.gradleProperty("ovt.codecPackStub").orNull == "true") {
     include(":codecpackstub")
 }
+
+// #1624 part b: the H.264/H.265 codec pack for the owner's own devices (NOT FOR DISTRIBUTION; android/codecpackfoss).
+if (providers.gradleProperty("ovt.codecPackFoss").orNull == "true") {
+    include(":codecpackfoss")
+}

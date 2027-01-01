@@ -8,3 +8,4 @@ org.openvideotools.studio.CodecPackSiblingInstrumentedTest needs the sibling cod
 org.openvideotools.studio.PluginStoreInstrumentedTest needs the codec pack stub build (-Povt.codecPack=true -Povt.codecPackStub=true)
 org.openvideotools.studio.WindowInsetsTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
 org.openvideotools.studio.HardwareKeysTest key injection needs a device or emulator with a hardware keyboard (Fold record in docs/acceptance/wi/WI-A.453.md); not shown to pass on the CI emulator
+org.openvideotools.studio.CodecPackFossTest needs the H.264/H.265 codec pack APK (-Povt.codecPackFoss=true, never built in public CI; #1624) and -e ovt.expect present|absent

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  #1624 part b: the H.264/H.265 codec pack, NOT FOR DISTRIBUTION (see build.gradle.kts). No code, no activity: the
+  app loads the analysis plugins from this package's nativeLibraryDir when the signing certificates match (§13.4.6).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:hasCode="false" android:label="OVT codec pack (H.264/H.265, not for distribution)" />
+</manifest>
