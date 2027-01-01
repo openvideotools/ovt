@@ -64,6 +64,47 @@ std::vector<uint8_t> file_source_hash(const std::string& path) {
   }
 }
 constexpr std::string_view kModule = "metrics";
+// WI-4.313: true when a request is a `cambi` whose options a PQ preset would change, i.e. it has no `eotf`.
+bool wants_cambi_eotf_default(const std::vector<MetricRequest>& requests) {
+  DisplayModelConfig pq;
+  pq.preset = "pq_1000";
+  return std::any_of(requests.begin(), requests.end(), [&pq](const MetricRequest& r) {
+    return with_display_model_defaults(r.id, r.options_json, pq) != r.options_json;
+  });
+}
+
+// WI-4.313: the reference's transfer as the pipeline will read it (its first picture's, `colour.assume_unknown_as`
+// for 2), read from a source pair of its own so the scoring sources start where they always did. nullopt when no
+// picture can be read: the scoring run reports the real error.
+std::optional<uint8_t> first_reference_transfer(FrameSource& source, uint32_t index, const AssumedColour& assumed) {
+  const Result<SourcePicture> pic = source.picture(index);
+  if (!pic) {
+    return std::nullopt;
+  }
+  const uint8_t transfer = pic.value().view.color.transfer;
+  return transfer == 2 ? assumed.transfer : transfer;
+}
+
+// WI-4.313: the display model the cambi `eotf` default reads. Under `auto` (and only when a cambi request has no
+// `eotf`) only the reference stream is opened, the distorted one when the job has no reference (as the pipeline reads
+// it), for its first picture's transfer.
+DisplayModelConfig display_model_for_cambi(const JobSpec& spec, const std::vector<std::pair<uint32_t, uint32_t>>& pairs,
+                                           const NormalizeConfig& cfg, ovt_Job* cancel) {
+  if (cfg.display_model.preset != "auto" || pairs.empty() || !wants_cambi_eotf_default(spec.metrics)) {
+    return cfg.display_model;
+  }
+  const bool has_ref = spec.ref_path.has_value();
+  const auto source =
+      has_ref ? open_frame_source(*spec.ref_path, spec.ref_track, spec.ref_raw_format.value_or(""), cancel)
+              : open_frame_source(spec.dist_path, spec.dist_track, spec.dist_raw_format.value_or(""), cancel);
+  if (!source) {
+    return cfg.display_model;
+  }
+  const auto transfer = first_reference_transfer(*source.value(), has_ref ? pairs.front().first : pairs.front().second,
+                                                 cfg.assume_unknown);
+  return transfer ? display_model_for_defaults(cfg.display_model, *transfer) : cfg.display_model;
+}
+
 }  // namespace
 
 std::string_view job_state_name(JobState s) noexcept {
@@ -580,12 +621,15 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
   // the Scoring event says why; threads = 1 and threads = 8 still give the same result.
   ChunkOverlap overlap;
   std::string unchunked;
+  // WI-4.313 (#2145): under `auto` the cambi `eotf` default waits for the reference's transfer, read from its
+  // first picture ahead of the options (an extra decode, only when a cambi request has no `eotf`).
+  const DisplayModelConfig defaults_model = display_model_for_cambi(spec_, pairs_, cfg, cancel);
   for (const MetricRequest& req : spec_.metrics) {
     ScoredMetric m;
     m.plugin = registry_.find(req.id);
     // WI-4.311: the options the kernel receives, host-applied defaults included, are the ones that are hashed (§9.9.4)
     // and recorded (`engine_options_json`).
-    m.options_json = with_display_model_defaults(req.id, req.options_json, cfg.display_model);
+    m.options_json = with_display_model_defaults(req.id, req.options_json, defaults_model);
     if (const std::optional<ChunkOverlap> o = chunk_overlap(*m.plugin); o) {
       overlap.lookbehind = std::max(overlap.lookbehind, o->lookbehind);
       overlap.lookahead = std::max(overlap.lookahead, o->lookahead);

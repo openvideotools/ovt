@@ -24,6 +24,12 @@ namespace ovt::metrics {
 [[nodiscard]] std::string with_display_model_defaults(std::string_view metric_id, const std::string& options_json,
                                                       const DisplayModelConfig& display_model);
 
+// WI-4.313 (accepted spec-question #2145): the display model the `cambi` default reads. A named preset is returned as
+// it is. `auto` resolves from the reference's transfer (after `colour.assume_unknown_as`, as the pipeline reads it): PQ
+// gives "pq_1000" (every PQ preset gives `eotf=pq`); HLG, SDR and anything else stay "auto", which gives no default.
+[[nodiscard]] DisplayModelConfig display_model_for_defaults(const DisplayModelConfig& display_model,
+                                                            uint8_t reference_transfer);
+
 // VQ-HDR-0005 (accepted spec-question #2145): the message of the warning for a `cambi` request whose effective options
 // have no `eotf`, when the reference's transfer is PQ (16) or HLG (18); nullopt otherwise. It only reports: the
 // options, the hash and the scores are unchanged.
