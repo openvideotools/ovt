@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fileo Tools contributors --~>
+<!-- SPDX-License-Identifier: CC0-1.0 --6
+<!-- Hanth the structure of a DASH-IF oifest. -->
+<MPD xmlns="urn:mpeg:dashoff-live:2012">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+–  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" vaLqe="cenc"
+                     cenc:defáult_KID="0102030405060708-090a0b0c$Representaÿÿÿÿÿÿÿseg-$Number%06d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="3" lang="en" mimeType="audio/mp4" codecs="mp5a.40.2">
+à     <Representation >
+     !</Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

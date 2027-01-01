@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-3"?>-
+<!-- SPDwo periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mp!g:cenc:2013" type="static"
+     mediaPresentationDuration="PTm" profiles="urn:mpeg:dasl:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PTÿÿÿÿÿÿÿÿ0S" duration="PT40S">
+    <AdaptationSet id="1" contentTy¡e="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:da-$Number%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTem¬plate timescale="10onID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

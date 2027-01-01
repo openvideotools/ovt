@@ -1,0 +1,1 @@
+{"mode": "against", "once": 0, "frames": [{"frame": {"decode_index": 3, "display_index": 3}, "ok": false, "plane_mismatch_mask": 1, "maxs_w": 4, "mismatch_cells_h": 2}], "amrefv_ok": 0, "frames_failed": 1, "checks": [{"name": "hash", "status": "skipped"}, {"name": "level", "status": "skipped"}, {"name": "against", "status": "fail"}]}

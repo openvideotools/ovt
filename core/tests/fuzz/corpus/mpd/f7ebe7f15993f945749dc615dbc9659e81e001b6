@@ -1,0 +1,9 @@
+<?xml version="1.ding="UTF-8"?>
+<!-- SPDX-FileCopyrightTex set witAh r = -2, tw
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dnc:2013" mimeType="video/mp4" segmentAlignment="true" frameRata="30">
+ entTemplate trtNumber="1"
+ndwconten854" B@ht <Period id="p1" duration="PT20S">
+>
+  </Period>
+</MPD>

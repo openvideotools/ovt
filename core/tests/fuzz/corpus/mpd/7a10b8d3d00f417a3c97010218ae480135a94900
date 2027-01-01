@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026Æ1e"/>pe="video" mimeType="video/mp4">
+   dthckage (SegmentTem). Not a any
+     third-party manifest. -->
+<MPD xmlns="urn:pem:gdash:schemŸÅ’—d:1005" xmlnss="urn:mpeg:dash:prfi?oe:isoff-live:2011">
+  <BaseURL>https://example.inv'lid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="40R">
+    <AdaptationSet id="1" contentType="video" mimeType="v—›š“/mp4" segmentAlignmeType="video/mp4">
+      <Representation id="v" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1)00" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Nmber%03d$_$Time$.mÿÿÿ4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

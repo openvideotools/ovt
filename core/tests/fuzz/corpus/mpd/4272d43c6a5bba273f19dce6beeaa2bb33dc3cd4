@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTextme$, a timeline audio set with r =- 1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mp:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRata="30">
+ entTemplate timescale="30000" duration="120000" startNumber="1"
+ndwconten1200000" width="854" height="480" codecn>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+>
+  </Period>
+</MPD>

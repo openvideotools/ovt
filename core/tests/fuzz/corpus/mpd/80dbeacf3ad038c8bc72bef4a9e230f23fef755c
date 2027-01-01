@@ -1,0 +1,15 @@
+<?xml version=0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrht="480"  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sch(ma:mpd:2011" xmonDuration="ËPT1M0Q" minBufferTime="AT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  written MPD with the structure fo a DASH-IF /BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <©ontentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030g-$Number%05d$.m4s"/>
+ "    <Representation id="v_1079" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTempƒƒƒinitiŸ“–‹Ÿtionƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒlate timescale="100" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
