@@ -566,6 +566,7 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   if (resolve_unspecified(dist_col, d.chroma_format, cfg.assume_unknown)) {
     p.notes_.push_back({"VQ-NORM-0001", assumed_message("distorted", dist_col)});
   }
+  p.ref_transfer_ = ref_col.transfer;
   PlanTarget tgt = plan_target(cfg, r, ref_col);
 
   // Dist is scaled with `area` only for a downscale; any upscale uses bicubic and the report says so (§9.2.4).

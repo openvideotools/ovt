@@ -6,7 +6,8 @@
 // CLI11 tree of the CLI front-end (`ovt_cli_lib`, nothing runs). The panels' menu items are
 // app/tests/qml/tst_copy_as_command.qml.
 //
-// SPEC-ASSUMPTION(#2100): `-t` and `--format json` are always written, the other options only off their defaults.
+// §12.6 WI-2.522 (accepted #2100): `-t` and `--format json` are always written, the other options only off their
+// defaults.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -190,25 +191,32 @@ TEST_CASE("A selection from another file is not copied with this file's path", "
   CommandBuilder builder;
   builder.bind(&project, &selection, nullptr);
   project.setActiveFile(a);
+  selection.setSource(a, 0, QStringLiteral("test"));
   selection.setFrame(FrameId{40, 40}, QStringLiteral("test"));
   CHECK(builder.commandFor(QStringLiteral("frames")).toStdString() ==
         "ovt frames '/data/a.mp4' -t 0 --frames 40 --format json");
-  // File B becomes active while the frame is still A's.
+  // File B becomes active while the selection (and the panels' rows) are still A's.
   project.setActiveFile(b);
   CHECK(builder.available());
-  CHECK(builder.commandFor(QStringLiteral("frames")).isEmpty());
-  CHECK_FALSE(builder.last_error().isEmpty());
-  CHECK(builder.commandFor(QStringLiteral("analyze")).isEmpty());
-  CHECK(builder.commandFor(QStringLiteral("syntax")).isEmpty());
-  // A unit the panel names itself and a box offset do not come from the selection.
   QVariantMap unit;
   unit.insert(QStringLiteral("unit"), 2);
-  CHECK(builder.commandFor(QStringLiteral("syntax"), unit).toStdString() ==
-        "ovt syntax '/data/b.mp4' -t 0 --unit 2 --format json");
-  // Selecting a frame in B clears the refusal.
+  QVariantMap box;
+  box.insert(QStringLiteral("offset"), 48);
+  for (const char* kind : {"frames", "analyze", "syntax"}) {
+    CHECK(builder.commandFor(QString::fromLatin1(kind)).isEmpty());
+    CHECK_FALSE(builder.last_error().isEmpty());
+  }
+  CHECK(builder.commandFor(QStringLiteral("syntax"), unit).isEmpty());  // a unit of the old file's rows
+  CHECK(builder.commandFor(QStringLiteral("probe"), box).isEmpty());    // a box of the old file's tree
+  // Once the selection is B's (the session making B active sets the source), B's command is built.
+  selection.setSource(b, 1, QStringLiteral("test"));
   selection.setFrame(FrameId{3, 3}, QStringLiteral("test"));
   CHECK(builder.commandFor(QStringLiteral("frames")).toStdString() ==
-        "ovt frames '/data/b.mp4' -t 0 --frames 3 --format json");
+        "ovt frames '/data/b.mp4' -t 1 --frames 3 --format json");
+  CHECK(builder.commandFor(QStringLiteral("syntax"), unit).toStdString() ==
+        "ovt syntax '/data/b.mp4' -t 1 --unit 2 --format json");
+  CHECK(builder.commandFor(QStringLiteral("probe"), box).toStdString() ==
+        "ovt probe '/data/b.mp4' -t 1 --offset 48 --format json");
 }
 
 TEST_CASE("Without a file there is no command", "[fast][gui][command_builder]") {

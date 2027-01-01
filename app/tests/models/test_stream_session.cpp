@@ -822,6 +822,53 @@ TEST_CASE("StreamSession: no session for a missing file; the active file feeds t
   CHECK(fx.core->live() == 0);
 }
 
+// #2105: the selection names the file it belongs to. A switch sets the new file and clears the old one's selection, a
+// selection that already names the new file (Android's state restore) is kept, closing the file clears it.
+TEST_CASE("StreamSession #2105: the selection follows the active file", "[fast][gui][open]") {
+  Fixture fx;
+  StreamSession* a = fx.open_ready(fx.file("a.mp4"));
+  REQUIRE(a != nullptr);
+  CHECK(fx.selection.file_id() == a->fileId());
+  fx.selection.setProbe(QPoint(3, 4), QStringLiteral("test"));  // something a file's opening does not select itself
+  CHECK(fx.selection.probe() == QPoint(3, 4));
+
+  const QString first = a->fileId();
+
+  // A second file is added next to the first; setActiveFile then switches to it.
+  fx.project.openAs(fx.file("b.mp4"), Project::Distorted);
+  const QString second = fx.project.files().last().id;
+  REQUIRE(second != first);
+  StreamSession* b = fx.sessions->session(second);
+  REQUIRE(b != nullptr);
+  REQUIRE(spin_until([&] { return b->state() != StreamSession::State::Indexing; }, 5s));
+  REQUIRE(b->state() == StreamSession::State::Ready);
+  fx.project.setActiveFile(first);
+  REQUIRE(fx.selection.file_id() == first);
+  fx.selection.setProbe(QPoint(3, 4), QStringLiteral("test"));
+  CHECK(fx.selection.file_id() == first);  // adding a file does not move the selection
+
+  SECTION("a switch sets the new file and clears the old selection") {
+    fx.project.setActiveFile(second);
+    CHECK(fx.selection.file_id() == second);
+    CHECK(fx.selection.probe() == QPoint(-1, -1));
+  }
+  SECTION("a selection that already names the new file is kept") {
+    // The restore of a saved state puts the selection back before the session is made active.
+    ovt::app::SelectionModel::Snapshot saved;
+    saved.file_id = second;
+    saved.probe = QPoint(5, 6);
+    fx.selection.restore(saved, QStringLiteral("restore"));
+    fx.project.setActiveFile(second);
+    CHECK(fx.selection.file_id() == second);
+    CHECK(fx.selection.probe() == QPoint(5, 6));
+  }
+  SECTION("closing the file clears the selection") {
+    fx.project.closeAll();
+    CHECK(fx.selection.file_id().isEmpty());
+    CHECK(fx.selection.probe() == QPoint(-1, -1));
+  }
+}
+
 // Spec rc126 (#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
 // shows no pending state, and adds one Warning DEC-PLUGIN-0001 row to Diagnostics, however often the user steps or
 // switches modes; the file closing removes it.

@@ -148,7 +148,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M3.1** | Metrics core: normalisation, alignment, kernels | weeks 1–2 | WI-3.300, WI-3.301, WI-3.302, WI-3.303, WI-3.303b, WI-3.303c, WI-3.304, WI-3.305, WI-3.306, WI-3.307, WI-3.308, WI-3.314, WI-3.322, WI-3.323, WI-1.516b, WI-1.132, WI-1.132b, WI-3.590, WI-3.592 |
-| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.313, WI-3.315, WI-3.315b, WI-3.315e, WI-3.315c, WI-3.315d, WI-3.316, WI-3.316b, WI-3.318, WI-3.530, WI-3.530d, WI-3.530e, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
+| **M3.2** | libvmaf, UVQ, pooling, BD-rate, metrics CLI | weeks 3–4 | WI-3.321, WI-3.321b, WI-3.321c, WI-3.321e, WI-3.321d, WI-3.321g, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.310a, WI-3.313, WI-3.315, WI-3.315b, WI-3.315e, WI-3.315c, WI-3.315f, WI-3.315d, WI-3.316, WI-3.316b, WI-3.318, WI-3.530, WI-3.530d, WI-3.530e, WI-3.310, WI-3.531, WI-3.532, WI-3.532b, WI-3.533, WI-3.591, WI-3.593 |
 | **M3.3** | Metrics GUI, documentation, phase-3 gate | weeks 5–6 | WI-3.450, WI-3.451, WI-3.452, WI-3.319, WI-3.320 |
 
 ### 16.1.5 Phase 4 — Deepen & extend
@@ -176,9 +176,9 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.109b, WI-4.109c, WI-4.109d, WI-4.110, WI-4.111, WI-4.112, WI-4.113, WI-2.521d, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
-| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.202e, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.597 |
+| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.202e, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.217b, WI-4.217c, WI-4.597 |
 | **M4.3** | Python package, Linux HDR, HDR scopes and dynamic metadata | weeks 5–7 | WI-4.540, WI-4.541, WI-4.541b, WI-4.542, WI-4.545, WI-4.546, WI-4.216, WI-4.216b, WI-1.460g, WI-4.310 (sup.), WI-4.544, WI-4.450, WI-4.451, WI-4.452, WI-4.453, WI-4.454, WI-4.455, WI-4.456, WI-4.457, WI-4.459, WI-4.470, WI-A.409 |
-| **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.301b, WI-4.302, WI-4.303, WI-4.303b, WI-4.304, WI-4.304b, WI-4.304c, WI-4.305, WI-4.306, WI-4.307, WI-4.311, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
+| **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.301b, WI-4.302, WI-4.303, WI-4.303b, WI-4.304, WI-4.304b, WI-4.304c, WI-4.305, WI-4.306, WI-4.307, WI-4.311, WI-4.312, WI-4.313, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
 
 ### 16.1.6 Track A — Android/ChromeOS
 
@@ -433,7 +433,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 186, 2 → 76, 3 → 55, 4 → 97, A → 58 (total 564 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 92, 1 → 186, 2 → 76, 3 → 56, 4 → 101, A → 58 (total 569 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -838,11 +838,12 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-3.315 | 9 §9.12 | UVQ host plugin on ONNX Runtime (part a: ONNX Runtime prebuilt in the CI presets, §16.2.6, #2132) | L | 3 | M3.2 | WI-3.314, WI-3.303c, WI-0.017, WI-1.217 | FR-VQ-009, FR-VQ-010, NFR-021 |
 | WI-3.315b | 9 §9.12 | UVQ model fetch (part b of WI-3.315, §16.2.6, #2132; split with WI-3.315e per #2138) | S | 3 | M3.2 | WI-3.315 | — |
 | WI-3.315e | 9 §9.12 | UVQ ONNX Runtime loader and session (part e of WI-3.315, §16.2.6, #2138) | S | 3 | M3.2 | WI-3.315 | — |
-| WI-3.315c | 9 §9.12 | UVQ preprocessing and UVQ 1.5 (part c of WI-3.315, §16.2.6, #2132) | M | 3 | M3.2 | WI-3.315b, WI-3.315e | — |
-| WI-3.315d | 9 §9.12 | UVQ 1.0, maps, labels and records (part d of WI-3.315, §16.2.6, #2132) | M | 3 | M3.2 | WI-3.315c | — |
+| WI-3.315c | 9 §9.12 | UVQ preprocessing (part c of WI-3.315, §16.2.6, #2132; split with WI-3.315f) | S | 3 | M3.2 | WI-3.315b, WI-3.315e | — |
+| WI-3.315f | 9 §9.12 | UVQ 1.5 metric and host hooks (part f of WI-3.315, §16.2.6, #2132, #2149) | M | 3 | M3.2 | WI-3.315c | — |
+| WI-3.315d | 9 §9.12 | UVQ 1.0, maps, labels and records (part d of WI-3.315, §16.2.6, #2132) | M | 3 | M3.2 | WI-3.315f | — |
 | WI-3.316 | 9 §9.12 | Map store, FlatBuffers export and C API for GUI (part a, §16.2.6, #2032) | M | 3 | M3.2 | WI-3.306, WI-3.312, WI-3.321, WI-3.323 | FR-VQ-010, FR-VQ-011, FR-VQ-022 |
 | WI-3.316b | 9 §9.12 | Map store, FlatBuffers export and C API for GUI: `ovt_metrics_job_planes`, the `.ovtm` reader with its fuzz target and the `ovt_PlanePair` reshape (part b of WI-3.316, §16.2.6, #2032) | S | 3 | M3.2 | WI-3.316 | FR-VQ-022 |
-| WI-3.317 | 9 §9.12 | Performance test suite and Android build of the metrics module | M | A (numbered 3) | MA.3 | WI-3.306, WI-0.560, WI-3.307, WI-3.308, WI-3.309, WI-3.310, WI-3.310a, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.313, WI-3.314, WI-3.315, WI-3.315b, WI-3.315c, WI-3.315d, WI-3.315e | FR-VQ-015, NFR-005 |
+| WI-3.317 | 9 §9.12 | Performance test suite and Android build of the metrics module | M | A (numbered 3) | MA.3 | WI-3.306, WI-0.560, WI-3.307, WI-3.308, WI-3.309, WI-3.310, WI-3.310a, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c, WI-3.313, WI-3.314, WI-3.315, WI-3.315b, WI-3.315c, WI-3.315d, WI-3.315e, WI-3.315f | FR-VQ-015, NFR-005 |
 | WI-3.318 | 9 §9.12 | Example third-party metric plugin and plugin developer guide | S | 3 | M3.2 | WI-3.300, WI-3.312 | FR-VQ-001, FR-VQ-002 |
 | WI-3.319 | 9 §9.12 | Documentation of metric differences and About-dialog notices | S | 3 | M3.3 | WI-3.307, WI-3.309, WI-3.315 | — |
 | WI-3.320 | 9 §9.12 | Normalisation notes into `MetricsResult.diagnostics`, the CLI envelope and the Diagnostics panel | S | 3 | M3.3 | WI-3.303b, WI-3.312, WI-3.316, WI-3.450, WI-3.321 | — |
@@ -918,6 +919,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) (part a, §16.2.6, #1304) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.216b | 8 §8.10 | `ovt_container_edit_list`, `ovt_container_ts_timing`, `ovt probe --edits` (part b of WI-4.216, §16.2.6, #1304; public header) | M | 4 | M4.3 | WI-4.216, WI-1.220, WI-4.206 | — |
 | WI-4.217 | 8 §8.10 | Run the §8.4.6 sync-sample probe over non-ISOBMFF SampleTables (Matroska, MPEG-TS) (#1312; classification via WI-1.240d) | M | 4 | M4.2 | WI-4.202b, WI-4.206, WI-1.240a, WI-1.240d | — |
+| WI-4.217b | 8 §8.10 | MPEG-TS Dolby Vision descriptor and AV1 for the HDR probe (#2120) | S–M | 4 | M4.2 | WI-4.217 | — |
+| WI-4.217c | 8 §8.10 | Expose the MPEG-TS HDR probe through `ovt_container_hdr_metadata` (#2127) | S | 4 | M4.2 | WI-4.217b | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |
 | WI-4.301 | 9 §9.12 | HDR domain metrics: PU21-PSNR/SSIM with maps (part a, §16.2.6, #1542) | M | 4 | M4.4 | WI-3.303, WI-3.306, WI-3.307 | — |
 | WI-4.301b | 9 §9.12 | HDR domain metrics: ΔE-ITP with maps (part b of WI-4.301, §16.2.6, #1542) | S | 4 | M4.4 | WI-3.303, WI-3.306, WI-3.307, WI-4.301 | — |
@@ -934,6 +937,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.309 | 9 §9.12 | Per-GOP alignment UI hook and manual override API | S | 4 | M4.4 | WI-3.304, WI-3.316 | FR-VQ-003 |
 | WI-4.310 | 9 §9.12 | Python bindings for metrics (superseded by WI-4.542) | M | 4 | M4.3 | WI-3.316, WI-4.540 | — |
 | WI-4.311 | 9 §9.12 | CAMBI `eotf` default from the display model (moved from WI-4.307 step 2, #2111; #2143) | S | 4 | M4.4 | WI-4.307 | — |
+| WI-4.312 | 9 §9.12 | run_id keyed by engine versions (#2144) | S | 4 | M4.4 | WI-3.321, WI-3.312 | NFR-018 |
+| WI-4.313 | 9 §9.12 | CAMBI `eotf` default under `display_model.preset = auto` (#2145) | S | 4 | M4.4 | WI-4.311, WI-4.312 | — |
 | WI-4.450 | 10 §10.11 | Linux Vulkan native target over a child `QWindow(VulkanSurface)` | L | 4 | M4.3 | WI-1.406, WI-1.450, WI-1.463 | FR-HDR-003, FR-LNX-002 |
 | WI-4.451 | 10 §10.11 | Wayland display-capability probe (`wp_color_manager_v1`) | M | 4 | M4.3 | WI-4.450, WI-1.407 | FR-LNX-002 |
 | WI-4.452 | 10 §10.11 | Measurement texture, reductions and MaxCLL/FALL/histogram | L | 4 | M4.3 | WI-1.403, WI-1.413 | FR-HDR-006, FR-PLN-006 |

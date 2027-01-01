@@ -108,9 +108,36 @@ Page {
     // `documentOnGuiThread` records where the last document handler ran, for SafFlowsTest.
     signal openRequested()
     signal recentOpenRequested(string uri)
-    signal exportRequested()
+    signal exportRequested(string suggestedName)
     property string openedDocument: ""
     property string recentDocuments: ""
+    // WI-A.452c (#1322): the document ACTION_CREATE_DOCUMENT picked for File ▸ Export ▸ Container as JSON…, as JSON
+    // {"uri", "name", "seq"}. The app's export job writes the desktop's ContainerTree JSON to it through a write
+    // descriptor (ContentFds.openWriteFd); the result shows in the status bar note.
+    property string exportTarget: ""
+    // For SafFlowsTest: whether Container as JSON… is enabled (the opened file's session is ready), and the last
+    // export's result as JSON {"ok", "message", "seq"}, set when the export has finished (the document is complete).
+    readonly property bool containerJsonReady: shell.actions.isEnabled("file.export.containerJson")
+    property string exportResult: ""
+    property int exportResultSeq: 0
+    onExportTargetChanged: {
+        if (exportTarget === "")
+            return
+        const target = JSON.parse(exportTarget)
+        const started = ExportActions.run("file.export.containerJson", target.uri, "", true)
+        shell.actions.showNote(started ? qsTr("Exporting %1…").arg(target.name) : qsTr("Export of %1 failed").arg(target.name))
+    }
+    Connections {
+        target: ExportActions
+        function onFinished(id, path, ok, message) {
+            if (id === "file.export.containerJson") {
+                root.exportResultSeq += 1
+                root.exportResult = JSON.stringify({"ok": ok, "message": message, "seq": root.exportResultSeq})
+            }
+            if (id === "file.export.containerJson")
+                shell.actions.showNote(ok ? qsTr("Exported container JSON") : qsTr("Container export failed: %1").arg(message))
+        }
+    }
     property bool documentOnGuiThread: false
     // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
     readonly property bool dialogOpen: shell.dialogOpen
@@ -151,10 +178,12 @@ Page {
             item.request = Qt.binding(() => root.debugHookRequest)
         }
     }
+    // "<bits>:<code>:<sequence>" or "pattern:<pq|hlg>:<sequence>", written only by MainActivity's debuggable-build
+    // hooks: the sequence makes every write apply, the same picture again too (#2071).
     property string testPictureForTest: ""
     onTestPictureForTestChanged: {
         const parts = testPictureForTest.split(":")
-        if (parts.length === 2 && ExportActions.pictureHost !== null) {
+        if (parts.length === 3 && ExportActions.pictureHost !== null) {
             if (parts[0] === "pattern")
                 ExportActions.pictureHost.showPatternPictureForTest(parts[1] === "hlg")
             else
@@ -829,11 +858,14 @@ Page {
         CommandBuilder.bind(Project, Selection, OverlayModes)  // Copy as command (WI-2.522)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
         Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
+        ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488), as Main.qml does (WI-A.452c)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
         shell.actions.openHandler = function () { root.openRequested() }
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
-        shell.actions.exportHandler = function () { root.exportRequested() }
+        shell.actions.exportHandler = function () {
+            root.exportRequested(ExportActions.defaultFileName("file.export.containerJson", ""))
+        }
         shell.actions.platformRecents = root.recentEntries(recentDocuments)
         shell.actions.playerLayoutAvailable = Qt.binding(() => shell.compactEnabled && shell.layoutClass !== "three")
         Qt.callLater(root.updatePictureSurface)

@@ -380,6 +380,11 @@ echo "---- event order (instrumentation logcat) ----"
 grep -E 'OVT_STARTUP_TEST|OVT: (lifecycle|Qt started|finish|destroyed)|FATAL EXCEPTION' "$out/instrumentation-logcat.txt" |
   cut -c1-240 | tail -n 60 || true
 
+# #1989: the NATIVE diag's words (debug-only, AT1 sets debug.ovt.native_diag), pass or fail, so every run's job log
+# has them without the artifact. One line per window surface; later readback lines repeat the same words.
+grep -o 'diag{.*' "$out/instrumentation-logcat.txt" | sort -u | cut -c1-2400 | head -n 4 |
+  sed 's/^/#1989 NATIVE /' || true
+
 if grep -Eq 'FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=' "$out/instrumentation.txt" ||
   grep -q 'FATAL EXCEPTION' "$out/instrumentation-logcat.txt"; then
   echo "::error::instrumentation tests failed or the app crashed"

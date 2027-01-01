@@ -241,6 +241,15 @@ Meta parse_meta(std::string_view text) {
   }
   m.frame_count = get_uint(doc, top, "frame_count");
   m.index_complete = opt_bool(doc, top, "index_complete");
+  if (const auto revision = opt_uint(doc, top, "index_revision")) {
+    if (*revision > std::numeric_limits<std::uint32_t>::max()) {
+      bad(top, "'index_revision' exceeds 2^32-1");
+    }
+    if (*revision == 0) {
+      bad(top, "'index_revision' is below 1");  // the schema's minimum: an older entry leaves the member out
+    }
+    m.index_revision = static_cast<std::uint32_t>(*revision);
+  }
   const json& plugins = required(doc, top, "plugins");
   if (!plugins.is_array()) {
     bad(top, "'plugins' is not an array");
@@ -315,6 +324,9 @@ std::string serialize_meta(const Meta& m) {
   o["frame_count"] = m.frame_count;
   if (m.index_complete) {
     o["index_complete"] = *m.index_complete;
+  }
+  if (m.index_revision) {
+    o["index_revision"] = *m.index_revision;
   }
   ordered plugins = ordered::array();
   for (const PluginFrames& p : m.plugins) {

@@ -587,7 +587,8 @@ class SiblingSurfaceTest {
     /**
      * #1986 (Reviewer D): while a NATIVE start waits for frame 1 to be shown, the item draws the EMBEDDED picture it
      * held. A picture change in that wait (a seek) may show the old picture for a few frames, but the hole must then
-     * show the new one. Uniform synthetic 10-bit PQ pictures of two levels, on a Y4M stream (no decoder replaces them).
+     * show the new one. Uniform synthetic 10-bit PQ pictures of two levels, on a one-frame Y4M stream
+     * whose own decoded picture is shown first (see [openWithTestPicture]).
      * Both levels are judged against reference captures of each one shown NATIVE through the same path (the Fold's
      * capture of its Pq10 sibling is far brighter than the SDR picture: the Mini's run, 251-254 vs 158), never
      * against EMBEDDED values, and neither reference may clip.
@@ -646,6 +647,7 @@ class SiblingSurfaceTest {
             // the renderer must present the new picture (a stale NATIVE frame otherwise), then the display must show
             // it within PICTURE_SHOWN_MS of that, sampled with no redraws (an early sample otherwise, timed).
             val generations = awaitNativePictureCurrent(main, "the new picture")
+            requireTestPictureDrawn(main, OvtNativeTest.nativeReadbackForTest().orEmpty(), "the new picture")
             val presentedAt = SystemClock.uptimeMillis()
             // Each capture's start and end after presentedAt: screencap itself takes hundreds of ms on a phone, so
             // the time to the display is at most the start of the capture that showed the new picture plus its length.
@@ -703,12 +705,30 @@ class SiblingSurfaceTest {
         // #2051's red (old 142 against the usual 60): what the renderer drew for this reference, next to what was shown.
         val drawn = OvtNativeTest.nativeReadbackForTest().orEmpty()
         referenceReadbacks[code] = drawn
+        requireTestPictureDrawn(main, drawn, "the reference $code")
         Log.i(
             TAG,
             "OVT: SiblingSurfaceTest reference $code: lumas $lumas, screencap took ${took.joinToString()} ms, " +
                 "the renderer read back '$drawn'",
         )
         return lumas.sorted()[REFERENCE_CAPTURES / 2]
+    }
+
+    /**
+     * #2071: the renderer's readback [drawn] must name the test picture's inputs (BT.2020 primaries, PQ: src=6/12), so a
+     * picture that is not the test's (the stream's own, src=3/1) fails as itself, never as a wrong level.
+     */
+    private fun requireTestPictureDrawn(
+        main: MainActivity,
+        drawn: String,
+        what: String,
+    ) {
+        if (!drawn.contains("in{src=$TEST_PICTURE_SRC ")) {
+            throw AssertionError(
+                "$what: the renderer did not draw the test picture (in{src=$TEST_PICTURE_SRC ...} expected): '$drawn' " +
+                    state(main),
+            )
+        }
     }
 
     /** Waits until the last NATIVE present drew the picture shown (picture= equals nativePicture=); returns both. */
@@ -877,9 +897,11 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * Opens [name], a Y4M stream (the Picture panel shows PictureHost only with a file open; a Y4M stream has no
-     * playback decoder, Codec::Unknown, so nothing replaces the picture), and gives the main panel's host a synthetic
-     * PQ picture that no file gives (M1: a 12-bit one).
+     * Opens [name], a one-frame Y4M stream (the Picture panel shows PictureHost only with a file open), and gives the
+     * main panel's host a synthetic PQ picture that no file gives (M1: a 12-bit one). Since WI-1.132 (#2007) the stream
+     * has a decoder, and its own picture (8-bit grey, untagged: drawn as BT.709) replaced a test picture set before it
+     * arrived (#2071: the "old" reference read back src=3/1 at 130). So the stream's picture is awaited first; the one
+     * frame brings no other, and the test picture must then stay.
      */
     private fun openWithTestPicture(
         main: MainActivity,
@@ -895,20 +917,36 @@ class SiblingSurfaceTest {
         waitUntil("the sibling is shown over the picture area", SHELL_TIMEOUT_MS) {
             onMain { main.hdrSurfaceView.pictureVisible }
         }
-        // The shell applies the test picture only to a host that exists (run 4: a picture set before the main panel's
-        // PictureHost was made went nowhere, "test picture 12:2048 host=false no host").
-        waitUntil("the Picture panel has its host", SHELL_TIMEOUT_MS, detail = { state(main) }) {
-            main.shellValueNow("pictureStateForTest").toString().startsWith("hasPicture=")
+        waitUntil("the stream's own picture is decoded", SHELL_TIMEOUT_MS, detail = { state(main) }) { hasPicture(main) }
+        showTestPicture(main, bits, code)
+    }
+
+    /**
+     * Shows the synthetic [bits]-bit PQ picture of [code] and waits until the Picture panel has it (a new generation),
+     * then requires that nothing replaced it within 2 [SETTLE_MS] (#2071).
+     */
+    private fun showTestPicture(
+        main: MainActivity,
+        bits: Int,
+        code: Int,
+    ) {
+        val before = pictureGeneration(main)
+        onMain { main.showTestPictureForTest(bits, code) }
+        waitUntil("the Picture panel has the test picture $bits:$code", detail = { state(main) }) {
+            pictureGeneration(main).let { it != null && it != before } && hasPicture(main)
         }
-        // The stream's session may still be settling (it never gets a decoder here): when its decode attempt fails
-        // before any picture was shown, the feed clears the panel. So show the picture again once if it went.
-        for (attempt in 1..2) {
-            onMain { main.showTestPictureForTest(bits, code + attempt - 1) }
-            waitUntil("the Picture panel has the test picture", detail = { state(main) }) { hasPicture(main) }
-            SystemClock.sleep(2 * SETTLE_MS)
-            if (hasPicture(main)) return
+        val shown = pictureGeneration(main)
+        SystemClock.sleep(2 * SETTLE_MS)
+        if (pictureGeneration(main) != shown || !hasPicture(main)) {
+            throw AssertionError("the test picture $bits:$code was replaced or cleared (generation $shown) ${state(main)}")
         }
-        throw AssertionError("the test picture was cleared twice ${state(main)}")
+    }
+
+    /** The Picture panel's picture generation (pictureStateForTest's picture=), null when it has none to say. */
+    private fun pictureGeneration(main: MainActivity): String? {
+        main.shellValueNow("pictureStateForTest") // a fresh read; the value below may be one poll old
+        SystemClock.sleep(POLL_MS)
+        return Regex(" picture=(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())?.groupValues?.get(1)
     }
 
     /** NATIVE is on: PictureHost holds the sibling's window, the renderer presents to it and the hole is cut. */
@@ -1445,6 +1483,7 @@ class SiblingSurfaceTest {
             SystemClock.sleep(FIRST_FRAME_POLL_MS)
         }
         requireFirstFrameDrawn(main, what)
+        requireNoSuspectDiag(main, what, firstReadback)
         requireSiblingShownFirst(main, what, since)
         if (shown) return
         val drawn = readbackPatches(firstReadback)
@@ -1509,6 +1548,24 @@ class SiblingSurfaceTest {
                     state(main),
             )
         }
+    }
+
+    /**
+     * #1989 (Reviewer D): the diag's twin of the live renderer's draw was far from a fresh renderer's ("suspect"), so it
+     * ran lowbit, which changes the live renderer; later frames drawn right then prove nothing. Fails on the word in any
+     * readback line: frame 1's, the one judged here ([readback]) and the last.
+     */
+    private fun requireNoSuspectDiag(
+        main: MainActivity,
+        what: String,
+        readback: String,
+    ) {
+        val lines =
+            listOf(OvtNativeTest.nativeFirstReadbackForTest().orEmpty(), readback, OvtNativeTest.nativeReadbackForTest().orEmpty())
+        val suspect = lines.firstOrNull { it.contains(" suspect ") } ?: return
+        throw AssertionError(
+            "$what: the #1989 diag saw a suspect draw (the live renderer's twin off a fresh one's): {$suspect} ${state(main)}",
+        )
     }
 
     /**
@@ -2145,6 +2202,7 @@ class SiblingSurfaceTest {
         const val MIDDLE_ROW = 0.5 // the patches' row in the picture, as a fraction of its shown height
         const val EDGE_ROW = 0.05 // the way back under a popup: near the top (or 1 - this, near the bottom)
         const val ROW_MARGIN = 0.03 // of the Picture area's height, between the sampled row and the popup
+        const val TEST_PICTURE_SRC = "6/12" // the readback's in{src=<primaries>/<transfer>} of PictureHost's test picture
         const val OLD_CODE = 300 // 10-bit limited PQ levels (about 10 and 140 cd/m²), apart and below a capture's clip
         const val NEW_CODE = 520
         const val CLIP_LUMA = 250 // a NATIVE reference at or above it may be clipped
