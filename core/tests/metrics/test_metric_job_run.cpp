@@ -763,6 +763,9 @@ TEST_CASE("WI-3.321 AT2: threads=1 and threads=8 give identical results over thr
   CHECK(one->results().front().scenes.size() == 6);
   CHECK(one->maps().size() == size_t{500} * 3);  // psnr y/u/v maps of every pair
   CHECK(one->maps().all() == eight->maps().all());
+  // WI-4.312: threads are not in the run_id, and the job sets it once Scoring starts.
+  CHECK(one->run_id().size() == 16);
+  CHECK(one->run_id() == eight->run_id());
 }
 
 // The unchunked reference run: every pair in one score_pairs() call on fresh sources, as a one-chunk job would.

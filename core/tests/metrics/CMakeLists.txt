@@ -39,6 +39,7 @@ add_executable(
   test_metrics_si_ti.cpp
   test_metrics_ssim_x264.cpp
   test_display_defaults.cpp
+  test_run_id.cpp
   test_metrics_cambi_maps.cpp
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp

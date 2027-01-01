@@ -39,6 +39,7 @@ target_sources(
           host/metric_job.cpp
           host/normalization_table.cpp
           host/plugin_registry.cpp
+          host/run_id.cpp
           host/scene_feed.cpp
           host/score_loop.cpp
           host/sequence_combine.cpp
