@@ -30,7 +30,7 @@ std::string hex_of(std::span<const uint8_t> bytes) {
 
 // A JSON text as a value; a text that does not parse stays a string, so the document is still deterministic.
 nlohmann::json value_of(const std::string& text) {
-  nlohmann::json v = nlohmann::json::parse(text, nullptr, false);
+  const nlohmann::json v = nlohmann::json::parse(text, nullptr, false);
   return v.is_discarded() ? nlohmann::json(text) : v;
 }
 
