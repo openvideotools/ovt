@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-Li1.0 -->
+<!-- Hand-written MPD)with the structure of a DASH-IF on-demand-style static package (SegmetTempTime$, a timeline audio set with r = -1, two periods). Not a copy of any
+     thirdÓž‹†ß“anifest. -->
+<MPD xmlns="urn:mpegisoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starˆ="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+             />
+      <Representation id="v_1080" bandwidth="4500000" ht="480" codecs="avc1.64001e">
+$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

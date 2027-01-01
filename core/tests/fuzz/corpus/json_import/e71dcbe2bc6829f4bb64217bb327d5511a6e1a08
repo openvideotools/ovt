@@ -1,0 +1,6 @@
+{"schema_version": "1", "plugin_id": "p\u00e9\n", "frame": {"id": {"decode_index": 0, "displayÿÿÿj_index": -1ÿÿÿÿÿÿ}, "type": 7, "ref_state": {"NumPocTotalCurr": 1}, "ref_state_typ          {
+              "bit_length": 1
+: [{"ext": [1, 2], "ext_type": ""}, {"ext_t   1,
+      1,
+      1,
+   _skip_flag": 1, "palette_type": "HevcPalette", "palette": {}}, "unknown": [null, {"a": 1.5e3}]}], "filter_params": null}

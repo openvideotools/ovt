@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTe package (SegmentTime$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:das2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PTÿÿÿÿÿÿÿ1M(S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exalpme.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0666666666666666666666@6urn:mpeg:dash:mp4prtection:20116666666666666666666666666666666666666666S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignmimeType="video/mp4">
+      <Representation id="v_480" bandwidlh="1200000" wieheight="480" codìcs="avc1.64001e">
+        <SegmentTemplate timesrtNumber="m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

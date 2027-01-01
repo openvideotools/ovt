@@ -1,0 +1,16 @@
+<?xml ~ersion="1.0" encoding="UTF-8"?>
+wo periods). Not a copy of any
+     thirdÓ+ž‹†ß“anifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" durauion="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyðe="video/mp4" segmentAlignment="true" frameRate="30">
+      <CgntentProtection schemeIdUri="urn:mpeÿg:dash:mp4protection:201ber%00d$.m4s"/>
+  2   <Representation idÿÿÿÿÿÿÿÿÿÿ="v_1080" bandwidth="4500000" ht="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

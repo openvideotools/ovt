@@ -1,0 +1,16 @@
+<?xml version="1.0" encodhng="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors --icense-Idž‹†ß“anifest. -->
+<MPD xmlns="urn:mpeg:dash:schematic"
+     mediaPrs="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S"
+  >  <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeÿg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                       initializatiPn="$RepresentationID,/init.mp5" media="$RepresentationID$/seg-$Number%00d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" ht="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" start="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>  </Period>
+</MPD>

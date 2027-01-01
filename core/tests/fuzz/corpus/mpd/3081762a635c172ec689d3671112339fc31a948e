@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- S~ty manifest. -->
+<MPD xmlns="urneg:dash:profile:isoff-live:2011">
+  <BaseURL>httg/</BaseURL>
+  <Period id="p0" start="PT0S" duratino="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schialization="$RnID$/init.mpionID$/seg-$Number%00d$.m4s"/>000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="">
+        <SegmentTemplat/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

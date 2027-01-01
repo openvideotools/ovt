@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UT0F-8"?>
+<!-- St. -->
+<MPD xmlns="urn:mpeg:dash:sch" entationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P¦0S" duration="PT40S">
+nSet>
+  </Period>
+</MPD>

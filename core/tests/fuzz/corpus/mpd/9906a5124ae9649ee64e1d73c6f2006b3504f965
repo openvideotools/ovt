@@ -1,0 +1,7 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText= -1 manifest. -->¿
+<MPD xmlns="urn:mp">aseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" cotnentType="video" mimeType="video/mp4" segmentAl="30"></AdaptationSet>
+  </Period>
+</MPD>

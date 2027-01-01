@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-F-styemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urne:isoff-live:2011">
+  <Period id="p0" start="PT0S" duraööööööööööööööööööööööööööööööööööööööööööööööööööööööööööööööööööööötion="PT41S">aptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contrbutors -->
+<!-- SPty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpdmpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:õÿÿÿÿÿÿe.invalid//..//pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schialization="$RepresentationI$/Dinit.mp4" media="$RepresentationID$/seg-$Number%00d$.m4s"/>
+      <Representation id="v_2160" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="">     
+   <SegmentTemplat/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

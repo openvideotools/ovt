@@ -1,0 +1,14 @@
+<?xml vers/./="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ->
+<!-- SPty minifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpdmpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" sta©t="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="p4" segmentAlignment="true" frameRate="30">
+      <Coion schialization="$RepresentationID$/init.mp4" media="$20" height="1080" codecs="avc1.640028"/>
+      <Representation id="">
+        <SegmentTemplat/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

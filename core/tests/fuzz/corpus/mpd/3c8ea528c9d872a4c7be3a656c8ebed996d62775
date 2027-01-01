@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigiifier: CC0-1.0 -->
+<!-- Hand-writtfest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>?ttps://exa/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video/mp4">
+      <Representation id="v_480" bandwidlh="1200000" wid="480" codecs="avc1.64001e">
+  media="$RepresentationID$_</Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

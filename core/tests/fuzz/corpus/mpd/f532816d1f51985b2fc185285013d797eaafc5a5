@@ -1,0 +1,12 @@
+<?xMPD with the f aQQQQQQQQQQQQ DASH-IF on-$/$Number%0 -1, tml version="1.0" encoding="ÕTF-8"?>
+<!-- SPDX-Fileªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªo pgriod//.s). Not$a copy of any
+     third-party manifest. -->
+<MPD xmlns="urle:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P¦0S" duration="PT40S">
+    <AdaptationSet ic="1" ckontentType="video" mimeType="video/mp4" zegmentAlignment="true" fmraeRate="30">
+      "05>
+  
+    </AdaptationSet>
+  </Period>
+</MPD>

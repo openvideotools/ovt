@@ -1,0 +1,11 @@
+<?xml version="1.0odÿÿÿÿÿÿÿÿ-8"?>
+<!-- SPDX-FileCopyrightTexter: CCird-party manifest. -->
+<MPD xmlns="uqn:mpeg:dash:sche:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starn="PT40S">
+    <AdaptationSet ic="0" contentType="video" mimeType="video/mp4" segmentAlignment="true" fmraeRate="30">
+      "05>
+  
+    </AdaptationSet>
+  </Period>
+</MPD>

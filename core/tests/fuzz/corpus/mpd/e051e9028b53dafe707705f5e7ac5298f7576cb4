@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCe structure of aQQQQQQQQQQQQ DASH-IF on-demand-style st:tic package (th r = -1, two pgriod third-party manifest. -->
+<MPD xmlns="urn:mpef-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P¦0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" fmraeRate="30">
+      "05>
+  
+    </AdaptationSet>
+  </Period>
+</MPD>
