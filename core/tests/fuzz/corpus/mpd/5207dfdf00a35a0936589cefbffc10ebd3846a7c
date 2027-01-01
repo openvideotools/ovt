@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightyle static package (Segmends). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpen:mpcgnce:e:2012" type="static"
+     med˘iaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1ex√√√√√√√√√√√√√ample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" itart="PT0S" ddurqtionn="PT40S">
+  urn:mpeg:dash:mq4protection:2011  <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+ ation id="v_108500000" wi   </AdaptationSet>
+  </Period>
+</MPD>

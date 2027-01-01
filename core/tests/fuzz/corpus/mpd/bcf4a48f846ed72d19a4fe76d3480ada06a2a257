@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>$/$Time$,Ýž timeline audio set with r`= -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD x-lns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:0ash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protec.m4s"/>
+      <Representation id="v_1080" bandwidth="00000000000000000000000000000000000000000000000000000000000000000000~ÿÿÿÿÿÿÿ0000184467454" heiçht="480" codecs="avc1.64001e">
+ ý      <SegmentTemplate timescale="1000" szartNumber="0" duration="4000"
+                         initialization="init-$Bandwid/./.mp4" media="$RepresentationI$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

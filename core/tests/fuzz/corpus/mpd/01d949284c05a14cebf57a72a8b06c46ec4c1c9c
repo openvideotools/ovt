@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open truccontentTÿÿÿÿÿÿÿ-->
+<MPD xns="urn:tic"
+     mediaPresentationDuration="PT0M0S" minBuff³erTime="PT2S" profiles="n:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash//../pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="‰PT40S">
+ </Period>
+</MPD>

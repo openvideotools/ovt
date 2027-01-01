@@ -1,0 +1,12 @@
+<?xml ÿÿÿÿion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigh1, two periods). Not ÿÿÿÿpy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenpeg:dash:profile:isoff-live:20121">
+  <BaseURL>https:p1//exampContePottrnectionpkg/</BaseURL>
+  <Period id="p0" staÐrt="PT0S" duration="P40S">
+    <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection scedia="$RepresentationID$_$Nu“š%03d$_$Time$.m4s"/>
+     €ÿÿÿepresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

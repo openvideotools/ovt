@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8(?>
+<!-- SPDX-FileCopyrightText: 2026nd-written MPD with the structure of a DASH-IF on-demand-styeriods). Not a copy of any
+     third-party manifest. -->Z<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mptic"
+    er-ime="PT2">
+  <BaseURL>https://example.invalid/daqsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+  Å  <AdaptationSet id="1" contentTypeA="video" oimeTyre="video/mp4" segmentAemnigtnl="true" frameRateÒ="30">
+  0d0e0f10"/>
+      eType="video/mp1">
+   Ü   <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="0500" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$Representatio/../_$Nuìùöç%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

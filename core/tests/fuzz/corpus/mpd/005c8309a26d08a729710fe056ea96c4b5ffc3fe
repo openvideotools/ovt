@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDXcontributors -->
+<!-- SPDX-License¼Identifier: CC0-1.0 -->
+<!-- Hand-written MPD fest. -->
+<MPD xmlns="urn:mpeg:da3" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urpeg:dash-profile:isoff-live:2011">
+  <BaseURL>https://eoample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protect4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080"  id="v_480" bandwidth="1200000" width="854" heiçht="44001e">
+ ý      <SegmentTemplate timesccle="1J00" szartNumber="0" duration="4000"
+                         initialization="iniBd$w-ntaidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

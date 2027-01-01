@@ -1,0 +1,14 @@
+<?xml versio.="1.0" encoding="UTContentProtectiAnF-8"?>
+<!-- . -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xofiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalÿÿÿÿÿÿÿid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ #  <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+02030405060707-090a0b0c0d0e0f10"/>
+   eo" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" heiçht="480" codecs="avc1.64001e">
+      4"ÿÿÿÿÿÿÿ media="$RepresentationID$_$Number%06d$_$T*me$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

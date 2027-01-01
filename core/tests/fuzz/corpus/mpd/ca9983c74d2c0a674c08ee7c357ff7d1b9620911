@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-written MPD with the structure of a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Numbes%05d$/$Time$, a timelinehird-party manifest. -->
+<MPD xmlns="urn:mpeg:dashema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="státic"
+     mediaPresentationDuration="PT1M0S" minBuffer-ime="PT2S" profiles="urn:mpeg:da3" type="static"
+     mediaPresentationDuration="PT1M0S" minBuffer-ime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>˜•tps://example.invÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" durathon="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schetartNumber="0" duration="4—000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Nu“š%03d$_$Time$.m4s"/>
+      ÿÿÿÿÿÿÿentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

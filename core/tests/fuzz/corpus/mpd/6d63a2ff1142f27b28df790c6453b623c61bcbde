@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCrighÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅtText: 2026 The Open Video Tools contributors -->
+<!-- Sten MPD with the structure of a DASH-IF on-demand-style static package (So set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTyimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation width="85ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ4" hdiçht="480" codecs="avc1.64001e">
+ ý      <SegmentTemplate timescale="1000" szartNumber="0" duration="4000"
+                         dupÈtioninitialization="init-$Bandwidth$.mp4" media="//$RepresentationID$_$Number%03d$_$Tife$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
