@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -29,6 +30,7 @@
 #include "container/mpegts/ts_packets.hpp"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
+#include "ovt/color.h"
 #include "ovt/container.h"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
@@ -84,12 +86,22 @@ Bytes with_crc(Bytes s) {
   return s;
 }
 
-// PAT (program 1 → kPmtPid) and a PMT with the given (pid, stream_type) list, each in one packet.
-Bytes psi_packets(uint16_t pcr_pid, const std::vector<std::pair<uint16_t, uint8_t>>& streams) {
+struct EsEntry {
+  uint16_t pid;
+  uint8_t type;
+  Bytes descriptors;  // the bytes of the ES_info loop: tag, length, body, ...
+};
+
+// PAT (program 1 → kPmtPid) and a PMT with the given elementary streams, each in one packet.
+Bytes psi_packets_es(uint16_t pcr_pid, const std::vector<EsEntry>& streams) {
   const Bytes pat = with_crc({0x00, 0xB0, 0x0D, 0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01, 0xE1, 0x00});
+  size_t loop = 0;
+  for (const EsEntry& e : streams) {
+    loop += 5 + e.descriptors.size();
+  }
   Bytes pmt{0x02,
             0xB0,
-            static_cast<uint8_t>(13 + 5 * streams.size()),
+            static_cast<uint8_t>(13 + loop),
             0x00,
             0x01,
             0xC1,
@@ -99,8 +111,11 @@ Bytes psi_packets(uint16_t pcr_pid, const std::vector<std::pair<uint16_t, uint8_
             static_cast<uint8_t>(pcr_pid),
             0xF0,
             0x00};
-  for (const auto& [pid, type] : streams) {
-    pmt.insert(pmt.end(), {type, static_cast<uint8_t>(0xE0U | (pid >> 8U)), static_cast<uint8_t>(pid), 0xF0, 0x00});
+  for (const EsEntry& e : streams) {
+    pmt.insert(pmt.end(), {e.type, static_cast<uint8_t>(0xE0U | (e.pid >> 8U)), static_cast<uint8_t>(e.pid),
+                           static_cast<uint8_t>(0xF0U | (e.descriptors.size() >> 8U)),
+                           static_cast<uint8_t>(e.descriptors.size())});
+    pmt.insert(pmt.end(), e.descriptors.begin(), e.descriptors.end());
   }
   Bytes a{0x00};
   a.insert(a.end(), pat.begin(), pat.end());
@@ -111,6 +126,15 @@ Bytes psi_packets(uint16_t pcr_pid, const std::vector<std::pair<uint16_t, uint8_
   const Bytes p2 = packet(kPmtPid, true, 0, b);
   out.insert(out.end(), p2.begin(), p2.end());
   return out;
+}
+
+Bytes psi_packets(uint16_t pcr_pid, const std::vector<std::pair<uint16_t, uint8_t>>& streams) {
+  std::vector<EsEntry> es;
+  es.reserve(streams.size());
+  for (const auto& [pid, type] : streams) {
+    es.push_back({pid, type, {}});
+  }
+  return psi_packets_es(pcr_pid, es);
 }
 
 void put_ts(Bytes& b, uint8_t prefix, int64_t v) {
@@ -724,8 +748,9 @@ Bytes hdr10plus_unit() {
 }
 
 // A transport stream with one HEVC video PID of `payloads`; `flag_rai` sets random_access_indicator on the sync ones.
-Bytes hevc_ts(const std::vector<Bytes>& payloads, const std::vector<bool>& sync, bool flag_rai = true) {
-  Bytes file = psi_packets(kVideoPid, {{kVideoPid, 0x24}, {kAudioPid, 0x0F}});
+Bytes hevc_ts(const std::vector<Bytes>& payloads, const std::vector<bool>& sync, bool flag_rai = true,
+              const Bytes& video_descriptors = {}) {
+  Bytes file = psi_packets_es(kVideoPid, {{kVideoPid, 0x24, video_descriptors}, {kAudioPid, 0x0F, {}}});
   uint8_t vcc = 0;
   uint8_t acc = 0;
   for (size_t i = 0; i < payloads.size(); ++i) {
@@ -821,4 +846,244 @@ TEST_CASE("PES: a PES_packet_length shorter than the header is unbounded", "[con
     CHECK(v->packets[1].size == 300);  // the next payload_unit_start ends the first PES
     CHECK(v->packets[1].pts == 4000);
   }
+}
+
+// ---- WI-4.217b: PMT DOVI_video_stream_descriptor, AV1 in TS, CNT-5010 / CNT-5011 ------------------------------------
+
+namespace {
+
+// DOVI_video_stream_descriptor (tag 0xB0), SPEC-ASSUMPTION(#2162) layout. `pid` is written when bl is false;
+// `tail` false leaves out the compatibility byte.
+Bytes dovi_descriptor(uint8_t profile, uint8_t level, bool rpu, bool el, bool bl, uint8_t compat, bool tail = true,
+                      uint16_t pid = 0x0102) {
+  Bytes body = {1, 0, static_cast<uint8_t>((profile << 1U) | (level >> 5U)),
+                static_cast<uint8_t>(((level & 0x1FU) << 3U) | (rpu ? 4U : 0U) | (el ? 2U : 0U) | (bl ? 1U : 0U))};
+  if (!bl) {
+    body.push_back(static_cast<uint8_t>(0xE0U | (pid >> 8U)));
+    body.push_back(static_cast<uint8_t>(pid));
+  }
+  if (tail) {
+    body.push_back(static_cast<uint8_t>(compat << 4U));
+  }
+  Bytes d = {ts::kDoviDescriptorTag, static_cast<uint8_t>(body.size())};
+  d.insert(d.end(), body.begin(), body.end());
+  return d;
+}
+
+bool has_diag(const ovt::fb::HdrMetadataT& h, std::string_view code) {
+  return std::ranges::any_of(h.diagnostics, [&](const auto& d) { return d->code == code; });
+}
+
+// A reduced still-picture AV1 sequence header OBU (with size field) carrying a colour description.
+Bytes av1_sequence_obu(unsigned cp, unsigned tc, unsigned mc) {
+  Bytes bits;
+  size_t n = 0;
+  const auto put = [&](unsigned width, uint64_t v) {
+    for (unsigned i = width; i-- > 0;) {
+      if (n % 8 == 0) {
+        bits.push_back(0);
+      }
+      bits.back() = static_cast<uint8_t>(bits.back() | (((v >> i) & 1U) << (7U - n % 8)));
+      ++n;
+    }
+  };
+  put(3, 0), put(1, 1), put(1, 1), put(5, 8);
+  put(4, 5), put(4, 5), put(6, 63), put(6, 63);
+  put(1, 0), put(1, 0), put(1, 0);
+  put(1, 0), put(1, 0), put(1, 0);
+  put(1, 1), put(1, 0);  // high_bitdepth, mono_chrome
+  put(1, 1), put(8, cp), put(8, tc), put(8, mc);
+  put(1, 0), put(2, 0), put(1, 0);
+  put(1, 0);
+  put(1, 1);  // trailing bits
+  Bytes obu = {static_cast<uint8_t>((1U << 3U) | 0x02U), static_cast<uint8_t>(bits.size())};
+  obu.insert(obu.end(), bits.begin(), bits.end());
+  return obu;
+}
+
+// One ts_open_bitstream_unit: start code, then `obu` with emulation prevention bytes.
+Bytes av1_ts_unit(const Bytes& obu) {
+  Bytes out = {0x00, 0x00, 0x01};
+  int zeros = 0;
+  for (const uint8_t byte : obu) {
+    if (zeros >= 2 && byte <= 3) {
+      out.push_back(0x03);
+      zeros = 0;
+    }
+    out.push_back(byte);
+    zeros = byte == 0 ? zeros + 1 : 0;
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("ts hdr probe: the DOVI descriptor decodes in its three forms", "[container][mpegts][hdr][fast]") {
+  const auto body = [](const Bytes& d) { return std::span<const uint8_t>(d).subspan(2); };
+  const Bytes with_bl = dovi_descriptor(8, 6, true, false, true, 1);
+  const auto five = ts::decode_dovi_descriptor(body(with_bl));
+  REQUIRE(five);
+  CHECK(five->profile == 8);
+  CHECK(five->level == 6);
+  CHECK(five->rpu_present);
+  CHECK_FALSE(five->el_present);
+  CHECK(five->bl_present);
+  CHECK_FALSE(five->has_dependency_pid);
+  CHECK(five->bl_signal_compatibility_id == 1);
+  // bl_present_flag 0: dependency_pid comes before the compatibility byte.
+  const Bytes el_only = dovi_descriptor(7, 33, true, true, false, 6, true, 0x0102);
+  const auto el = ts::decode_dovi_descriptor(body(el_only));
+  REQUIRE(el);
+  CHECK(el->profile == 7);
+  CHECK(el->level == 33);
+  CHECK(el->has_dependency_pid);
+  CHECK(el->dependency_pid == 0x0102);
+  CHECK(el->bl_signal_compatibility_id == 6);
+  const Bytes no_tail = dovi_descriptor(5, 9, true, false, true, 0, false);
+  CHECK(ts::decode_dovi_descriptor(body(no_tail))->bl_signal_compatibility_id == 0);
+  CHECK(ts::decode_dovi_descriptor(body(no_tail))->profile == 5);
+  const Bytes four = dovi_descriptor(5, 9, true, false, true, 0, false);
+  CHECK(four.size() == 6);  // 4-byte body
+  // Shorter than 4 bytes is no configuration.
+  CHECK_FALSE(ts::decode_dovi_descriptor(body(four).first(3)));
+  CHECK_FALSE(ts::decode_dovi_descriptor({}));
+}
+
+TEST_CASE("ts hdr probe: a 3-byte DOVI descriptor is no configuration and raises nothing",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file = hevc_ts({slice}, {true}, true, Bytes{ts::kDoviDescriptorTag, 3, 1, 0, 16});
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(signal_of(*h, "dovi_descriptor") == nullptr);
+  CHECK(h->dv_profile == 0);
+  CHECK_FALSE(has_diag(*h, "CNT-5011"));
+  CHECK_FALSE(has_diag(*h, "CNT-5010"));
+}
+
+TEST_CASE("ts hdr probe: an EL-only descriptor carries its compatibility id from the byte after dependency_pid",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file = hevc_ts({slice}, {true}, true, dovi_descriptor(7, 6, false, true, false, 6));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->dv_profile == 7);
+  CHECK(h->dv_bl_compat_id == 6);
+  CHECK_FALSE(h->dv_bl_present);
+  CHECK(h->dv_el_present);
+}
+
+TEST_CASE("ts hdr probe: a DOVI descriptor over NAL 62 payloads reports its profile and no CNT-5011",
+          "[container][mpegts][hdr][fast]") {  // WI-4.217b AT1
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes rpu = hevc_unit(62, {0x19, 0x08, 0x09, 0x80});
+  const Bytes file = hevc_ts({concat_units({slice, rpu}), concat_units({slice, rpu})}, {true, true}, true,
+                             dovi_descriptor(8, 6, true, false, true, 1));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->dv_profile == 8);
+  CHECK(h->dv_level == 6);
+  CHECK(h->dv_rpu_present);
+  CHECK(h->dv_bl_present);
+  CHECK(h->dv_bl_compat_id == 1);
+  CHECK(h->kind == ovt::fb::HdrKind::DolbyVision);
+  CHECK(signal_of(*h, "dovi_descriptor") != nullptr);
+  const ovt::fb::HdrSignalT* rpu_signal = signal_of(*h, "nal_62_rpu");
+  REQUIRE(rpu_signal != nullptr);
+  CHECK(rpu_signal->sample_index == 0);
+  CHECK_FALSE(has_diag(*h, "CNT-5011"));
+  CHECK_FALSE(has_diag(*h, "CNT-5010"));
+}
+
+TEST_CASE("ts hdr probe: a DOVI descriptor over payloads without an RPU raises CNT-5011",
+          "[container][mpegts][hdr][fast]") {  // WI-4.217b AT2
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file = hevc_ts({slice, slice}, {true, true}, true, dovi_descriptor(8, 6, true, false, true, 1));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->probed_samples == 2);
+  CHECK(has_diag(*h, "CNT-5011"));
+  CHECK(signal_of(*h, "nal_62_rpu") == nullptr);
+}
+
+TEST_CASE("ts hdr probe: an RPU without a DOVI descriptor raises CNT-5010", "[container][mpegts][hdr][fast]") {
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file = hevc_ts({concat_units({slice, hevc_unit(62, {0x19, 0x08, 0x09, 0x80})})}, {true});
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(has_diag(*h, "CNT-5010"));
+  CHECK_FALSE(has_diag(*h, "CNT-5011"));
+  CHECK(h->dv_profile == 0);
+}
+
+TEST_CASE("ts hdr probe: AV1 behind an AV01 registration descriptor reports the sequence header colour",
+          "[container][mpegts][hdr][fast]") {  // WI-4.217b AT3
+  const Bytes av01 = {0x05, 0x04, 'A', 'V', '0', '1'};
+  Bytes file = psi_packets_es(kVideoPid, {{kVideoPid, 0x06, av01}});
+  // An OBU_PADDING whose payload has 00 00 01, 00 00 00 and 00 00 03 runs, so emulation prevention is really undone.
+  const Bytes padding = {(15U << 3U) | 0x02U, 8, 0, 0, 1, 0, 0, 0, 0, 3};
+  const Bytes escaped = av1_ts_unit(padding);
+  REQUIRE(escaped.size() > 3 + padding.size());
+  Bytes payload = av1_ts_unit({0x12, 0x00});                  // temporal delimiter
+  const Bytes seq = av1_ts_unit(av1_sequence_obu(9, 16, 9));  // BT.2020, PQ
+  payload.insert(payload.end(), escaped.begin(), escaped.end());
+  payload.insert(payload.end(), seq.begin(), seq.end());
+  uint8_t vcc = 0;
+  packetize(file, kVideoPid, vcc, pes(payload, 9000, 9000, true), pcr_af(0, 0x40));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->probed_samples == 1);
+  REQUIRE(h->color.size() == sizeof(ovt_ColorDescription));
+  ovt_ColorDescription c{};
+  std::memcpy(&c, h->color.data(), sizeof c);
+  CHECK(c.transfer == 16);
+  CHECK(c.primaries == 9);
+  CHECK(c.bit_depth == 10);
+  CHECK(h->kind == ovt::fb::HdrKind::PQ_NoStatic);
+  CHECK(has_diag(*h, "CNT-5012"));
+}
+
+TEST_CASE("ts hdr probe: av1_obus_from_ts undoes emulation prevention and adds a missing size field",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes padding = {(15U << 3U) | 0x02U, 6, 0, 0, 1, 0, 0, 3};
+  const Bytes out = ts::av1_obus_from_ts(av1_ts_unit(padding));
+  CHECK(out == padding);
+  // No size field, trailing zero before the next start code: the size is added and the zero dropped.
+  Bytes raw = {0x00, 0x00, 0x01, static_cast<uint8_t>(15U << 3U), 0xAA, 0xBB, 0x00,
+               0x00, 0x00, 0x01, static_cast<uint8_t>(15U << 3U), 0xCC};
+  CHECK(ts::av1_obus_from_ts(raw) ==
+        Bytes{static_cast<uint8_t>((15U << 3U) | 2U), 2, 0xAA, 0xBB, static_cast<uint8_t>((15U << 3U) | 2U), 1, 0xCC});
+  // A sized OBU keeps exactly header + leb128 + obu_size bytes: trailing zeros before the next start code are dropped,
+  // and a size that runs past the unit keeps what is there.
+  const Bytes sized = {0x00, 0x00, 0x01, 0x12, 0x00, 0x00, 0x00, 0x00, 0x01, static_cast<uint8_t>((15U << 3U) | 2U),
+                       9,    0xAA};
+  CHECK(ts::av1_obus_from_ts(sized) == Bytes{0x12, 0x00, static_cast<uint8_t>((15U << 3U) | 2U), 9, 0xAA});
+  CHECK(ts::av1_obus_from_ts(Bytes{0x01, 0x02}).empty());  // no start code, nothing
+  CHECK(ts::av1_obus_from_ts({}).empty());
+}
+
+TEST_CASE("ts hdr probe: a trailing zero after a sized temporal delimiter does not hide the sequence header",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes av01 = {0x05, 0x04, 'A', 'V', '0', '1'};
+  Bytes file = psi_packets_es(kVideoPid, {{kVideoPid, 0x06, av01}});
+  Bytes payload = av1_ts_unit({0x12, 0x00});
+  payload.push_back(0x00);  // trailing_zero_8bits before the next start code
+  const Bytes seq = av1_ts_unit(av1_sequence_obu(9, 16, 9));
+  payload.insert(payload.end(), seq.begin(), seq.end());
+  uint8_t vcc = 0;
+  packetize(file, kVideoPid, vcc, pes(payload, 9000, 9000, true), pcr_af(0, 0x40));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  ovt_ColorDescription c{};
+  REQUIRE(h->color.size() == sizeof c);
+  std::memcpy(&c, h->color.data(), sizeof c);
+  CHECK(c.transfer == 16);
+}
+
+TEST_CASE("ts hdr probe: private PES data without the AV01 descriptor is not probed",
+          "[container][mpegts][hdr][fast]") {
+  Bytes file = psi_packets_es(kVideoPid, {{kVideoPid, 0x06, {0x05, 0x04, 'H', 'D', 'M', 'V'}}});
+  uint8_t vcc = 0;
+  packetize(file, kVideoPid, vcc, pes(Bytes(64, 0x12), 9000, 9000, true), pcr_af(0, 0x40));
+  CHECK(ts_hdr(file, kVideoPid) == nullptr);
 }

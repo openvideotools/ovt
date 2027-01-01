@@ -119,6 +119,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       (void)ts::decode_pes_header(std::span<const uint8_t>(data, n), pes_header);
     }
 
+    // WI-4.217b: the DOVI descriptor decoder on every prefix of the head, and the AV1 start-code reader on the input.
+    for (size_t n = 0; n <= 16 && n <= size; ++n) {
+      (void)ts::decode_dovi_descriptor(std::span<const uint8_t>(data, n));
+    }
+    require(ts::av1_obus_from_ts(std::span<const uint8_t>(data, size)).size() <= size + size / 2 + 16);
+
     const ovt::io::MemoryFile file(std::span<const uint8_t>(data, size));
     const auto a = ts::parse(file);
     const auto b = ts::parse(file);
