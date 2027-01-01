@@ -638,12 +638,13 @@ TEST_CASE("cambi eotf defaults from the display model preset (WI-4.311 AT1-AT3)"
 }
 
 // WI-4.311 (accepted spec-question #2145): VQ-HDR-0005 is raised once per job for a `cambi` request without `eotf` on
-// a PQ reference, not when `eotf` is given or the stream is SDR, and not twice when set_alignment() re-runs the job;
-// the warning changes neither the options record nor the scores. libvmaf's cambi refuses pictures below 320 in both
-// dimensions (cambi.c init, CAMBI_MIN_WIDTH_HEIGHT), so the in-tree 64x48 hdr_pq.265 cannot be scored: the PQ stream
-// is a raw clip that colour.assume_unknown_as tags as PQ, which is the transfer the reference is decoded with.
+// a reference that `auto` gives no default (HLG here; since WI-4.313 a PQ one gets `eotf=pq` instead), not when `eotf`
+// is given or the stream is SDR, and not twice when set_alignment() re-runs the job; the warning changes neither the
+// options record nor the scores. libvmaf's cambi refuses pictures below 320 in both dimensions (cambi.c init,
+// CAMBI_MIN_WIDTH_HEIGHT), so the in-tree 64x48 hdr_pq.265 cannot be scored: the HLG stream is a raw clip that
+// colour.assume_unknown_as tags as HLG, which is the transfer the reference is decoded with.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
-TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI-4.311)",
+TEST_CASE("cambi without eotf on an HLG stream raises VQ-HDR-0005 once per job (WI-4.311)",
           "[metrics][c_api][cambi][fast]") {
   point_registry_at_example_plugin();
   const RawInput clip(352, 288, 2, 3, 40);
@@ -671,12 +672,12 @@ TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI
     ovt_buffer_free(&report);
     return seen;
   };
-  const auto create = [&clip](const nlohmann::json& options, bool pq) {
+  const auto create = [&clip](const nlohmann::json& options, bool hlg) {
     nlohmann::json spec = {{"distorted", clip.path()},
                            {"dist_raw_format", "352x288:yuv420p:25"},
                            {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
-    if (pq) {
-      spec["normalize"] = {{"colour", {{"assume_unknown_as", {{"transfer", 16}}}}}};
+    if (hlg) {
+      spec["normalize"] = {{"colour", {{"assume_unknown_as", {{"transfer", 18}}}}}};
     }
     ovt_MetricsJob* job = nullptr;
     REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
@@ -687,7 +688,7 @@ TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI
   REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
   const Seen first = read(job);
   CHECK(first.warnings == 1);
-  CHECK(first.message.find("smpte2084") != std::string::npos);
+  CHECK(first.message.find("arib-std-b67") != std::string::npos);
   CHECK(first.engine_options == "{}");  // the warning does not touch the options
   // set_alignment re-arms the job (WI-4.309): the second run reports the warning once, with the same options.
   REQUIRE(ovt_metrics_job_set_alignment(job, 0, 0, 0) == OVT_OK);
@@ -706,4 +707,64 @@ TEST_CASE("cambi without eotf on a PQ stream raises VQ-HDR-0005 once per job (WI
   REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
   CHECK(read(job).warnings == 0);
   ovt_metrics_job_release(job);
+}
+
+// WI-4.313 (accepted spec-questions #2143 and #2145) at the C boundary: under the default `auto` display preset a PQ
+// reference gives a `cambi` job without `eotf` the options and scores of an explicit `eotf=pq` job, and no
+// VQ-HDR-0005; an SDR reference keeps the record `{}`; an explicit `eotf` wins. The options record is what enters the
+// job hash (§9.9.4), so a changed record is a changed run_id. The PQ stream is a raw clip that
+// colour.assume_unknown_as tags as PQ (see the VQ-HDR-0005 test above for why not hdr_pq.265).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("cambi eotf defaults under the auto display preset from the reference transfer (WI-4.313 AT1-AT3)",
+          "[metrics][c_api][cambi][fast]") {
+  point_registry_at_example_plugin();
+  const RawInput clip(352, 288, 2, 3, 40);
+  struct Run {
+    std::string engine_options;
+    std::vector<double> values;
+    size_t warnings = 0;
+  };
+  // transfer 0: the clip's own (BT.709 by default); otherwise colour.assume_unknown_as.transfer.
+  const auto run = [&clip](const nlohmann::json& options, int transfer) {
+    nlohmann::json spec = {{"distorted", clip.path()},
+                           {"dist_raw_format", "352x288:yuv420p:25"},
+                           {"metrics", {{{"id", "cambi"}, {"options", options}}}}};
+    if (transfer != 0) {
+      spec["normalize"] = {{"colour", {{"assume_unknown_as", {{"transfer", transfer}}}}}};
+    }
+    Run out;
+    ovt_MetricsJob* job = nullptr;
+    REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+    REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+    ovt_Buffer report{};
+    REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+    const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+    REQUIRE(r->normalization_config() != nullptr);
+    out.engine_options = r->normalization_config()->engine_options_json()->str();
+    for (const auto* f : *r->frames()) {
+      out.values.push_back(f->values()->Get(0));
+    }
+    if (r->diagnostics() != nullptr) {
+      for (const auto* d : *r->diagnostics()) {
+        if (d->code() != nullptr && d->code()->str() == "VQ-HDR-0005") {
+          ++out.warnings;
+        }
+      }
+    }
+    ovt_buffer_free(&report);
+    ovt_metrics_job_release(job);
+    return out;
+  };
+  const Run sdr = run(nlohmann::json::object(), 0);
+  const Run by_hand = run({{"eotf", "pq"}}, 16);
+  const Run pq = run(nlohmann::json::object(), 16);
+  const Run explicit_bt = run({{"eotf", "bt1886"}}, 16);
+
+  CHECK(pq.engine_options == R"({"eotf":"pq"})");  // AT1: libvmaf got eotf=pq and the record says so
+  CHECK(pq.values == by_hand.values);
+  CHECK(pq.warnings == 0);            // the default is applied, so VQ-HDR-0005 stops
+  CHECK(sdr.engine_options == "{}");  // AT2: SDR adds nothing
+  CHECK(sdr.warnings == 0);
+  CHECK(explicit_bt.engine_options == R"({"eotf":"bt1886"})");  // AT3: explicit wins, no warning
+  CHECK(explicit_bt.warnings == 0);
 }

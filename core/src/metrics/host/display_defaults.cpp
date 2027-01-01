@@ -27,9 +27,8 @@ std::string with_display_model_defaults(std::string_view metric_id, const std::s
   if (metric_id != "cambi") {
     return options_json;
   }
-  // Accepted spec-question #2145: `auto` resolves from the stream's transfer, which is not known when the options are
-  // built (and they must exist before they are hashed), so only a named preset gives a default; resolving `auto` is
-  // a separate work item.
+  // `auto` gives no default here: MetricJob resolves it from the reference's first picture first (WI-4.313,
+  // display_model_for_defaults), and passes the result.
   const std::string_view eotf = cambi_eotf_of(display_model.preset);
   if (eotf.empty()) {
     return options_json;
@@ -40,6 +39,15 @@ std::string with_display_model_defaults(std::string_view metric_id, const std::s
   }
   options["eotf"] = std::string(eotf);
   return options.dump();  // sorted keys, no whitespace
+}
+
+DisplayModelConfig display_model_for_defaults(const DisplayModelConfig& display_model, uint8_t reference_transfer) {
+  if (display_model.preset != "auto" || eotf_for_transfer(reference_transfer) != Eotf::Pq) {
+    return display_model;
+  }
+  DisplayModelConfig resolved = display_model;
+  resolved.preset = "pq_1000";
+  return resolved;
 }
 
 std::optional<std::string> cambi_missing_eotf_warning(std::string_view metric_id,
