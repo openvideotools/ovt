@@ -125,7 +125,9 @@ COMMANDS: dict[str, tuple[str, Any]] = {
     "analyze": ("array", "FrameAnalysis"),
     "plugins": ("table", "PluginList"),
     "stats": ("free", "free JSON object (§12.2.0)"),
-    "metrics": ("table", "MetricsReport"),
+    # §12.2.9 (WI-3.530, #2110): one {distorted, status, report} entry per --distorted; `report` is the
+    # ovt_metrics_export_json document of core/schema/metrics_report.schema.json (defined below).
+    "metrics": ("any", ["MetricsRuns"]),
     "bdrate": ("table", "BdRateResult"),
     "hdr": ("table", "HdrReport"),
     "compare": ("free", "free JSON object (§12.2.0)"),
@@ -218,6 +220,46 @@ def dump_defs() -> dict[str, dict[str, Any]]:
             "additionalProperties": False,
         }
     }
+
+
+def metrics_defs(schema_dir: Path) -> dict[str, dict[str, Any]]:
+    """The `ovt metrics` result, which is not a core/schema table (§12.2.9, WI-3.530, #2110).
+
+    Each entry names one --distorted path and its §12.1.3 status; `report`, the §9.9.2 document, is present exactly
+    when the status is OK. The document's own schema (hand-written, core/schema/metrics_report.schema.json) is
+    inlined without its $schema and $id, so that the envelope schema stays self-contained.
+    """
+    prefix = "MetricsReportDocument_"
+
+    def relink(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {
+                k: ("#/$defs/" + prefix + v.removeprefix("#/definitions/"))
+                if k == "$ref" and isinstance(v, str) and v.startswith("#/definitions/")
+                else relink(v)
+                for k, v in node.items()
+            }
+        if isinstance(node, list):
+            return [relink(v) for v in node]
+        return node
+
+    document = relink(json.loads((schema_dir / "metrics_report.schema.json").read_text(encoding="utf-8")))
+    nested = {prefix + name: body for name, body in document.pop("definitions", {}).items()}
+    document = {k: v for k, v in document.items() if k not in ("$schema", "$id")}
+    run = {
+        "type": "object",
+        "properties": {
+            "distorted": {"type": "string"},
+            "status": {"enum": list(STATUS_NAMES)},
+            "report": ref("MetricsReportDocument"),
+        },
+        "required": ["distorted", "status"],
+        "additionalProperties": False,
+        "if": {"properties": {"status": {"const": "OK"}}},
+        "then": {"required": ["report"]},
+        "else": {"not": {"required": ["report"]}},
+    }
+    return {"MetricsRuns": {"type": "array", "items": run}, "MetricsReportDocument": document, **nested}
 
 
 def syntax_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -558,7 +600,7 @@ def result_schema(shape: tuple[str, Any]) -> dict[str, Any]:
     return {"anyOf": [body, EMPTY_OBJECT]}
 
 
-def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def envelope_document(defs: dict[str, dict[str, Any]], schema_dir: Path) -> dict[str, Any]:
     roots = [arg for kind, arg in COMMANDS.values() if kind in ("table", "array")]
     roots += [t for kind, arg in COMMANDS.values() if kind == "any" for t in arg if t in defs]
     roots += list(PROBE_ROOTS) + list(SYNTAX_ROOTS) + list(INDEX_ROOTS)
@@ -592,6 +634,7 @@ def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
         **syntax_defs(defs),
         **index_defs(defs),
         **dump_defs(),
+        **metrics_defs(schema_dir),
     }
     return {
         "$schema": DRAFT,
@@ -637,7 +680,7 @@ def render(doc: dict[str, Any]) -> str:
 def generate(flatc: str, schema_dir: Path) -> dict[str, str]:
     defs = convert(run_flatc(flatc, schema_dir))
     files = {t + ".schema.json": render(table_document(defs, t)) for t in TABLE_FILES}
-    files[ENVELOPE_FILE] = render(envelope_document(defs))
+    files[ENVELOPE_FILE] = render(envelope_document(defs, schema_dir))
     return dict(sorted(files.items()))
 
 

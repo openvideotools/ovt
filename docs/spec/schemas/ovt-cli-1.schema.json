@@ -479,7 +479,11 @@
           "result": {
             "anyOf": [
               {
-                "$ref": "#/$defs/MetricsReport"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MetricsRuns"
+                  }
+                ]
               },
               {
                 "type": "object",
@@ -757,22 +761,6 @@
           "type": "integer",
           "minimum": 2,
           "maximum": 255
-        }
-      ]
-    },
-    "AlignmentMode": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "NoAlignment",
-            "FixedOffset",
-            "AutoPsnrSearch",
-            "AutoHashSearch"
-          ]
-        },
-        {
-          "type": "integer"
         }
       ]
     },
@@ -3105,23 +3093,6 @@
       },
       "additionalProperties": false
     },
-    "BitDepthPolicy": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "PromoteToReference",
-            "PromoteToDistorted",
-            "PromoteTo16",
-            "KeepIfEqualElseError",
-            "Fixed"
-          ]
-        },
-        {
-          "type": "integer"
-        }
-      ]
-    },
     "BitSpan": {
       "type": "object",
       "properties": {
@@ -5126,43 +5097,6 @@
         }
       ]
     },
-    "FrameScore": {
-      "type": "object",
-      "properties": {
-        "frame": {
-          "$ref": "#/$defs/FrameId"
-        },
-        "values": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "map_blob_id": {
-          "type": "string"
-        },
-        "map_block_size": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "ref_frame": {
-          "$ref": "#/$defs/FrameId"
-        },
-        "frame_type": {
-          "$ref": "#/$defs/FrameType"
-        },
-        "temporal_id": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "pts_seconds": {
-          "$ref": "#/$defs/_Float"
-        }
-      },
-      "additionalProperties": false
-    },
     "FrameType": {
       "anyOf": [
         {
@@ -6732,302 +6666,6 @@
       },
       "additionalProperties": false
     },
-    "MapBlob": {
-      "type": "object",
-      "properties": {
-        "blob_id": {
-          "type": "string"
-        },
-        "frame": {
-          "$ref": "#/$defs/FrameId"
-        },
-        "metric_id": {
-          "type": "string"
-        },
-        "plane": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "height": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "block_size": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "sample_type": {
-          "$ref": "#/$defs/MapSampleType"
-        },
-        "stride_bytes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "value_min": {
-          "$ref": "#/$defs/_Float"
-        },
-        "value_max": {
-          "$ref": "#/$defs/_Float"
-        },
-        "nominal_range_min": {
-          "$ref": "#/$defs/_Float"
-        },
-        "nominal_range_max": {
-          "$ref": "#/$defs/_Float"
-        }
-      },
-      "additionalProperties": false
-    },
-    "MapSampleType": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "U8",
-            "U16",
-            "F32"
-          ]
-        },
-        {
-          "type": "integer"
-        }
-      ]
-    },
-    "MetricDescriptor": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "display_name": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/MetricKind"
-        },
-        "domain": {
-          "$ref": "#/$defs/WorkingDomain"
-        },
-        "per_plane": {
-          "$ref": "#/$defs/_Bool"
-        },
-        "higher_is_better": {
-          "$ref": "#/$defs/_Bool"
-        },
-        "range_min": {
-          "$ref": "#/$defs/_Float"
-        },
-        "range_max": {
-          "$ref": "#/$defs/_Float"
-        },
-        "temporal_unit_frames": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "outputs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "license": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
-    "MetricKind": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "FullReference",
-            "NoReference",
-            "ReducedReference",
-            "Bitstream"
-          ]
-        },
-        {
-          "type": "integer"
-        }
-      ]
-    },
-    "MetricsReport": {
-      "type": "object",
-      "properties": {
-        "schema_version": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "results": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MetricsResult"
-          }
-        },
-        "bd_rates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/BdRateResult"
-          }
-        },
-        "groups": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PoolingGroup"
-          }
-        },
-        "reference_name": {
-          "type": "string"
-        },
-        "distorted_name": {
-          "type": "string"
-        },
-        "ovt_version": {
-          "type": "string"
-        },
-        "diagnostics": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Diagnostic"
-          }
-        },
-        "spec_json": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
-    "MetricsResult": {
-      "type": "object",
-      "properties": {
-        "descriptor": {
-          "$ref": "#/$defs/MetricDescriptor"
-        },
-        "normalization": {
-          "type": "string"
-        },
-        "frames": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FrameScore"
-          }
-        },
-        "pooled_mean": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_harmonic": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_min": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_p1": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_p5": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_std": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "alignment_offset_frames": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
-        },
-        "alignment_confidence": {
-          "$ref": "#/$defs/_Float"
-        },
-        "engine": {
-          "type": "string"
-        },
-        "normalization_config": {
-          "$ref": "#/$defs/NormalizationConfig"
-        },
-        "maps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MapBlob"
-          }
-        },
-        "pooling": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PoolingResult"
-          }
-        },
-        "scenes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SceneSegment"
-          }
-        },
-        "schema_version": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "frames_total": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "frames_scored": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "distorted_source_hash": {
-          "$ref": "#/$defs/_Hex"
-        },
-        "reference_source_hash": {
-          "$ref": "#/$defs/_Hex"
-        },
-        "diagnostics": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Diagnostic"
-          }
-        },
-        "sequence": {
-          "$ref": "#/$defs/FrameScore"
-        }
-      },
-      "additionalProperties": false
-    },
     "MotionVector": {
       "type": "object",
       "properties": {
@@ -7076,145 +6714,6 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 65535
-        }
-      },
-      "additionalProperties": false
-    },
-    "NormalizationConfig": {
-      "type": "object",
-      "properties": {
-        "target_width": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "target_height": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "scale_filter": {
-          "$ref": "#/$defs/ScaleFilter"
-        },
-        "scale_which": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "crop_reference": {
-          "$ref": "#/$defs/Rect"
-        },
-        "crop_distorted": {
-          "$ref": "#/$defs/Rect"
-        },
-        "chroma_format_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "chroma_siting": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "bit_depth_policy": {
-          "$ref": "#/$defs/BitDepthPolicy"
-        },
-        "bit_depth_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "domain": {
-          "$ref": "#/$defs/WorkingDomain"
-        },
-        "primaries_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "transfer_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "matrix_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "full_range_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255
-        },
-        "reference_color": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 255
-          }
-        },
-        "distorted_color": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 255
-          }
-        },
-        "peak_luminance_nits": {
-          "$ref": "#/$defs/_Float"
-        },
-        "hlg_system_gamma": {
-          "$ref": "#/$defs/_Float"
-        },
-        "hlg_display_peak_nits": {
-          "$ref": "#/$defs/_Float"
-        },
-        "sdr_white_nits": {
-          "$ref": "#/$defs/_Float"
-        },
-        "pu21_variant": {
-          "type": "string"
-        },
-        "alignment": {
-          "$ref": "#/$defs/AlignmentMode"
-        },
-        "alignment_offset_frames": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
-        },
-        "alignment_search_range": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "frame_range_start": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
-        },
-        "frame_range_end": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
-        },
-        "frame_step": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "dither": {
-          "$ref": "#/$defs/_Bool"
-        },
-        "zimg_version": {
-          "type": "string"
-        },
-        "engine_options_json": {
-          "type": "string"
         }
       },
       "additionalProperties": false
@@ -7522,61 +7021,6 @@
       },
       "additionalProperties": false
     },
-    "PoolingGroup": {
-      "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        },
-        "result_index": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "frame_count": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "pooled_mean": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_harmonic": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_min": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_p1": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_p5": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "pooled_std": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
     "PoolingMethod": {
       "anyOf": [
         {
@@ -7598,34 +7042,6 @@
           "type": "integer"
         }
       ]
-    },
-    "PoolingResult": {
-      "type": "object",
-      "properties": {
-        "method": {
-          "$ref": "#/$defs/PoolingMethod"
-        },
-        "percentile": {
-          "$ref": "#/$defs/_Float"
-        },
-        "values": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/_Float"
-          }
-        },
-        "frames_used": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295
-        },
-        "scene_index": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
-        }
-      },
-      "additionalProperties": false
     },
     "PredKind": {
       "anyOf": [
@@ -7993,24 +7409,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "ScaleFilter": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "Bicubic",
-            "Lanczos",
-            "Spline36",
-            "Bilinear",
-            "Point",
-            "Area"
-          ]
-        },
-        {
-          "type": "integer"
-        }
-      ]
     },
     "SceneSegment": {
       "type": "object",
@@ -8938,23 +8336,6 @@
       },
       "additionalProperties": false
     },
-    "WorkingDomain": {
-      "anyOf": [
-        {
-          "type": "string",
-          "enum": [
-            "CodeValue",
-            "LinearLight",
-            "PU21",
-            "ICtCp",
-            "ModelRGB"
-          ]
-        },
-        {
-          "type": "integer"
-        }
-      ]
-    },
     "EnvelopeDiagnostic": {
       "type": "object",
       "properties": {
@@ -9657,6 +9038,405 @@
         "differences"
       ],
       "additionalProperties": false
+    },
+    "MetricsRuns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "distorted": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OK",
+              "ERROR",
+              "USAGE",
+              "IO",
+              "UNSUPPORTED",
+              "CORRUPT",
+              "PLUGIN",
+              "CANCELLED",
+              "MISMATCH",
+              "PARTIAL"
+            ]
+          },
+          "report": {
+            "$ref": "#/$defs/MetricsReportDocument"
+          }
+        },
+        "required": [
+          "distorted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "const": "OK"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "report"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "report"
+            ]
+          }
+        }
+      }
+    },
+    "MetricsReportDocument": {
+      "title": "ovt metrics --format json (chapter 9 §9.9.2)",
+      "description": "The document ovt_metrics_export_json writes (WI-3.312, spec-question #1621): the FlatBuffers → JSON reflection of ovt.fb.MetricsReport (chapter 06 §6.8.1; its results[] entries follow the generated docs/spec/schemas/MetricsResult.schema.json, with NaN and the infinities as null) wrapped with the job metadata the report carries.",
+      "type": "object",
+      "required": [
+        "ovt_metrics",
+        "engine_versions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ovt_metrics": {
+          "const": 1
+        },
+        "engine_versions": {
+          "description": "\"ovt\" from MetricsReport.ovt_version, one key per distinct MetricsResult.engine string (name → version).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "spec": {
+          "description": "MetricsReport.spec_json re-parsed: the MetricsJobSpec as given to ovt_metrics_job_create (chapter 12 §12.3.13). Absent when the report carries none.",
+          "type": "object"
+        },
+        "normalization": {
+          "description": "results[0].normalization parsed: the resolved NormalizationConfig with `applied` and `alignment` (chapter 9 §9.2.4). Absent without results.",
+          "type": "object"
+        },
+        "schema_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricsReportDocument_MetricsResult"
+          }
+        },
+        "bd_rates": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "groups": {
+          "description": "MetricsReport.groups[] (chapter 9 §9.8.3): one pooled row per `type:<T>`, `tid:<n>` or `scene:<index>` of a result.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricsReportDocument_PoolingGroup"
+          }
+        },
+        "reference_name": {
+          "type": "string"
+        },
+        "distorted_name": {
+          "type": "string"
+        },
+        "ovt_version": {
+          "type": "string"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricsReportDocument_Diagnostic"
+          }
+        },
+        "scenes": {
+          "description": "Present when results[0].scenes is not empty.",
+          "type": "object",
+          "required": [
+            "cuts",
+            "segments"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cuts": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "segments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MetricsReportDocument_SceneSegment"
+              }
+            },
+            "threshold": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "MetricsReportDocument_Float": {
+      "description": "A double of the FlatBuffer; NaN and the infinities print as null.",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "MetricsReportDocument_FloatVector": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MetricsReportDocument_Float"
+      }
+    },
+    "MetricsReportDocument_FrameId": {
+      "type": "object",
+      "required": [
+        "decode_index",
+        "display_index"
+      ],
+      "properties": {
+        "decode_index": {
+          "type": "integer"
+        },
+        "display_index": {
+          "type": "integer"
+        }
+      }
+    },
+    "MetricsReportDocument_FrameScore": {
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "frame": {
+          "$ref": "#/$defs/MetricsReportDocument_FrameId"
+        },
+        "values": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "map_blob_id": {
+          "type": "string"
+        },
+        "map_block_size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "ref_frame": {
+          "$ref": "#/$defs/MetricsReportDocument_FrameId"
+        },
+        "frame_type": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "ovt.fb.FrameType name (Unknown without a StreamIndex; WI-3.312c)."
+        },
+        "temporal_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "pts_seconds": {
+          "$ref": "#/$defs/MetricsReportDocument_Float",
+          "description": "Presentation time of the distorted picture; null without a StreamIndex."
+        }
+      }
+    },
+    "MetricsReportDocument_MetricsResult": {
+      "description": "The reflected ovt.fb.MetricsResult; the generated docs/spec/schemas/MetricsResult.schema.json is the full definition, this one checks the keys the exporters read.",
+      "type": "object",
+      "required": [
+        "descriptor",
+        "frames",
+        "pooled_mean",
+        "pooled_harmonic",
+        "pooled_min",
+        "pooled_p1",
+        "pooled_p5",
+        "pooled_std",
+        "engine",
+        "frames_total",
+        "frames_scored"
+      ],
+      "properties": {
+        "descriptor": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "outputs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "normalization": {
+          "type": "string"
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricsReportDocument_FrameScore"
+          }
+        },
+        "pooled_mean": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_harmonic": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_min": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_p1": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_p5": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_std": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "alignment_offset_frames": {
+          "type": "integer"
+        },
+        "alignment_confidence": {
+          "$ref": "#/$defs/MetricsReportDocument_Float"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "scenes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricsReportDocument_SceneSegment"
+          }
+        },
+        "sequence": {
+          "$ref": "#/$defs/MetricsReportDocument_FrameScore"
+        },
+        "frames_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frames_scored": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "MetricsReportDocument_SceneSegment": {
+      "description": "ovt.fb.SceneSegment (chapter 9 §9.8.2): a run of display indices between two cuts; boundary_score is the detector score at the cut.",
+      "type": "object",
+      "required": [
+        "index",
+        "first_display_index",
+        "last_display_index"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_display_index": {
+          "type": "integer"
+        },
+        "last_display_index": {
+          "type": "integer"
+        },
+        "boundary_score": {
+          "$ref": "#/$defs/MetricsReportDocument_Float"
+        },
+        "method": {
+          "type": "string"
+        }
+      }
+    },
+    "MetricsReportDocument_PoolingGroup": {
+      "type": "object",
+      "required": [
+        "key",
+        "result_index",
+        "frame_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(type:[A-Za-z]+|tid:[0-9]+|scene:[0-9]+)$"
+        },
+        "result_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frame_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pooled_mean": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_harmonic": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_min": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_p1": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_p5": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        },
+        "pooled_std": {
+          "$ref": "#/$defs/MetricsReportDocument_FloatVector"
+        }
+      }
+    },
+    "MetricsReportDocument_Diagnostic": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "span": {
+          "type": "object"
+        },
+        "spec_ref": {
+          "type": "string"
+        }
+      }
     }
   }
 }
