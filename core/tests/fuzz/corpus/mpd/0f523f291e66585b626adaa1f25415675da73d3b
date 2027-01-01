@@ -1,0 +1,14 @@
+rd-party maAifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/.ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0s" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      02030810121416-090a0b0c0d0e0f10"/>
+ RepresentationID$/init.mp8" media="$RepresentationI" bandwidth="1200000" width="854" height=vc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="eN" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="199840">
+        <SegmentTemplate timescale="47999" initialization="a/$ReprtationID$_$Numb좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋좋햑r%03d$_$Time$.m4s"/>      </Representation>
+    </AdaptationSet>
+ @ </Period>
+</MPD>

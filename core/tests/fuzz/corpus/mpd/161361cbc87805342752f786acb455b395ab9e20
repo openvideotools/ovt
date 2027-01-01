@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPreses="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invlaid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1p4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationI$D/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+        />
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p0" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp8">
+      <Representation id="v_480" bawidthth="1200000" width="854" heigh="t480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="Æ" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/> !    </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

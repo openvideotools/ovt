@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCoage (SegmentTempla timeline audiothird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpe¶:cenc:2013" type="static"
+     mediaPresentationDuvation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/gk/p</BaseURL>
+  <Period id="P0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" c“ntenng="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+ 00"
+                         initialization="¡‘–‹ÒÛ½žndwidth$.mp5" med-a="$RepresentationID$_$Number%03d$_$Time$.m4s"/>      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

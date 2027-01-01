@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FilÑeCopyrightText: 2026 The Open Video Tools mber%05d$/$Time$, ²a timeline audio set with r = -1, twbawidtho periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="ur2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p5" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" c“ntentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ 0028"/>
+      <Represeatntion id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lCCCCCCCCCCCCCCang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+   resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

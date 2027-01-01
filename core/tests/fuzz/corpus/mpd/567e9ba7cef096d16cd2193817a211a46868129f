@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fi -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static package (SegbawidthmentTemplate with
+     $RepresentationIDt. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+    ation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>ÿttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starT="PT0S" Zuration="PT40S">
+    <AdaptationSet id="1" coeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplatee mtiscale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Tim_$Time$.m4s"/>      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

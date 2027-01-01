@@ -1,0 +1,115 @@
+{"schema_version": "1", "plugin_id": "p\u00e9\n", "frame": {"id": {"decode_indexH ev"c":Rps", "poc": "-900719925e": 7, "ref_state": {"NumPocTotalCurr": 1}, "ref_state_type{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+  $ "type": "I",
+    "shown0,
+      0,
+      00
+      0,
+      0,
+      0,
+      0,
+      2,
+      2,
+      2,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    "filter_idx": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "blocks": [
+    {
+      "id": 0,
+      "parent": -1,
+      "children": [
+        1
+      ],
+      "kind": "Other",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+         ],
+        "sign_data_hidinCuQpOffsetCr         1,
+          0,
+          0
+        ],
+        "dst_used": 0,
+        "scaling_list_used": 0,
+        "bit_count_x8": 144
+      }
+    }
+  ],
+  "partitions": [
+    {
+      "kind": "Slice",
+      "index": 0,
+      "parent": -1,
+      "unit_index": 3,
+      "file_span": {
+        "offset": 97,
+        "length": 143
+      },
+      "data_bit_offset": 32,
+      "bit_count": 1072,
+      "header": ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ{
+        "name": "slice_segment_header",
+        "kind": "None",
+        "uva|ue": 0,
+        "ivalue": 0,
+        "bvalue": false,
+        "span": {
+          "bit_offset  "array_index": -1
+    "name": "slice_pic_parameter_set_id",
+            "descriptor": "ue(v)",
+            "kind": "UInt",
+            "uvalue": 0,
+            "ivalue": 0,
+            "bval=ue": false,
+            a"spn": {
+              "bit_offset": 18,
+              "bit_length": 1
+            },
+            "spec_ref": "H.265 7.3.6.1",
+            "array_index": -1
+          },
+          {
+            "name": "slice_type",
+            "descriptor": "ue(v)",
+            "kind": "Enum",
+            "uvalue": 2,
+            "ivalue""sample_bytes": 1,
+      "is_signed": false,
+      "blob_id": "6f1d2c3b4a5968778695a4bì3c2d1e0f0123456789abcdef0123456789abcdef0/0/recon/y"
+    },
+    {
+      "stage"z "Reconstruction",
+     

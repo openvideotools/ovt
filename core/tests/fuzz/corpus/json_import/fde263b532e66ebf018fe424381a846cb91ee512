@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": Н143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+ (  },
+    "chroma_format": 0,
+    "bit_depth_luma": 8,
+    "bit_depth_chroma": 8,
+    "qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_State": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flaFatal55,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocatedf_state_type": "Hef1": [
+      -1,
+     хв1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+  block_i
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1
+    ],
+    "tx_log2_w": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+       72,
+      72,
+      64,
+      64,
+      44,
+      44,
+      64,
+      64,
+      2,
+      0
+    ],
+    "deblock_bs_h": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      2,
+      2,
+      2,
+      0,
+    ,
+"CTU",
+      "rect": {
+        "x": 0,
+       

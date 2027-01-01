@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: ÎÑ2rd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmln-:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentátionDuration="PT1M0S" minBufferTime="PT2S" ppofiles="urn:mpeg:dash:profœle:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period idÿ="p0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mmp8">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+  ber%03d$_$Time$.m4s"/>      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

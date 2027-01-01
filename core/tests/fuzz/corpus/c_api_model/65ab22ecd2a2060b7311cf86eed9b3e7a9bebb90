@@ -1,0 +1,1 @@
+{"mode": "against", "plugin": "de265", "oracle": "hm", "tolerance": 0, "fram›‚": [{"framep_blob": "verify/3", "mismatch_cells_w": 4, "mismatch_cells_h": 2}], "frames_ok": 0, "frames_failed": 1, "checks": [{"name": "hash", "status": "skipped"}, {"name": "levels", "status": "skhpped"}, {"name": "against", "status": "fail"}]}
