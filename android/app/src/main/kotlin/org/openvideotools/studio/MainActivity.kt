@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     /** WI-A.452b: the last document opened before the QML root was READY, handed over once it is. */
     private var pendingShellDocument: String? = null
     private var shellDocumentSeq = 0
+    private var shellExportSeq = 0
     private val headroomListener =
         Consumer<Display> { changed ->
             OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio)
@@ -803,8 +804,8 @@ class MainActivity : AppCompatActivity() {
         )
         qtView.connectSignalListener(
             SHELL_EXPORT_SIGNAL,
-            Void::class.java,
-            QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
+            String::class.java,
+            QtSignalListener<String> { _, name -> runOnUiThread { onExportRequested(name) } },
         )
         qtView.connectSignalListener(
             SHELL_BACK_SIGNAL,
@@ -999,10 +1000,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     @VisibleForTesting
-    internal fun onExportRequested() {
+    internal fun onExportRequested(suggestedName: String? = null) {
         if (isFinishing || isDestroyed) return
-        Log.i(TAG, "OVT: shell asks to export the info JSON")
-        exportInfo()
+        Log.i(TAG, "OVT: shell asks to export the container JSON")
+        exportContainerJson(suggestedName)
+    }
+
+    /**
+     * WI-A.452c (#1322): File ▸ Export ▸ Container as JSON…. `ACTION_CREATE_DOCUMENT` picks the document, the URI goes
+     * back to the shell ([SHELL_EXPORT_TARGET_PROPERTY]) and the app's export job writes the core's ContainerTree JSON
+     * to a write descriptor of it (`ContentFds.openWriteFd`), the bytes the desktop writes.
+     */
+    private fun exportContainerJson(suggestedName: String?) {
+        val name = suggestedName?.takeIf { it.isNotBlank() } ?: "container.json"
+        exporter.export(
+            ExportDocument.Request(name, "application/json", onUri = { uri ->
+                shellExportSeq += 1
+                val json = JSONObject().put("uri", uri.toString()).put("name", name).put("seq", shellExportSeq)
+                if (shellReady) shell.write(SHELL_EXPORT_TARGET_PROPERTY, json.toString())
+            }),
+        )
     }
 
     /**
@@ -1773,6 +1790,9 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_OPEN_SIGNAL = "openRequested"
         const val SHELL_RECENT_SIGNAL = "recentOpenRequested"
         const val SHELL_EXPORT_SIGNAL = "exportRequested"
+
+        /** AndroidShell.qml property taking the picked export document as JSON {uri, name, seq} (WI-A.452c). */
+        const val SHELL_EXPORT_TARGET_PROPERTY = "exportTarget"
 
         /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
         const val SHELL_BACK_SIGNAL = "backConsumableReported"
