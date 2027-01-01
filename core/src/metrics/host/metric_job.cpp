@@ -697,7 +697,7 @@ std::string MetricJob::compute_run_id(const std::vector<ScoredMetric>& scored) c
     engines.push_back(engine_of(*scored[i].plugin));
   }
   engines.push_back("zimg " + zimg_version_string());
-  return run_id(hashed, ref_hash_, {dist_hash_}, std::move(engines));
+  return ovt::metrics::run_id(hashed, ref_hash_, {dist_hash_}, std::move(engines));
 }
 
 std::string MetricJob::resolve_map_dir() const {
