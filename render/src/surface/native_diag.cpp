@@ -108,9 +108,21 @@ std::string planes_words(const NativeDiagDraw& draw, const std::vector<ReadbackP
   return out + "]";
 }
 
-// pl_render_image of the draw into `twin` with `params`, then the points as "r/g/b" (no commas, see above).
+// The render errors `renderer` has cached (features it turned off after a failure), as "<name>:<hex>/<hooks>".
+std::string errors_word(pl_renderer renderer, const char* name) {
+  const struct pl_render_errors e = pl_renderer_get_errors(renderer);
+  std::array<char, 48> b{};
+  static_cast<void>(
+      std::snprintf(b.data(), b.size(), "%s:%x/%d", name, static_cast<unsigned>(e.errors), e.num_disabled_hooks));
+  return b.data();
+}
+
+// pl_render_image of the draw into `twin` with `params`, then the points as "r/g/b" (no commas, see above). With
+// `signatures`, the passes' shader signatures follow as " s:<sig>.<sig>…" (#1989: tells a different code path from
+// different resources behind the same one).
 std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
-                       pl_renderer renderer, const struct pl_render_params& params, const char* name) {
+                       pl_renderer renderer, const struct pl_render_params& params, const char* name,
+                       bool signatures = false) {
   std::string out = std::string(name) + "[";
   struct pl_frame t = *draw.target;
   t.num_planes = 1;
@@ -125,7 +137,18 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
   t.num_overlays = 0;
   const std::array<float, 4> clear = {0.0F, 0.0F, 0.0F, 0.0F};  // what no draw leaves
   pl_tex_clear(draw.gpu, twin, clear.data());
-  if (!pl_render_image(renderer, draw.image, &t, &params)) {
+  struct pl_render_params rp = params;
+  std::vector<std::uint32_t> sigs;
+  if (signatures) {
+    rp.info_priv = &sigs;
+    rp.info_callback = [](void* priv, const struct pl_render_info* info) {
+      if (info != nullptr && info->pass != nullptr) {
+        static_cast<std::vector<std::uint32_t>*>(priv)->push_back(
+            static_cast<std::uint32_t>(info->pass->signature & 0xffffffffU));
+      }
+    };
+  }
+  if (!pl_render_image(renderer, draw.image, &t, &rp)) {
     return out + "fail]";
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
@@ -144,6 +167,14 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
       return std::to_string(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
     };
     out += byte(0) + "/" + byte(2) + "/" + byte(4);
+  }
+  if (signatures) {
+    out += " s:";
+    std::array<char, 12> b{};
+    for (std::size_t i = 0; i < sigs.size(); ++i) {
+      static_cast<void>(std::snprintf(b.data(), b.size(), "%s%08x", i == 0 ? "" : ".", static_cast<unsigned>(sigs[i])));
+      out += b.data();
+    }
   }
   return out + "]";
 }
@@ -215,7 +246,8 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   struct pl_render_params base = *draw.params;
   base.info_callback = nullptr;
   base.info_priv = nullptr;
-  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin");
+  out += " errors[" + errors_word(draw.renderer, "live") + "]";
+  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin", true);
 
   struct pl_render_params v = base;
   v.dither_params = nullptr;
@@ -238,13 +270,23 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   v = base;
   v.lut = nullptr;
   out += " " + twin_words(draw, points, twin, draw.renderer, v, "nolut");
+  // #1989: a new renderer, drawn twice. "fresh" right and "fresh2" wrong means reuse inside one renderer goes wrong;
+  // both right means the live renderer's state from before is what is wrong.
   pl_renderer fresh = pl_renderer_create(draw.gpu->log, draw.gpu);
   if (fresh == nullptr) {
     out += " fresh[none]";
   } else {
-    out += " " + twin_words(draw, points, twin, fresh, base, "fresh");
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh", true);
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh2", true);
+    out += " errors[" + errors_word(fresh, "fresh") + "]";
     pl_renderer_destroy(&fresh);
   }
+  // Last, since it changes the live renderer: its pool textures are recreated in a low-bit format. Right here with
+  // twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs. Later frames'
+  // readbacks show whether recreating the pool cured the renderer.
+  v = base;
+  v.force_low_bit_depth_fbos = true;
+  out += " " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
   return out;
 }
 

@@ -56,7 +56,10 @@ struct NativeDiagDraw {
 //          draw can be told apart;
 //  twin:   the same draw into an RGBA8 texture of the window's size;
 //  then the twin again with one thing changed each time: nodither, nodeband, noscale (no scalers), clip (tone
-//  mapping clip), nolut, fresh (a new pl_renderer, so no cached shaders or objects).
+//  mapping clip), nolut, fresh (a new pl_renderer, so no cached shaders or objects), fresh2 (that renderer's second
+//  draw), lowbit (the live renderer with force_low_bit_depth_fbos: its pool textures recreated; last, as it changes
+//  the live renderer). errors[] gives the cached render errors of the live and the fresh renderer; twin, fresh,
+//  fresh2 and lowbit end with their passes' shader signatures, " s:<sig>.<sig>…".
 // `twin` is the caller's texture, made or resized here. Returns the words without the passes.
 std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex& twin);
 

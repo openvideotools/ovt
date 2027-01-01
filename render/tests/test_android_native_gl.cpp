@@ -637,10 +637,24 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   CHECK(diag.find(',') == std::string::npos);
   // Every twin draws what the window drew at the centre (llvmpipe: no #1989 fault).
   const std::string centre =
-      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out]";
-  for (const char* name : {"twin[", "nodither[", "nodeband[", "noscale[", "clip[", "nolut[", "fresh["}) {
+      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out";
+  for (const char* name :
+       {" twin[", " nodither[", " nodeband[", " noscale[", " clip[", " nolut[", " fresh[", " fresh2[", " lowbit["}) {
     CHECK(diag.find(std::string(name) + centre) != std::string::npos);
   }
+  // No cached render errors on a working GL, and the same shaders for the live renderer's twin and a fresh
+  // renderer's two draws (the same params), each with a signature per pass.
+  CHECK(diag.find(" errors[live:0/0]") != std::string::npos);
+  CHECK(diag.find(" errors[fresh:0/0]") != std::string::npos);
+  const auto signatures = [&diag](const std::string& name) {
+    const std::size_t from = diag.find(" " + name + "[");
+    const std::size_t s = from == std::string::npos ? from : diag.find(" s:", from);
+    const std::size_t end = s == std::string::npos ? s : diag.find(']', s);
+    return end == std::string::npos ? std::string() : diag.substr(s, end - s);
+  };
+  CHECK(signatures("twin").size() > 4);
+  CHECK(signatures("fresh") == signatures("twin"));
+  CHECK(signatures("fresh2") == signatures("twin"));
 }
 
 // #1995: right after a file opens on the Android emulator, the EMBEDDED picture read (0, 56, 38, 0, 0, 0) at the six
