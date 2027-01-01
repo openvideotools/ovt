@@ -1,0 +1,12 @@
+<?xml v0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open   tird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sch11">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video¯mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pvc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>$

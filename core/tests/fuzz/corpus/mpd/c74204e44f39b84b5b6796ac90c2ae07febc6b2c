@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Tjef any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpe0000000000000000000000000000000000000000000000000000000000000011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTypentType="video" mimeType="video/mp4">
+      <Representation id="v_01e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="רררררררררררררררררררררררררררררררררררררררררררררררררר_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,12 @@
+<?xml version="1.0"< encoding="UTF-8"?>
+<!-- SPDX-FileCopASH-IF. -->
+<MPD xmlns="õrn:mpeg:dPDX-FileCopASH-IF oime$, a timeline audio set201ÿ">
+  <BaseURL>http”s:/.///example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contyteTnpe="video" mimeType="video¯mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:vc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

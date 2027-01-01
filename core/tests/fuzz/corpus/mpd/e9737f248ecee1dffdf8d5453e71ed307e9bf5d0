@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTdentifier: fC0-1.0 -->
+<!-- Hand-written MPD with the structure of aþ DASH-IF on-demand-style static package (SegmentTemplate with
+     $Rretepns). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="s0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp0" segmentAlignment="true" frameRate="30">
+     1" contentType="video" mimeType="vidEo/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.6/4001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%0Nd$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

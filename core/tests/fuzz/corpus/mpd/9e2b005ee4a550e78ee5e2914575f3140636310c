@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Op -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xfferTime="PT2S" Zprofiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="TT40S">
+    
+    <AdaptationSet id="4" lang="en" mimeType="audio/mp8" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="77777777777777777777777777777777777777777777777777777777777777777777748000" initialization="a/$Rep$Nuÿÿÿÿÿÿÿ0brme%3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

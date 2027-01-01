@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTe-xt: 2026 The Open Video Tool> contributfest. -->
+<MPD xmlns="urn:mpeg:dash:scÿhema:mpfile:isoff-live:2011">
+  <BaseURL>httqs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vesentationID$_$Number%03d$_$Time$.m4s"/>
+ th r = -1, two  any
+     third-parationSet>
+  </Period>
+</MPD>

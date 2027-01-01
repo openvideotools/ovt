@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmhgihtenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/.///example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="videovideo¯mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp3pvc1.640028"/>
+      <Representation id="v_480" bandwidth="1201000" width="854" hcs="avc1.64001e"/>
+resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

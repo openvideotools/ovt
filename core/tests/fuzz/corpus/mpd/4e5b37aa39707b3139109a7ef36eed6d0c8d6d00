@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ShtText: 2026 The Openwitht. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="ste:dash:profile:isoff-live:2011">L>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contyteTnpe="video" mimeType="video¯mp4" segmentAlignment="true" frameRate="15">
+      <ContentProtection schemeIdUrth="1200000" width="854" height="480" codecs="avc1@.64001e"/>
+resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
