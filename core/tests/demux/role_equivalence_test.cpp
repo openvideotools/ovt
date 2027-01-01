@@ -159,7 +159,7 @@ TEST_CASE("equivalence: Role A and Role B give the same unit bytes on every MKV/
     INFO("corpus " << id);
     const Pair p = both_roles(*path);
     if (p.exempt) {
-      // SPEC-ASSUMPTION(#2116): a transport stream without PAT/PMT has no tracks; libavformat probes one out of the
+      // A transport stream without PAT/PMT (WI-4.215b Notes, #2116) has no tracks; libavformat probes one out of the
       // PES. The one such file is named; any other file without a track must have no units (both_roles).
       CHECK(id == "ts_test_125");
       ++exempted;
