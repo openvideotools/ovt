@@ -33,10 +33,12 @@
 #include "metrics/host/map_store.h"
 #include "metrics/host/normalization_table.h"
 #include "metrics/host/plugin_registry.h"
+#include "metrics/host/run_id.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/host/sequence_combine.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
+#include "metrics/normalize/zimg_convert.h"
 #include "metrics/pool/grouping.h"
 #include "metrics/pool/pooling.h"
 #include "metrics/pool/scene_cut.h"
@@ -508,6 +510,7 @@ void MetricJob::reset_run_state() {
   scenes_.clear();
   ref_hash_.clear();
   dist_hash_.clear();
+  run_id_.clear();
   maps_ = std::make_unique<MapStore>();
   cfg_.reset();
   diagnostics_.clear();
@@ -622,7 +625,8 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
       on_event_(e);
     }
   };
-  maps_ = std::make_unique<MapStore>(resolve_map_dir(scored));
+  run_id_ = compute_run_id(scored);
+  maps_ = std::make_unique<MapStore>(resolve_map_dir());
   JobDiags diags;
   Result<ChunkedOutput> out = [&] {
     const ScopedMapSink map_scope(maps_.get());
@@ -681,15 +685,26 @@ const MapStore& MetricJob::maps() const noexcept {
   return *maps_;
 }
 
-std::string MetricJob::resolve_map_dir(const std::vector<ScoredMetric>& scored) const {
+std::string MetricJob::compute_run_id(const std::vector<ScoredMetric>& scored) const {
+  // §6.7.1 / §9.9.4 (WI-4.312, #2144): the spec as hashed holds the options the kernels got (host defaults included,
+  // #2143) and the configuration resolved before Aligning; the engines are the strings each result will record, as
+  // known before the run, plus the zimg version the normaliser touches every score with.
+  JobSpec hashed = spec_;
+  hashed.normalization_json = normalization_.empty() ? spec_.normalization_json : normalization_;
+  std::vector<std::string> engines;
+  for (size_t i = 0; i < spec_.metrics.size() && i < scored.size(); ++i) {  // `scored` is in spec order
+    hashed.metrics[i].options_json = scored[i].options_json;
+    engines.push_back(engine_of(*scored[i].plugin));
+  }
+  engines.push_back("zimg " + zimg_version_string());
+  return run_id(hashed, ref_hash_, {dist_hash_}, std::move(engines));
+}
+
+std::string MetricJob::resolve_map_dir() const {
   if (!spec_.map_dir.empty()) {
     return spec_.map_dir;
   }
-  // §9.9.4: `<cache>/metrics/<job_hash>/maps/`, beside `metrics/<job_hash>.fm.zst`, with job_hash the §6.7.1 run_id:
-  // the first 16 hex digits of SHA-256(reference source_hash ∥ distorted source_hash ∥ canonical options JSON), the
-  // options being the scoring-relevant subset of the JobSpec (tracks, metric ids and options, the resolved
-  // normalisation, subsample, frame range) with sorted keys and no whitespace, without the file paths (the hashes
-  // identify the inputs, so a moved file keeps its maps; #2032, spec pass 113). In-memory only when no cache root
+  // §9.9.4: `<cache>/metrics/<run_id>/maps/`, beside `metrics/<run_id>.fm.zst`; in-memory only when no cache root
   // resolves.
   std::filesystem::path root;
   try {
@@ -697,28 +712,7 @@ std::string MetricJob::resolve_map_dir(const std::vector<ScoredMetric>& scored) 
   } catch (const cache::CacheError&) {
     return {};
   }
-  nlohmann::json options;
-  options["tracks"] = {spec_.ref_track, spec_.dist_track};
-  options["metrics"] = nlohmann::json::array();
-  for (size_t i = 0; i < spec_.metrics.size(); ++i) {  // `scored` is in spec order (§9.9.4: the options the kernel got)
-    options["metrics"].push_back({{"id", spec_.metrics[i].id}, {"options", scored[i].options_json}});
-  }
-  options["normalize"] = normalization_.empty() ? spec_.normalization_json : normalization_;
-  options["subsample"] = spec_.subsample;
-  options["frames"] = {spec_.frame_begin.value_or(0), spec_.frame_end.value_or(-1)};
-  const std::string text = options.dump();  // nlohmann::json keeps keys sorted; dump() adds no whitespace
-  ovt::index::Sha256 sha;
-  sha.update(ref_hash_);
-  sha.update(dist_hash_);
-  sha.update(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
-  const std::array<uint8_t, 32> digest = sha.finish();
-  std::string hex;
-  for (size_t i = 0; i < 8; ++i) {  // 16 hex digits
-    std::array<char, 3> h{};
-    (void)std::snprintf(h.data(), h.size(), "%02x", digest.at(i));
-    hex += h.data();
-  }
-  return (root / "metrics" / hex / "maps").string();
+  return (root / "metrics" / run_id_ / "maps").string();
 }
 
 void MetricJob::describe_maps(ovt::fb::MetricsResultT& r) const {

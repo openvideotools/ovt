@@ -84,7 +84,7 @@ struct JobSpec {
   std::optional<int> frame_begin;         // display indices [begin, end) on the reference
   std::optional<int> frame_end;
   // Where the MapStore spills maps over its budget (§9.9.4 layout below it); empty = the §9.9.4 default
-  // `<cache>/metrics/<job_hash>/maps/`, or in-memory only when no cache root resolves (WI-3.316).
+  // `<cache>/metrics/<run_id>/maps/`, or in-memory only when no cache root resolves (WI-3.316).
   std::string map_dir;
   // §9.8.3 `--group-by` selection: pool::kGroupByType | kGroupByTid | kGroupByScene bits (grouping.h); 0 = no
   // MetricsReport.groups rows (WI-3.312, Spec rc130 (#1621) 3a).
@@ -179,6 +179,8 @@ class MetricJob {
   // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c), in the job's MapStore (WI-3.316): resident up to the
   // store's budget, spilled below spill_dir() beyond it, read back by get(). Empty before Scoring.
   [[nodiscard]] const MapStore& maps() const noexcept;
+  // The §6.7.1 run_id (16 lowercase hex digits; WI-4.312), set when Scoring starts; empty before.
+  [[nodiscard]] const std::string& run_id() const noexcept { return run_id_; }
   [[nodiscard]] JobState state() const noexcept;
   // The status run() returned (OVT_OK before run()).
   [[nodiscard]] ovt_status status() const noexcept;
@@ -226,7 +228,9 @@ class MetricJob {
   // The MapBlob descriptors (§6.5) of every map of metric `r` in the store (WI-3.316).
   void describe_maps(ovt::fb::MetricsResultT& r) const;
   // JobSpec.map_dir, or the §9.9.4 default; empty when no cache root resolves.
-  [[nodiscard]] std::string resolve_map_dir(const std::vector<ScoredMetric>& scored) const;
+  [[nodiscard]] std::string resolve_map_dir() const;
+  // The §6.7.1 run_id of this job (WI-4.312), from the options the kernels receive and the engine strings.
+  [[nodiscard]] std::string compute_run_id(const std::vector<ScoredMetric>& scored) const;
   [[nodiscard]] ovt_status walk_without_metrics(ovt_Job* cancel);
   [[nodiscard]] ovt_status cancel_now();
 
@@ -249,6 +253,7 @@ class MetricJob {
   std::vector<std::pair<uint32_t, uint32_t>> pairs_;
   std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> scenes_;  // §9.8.2, filled after Scoring
   std::vector<uint8_t> ref_hash_, dist_hash_;                    // §6.2.8 source_hash of each input file
+  std::string run_id_;                                           // §6.7.1, computed once in Scoring (WI-4.312)
   std::unique_ptr<MapStore> maps_;                               // §9.4.7, by pair key (WI-3.316)
   std::unique_ptr<NormalizeConfig> cfg_;                         // the run's pipeline configuration (WI-3.316b)
   std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
