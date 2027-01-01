@@ -121,13 +121,9 @@ def overrides(text: str, name: str = "x.qml") -> list[str]:
             pattern = OVERRIDE
         bad = [o for o in own if pattern.search(o)]
         if kind == "OvtComboBox":
-            bad = [
-                o for o in bad if o.startswith("popup") or "popup" in o.split(":")[0]
-            ]
+            bad = [o for o in bad if o.startswith("popup") or "popup" in o.split(":")[0]]
         if bad:
-            found.append(
-                f"{name}:{number + 1}: {kind} sets its own palette (`{bad[0]}`): the wrapper binds it"
-            )
+            found.append(f"{name}:{number + 1}: {kind} sets its own palette (`{bad[0]}`): the wrapper binds it")
     return found
 
 
@@ -145,10 +141,7 @@ def test_no_raw_popup_in_the_app() -> None:
         offenders += raw_popups(text, str(path.relative_to(ROOT)))
         offenders += overrides(text, str(path.relative_to(ROOT)))
     assert uses > 30, f"only {uses} popups found: has the pattern stopped matching?"
-    assert not offenders, (
-        "raw or re-bound popups (#1885); use the Ovt wrapper as it is:\n"
-        + "\n".join(offenders)
-    )
+    assert not offenders, "raw or re-bound popups (#1885); use the Ovt wrapper as it is:\n" + "\n".join(offenders)
 
 
 def test_every_wrapper_binds_the_theme_palette() -> None:
@@ -156,23 +149,13 @@ def test_every_wrapper_binds_the_theme_palette() -> None:
     for key, (base, wanted) in WRAPPERS.items():
         path = QML / key
         assert path.is_file(), f"{key} is missing"
-        problems += wrapper_problems(
-            path.read_text(encoding="utf-8"), key, base, wanted
-        )
-    assert not problems, "wrappers without the theme's palette (#1872):\n" + "\n".join(
-        problems
-    )
+        problems += wrapper_problems(path.read_text(encoding="utf-8"), key, base, wanted)
+    assert not problems, "wrappers without the theme's palette (#1872):\n" + "\n".join(problems)
 
 
 def test_the_attached_tooltip_is_bound_in_both_shells() -> None:
-    missing = [
-        name
-        for name in TOOLTIP_FILES
-        if not TOOLTIP_BINDING.search((QML / name).read_text(encoding="utf-8"))
-    ]
-    assert not missing, (
-        f"the attached ToolTip's palette is not bound in {missing} (#1872)"
-    )
+    missing = [name for name in TOOLTIP_FILES if not TOOLTIP_BINDING.search((QML / name).read_text(encoding="utf-8"))]
+    assert not missing, f"the attached ToolTip's palette is not bound in {missing} (#1872)"
 
 
 # The guard's own cases: what it must catch (each of these is a way #1872 came back).
@@ -187,9 +170,7 @@ def test_guard_rejects_a_raw_popup() -> None:
 
 
 def test_guard_accepts_the_wrappers_and_attached_use() -> None:
-    assert not raw_popups(
-        "OvtPopup {\n}\nOvtComboBox { model: 3 }\nButton { ToolTip.text: 'x'; property Menu m }"
-    )
+    assert not raw_popups("OvtPopup {\n}\nOvtComboBox { model: 3 }\nButton { ToolTip.text: 'x'; property Menu m }")
     assert not raw_popups("property Menu m: OvtContextMenu {\n}")
 
 
@@ -201,27 +182,19 @@ def test_guard_rejects_a_wrapper_without_its_binding() -> None:
         "palette: OvtStyle.popupPalette",
     )
     nested = "Dialog {\n    Item {\n        palette: OvtStyle.popupPalette\n    }\n}\n"
-    assert wrapper_problems(
-        nested, "OvtDialog.qml", "Dialog", "palette: OvtStyle.popupPalette"
-    )
+    assert wrapper_problems(nested, "OvtDialog.qml", "Dialog", "palette: OvtStyle.popupPalette")
 
 
 def test_guard_rejects_a_combobox_that_binds_only_palette() -> None:
     text = "ComboBox {\n    palette: OvtStyle.popupPalette\n}\n"
-    assert wrapper_problems(
-        text, "OvtComboBox.qml", "ComboBox", "popup.palette: OvtStyle.popupPalette"
-    )
+    assert wrapper_problems(text, "OvtComboBox.qml", "ComboBox", "popup.palette: OvtStyle.popupPalette")
     ok = "ComboBox {\n    popup.palette: OvtStyle.popupPalette\n}\n"
-    assert not wrapper_problems(
-        ok, "OvtComboBox.qml", "ComboBox", "popup.palette: OvtStyle.popupPalette"
-    )
+    assert not wrapper_problems(ok, "OvtComboBox.qml", "ComboBox", "popup.palette: OvtStyle.popupPalette")
 
 
 def test_guard_rejects_a_wrapper_use_that_sets_its_own_palette() -> None:
     assert overrides("OvtDialog {\n    palette: x\n}\n")
-    assert overrides(
-        "Item {\n    OvtPopup {\n        id: p\n        palette.window: 'red'\n    }\n}\n"
-    )
+    assert overrides("Item {\n    OvtPopup {\n        id: p\n        palette.window: 'red'\n    }\n}\n")
     assert overrides("OvtComboBox {\n    popup.palette: x\n}\n")
     assert overrides("OvtContextMenu { palette: x }")
     assert overrides("OvtComboBox { popup.palette: x }")
@@ -229,9 +202,7 @@ def test_guard_rejects_a_wrapper_use_that_sets_its_own_palette() -> None:
 
 def test_guard_accepts_a_wrapper_use_that_leaves_the_palette_alone() -> None:
     assert not overrides("OvtDialog {\n    title: 'x'\n    Label { palette: y }\n}\n")
-    assert not overrides(
-        "OvtComboBox {\n    palette.buttonText: x\n}\n"
-    )  # the box, not its list
+    assert not overrides("OvtComboBox {\n    palette.buttonText: x\n}\n")  # the box, not its list
     assert not overrides("OvtPopup { x: 3 }")
 
 
@@ -240,6 +211,4 @@ def test_the_tooltip_binding_is_matched_in_any_layout() -> None:
     block = 'Binding {\n  value: OvtStyle.popupPalette\n  property: "palette"\n  target: root.ToolTip.toolTip\n}'
     assert TOOLTIP_BINDING.search(one)
     assert TOOLTIP_BINDING.search(block)
-    assert not TOOLTIP_BINDING.search(
-        'Binding { target: root.ToolTip.toolTip; property: "text"; value: 1 }'
-    )
+    assert not TOOLTIP_BINDING.search('Binding { target: root.ToolTip.toolTip; property: "text"; value: 1 }')
