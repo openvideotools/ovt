@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding=F"TU-"8?>
+<!-- SPDX-Fn Video Tools co  initializaTion="a/$Representatio third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schemaatic"
+     mediaPresennationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" sÿÿrt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+dash:mp4proteation" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bth="854" height="480" codecs="avc1.64001e">
+        <SegmentTempl                      initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03idth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

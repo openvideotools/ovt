@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding=UTF-8"?>
+<!-- SPDX-FileCopyrrty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mPT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S-" duration="PT40S">
+ššššššššš    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" fpe="audio/mp4" codecs="mp4a.40.2">
+ tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

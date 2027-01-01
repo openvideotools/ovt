@@ -1,0 +1,13 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b42st", "plugin": "de265", "oracle": "hm", "tolerance": 5, "frames": [{"frame": {"decode_index": 3, "display_inplane_mismatch_mask": 1, "mexisting_of": -1,
+  ,
+      "is_rap":  [
+    {
+      "severity": "Warning",
+type  "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

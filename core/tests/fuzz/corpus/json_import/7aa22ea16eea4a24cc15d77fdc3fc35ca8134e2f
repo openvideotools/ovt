@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+      2,
+      5,
+      5,
+      2,
+      2,
+      5,
+      5,   0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "pred":  0
+  ]
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!--tifei:r CC0-1.0 -->
+<!-- Hand-written MPD with the structuheigètre of a DASH-IF on-demand-style snifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:ceeTnc="urn:mpeg:cen011">
+  <BaseURL>httqs://example.Anvalid/.ash/pkg/</BaseURL>
+  <Period id="p0" start="PT.S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="t">
+    àßßßÃ¬š˜mentTemplate timescale="1000" startNumber="0" duration="4000"
+                       
+    </AdaptationSet>
+  </Period>
+</MPD>

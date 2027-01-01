@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20226 The Open Video Tools    $RepresentationID$/$Number%06d$/$Time$, a tiiods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:201f-live:2011">
+  <BaseURL>https://?xample.i’‰ž“–›Ðash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="" frameRate="30">
+      <Content               cenc:default_KID="0102030405copy of any
+     thiID$/seg-$Number%0Úd$.m4s"/>
+      <Representation id="v_1080" width="1920" height="10">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepreseepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

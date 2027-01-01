@@ -1,0 +1,13 @@
+{"schema_version": "1", "plugin_id": "p\u15e9\n", "frame": {"id": {"decode_index": 0, "display_index": -1}, "type": 3, "tx_tstate": {"NumPocTotalCurr": 0}, "ref_state_type": "HevcRps", "poc": "-900719925ñ4740993"}, "blocks": [{"ext": [1, 2], "ext_type": ""},     0,
+      26,
+      26
+    ],
+    "ref-1,
+      -1,
+  _h": [
+      3,
+      3,
+      3,
+      3,    0,
+      0,
+  n": [null, {"a": 1.5e3}]}], "filter_params": null}

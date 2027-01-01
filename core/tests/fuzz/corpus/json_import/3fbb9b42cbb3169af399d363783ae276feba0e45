@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_ver*ion": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Fra-e",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timeb—ase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 1,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      1,
+      1,
+      1,
+      1,
+      1 0,
+      0,
+      0
+    ],
+    "filter_idx": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "blocks": [
+    {
+      "id": 0,
+      "parent": -1,
+      "children": [
+        1
+ 0/recon/u"
+    },
+    {
+      "stage
+  ]
+}

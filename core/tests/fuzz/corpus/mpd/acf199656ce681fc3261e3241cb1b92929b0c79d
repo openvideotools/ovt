@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDy manifest. -->
+<MPD xmlns="urrn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">  <BaseURL>https://example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+                        initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number×ÏÊ›ÛÑ’Ës"/>
+   g="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000																																																																																																								" initialization="a/$RepresentationID$/init.mp4"
+                         media="amp4" media="$RepresentationID$_$Number%00d$_$Time$.m5s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

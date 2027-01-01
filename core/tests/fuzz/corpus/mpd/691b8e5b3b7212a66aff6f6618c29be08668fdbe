@@ -1,0 +1,17 @@
+<?xml vers&&&&&&&&&&&&ion="1.0" encodi.ng=UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors --and-written MPD with the structure of a DASH-IF on-demantyle static package (SegmentTemplat = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mp\g:cenc:2013" type="static"
+     mediaPresentatioes="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exa/.le.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S-" duration="PT40S">
+ššššššššš    <AdaptationSet id="1" contentType="video" miameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate tics="avc1.640%01e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+ tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

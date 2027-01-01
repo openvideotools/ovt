@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open n MPD with the st0, two periods). Not a copy of any     third-party manifest. -->
+<MPD xmlns="urn:mpe/dg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cencz:402ve:2011">
+  <BaseURL>https:/.example.i’‰ž“–›Ð¥ash/pkg/</BaseURL>
+  <Period i_="p0" art="PT0S" ratiol="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp5" segmentAlignment="true" frameRate="30">ction:2011" va initialization="$Representa1.64001e"/>
+  tion>
+    </AdaptationSet>
+  </Period>
+</MPD>
