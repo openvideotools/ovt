@@ -1,0 +1,7 @@
+<?xmlq version="eee"?>
+……………………………………………………………="audio/mp2" codecsfest. -->
+<MPD xmlns="urn:mpeg:dash:schmpeg:cenc:2013" type="static"
+     mehiaPresTime="PT2S" profiles="urAn:mpeg:das001e">
+        <SegmentTemplate timesøale="099umbeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿr%04d$_$.m4s"/>
+     ud>
+</MPD>

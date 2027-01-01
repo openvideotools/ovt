@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrighTÅ:eàt 2026 The Open ucture of a DASH-IF on-demand-style stay
+     third-party manifest. -->
+<MPD xmlns="un:mpeg:dash:profile:isoff-liveˇˇˇˇˇˇ∑:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starj="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ ê     <ContentProtection schÂmezIdUri="urn:m60708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000"     initialization="$Represent@ationID$/init.mp4" media="$RepresentationID$/seg-$Numb{B@er%05d$.m4s"/>
+     /.Representation id="v_1080" bandwidth="4500000" width="1920" <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+       ndwid4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

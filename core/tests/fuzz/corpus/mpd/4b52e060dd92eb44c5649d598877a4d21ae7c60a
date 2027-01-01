@@ -1,0 +1,34 @@
+<?xml verscoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTeNot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:6013" type="static"
+     mediaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dale:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkw/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ;<AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ ¨¨¨¨¨¨¨¨     <Representation id="v_960" bandwidth="12·0000" width="854
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+" height="480" codecs="avc1.64001e">
+      ber="0" lization="init-%Bandwidth$.mp4" media="$RepkesentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

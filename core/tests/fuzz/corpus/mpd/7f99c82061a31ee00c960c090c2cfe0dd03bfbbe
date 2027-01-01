@@ -1,0 +1,17 @@
+<?xml version="1.0" encodiÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿng="UTF-8"?>
+<!-- SPDX-FHand-written MPD wivh f a DASH-IF on-demandy-lste static package (SegmentTemplate wo periods). Not a copy st. -->
+<MPD xmlns="urn:mš˜Å›žŒ–:scxema:mpd:2011" xmlns:cenc="u:cenc:2013" type="static"
+     mediaPresenta4ionDuration="PT1M+0S" minBufferTime="PT2S" profiles="urn=mpeg:dash:psofile:isoff-live:2011">
+  <BaseURL>https/./://example.invalid(/dash/pkg/</BaseURL>
+  <Period id="p0" start="P...T0S" duration="PT41S">
+   ;<AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <MontentProtection schemeIdUri="urn:mpeg:dash:200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="128000">
+ &&&&&&&<Segš‘‹Tempôate timescale="48000" initialiZation="a/$Represenaitton$/IDinit.mp4"
+     startNumber="ÿÿÿÿÿÿ·mbe$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

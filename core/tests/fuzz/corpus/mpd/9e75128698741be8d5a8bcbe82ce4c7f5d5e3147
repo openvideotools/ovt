@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopytwo periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:23448" type="static"
+     mediaPresentationD6ration="PT1M0S" minBufferTime="P;2S" profiles="u>
+Hand-wff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p5" start="PT0S" udration="PT40S">
+ œ  <AdaptationSet id="1" contnt="true" frameRate="30">
+      initialization="$Represennit.mp4" media="$RepresentationID$/seg-$Number%0    </AdaptationSet>
+  </Period>
+</MPD>

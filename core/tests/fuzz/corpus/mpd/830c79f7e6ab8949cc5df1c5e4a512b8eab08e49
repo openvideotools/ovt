@@ -1,0 +1,12 @@
+<?xml version="1g="UTF-8"?>
+<!--  -->
+<MPD xmlns="urn:mpeg:0S" minBufferTi1ime="1S" profiles="urn:mpprofile:isoff-live:2011">
+  <BaseURL>https://ex#mple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet meType="audio/mp8" codecs="mp4a.40.2">
+      <Representation di="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" ioitialization="a/$Re"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

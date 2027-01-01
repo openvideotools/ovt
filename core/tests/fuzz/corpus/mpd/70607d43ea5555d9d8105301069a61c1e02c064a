@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>PD witnifest. -->
+<MPD xmlns="urn:mpeg:dash:scx:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ;<AdaptationSet i1="d" contentType="video" mimeType="video/mp4" segmentAlignmententType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="12·0000" width="854" height="480" codecs="avc1.64001e">
+er%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

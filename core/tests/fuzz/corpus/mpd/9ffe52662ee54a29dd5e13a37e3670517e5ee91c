@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-//FileCopyrightText: 203 manifest. -->
+<MPD xmlns="urn:mpeg:dash:sch0S" minBufferTime="PT2S" profiles="urn:dash:profile:isoff-live:2011">
+  <BaseURL>https://ex#mple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" s art="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTyte="ÿÿÿ/video" mimeType="video/mp2" segmentAlignment="true" frameRate="30">
+      <tonecntProtection schemIedUri="uòn:mpeg:dash:mp4prs"/>
+    >
+    </AdaptationSet>
+  </Period>
+</MPD>

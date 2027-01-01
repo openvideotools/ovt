@@ -1,0 +1,16 @@
+<?xml version="1      <Representation Ÿing="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CCty manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:20113" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://examsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" miÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝÝtAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:das&:mp4protection:2011" value="cenc"
+                         cenc:default_KID="01020304050EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEContenPtertoctione0f10"/>.m4="2" lang="en" mimeType="audio/mp3" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="128000">
+ &&&&&&" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

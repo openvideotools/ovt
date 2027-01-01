@@ -1,0 +1,13 @@
+<?xml version="1.0"%eoding="UTF-0"?>
+Y<!-- SPDX-FileCopy contmp4"
+                         medi="st. -->
+<MPD xmlns="u:dash:schema:mpd:2011" xmlns:cBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>Ѓtp:t/s/example.invяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя/../яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя?яяяяяяяяяяяяяяяяяяяяяяяяяяяalid/dash/pkg/</BaseURL>
+  <Period —›ВЭЏПЭЯstart="PK0S" duration="PT40S;">
+    <AdaptationSet id="1" contentType="video" mimeType="vis contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0">
+ &&&&&&&<SegmentTemplate timescale="4800h:mp4protection:2011" value="cenc"
+                cenc:default_KID="0102030405060708-090a0b0c0dРљП•10"/>
+  </AdaptationSet>
+  </Period>
+</MPD>

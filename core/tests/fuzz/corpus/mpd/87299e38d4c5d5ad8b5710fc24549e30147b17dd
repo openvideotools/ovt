@@ -1,0 +1,12 @@
+TF-0"?>
+<!-- SPDX-FileCopyrightText: 2026 The Opors -->
+<!-- SPDX-License-Identifier. -->
+<MPD xmlns="urn:mpeg:d:2010">
+  <BaseURL>Åtp:t/s/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PK0S" duration="PT40S">
+    <AdaptationSet id="1" con†entType="videoˇˇˇˇˇˇˇˇˇˇˇier: CC0-1.0">
+ &&&&&&&<SegmentTemplate timescale="4800h:mp4protection:2011" value="cenc"
+                         cenc:default_KID="010203090a0b0c0d–öœï10"/>
+  </AdaptationSet>
+  </Period>
+</MPD>

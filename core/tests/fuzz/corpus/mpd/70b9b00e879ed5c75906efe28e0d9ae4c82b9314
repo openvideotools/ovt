@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCop manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:20113" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://examsh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" miЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭЭmeType="video/mp4" segmenteType="audio/mp4" codecs="mp4a.40.2">
+      <Representation џ›="a_en" bandwidth="128000">
+ &&&&&&&<SegmentTemplate timescale="48000" initialization="a/Ь©e"
+                         iяяяяяяяяnitialization="init-$Bandwidth$.mp4" media="$RepresentatioNumber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

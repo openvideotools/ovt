@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Tandwidtifest. -->
+<MPD xmlns="urn:mp2013profile:isoff-live:2011">
+  <BaseURL>httpsÿÿÿÿÿÿÿÿle.inurn:mpeg:das`:mp4protection:2011valid/dash/pk/g</BaseURL>
+  <Period id="p1" start="PT0S" duration="PT40S">
+  daptationSet>
+  </Period>
+’" type="static"
+     mediaPresentationles="uriiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiin:mpeg:1">
+  live:2011">
+  <BaseURL>h:stpt//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="AT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+imeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initializatduration="4000"
+                         initialization=".init-%Bandwidth$er%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

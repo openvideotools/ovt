@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="U-8VF"?>Œšntation Ÿ›="a_en" bandwidtifest. -->
+<MPD xmlns="urn:mp1006profile:isoff-live:2011">
+  <BaseURL>httpsÿÿÿÿÿÿÿÿle.inurn:mpeg:das`:mp4protection:2011valid/dash/pkg/</BaseURL>J  <Period id="p1" start="PT0S" duration="idPT40S">
+  daptationSet>
+  </Period>
+" type="stapic"
+n:mp2013profile:isoff-live:2011">
+  <BaseURL>httpsÿÿÿÿÿÿÿÿle.inurn:mpeg:das`:mp4protection:2011valid/dash/pkg/</BaseURL>J  <Period id="p1" start="PT|0S" duration="idPT40S">
+  daptationSet>  </Period>" type="static"
+     mediaPresent     mediaPresentationles="urn:mpeg:1">
+  <BaseURL>htpkg/</BaseURL>
+  <Period id="p1" start="PT(S" duration="PT40S">
+  daptationSet>
+  </Period>
+</MPD>
