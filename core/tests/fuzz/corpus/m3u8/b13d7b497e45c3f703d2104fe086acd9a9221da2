@@ -1,0 +1,5 @@
+#EXTM3U
+F
+#EXTINF:5.m
+IONS=:ex.m3u8
+#EXT-X-STREAM-INF:BST

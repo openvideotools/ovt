@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Viddif any
+     third-party manifest. -->
+<MPD xmlns="urn:S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+" <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContgntProtection schemeIdUri="urn:mpeg:dash:mp3protection:2011" value="cenc"
+ umber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/s
+      <SegmentTe=s"/>
+   //   <Representation id="v_1080" bandwidtdth="1200004" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+ $Time$.m4s"/>
+      </Representation>   </AdaptationSet>
+  </Period>
+</MPD>

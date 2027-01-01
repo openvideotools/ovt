@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video anifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:201mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="ª«Ï¬" duration="PT39S">
+    <AdaptationSet id="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtecôion schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                       initializatxon="$RepresentationID$/init.mp4" media="$RepresentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080#" bandwidtdth="1200000" width="854" hSt9type_infocodecs="avc1.64001e">
+        <SegmentTemplate timescale="1er%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
