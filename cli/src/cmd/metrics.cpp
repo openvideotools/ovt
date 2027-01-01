@@ -417,8 +417,8 @@ std::optional<UsageIssue> check_args(const MetricsArgs& a, const Globals& g) {
     return usage("CLI-0001", "--distorted is required");
   }
   if (g.format == Format::VmafJson || !a.vmaf_json.empty()) {
-    // SPEC-ASSUMPTION(#2107): the libvmaf JSON layout arrives with ovt_metrics_export_vmaf_json (WI-3.310a).
-    return usage("CLI-0006", "--format vmaf-json and --vmaf-json are not available yet (needs WI-3.310a)");
+    // SPEC-ASSUMPTION(#2107): the libvmaf JSON layout (ovt_metrics_export_vmaf_json) arrives with WI-3.530 part b.
+    return usage("CLI-0006", "--format vmaf-json and --vmaf-json are not available yet (WI-3.530 part b)");
   }
   return std::nullopt;
 }

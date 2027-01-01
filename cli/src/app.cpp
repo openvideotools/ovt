@@ -673,7 +673,7 @@ int dispatch_hdr(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
-// `ovt metrics` (§12.2.9, WI-3.530): text, json, fb and csv; vmaf-json is refused until WI-3.310a.
+// `ovt metrics` (§12.2.9, WI-3.530): text, json, fb and csv; vmaf-json is refused until part b.
 int dispatch_metrics(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad =
           check_format(g, "metrics", {Format::Text, Format::Json, Format::Csv, Format::Fb, Format::VmafJson})) {

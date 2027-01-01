@@ -4,7 +4,7 @@
 // `ovt metrics` (chapter 12 §12.2.9, WI-3.530): the flags of §12.2.9 mapped onto one MetricsJobSpec per
 // --distorted path (§12.3.13; one ovt_MetricsJob scores one distorted stream, #1621), the exit-9 partial semantics
 // across them, the text / json / fb / csv renderings and --fail-below. --maps, --csv, the path templates and the
-// normalisation shorthands follow in part d; -f vmaf-json / --vmaf-json in part b (WI-3.310a).
+// normalisation shorthands follow in part d; -f vmaf-json / --vmaf-json in part b.
 
 #ifndef OVT_CLI_CMD_METRICS_H
 #define OVT_CLI_CMD_METRICS_H
