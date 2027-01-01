@@ -1,0 +1,8 @@
+<?xml v../encoding="UTF-8"?>
+<!-- SXPD-:d-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sc:mpeg:cenc:20taticconten"
+     mediaPrTime="PT2S" profiles="urn201ÿÿÿÿÿÿÿ1">
+  <BaseURL>hnvalid/dash/pkg/</BaseURL>
+  <Period id="p0" start2="PT0SPT40S">
+</Period>
+</MPD>

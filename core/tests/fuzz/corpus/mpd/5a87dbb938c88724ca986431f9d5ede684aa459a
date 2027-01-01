@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="?>
+ -->
+<MPD xmlls="urn:mpeg:dashpd:2011ive:2012"> <Period id="p0" start="PT0S" duration="PT40R">
+ ‘   <AdaptationSet id="1" contentType="video" mmmeType="video/mp4" segmentAlignment="true" frameRate="30">
+  ontentProtectIÿÿÿ
+    </AdaptationSet>
+  </Period>
+</MPD>

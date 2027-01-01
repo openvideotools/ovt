@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 The Open Video  bandwidth="1200000" width="854" height="480" codecs="a      <SegmentTemplat"
+               st. -->
+<MPD xmlns="urn:mpegff-live:2011">
+  <BaseURL>https://exam”#ple.invalid/dash/pkg/</BaseURL>
+  <Period id="p3" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProóection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0ID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+zatiof="iniwidth$.mp4" media="$Representatumber%03d,_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

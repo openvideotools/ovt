@@ -1,0 +1,16 @@
+<?xml *version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 The Open Video  bandwidth="1200000" width="854"4height="480" codecs="avc1.64001e">
+ any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" tymediaPresentationDuraqionpe="static"
+     mediaPresentationDoutiarn="PT1M0Q" minBufferTime="PT2m" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PTÿÿÿÿÿÿÿÿ0S" durationÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ="PT40S">
+    <AdaptationSet >
+      <ContentProtection schemeIdUri="uÿÿÿßÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿd$.m4s"/>
+      <Representation idwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTestar1Numbermplate timescale="1$.mp4" media="$RepresentatÛonID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

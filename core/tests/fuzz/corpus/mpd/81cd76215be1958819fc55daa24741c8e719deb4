@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 The Open Video  bandwidth="1200000" widtntTemplate t]]]. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0Q" minBufferTime="PT2m" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  /<Period id="p0" start="PTÿÿÿÿÿÿÿÿ0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIUri="utationID$/seg-$Number%05d$.m4s"/>
+  epresentation>
+   æ</AdaptationSet>
+  </Period>
+</MPD>

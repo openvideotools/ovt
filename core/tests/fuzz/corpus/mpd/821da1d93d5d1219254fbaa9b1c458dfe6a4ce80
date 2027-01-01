@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileyrCpioghtText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-writte. -->
+<MPD xmlns="urn:mpeg:dash:schemampeg:cenc:4013" type="static"
+     mediaPresentationDuration="P.T1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dashttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1eo" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="<80" codecs="avc1.64001e">
+  Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Tim  </Representation>
+ ÿ </AdaptationSet>
+  </Period>
+</MPD>

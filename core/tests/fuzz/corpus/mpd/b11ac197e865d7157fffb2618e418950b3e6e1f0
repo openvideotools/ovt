@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SXPD-FileCofest. -->
+<MPD xmlns="urn:ýÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿg:dash:profile:isoff-live:2011">
+ URL>
+  <Period id="p0" start="PT0S" durat2Ìon="PT40S">
+    <AdaptationSet id="1††††††††††††††††††††with
+     $Representation    :default_0.2">
+     ë
+    </AdaptationSet>
+  </Period>
+</MPD>

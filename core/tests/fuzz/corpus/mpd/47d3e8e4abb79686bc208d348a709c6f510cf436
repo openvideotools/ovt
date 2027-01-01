@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- S set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="uile:isoff-live:20ÿB@11">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="[PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    e="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" iniitaiatlzion="aesentationID$/$Time$.m4s">
+   </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duratýion="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation ie="v_480" banŸwidth="1200000" width="854" height="480" codecs="afc1.64001e">
+        <SegmentTemplate t“’šŒœž“š="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" oedia="$RepresentationID$_$Number%03d$_banfwidths"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filand-written MPD with the structure of a DASH-IF on-demand-style sta-party manifest. -->
+<MPD xmlns="urn:mpeg:dashmpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpsinitialization://example.invalid/dash/pkg"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""/</BaseURL>
+  <Period id="p0" start="                   PT0S" duration="PT40[">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segnmetAlignment="true" frameRate="30">
+      <ContentProtection s¶hemeIdUri="urn:mpeg:dash:mp4prc"
+                         cenc:default_KID="0102030405607.640028"/>
+entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-ÿ"?>
+<!-- SPifest. -->
+<MPD xmaPresentationDuration="PTm" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PTÿÿÿÿÿÿÿÿ0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:da-$Number%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" star1Number="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentatÛonID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

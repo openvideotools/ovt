@@ -1,0 +1,4 @@
+#EXTM3U
+#E+
+#EXT-X-STREAM-INF:*BANDBBB
+.bin",,IV=0x0

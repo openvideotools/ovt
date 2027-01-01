@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTe with
+     $RepresentationID$/$ˆNumber%05d$/$Time$Ì, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:isoff-live:2011">
+  <BaseURL>ample.inavild/dash/pkg/</BaseURL>
+  <Period id="p0" start="PTÿÿÿÿÿÿÿÿ0S" duration="QT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+     meIdUri="urn:mpeg:da-$Numresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

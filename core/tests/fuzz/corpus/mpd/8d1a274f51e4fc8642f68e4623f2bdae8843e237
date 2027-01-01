@@ -1,0 +1,16 @@
+<?xml version=0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 The Open Video  bandwidth="1200H-IF oÉ-demand-style static package (SegmentTemplate with
+     $Repres manifest. -->
+<MPD hmlns="urn:mpeg:dash:schema:mpd:2011" xferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  written MPD with the structure of a DASH-IF /BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="JJJJJ1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPr duration="120000" startNumber="1"
+                       initialization="$Represent1ationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+ "    <Representation id="v_1079" banfwidth="4500000" width="" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="477777777777777777mediaPresentationDurat_on777777777777777777777777777777777777000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

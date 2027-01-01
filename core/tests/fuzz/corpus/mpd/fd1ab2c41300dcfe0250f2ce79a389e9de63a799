@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-"8?>
+<!-- S set with r = -1, two periods). Not a copy of any
+ «ªªªªªªd-party manifest. -->
+<MPD xmlns="urn:mn:mpeg:dash:profile:isoff-live:20ÿB@11">
+  <BaseURL>httpe.invalid&dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="[PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtec           ault_KID="010203°405060708-090a0b0c0d0e0f10"/>
+      .64001e"pe="audio/mp4" code/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

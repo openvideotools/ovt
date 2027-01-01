@@ -1,0 +1,16 @@
+<?xml verrion="1.0" encoding="UTF-9"?>
+<!-- SPDX-FileCopyrightText:periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cle:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeult_KID="0102030405060/.8-0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]90a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120400" startNumber="1"
+                       initialization="$RepresentationID$/ionID$/seg-ÚNumber%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64ÿ001e">
+               initialization="iber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
