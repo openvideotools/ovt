@@ -200,27 +200,16 @@ void CommandBuilder::bind(QObject* project, QObject* selection, QObject* overlay
   }
   if (selection_ != nullptr) {
     connect(selection_, &SelectionModel::changed, this, &CommandBuilder::availableChanged);
-    connect(selection_, &SelectionModel::changed, this, &CommandBuilder::note_selection);
   }
   Q_EMIT availableChanged();
 }
 
-// The selection's file, else the project's active one (the app's file-open chain does not set the selection's source).
+// The project's active file.
 const ProjectFile* CommandBuilder::active_file() const {
   if (project_ == nullptr || selection_ == nullptr) {
     return nullptr;
   }
-  const QString id = selection_->file_id().isEmpty() ? project_->activeFile() : selection_->file_id();
-  return project_->file(id);
-}
-
-void CommandBuilder::note_selection(int mask) {
-  constexpr int kFrameOrUnit =
-      static_cast<int>(SelectionModel::ChangeFrame) | static_cast<int>(SelectionModel::ChangeUnit);
-  if ((mask & kFrameOrUnit) != 0) {
-    const ProjectFile* file = active_file();
-    selected_file_ = file != nullptr ? file->id : QString();
-  }
+  return project_->file(project_->activeFile());
 }
 
 const ProjectFile* CommandBuilder::command_file(QString* why) const {
@@ -261,15 +250,14 @@ QString CommandBuilder::commandFor(const QString& kind, const QVariantMap& extra
     fail(why);
     return {};
   }
-  const bool needs_selection = kind == QLatin1String("frames") || kind == QLatin1String("analyze") ||
-                               (kind == QLatin1String("syntax") && !extra.contains(QStringLiteral("unit")));
-  if (needs_selection && selected_file_ != file->id) {
-    fail(tr("The selected frame or unit belongs to another file; select one in this file first."));
+  // The panels may still show the previous file's rows while this one loads: its selection is not this file's yet.
+  if (selection_->file_id() != file->id) {
+    fail(tr("The panels still show another file; try again when this one has loaded."));
     return {};
   }
   CommandSpec spec;
   spec.path = file->path;
-  spec.track = selection_->file_id().isEmpty() ? file->track_index : selection_->track_index();
+  spec.track = selection_->track_index();
   if (kind == QLatin1String("probe")) {
     spec.kind = CommandKind::Probe;
     if (extra.contains(QStringLiteral("offset"))) {
