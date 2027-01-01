@@ -1,0 +1,16 @@
+ copy of   third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cetttttttte:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT39S">
+<AdaptationSet idpe="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pro28"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="960" codecs="avc2.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp8a.40.2">
+      <Representation id="a_en" bandwidthandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+   00>
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4proonID$_$Nuiber%01d$_$Time$.m4s"/>K
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

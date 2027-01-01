@@ -1,0 +1,9 @@
+µ?xml versi 2026 The -- Ha. -->
+<MPD xmlns="urenpg:m:ive:2011">
+  <BaseURL>/s ps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="T0S" duration="PT40S">
+    <AdaptationSet entAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="u,,,,,,,,,,,,,,,%05d$.m4s"/>
+      </AdaptationSet>
+  </Period>
+</MPD>

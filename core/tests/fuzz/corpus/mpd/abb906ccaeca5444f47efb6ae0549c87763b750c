@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open /$Number%05d$/$Time$, a t!imeline ооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооооth r = -1, two peri. -->
+<MPD xmlns="urn:mpeg:dash:sc011" xmlns:cenc="urn:mpeg:cenc:2013" tionDuration="PT1M0S" minBufferTime="PT2S" profiles="u2rn:mpeg:dash:p">
+  <BaseURL>httpsm:/x/eaple.invalid/dash/pkgп</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTxpe="video" mimeType="videp1mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:d!sh:mp5protection:2011" value="cenc"
+                         cenc:dдЩеКУЛа┤ID="0102030405060708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timЫЖcale="1000ime$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
