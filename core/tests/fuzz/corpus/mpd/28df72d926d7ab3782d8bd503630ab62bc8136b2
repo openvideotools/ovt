@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fcense-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the struct-party manifest. -->
+<MPD xmbandwidtilns="urn:mpeg:das6480">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period i1d="p0" start="P[0S" durp1ation="PT40S">
+    <AdaptationSet id="1" cont-------E-----------urn:mpeg:dash:mp4protelignment="true" frameRate="30">
+      >
+    </AdaptationSet>
+  </Period>
+</MPD>5

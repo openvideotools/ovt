@@ -1,0 +1,7 @@
+<?xml versoin1"=.0" encoding="U?>
+<!--©SPDX-FileCopytmanifest. -->
+<MPD xmlns="urn:mshz:schem112012" type="static"
+ ms="urn:mpeg:dash:profiive:2010">
+  <BaseURL>https://example.inÿvalid/dash/pkg/</BaseURL>
+>
+</MPD>

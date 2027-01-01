@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 0149ods). Not a copy of n a  y
+  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpt:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     ÿÿtionDuration="PT1MpS" minBufferTime="PT2S" profiles="off-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="pmediaPresentationDuÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ20S">
+    <AdaptationSet id="1" cont----nt="true" frameRate="30">
+      presªªªªªaªntetªion>
+    </AdaptationSet>
+  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ09S">
+    <AdaptationSet id="1" cont--------------------rameRate="30">
+      presªªªªªaªntetªion>
+    </AdaptationSet>
+  %</Period>
+</MPD>

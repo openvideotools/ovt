@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-F$RepresentationID$/$Number%05d$/$Time$, a timel manifest. -->
+<MPD xmlns="h:profile:isoff-live:2010">
+  <BaseURL>https://example.iRepresent·tionID</BaseURL>
+  <Period id="ppeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://lxample.iRepresent·tio÷ID</BaseURL>
+  <Period id="p0st" art="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contgment="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate tóòescale="48000" initialization="a/$Rep$.m4s"/>
+    # `</Representation>
+    </AdaptationSet>
+  </Period>
+AdaptationSet>
+  </Period>
+</MPD>

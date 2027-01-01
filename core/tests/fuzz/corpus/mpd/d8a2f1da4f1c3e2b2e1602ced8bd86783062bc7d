@@ -1,0 +1,14 @@
+<?xml version="1.0" ?>
+<!-- SP. -->
+<MPD xmlns="urn:mpeg:dash:schema:mp-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" staòt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="120/.00.64vc1.64001e">
+   "    <SegmentTemplate timescale="14" media="$RepresentationID$_$Number%03d$_$Timfe .m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

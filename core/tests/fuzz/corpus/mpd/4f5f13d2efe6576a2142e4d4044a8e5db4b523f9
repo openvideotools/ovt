@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDXÙFileCop y
+  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:2011">
+  <BaseURL>https://example.invalid/dg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" cont-----entType="viœ¢o" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+!ªªªentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
