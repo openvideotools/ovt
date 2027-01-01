@@ -6,7 +6,7 @@
 // VMAF_OUTPUT_FORMAT_JSON) writes (libvmaf/src/output.c): `version`, `fps`, `frames[].frameNum`,
 // `frames[].metrics.{<name>: value}`, `pooled_metrics.{<name>: {min, max, mean, harmonic_mean}}` and
 // `aggregate_metrics`, numbers as `%.6f` and every non-finite value as null. Only the results the libvmaf host
-// produced appear (engine "libvmaf <version>", spec-question #2107 ruling): an OVT kernel under a libvmaf-looking
+// produced appear (engine "libvmaf <version>", §9.5.8 exporter contract, #2107): an OVT kernel under a libvmaf-looking
 // name would break the §9.5.7 rule that every common key is equal at `%.6f`.
 //
 // Key names are the ones libvmaf's feature collector uses when a model is loaded under its OVT id as its name
@@ -89,8 +89,8 @@ Result<std::vector<Column>> select_columns(const ovt::fb::MetricsReport& report)
   std::vector<const ovt::fb::MetricsResult*> selected;
   if (report.results() != nullptr) {
     for (const ovt::fb::MetricsResult* r : *report.results()) {
-      // SPEC-ASSUMPTION(#2107): only results of the libvmaf host appear in this file (its models and features of
-      // §9.5.3); OVT's own kernels never do, not even under a libvmaf name.
+      // §9.5.8 exporter contract (#2107 ruling, spec rc159): only results of the libvmaf host appear in this file
+      // (its models and features of §9.5.3); OVT's own kernels never do, not even under a libvmaf name.
       if (r->engine() != nullptr && r->engine()->string_view().starts_with(kLibvmafEngine) &&
           r->descriptor() != nullptr && r->descriptor()->outputs() != nullptr) {
         selected.push_back(r);
