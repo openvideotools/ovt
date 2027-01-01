@@ -131,6 +131,28 @@ if [ -n "$alone" ]; then
   not_args=(-e notClass "$(printf '%s\n' "$alone" | paste -sd, -)")
 fi
 
+# TEMPORARY (#1989 proof 2; reverted before the merge): AT1 alone 24 more times, each in a new process of the same
+# boot, alternating the GL uniform cache: odd runs keep libplacebo's skip (control), even runs push every uniform (the
+# fix). Each run's result, suspect count and diag line go to the job log; these runs never fail the job.
+if [ -n "$alone" ]; then
+  at1="$(printf '%s\n' "$alone" | grep -F 'SiblingSurfaceTest#at1' | head -n 1)"
+  [ -n "$at1" ] || { echo "::error::#1989 repeat: no AT1 line"; exit 1; }
+  for i in $(seq 1 24); do
+    cache=$((i % 2))
+    adb shell setprop debug.ovt.gl_uniform_cache "$cache" > /dev/null 2>&1 || true
+    if "$0" "${orig_args[@]}" --method "$at1" --out "$out/repeat-$i" < /dev/null > "$out/repeat-$i.log" 2>&1; then
+      result=pass
+    else
+      result=fail
+    fi
+    suspect="$(grep -c ' suspect ' "$out/repeat-$i/instrumentation-logcat.txt" 2> /dev/null || true)"
+    echo "#1989 REPEAT $i cache=$cache $result suspect=${suspect:-0}"
+    grep -o 'diag{.*' "$out/repeat-$i/instrumentation-logcat.txt" 2> /dev/null | sort -u | head -n 1 | cut -c1-2400 |
+      sed "s/^/#1989 REPEAT $i /" || true
+  done
+  adb shell setprop debug.ovt.gl_uniform_cache 0 > /dev/null 2>&1 || true
+fi
+
 adb wait-for-device
 adb install -r -t "$apk" > /dev/null
 adb install -r -t "$test_apk" > /dev/null
