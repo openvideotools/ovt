@@ -1,0 +1,9 @@
+<?xml veencong="UTF-8"?>
+<!-- SPXD-FiltTest. -->
+<MPD xmlns="urn:mpege:8248">
+  <BaseURL>https://exalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="Pÿÿÿ±ÿÿÿÿÿÿÿT0S" duration="PT240S">
+    <AdaptationSet id="1">entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-manifest. -->
+<MPD xmlns="urn:mpeg:dash:schf-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="trum" frameRate="30">
+  t id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initia”–…¥tion="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$it-$Bandwidth$.mp4:" media="$RepresentationID$_$Number%03ÿ	_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

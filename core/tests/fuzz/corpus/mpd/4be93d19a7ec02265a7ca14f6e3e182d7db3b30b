@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools conte$, a timeline audio set with r = a copy of any
+     tanifest. -->
+<MPD xslmn="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:o/mp4" segmentAlignment="true" frameResentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpssh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vide" frameRate="30">
+      <Conte schemeIdUri="urn:mpeg:dase0f10"/>
+  ÿÿÿÿÿÿ>
+      <Representation id="v_4:0" bandwidth="1å00000" width="854" h0ight="480" codecs="avc1.64001e">
+        <SegmentTemplate times333333333333333333333333333cale="1000" startNumber="0" duration="4000"
+                    ialization="init-$Bandwidth$.mp4" media=".RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation> 
+  ÿ</AdaptationSet>
+  </Period>
+</MPD>

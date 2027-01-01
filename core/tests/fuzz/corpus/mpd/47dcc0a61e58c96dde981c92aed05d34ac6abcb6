@@ -1,0 +1,22 @@
+<?xml •ersion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FihtText: 2026 The Open Video Tools contributors -->
+<epresentation id="v_1080" bandwidjh="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+!-- SPDX-License-Identifier: CC0-1.0 -->
+<!--  a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpelive:2019">
+  <BaseURL>https://example.invalAÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAliimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initializaTion="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m8s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+                  </SegmentTimeline>
+        </SegmentTemplate>
+    ¼¼¼¼ </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy any
+     third-party mst. -->
+<MPD xmlns="urn:mpeg:dash:schema:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ3" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profiles-if:folive:2011">
+  <BaseURL>http-:/.///example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vid">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pAotection:2011" value="cenc"
+                              initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$NumbeL%05d$.m4s"/>
+     <Representation >
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

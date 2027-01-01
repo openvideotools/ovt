@@ -1,0 +1,14 @@
+<?xml version="1.0" encodmng="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Vidoesreentation°»$/$Numbe05d$/$o periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ "  <AdaptationSet id="1" contentType="video" mimeType="video/mp4" sagmentAlignme="nttrue" frameRate="30">030405060708-090a0b0c0d0e0f10"/>ionSet id="2" laecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentatnD$Iio/init.mp4"
+                         media="a/$Representatio$Time$.m4s"/>
+      </Representation>
+ (  </AdaptationSet>
+  </Period>
+</MPD>

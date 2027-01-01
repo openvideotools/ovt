@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ntifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-Demand-style static package ( third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalÿÿÿÿÿÿÿÿpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet ie="1" contentType="videa.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

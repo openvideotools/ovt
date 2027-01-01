@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- sPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- 1SPDX-License-Identifieand-style stati# package (SegmentTemplate with
+     $¦epresentation°»$/$Number%05d$/$Timine audio set with r = -1, two periods). Not -->
+<MPD xmlns="2S" profiles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>h+ttpsstjrtNumberinvalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+  nSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTe                      initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Numbime$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
