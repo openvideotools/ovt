@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include "container/diagnostics.h"
+#include "container/mpegts/hdr_probe_ts.hpp"
 #include "container/mpegts/pes.hpp"
 #include "container/mpegts/psi.hpp"
 #include "container/mpegts/timing.hpp"
@@ -28,6 +30,7 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/container.h"
+#include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
 #include "test_support/corpus.h"
 
@@ -680,6 +683,114 @@ TEST_CASE("timing: ovt_container_ts_timing returns the TsTiming table of a trans
   delete[] again.data;
   delete[] b.data;
   ovt_container_close(c);
+}
+
+// ---- WI-4.217: the §8.4.6 sync-sample probe over PES payloads -------------------------------------------------------
+
+namespace {
+
+// One H.265 NAL unit of type `type` behind an Annex B start code.
+Bytes hevc_unit(unsigned type, const Bytes& payload) {
+  Bytes out{0x00, 0x00, 0x00, 0x01, static_cast<uint8_t>(type << 1U), 0x01};
+  out.insert(out.end(), payload.begin(), payload.end());
+  return out;
+}
+
+Bytes concat_units(const std::vector<Bytes>& units) {
+  Bytes out;
+  for (const Bytes& u : units) {
+    out.insert(out.end(), u.begin(), u.end());
+  }
+  return out;
+}
+
+Bytes hdr10plus_unit() {
+  Bytes t35 = {0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x40};
+  t35.resize(t35.size() + 48, 0);  // the targeted-system display fields, all zero
+  Bytes sei = {4, static_cast<uint8_t>(t35.size())};
+  sei.insert(sei.end(), t35.begin(), t35.end());
+  sei.push_back(0x80);
+  Bytes nal{0x00, 0x00, 0x00, 0x01, 39U << 1U, 0x01};
+  int zeros = 0;
+  for (const uint8_t byte : sei) {  // emulation prevention: 00 00 is followed by 03 before any byte <= 3
+    if (zeros >= 2 && byte <= 3) {
+      nal.push_back(0x03);
+      zeros = 0;
+    }
+    nal.push_back(byte);
+    zeros = byte == 0 ? zeros + 1 : 0;
+  }
+  return nal;
+}
+
+// A transport stream with one HEVC video PID of `payloads`; `flag_rai` sets random_access_indicator on the sync ones.
+Bytes hevc_ts(const std::vector<Bytes>& payloads, const std::vector<bool>& sync, bool flag_rai = true) {
+  Bytes file = psi_packets(kVideoPid, {{kVideoPid, 0x24}, {kAudioPid, 0x0F}});
+  uint8_t vcc = 0;
+  uint8_t acc = 0;
+  for (size_t i = 0; i < payloads.size(); ++i) {
+    const int64_t pts = 9000 + 3000 * static_cast<int64_t>(i);
+    const Bytes af = flag_rai && sync.at(i) ? pcr_af(i * 27000, 0x40) : Bytes{};
+    packetize(file, kVideoPid, vcc, pes(payloads[i], pts, pts, true), af);
+  }
+  packetize(file, kAudioPid, acc, pes(Bytes(100, 0x11), 9000, -1, true, 0xC0));
+  return file;
+}
+
+std::unique_ptr<ovt::fb::HdrMetadataT> ts_hdr(const Bytes& file, uint16_t pid) {
+  const auto f = parse_bytes(file);
+  REQUIRE(f);
+  const ovt::io::MemoryFile mf{std::span<const uint8_t>(file)};
+  for (size_t i = 0; i < f->pes.size(); ++i) {
+    if (f->pes[i].pid == pid) {
+      const Bytes meta = ts::build_hdr_metadata(mf, *f, i, ovt::jobs::Cancel::never());
+      if (meta.empty()) {
+        return nullptr;
+      }
+      return std::unique_ptr<ovt::fb::HdrMetadataT>(flatbuffers::GetRoot<ovt::fb::HdrMetadata>(meta.data())->UnPack());
+    }
+  }
+  return nullptr;
+}
+
+const ovt::fb::HdrSignalT* signal_of(const ovt::fb::HdrMetadataT& h, std::string_view source) {
+  const auto it = std::find_if(h.signals.begin(), h.signals.end(),
+                               [&](const auto& s) { return s->source == source && s->present; });
+  return it == h.signals.end() ? nullptr : it->get();
+}
+
+}  // namespace
+
+TEST_CASE("ts hdr probe: the RPU and the HDR10+ SEI are found in the sync PES that carries them",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file = hevc_ts({concat_units({slice}), concat_units({slice}), concat_units({hdr10plus_unit(), slice}),
+                              concat_units({slice, hevc_unit(62, {0x19, 0x08, 0x09, 0x80})})},
+                             {true, false, true, true});
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->track_id == kVideoPid);
+  const ovt::fb::HdrSignalT* plus = signal_of(*h, "sei_t35_hdr10plus");
+  REQUIRE(plus != nullptr);
+  CHECK(plus->sample_index == 2);  // PES 1 is not sync, so it is not read; PES 2 is the second sync sample
+  const ovt::fb::HdrSignalT* rpu = signal_of(*h, "nal_62_rpu");
+  REQUIRE(rpu != nullptr);
+  CHECK(rpu->sample_index == 3);
+  CHECK(h->probed_samples == 3);
+  CHECK(h->dv_rpu_present);
+  CHECK(h->kind == ovt::fb::HdrKind::DolbyVision);
+  CHECK(ts_hdr(file, kAudioPid) == nullptr);  // not an AVC / HEVC stream
+}
+
+TEST_CASE("ts hdr probe: a stream without random_access_indicator is probed from its first PES packets",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes slice = hevc_unit(19, {0x80, 1, 2});
+  const Bytes file =
+      hevc_ts({slice, concat_units({slice, hevc_unit(62, {0x19, 0x08, 0x09, 0x80})})}, {true, true}, false);
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  CHECK(h->probed_samples == 2);
+  CHECK(signal_of(*h, "nal_62_rpu") != nullptr);
 }
 
 // #2116 (WI-4.215b): a PES_packet_length that cannot cover the PES header is no bound, like 0; one that just covers it

@@ -11,8 +11,8 @@
 //   float32 values dequantised from libvmaf's 16-bit scaling (exact: the maximum is
 //   max(contrast weight) * adjusted_window^2 / 4), value_min 0, value_max = that maximum.
 // Internal header of the metrics module.
-// SPEC-ASSUMPTION(#2111): B = 2^scale, components heat0..heat4; with a job `heatmaps_path` is the directory below
-// which OVT creates its private directory, and the raw files are deleted after the conversion.
+// Spec: §9.5.3 (`cambi` row), §9.9.4 and WI-4.307 (accepted spec-question #2111): in a job `heatmaps_path` is the
+// directory below which OVT creates its private directory, and the raw files are deleted after the conversion.
 
 #ifndef OVT_SRC_METRICS_VMAF_CAMBI_MAPS_H
 #define OVT_SRC_METRICS_VMAF_CAMBI_MAPS_H

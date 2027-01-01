@@ -82,7 +82,7 @@ static void build_descriptor(void) {
   fb_add_ref(&w, &t, DESC_LICENSE);
   fb_add_ref(&w, &t, DESC_VERSION);
   fb_end_table(&w, &t);
-  /* SPEC-ASSUMPTION(#2063): the file is libovt_metric_msad, not libovt_metric_example as WI-3.318 AT1 words it. */
+  /* The file is libovt_metric_<id> with this id, so libovt_metric_msad (ch. 9 §9.2.2; the host rejects a mismatch). */
   fb_resolve(&w, t.ref_pos[DESC_ID], fb_string(&w, "msad")); /* must equal <id> of libovt_metric_<id> */
   fb_resolve(&w, t.ref_pos[DESC_DISPLAY_NAME], fb_string(&w, "Mean absolute difference (example plugin)"));
   fb_resolve(&w, t.ref_pos[DESC_OUTPUTS], fb_string_vector(&w, outputs, 1));
