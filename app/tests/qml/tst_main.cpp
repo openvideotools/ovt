@@ -301,6 +301,13 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_android_shell.qml (WI-A.452c): a path in the test's scratch directory, and what a file there holds.
+  QString scratchPath(const QString& name) const { return config_dir_.filePath(name); }
+  QString readTextFile(const QString& path) const {  // NOLINT(readability-convert-member-functions-to-static)
+    QFile in(path);
+    return in.open(QIODevice::ReadOnly) ? QString::fromUtf8(in.readAll()) : QString();
+  }
+
   // Called by tst_more_sheet.qml (WI-A.463): a job that runs until it is cancelled or stopJobWaiting() is called, so
   // the Jobs rows show a running job with a Cancel button. QML has no way to enqueue a job of its own.
   // The job ends at cancel(), at stopJobWaiting() (tst_more_sheet.qml's cleanup() calls it after every test function, a

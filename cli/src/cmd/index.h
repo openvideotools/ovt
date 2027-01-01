@@ -12,7 +12,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -60,7 +62,9 @@ struct IndexStderr {
 
 // An index obtained for a file: from the cache or freshly built (`ovt index` and `ovt frames`, §12.2.5).
 struct LoadedIndex {
-  std::vector<std::uint8_t> bytes;  // StreamIndex FlatBuffer (identifier "OVTI" only when it came from the cache)
+  std::vector<std::uint8_t> bytes;     // a cached StreamIndex (identifier "OVTI"); empty for a fresh build
+  std::span<const std::uint8_t> view;  // the StreamIndex: `bytes` or the open stream's own buffer (fresh build, #2072)
+  std::shared_ptr<void> owner;         // keeps that stream open as long as `view` is used
   bool cache_hit = false;
   std::uint64_t file_size = 0;
   double index_ms = 0;
@@ -68,9 +72,11 @@ struct LoadedIndex {
 
 // Opens `file`, reads the default-track index from the cache or builds it (`track` < 0 = first video track; an
 // explicit track always builds), storing a fresh one. On false `o.code` and `o.diagnostics` say why; a cancelled
-// build keeps its partial index in `out` with `o.code` = Cancelled and returns true.
+// build keeps its partial index in `out` with `o.code` = Cancelled and returns true. `out.bytes` holds the index,
+// unless `keep_stream` is set (#2072: `ovt index` only): then a fresh build leaves it in the open stream and `out.view`
+// (valid while `out.owner` lives) is the only way to read it. Every other caller keeps the copy in `out.bytes`.
 [[nodiscard]] bool load_index(const std::string& file, int track, bool rebuild, const Globals& g, IndexStderr err,
-                              LoadedIndex& out, IndexOutcome& o);
+                              LoadedIndex& out, IndexOutcome& o, bool keep_stream = false);
 
 // Runs the parsed subcommand, writing its result to `out`.
 [[nodiscard]] IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, IndexStderr err);

@@ -118,6 +118,39 @@ TEST_CASE("ovt_metrics_job_* runs the skeleton job and returns an OVTR report", 
   ovt_metrics_job_release(nullptr);
 }
 
+// WI-4.309: the override through the C API, before run() and after Done (the module test covers the cancel → set →
+// run sequence of §9.10 item 2).
+TEST_CASE("ovt_metrics_job_set_alignment fixes the alignment of a job and the alignment JSON lists segments",
+          "[metrics][c_api][fast]") {
+  point_registry_at_example_plugin();
+  CHECK(ovt_metrics_job_set_alignment(nullptr, 1, 0, 0) == OVT_E_INVALID_ARG);
+  Events events;
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(R"({"reference":"/tmp/ref.y4m","distorted":["/tmp/dist.mp4"],"metrics":[],)"
+                                 R"("normalize":{"temporal":{"search_frames":12}}})",
+                                 &Events::on_event, &events, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_set_alignment(job, 5, 1, -1) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  CHECK(events.states == std::vector<std::string>{"Probing", "Aligning", "Scoring", "Pooling", "Done"});
+  ovt_Buffer alignment{};
+  REQUIRE(ovt_metrics_job_alignment(job, &alignment) == OVT_OK);
+  const std::string text(reinterpret_cast<const char*>(alignment.data), alignment.size);
+  CHECK(text == R"({"confidence":0.0,"offset_frames":5,"segments":[],"shift_x":1,"shift_y":-1,"status":"fixed"})");
+  ovt_buffer_free(&alignment);
+  // After Done the override re-arms the job for one more run (ruling on #2141, item 3); results are gone meanwhile.
+  CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_INVALID_ARG);
+  REQUIRE(ovt_metrics_job_set_alignment(job, 2, 0, 0) == OVT_OK);
+  ovt_Buffer report{};
+  CHECK(ovt_metrics_job_results(job, &report) == OVT_E_INVALID_ARG);  // back in Created
+  CHECK(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  ovt_buffer_free(&report);
+  REQUIRE(ovt_metrics_job_alignment(job, &alignment) == OVT_OK);
+  CHECK(nlohmann::json::parse(reinterpret_cast<const char*>(alignment.data)).at("offset_frames") == 2);
+  ovt_buffer_free(&alignment);
+  ovt_metrics_job_release(job);
+}
+
 TEST_CASE("ovt_metrics_job_create rejects bad specs and run reports probing failures", "[metrics][c_api][fast]") {
   point_registry_at_example_plugin();
   ovt_MetricsJob* job = nullptr;
@@ -443,4 +476,116 @@ TEST_CASE("ovt_metrics_job_planes of a 4:0:0 input reports one plane a side (WI-
     ovt_buffer_free(&storage);
   }
   ovt_metrics_job_release(job);
+}
+
+// WI-4.307 acceptance test 1 at the C boundary: a NoReference `cambi` job on a banding-heavy raw clip with
+// `heatmaps_path`, scored on two threads, has a map for every scored frame and scale; FrameScore.map_blob_id names the
+// first scale's, ovt_metrics_map reads every one back, and no private directory is left behind.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("ovt_metrics_map returns the cambi heat maps of every scored frame (WI-4.307 AT1)",
+          "[metrics][c_api][maps][cambi][fast]") {
+  point_registry_at_example_plugin();
+  constexpr uint32_t kW = 352;
+  constexpr uint32_t kH = 288;
+  constexpr uint32_t kFrames = 4;
+  const auto root =
+      std::filesystem::temp_directory_path() / ("ovt_cambi_job_" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directories(root);
+  const auto clip = root / "bands.yuv";
+  {
+    std::vector<uint8_t> bytes(size_t{kW} * kH * 3 / 2 * kFrames, 128);
+    for (uint32_t f = 0; f < kFrames; ++f) {
+      uint8_t* luma = bytes.data() + (size_t{kW} * kH * 3 / 2 * f);
+      for (uint32_t y = 0; y < kH; ++y) {
+        for (uint32_t x = 0; x < kW; ++x) {
+          luma[(size_t{y} * kW) + x] = static_cast<uint8_t>(90 + ((x + (f * 7U)) / 24U) + (y / 96U));
+        }
+      }
+    }
+    std::ofstream(clip, std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  }
+  const auto heat_dir = root / "heat";
+  const nlohmann::json spec = {
+      {"distorted", clip.string()},
+      {"dist_raw_format", "352x288:yuv420p:25"},
+      {"threads", 2},
+      {"metrics", {{{"id", "cambi"}, {"options", {{"heatmaps_path", heat_dir.generic_string()}}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  flatbuffers::Verifier verifier(report.data, report.size);
+  REQUIRE(ovt::fb::VerifySizePrefixedMetricsReportBuffer(verifier));
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == kFrames);
+  REQUIRE(r->maps() != nullptr);
+  CHECK(r->maps()->size() == size_t{kFrames} * 5);
+  for (uint32_t f = 0; f < kFrames; ++f) {
+    const auto* fs = r->frames()->Get(f);
+    REQUIRE(fs->map_blob_id() != nullptr);
+    CHECK(fs->map_blob_id()->str() == "cambi/heat0/00000" + std::to_string(f) + "/1");
+    uint32_t w = kW;
+    uint32_t h = kH;
+    for (uint32_t s = 0; s < 5; ++s) {
+      const std::string key =
+          "cambi/heat" + std::to_string(s) + "/00000" + std::to_string(f) + "/" + std::to_string(1U << s);
+      ovt_MapView view{};
+      ovt_Buffer storage{};
+      INFO(key);
+      REQUIRE(ovt_metrics_map(job, key.c_str(), &view, &storage) == OVT_OK);
+      CHECK(view.header->blocks_w == w);
+      CHECK(view.header->blocks_h == h);
+      CHECK(view.header->block_size == (1U << s));
+      CHECK(view.header->value_kind == 1);
+      ovt_buffer_free(&storage);
+      w = (w + 1U) / 2U;
+      h = (h + 1U) / 2U;
+    }
+  }
+  size_t left = 0;
+  for (const auto& e : std::filesystem::directory_iterator(heat_dir)) {
+    (void)e;
+    ++left;
+  }
+  CHECK(left == 0);  // every private directory removed
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+}
+
+// WI-4.307 (Reviewer C, #2117): a map that never reached the store leaves no id behind. A `heatmaps_path` that is a
+// regular file makes the private directory impossible: the scores are delivered and every map_blob_id is empty.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertions count as branches
+TEST_CASE("a cambi job whose heat maps cannot be made keeps its scores and clears the map ids (WI-4.307)",
+          "[metrics][c_api][maps][cambi][fast]") {
+  point_registry_at_example_plugin();
+  const RawInput clip(352, 288, 2, 3, 40);
+  const auto blocker =
+      std::filesystem::temp_directory_path() / ("ovt_cambi_blocker_" + std::to_string(std::random_device{}()));
+  std::ofstream(blocker) << "x";
+  const nlohmann::json spec = {
+      {"distorted", clip.path()},
+      {"dist_raw_format", "352x288:yuv420p:25"},
+      {"metrics", {{{"id", "cambi"}, {"options", {{"heatmaps_path", (blocker / "sub").generic_string()}}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  REQUIRE(r->frames()->size() == 2);
+  for (const auto* f : *r->frames()) {
+    REQUIRE(f->values()->size() == 1);
+    CHECK(std::isfinite(f->values()->Get(0)));
+    CHECK((f->map_blob_id() == nullptr || f->map_blob_id()->str().empty()));
+    CHECK(f->map_block_size() == 0);
+  }
+  CHECK((r->maps() == nullptr || r->maps()->empty()));
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
+  std::error_code ec;
+  std::filesystem::remove(blocker, ec);
 }

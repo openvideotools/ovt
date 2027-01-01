@@ -226,6 +226,15 @@ Item {
                             panel.setDisplayOrder(true)
                         }
                     }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "timelineMoreCopyCommand"
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        text: qsTr("Copy as command")
+                        visible: CommandBuilder.available
+                        enabled: CommandBuilder.available
+                        onTriggered: CommandBuilder.copyCommand(panel.panelId, "frames")
+                    }
                 }
             }
         }

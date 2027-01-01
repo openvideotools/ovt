@@ -83,8 +83,10 @@ class ExternalWindowHandover {
   bool unclaim(const void* owner);
   [[nodiscard]] const void* owner() const;
 
-  // Renderer thread: whether the last NATIVE render into the window presented without an error (the host cuts the
-  // hole over the window only then); false again when the renderer leaves it.
+  // Renderer thread: whether the last NATIVE render into the window presented without an error; false again when the
+  // renderer leaves it, and when the hold changes hands (#2129): a new claim, or another renderer continuing on the
+  // same window, starts unpresented. Device tests read it (SiblingSurfaceTest M1); the hole follows PictureHost's own
+  // count of NATIVE presents, not this flag.
   void set_presented(bool presented);
   [[nodiscard]] bool presented() const;
 

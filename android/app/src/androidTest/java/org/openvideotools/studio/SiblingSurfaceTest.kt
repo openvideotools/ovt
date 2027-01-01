@@ -67,7 +67,8 @@ class SiblingSurfaceTest {
 
     @Before
     fun setUp() {
-        shellOutput("setprop $EMBEDDED_PROBE_PROP 0") // #2061: a probe left on by a test that died (Reviewer D)
+        // #2061, #1989: a probe or diagnostic left on by a test that died (Reviewer D).
+        for (prop in DEBUG_PROPS) shellOutput("setprop $prop 0")
         FirstQtActivity.ensureClosed() // Qt keeps the first Activity for good (#1622, #1647)
         keys.wakeScreen()
         onMain { OvtSession.close() }
@@ -93,11 +94,14 @@ class SiblingSurfaceTest {
             PackageManager.DONT_KILL_APP,
         )
         documents.deleteRecursively()
-        // #2061 (Reviewer D): debug.* properties last until the device reboots, so the probe is off after every test.
-        shellOutput("setprop $EMBEDDED_PROBE_PROP 0")
-        val probe = shellOutput("getprop $EMBEDDED_PROBE_PROP").trim()
-        Log.i(TAG, "OVT: SiblingSurfaceTest $EMBEDDED_PROBE_PROP=$probe after the test (#2061)")
-        if (probe != "0") throw AssertionError("$EMBEDDED_PROBE_PROP is '$probe' after the test, not 0 (#2061)")
+        // #2061 (Reviewer D): debug.* properties last until the device reboots, so the probe and #1989's diagnostic
+        // are off after every test.
+        for (prop in DEBUG_PROPS) {
+            shellOutput("setprop $prop 0")
+            val value = shellOutput("getprop $prop").trim()
+            Log.i(TAG, "OVT: SiblingSurfaceTest $prop=$value after the test")
+            if (value != "0") throw AssertionError("$prop is '$value' after the test, not 0")
+        }
     }
 
     /**
@@ -138,6 +142,10 @@ class SiblingSurfaceTest {
 
         // #1968 (Reviewer D): libovt-render reads every NATIVE frame back at the screenshot's sample points.
         val points = samplePoints(main)
+        // #1989 (log only): the first NATIVE draw after frame 1 adds its passes, source planes and offscreen twins to
+        // the readback lines from then on (render/src/surface/native_diag.h), so CI's failure message ("last frame")
+        // says where patches drop out of the draw. Frame 1 itself is never delayed by it (Reviewer D).
+        shellOutput("setprop $NATIVE_DIAG_PROP 1")
         onMain { OvtNativeTest.nativeReadbackPointsForTest(points.window) }
         pointsSize = "size=${points.sibling[2]}x${points.sibling[3]} " // the window the points are for (#1989)
 
@@ -400,7 +408,7 @@ class SiblingSurfaceTest {
     }
 
     /**
-     * AT2 for the open sheet (SPEC-ASSUMPTION(#2055): the sheet's own blend and span, not 40–60 %): null when the sheet
+     * AT2 for the open sheet (blend, span and clipped patches, §11.10): null when the sheet
      * covers no patch column of the picture, "" when the blend holds, else why not. Each patch is read at its centre
      * column, on the rows where only the sheet's fill lies over the picture: inside the sheet (away from its rounded
      * edge), inside the picture, and clear of everything else the sheet draws (its texts' painted lines, its controls,
@@ -2104,6 +2112,8 @@ class SiblingSurfaceTest {
         const val REDRAW_MS = 100L
         const val FIRST_FRAME_MS = 1_000L // compositor time for the first NATIVE frame, with no redraw (Reviewer D)
         const val EMBEDDED_PROBE_PROP = "debug.ovt.embedded_probe" // #2061: picture_host_android.h's EmbeddedProbe
+        const val NATIVE_DIAG_PROP = "debug.ovt.native_diag" // #1989: libovt-render's native_diag.h, AT1 only
+        val DEBUG_PROPS = listOf(EMBEDDED_PROBE_PROP, NATIVE_DIAG_PROP)
         const val EMBEDDED_PROBE_LEVEL = 2 // counters, sync status and the readback of the sampled texture
         const val EMBEDDED_PROBE_TAIL = 12 // probe lines in a failure message
         const val TORN_BAND = 0.15 // #2061: rows looked at for a torn capture, each side, as a fraction of the shown height

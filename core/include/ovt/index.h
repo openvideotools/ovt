@@ -72,6 +72,10 @@ OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags
  * ovt_stream_index(). A damaged or truncated stream still returns OVT_OK: the findings are Diagnostics of the
  * index. The cache is neither read nor written yet.
  *
+ * @p out_index may be NULL (#2072): the index is then built and kept for ovt_stream_index() without a caller copy,
+ * which saves one full copy of the index in memory. A non-NULL @p out_index keeps its meaning and ownership. A NULL
+ * @p stream is OVT_E_INVALID_ARG either way.
+ *
  * @p job (may be NULL) reports progress as bytes of the file (stage "index") and is checked for cancellation at
  * least every 256 units and every 50 ms (chapter 07 §7.4.6): a cancelled build returns OVT_E_CANCELLED and leaves
  * the stream usable, or the partial index when OVT_INDEX_ALLOW_PARTIAL is set. Slice headers of frames beyond

@@ -11,6 +11,8 @@
 //                                 PPS and valid slice headers (IDR every 30th frame) and no slice data. The stand-in
 //                                 checks the harness and the frame count; the budget is judged on the corpus file only
 //                                 (`corpus` counter 1).
+//   bench_index_h264_1h_1080p_nocopy  the same input built without the caller's copy of the index (out_index NULL,
+//                                 the index read from the stream's own buffer, as `ovt index` does; #2072)
 //   bench_index_h265_10min_1080p  recipe 27 `syn_h265_10min_1080p` (corpus file only: skipped without it)
 //   bench_index_av1_10min_1080p   recipe 27 `syn_av1_10min_1080p` (corpus file only: skipped without it)
 //
@@ -297,7 +299,7 @@ std::string stand_in_file() {
 
 // Times ovt_stream_build_index() on track 0 of `path`; opening the file, container and stream is outside the timing.
 // `expected_frames` > 0 is checked against the index (the stand-in).
-void run(benchmark::State& state, const std::string& path, uint32_t expected_frames) {
+void run(benchmark::State& state, const std::string& path, uint32_t expected_frames, bool caller_copy = true) {
   size_t frames = 0;
   for (auto _ : state) {  // NOLINT(clang-analyzer-deadcode.DeadStores): the idiom of Google Benchmark
     state.PauseTiming();
@@ -313,18 +315,21 @@ void run(benchmark::State& state, const std::string& path, uint32_t expected_fra
     }
     state.ResumeTiming();
     ovt_Buffer index{nullptr, 0};
-    const ovt_status status = ovt_stream_build_index(stream, nullptr, &index);
+    // caller_copy == false is what `ovt index` does (#2072): the index is read from the stream's own buffer.
+    const ovt_status status = ovt_stream_build_index(stream, nullptr, caller_copy ? &index : nullptr);
     state.PauseTiming();
-    if (status != OVT_OK || index.data == nullptr) {
+    const ovt_Buffer kept = caller_copy ? index : ovt_stream_index(stream);
+    if (status != OVT_OK || kept.data == nullptr) {
       state.SkipWithError("ovt_stream_build_index failed");
       ovt_stream_close(stream);
       ovt_container_close(container);
       ovt_file_close(file);
       return;
     }
-    frames = flatbuffers::GetRoot<ovt::fb::StreamIndex>(index.data)->frames()->size();
+    frames = flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data)->frames()->size();
     const std::unique_ptr<const uint8_t[]> owner(
-        index.data);  // NOLINT(*-avoid-c-arrays): new[] (core/src/api/buffer.cpp)
+        index.data);  // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): new[]
+                      // (core/src/api/buffer.cpp); null without a caller copy
     ovt_stream_close(stream);
     ovt_container_close(container);
     ovt_file_close(file);
@@ -365,6 +370,18 @@ void bench_index_h264_1h_1080p(benchmark::State& state) {
   run(state, input.path, input.corpus ? 0 : kFrames);
 }
 
+// The same build without the caller's copy of the index (#2072): what `ovt index` does. No budget key yet: moving the
+// 350 MB budget of bench_index_h264_1h_1080p onto this series needs the owner's OK.
+void bench_index_h264_1h_1080p_nocopy(benchmark::State& state) {
+  static const ovt::perf::mp4::Input input = ovt::perf::mp4::make_input("syn_h264_1h_1080p", stand_in_file);
+  if (!input.error.empty()) {
+    state.SkipWithError(input.error.c_str());
+    return;
+  }
+  state.counters["corpus"] = input.corpus ? 1.0 : 0.0;
+  run(state, input.path, input.corpus ? 0 : kFrames, false);
+}
+
 void bench_index_h265_10min_1080p(benchmark::State& state) {
   run_corpus(state, "syn_h265_10min_1080p");
 }
@@ -376,6 +393,7 @@ void bench_index_av1_10min_1080p(benchmark::State& state) {
 }  // namespace
 
 OVT_BENCHMARK(bench_index_h264_1h_1080p);
+OVT_BENCHMARK(bench_index_h264_1h_1080p_nocopy);
 OVT_BENCHMARK(bench_index_h265_10min_1080p);
 OVT_BENCHMARK(bench_index_av1_10min_1080p);
 
