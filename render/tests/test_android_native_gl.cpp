@@ -32,6 +32,7 @@
 #include "pipeline/plane_format_hooks.h"
 #include "platform/android_egl_rules.h"
 #include "render_test_support.h"
+#include "surface/native_diag.h"
 #include "surface/output_download.h"
 
 namespace {
@@ -637,10 +638,53 @@ TEST_CASE("render_android_native_gl: the #1989 diagnostic records the first draw
   CHECK(diag.find(',') == std::string::npos);
   // Every twin draws what the window drew at the centre (llvmpipe: no #1989 fault).
   const std::string centre =
-      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out]";
-  for (const char* name : {"twin[", "nodither[", "nodeband[", "noscale[", "clip[", "nolut[", "fresh["}) {
+      std::to_string(w->centre[0]) + "/" + std::to_string(w->centre[1]) + "/" + std::to_string(w->centre[2]) + " out";
+  for (const char* name :
+       {" twin[", " nodither[", " nodeband[", " noscale[", " clip[", " nolut[", " fresh[", " fresh2["}) {
     CHECK(diag.find(std::string(name) + centre) != std::string::npos);
   }
+  // No cached render errors on a working GL, and the same shaders for the live renderer's twin and a fresh
+  // renderer's two draws (the same params), each with a signature per pass.
+  CHECK(diag.find(" errors[live:0/0]") != std::string::npos);
+  CHECK(diag.find(" errors[fresh:0/0]") != std::string::npos);
+  const auto signatures = [&diag](const std::string& name) {
+    const std::size_t from = diag.find(" " + name + "[");
+    const std::size_t s = from == std::string::npos ? from : diag.find(" s:", from);
+    const std::size_t end = s == std::string::npos ? s : diag.find(']', s);
+    return end == std::string::npos ? std::string() : diag.substr(s, end - s);
+  };
+  CHECK(signatures("twin").size() > 4);
+  CHECK(signatures("fresh") == signatures("twin"));
+  CHECK(signatures("fresh2") == signatures("twin"));
+  // A clean draw leaves the live renderer alone: no lowbit, no suspect word (Reviewer D).
+  CHECK(diag.find("suspect") == std::string::npos);
+  CHECK(diag.find(" lowbit[") == std::string::npos);
+}
+
+// #1989 (Reviewer D): a suspect draw (the seam stands in for a twin far from the fresh renderer's) says "suspect" and
+// only then runs lowbit on the live renderer, last.
+TEST_CASE("render_android_native_gl: a suspect #1989 diagnostic says so and runs lowbit last", "[fast][render][gles]") {
+  const WindowScope w;
+  OwnedPicture pic(kW, kH, 8, 1, 1);
+  auto surface = surface_or_skip(kW, kH);
+  REQUIRE(setenv("OVT_RENDER_NATIVE_DIAG", "1", 1) == 0);  // NOLINT(concurrency-mt-unsafe): single-threaded test
+  d::native_diag_force_suspect_for_test(true);
+  surface->retarget(window_target(Enc::Srgb8));
+  REQUIRE(std::string(surface->last_error()).empty());
+  d::native_readback_points_for_test({{kW / 2, kH - 1 - (kH / 2)}});
+  set_grey(*surface, pic, 1);
+  surface->render(view());
+  surface->render(view());
+  const std::string line = d::native_readback_for_test();
+  d::native_readback_points_for_test({});
+  d::native_diag_force_suspect_for_test(false);
+  REQUIRE(unsetenv("OVT_RENDER_NATIVE_DIAG") == 0);  // NOLINT(concurrency-mt-unsafe)
+  INFO("line: " << line);
+  const std::string::size_type suspect = line.find(" suspect lowbit[");
+  REQUIRE(suspect != std::string::npos);
+  CHECK(line.find(" lowbit[") == suspect + std::string(" suspect").size());
+  CHECK(line.find(" errors[fresh:") < suspect);  // after every other variant
+  CHECK(line.substr(line.find(']', suspect)) == "]}");
 }
 
 // #1995: right after a file opens on the Android emulator, the EMBEDDED picture read (0, 56, 38, 0, 0, 0) at the six

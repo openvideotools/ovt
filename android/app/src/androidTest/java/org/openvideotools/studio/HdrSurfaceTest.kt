@@ -621,11 +621,12 @@ class HdrSurfaceTest {
                     waitUntil("the first picture is decoded", SHELL_TIMEOUT_MS, detail = { state(main) }) { hasPicture(main) }
                 }
                 Source.PATTERN -> {
-                    // A Y4M stream has no playback decoder (Codec::Unknown), so nothing replaces the pattern.
+                    // Since WI-1.132 (#2007) the Y4M stream has a decoder: its own picture is awaited first, so it
+                    // can't replace the pattern later (#2071); the one-frame stream brings no other.
                     onMain { main.filePicker.open(y4mDocument(), persist = false) }
                     waitUntil("the stream is open", SHELL_TIMEOUT_MS) { OvtSession.current?.displayName == Y4M }
-                    waitUntil("the Picture panel has its host", SHELL_TIMEOUT_MS, detail = { state(main) }) {
-                        main.shellValueNow("pictureStateForTest").toString().startsWith("hasPicture=")
+                    waitUntil("the stream's own picture is decoded", SHELL_TIMEOUT_MS, detail = { state(main) }) {
+                        hasPicture(main)
                     }
                     showPattern(main)
                 }
@@ -638,16 +639,19 @@ class HdrSurfaceTest {
         }
     }
 
-    /** The pattern once more if the stream's settling session cleared it (as SiblingSurfaceTest's M1 does). */
+    /** The pattern as the Picture panel's picture (a new generation), which nothing may replace within 2 SETTLE_MS. */
     private fun showPattern(main: MainActivity) {
-        for (attempt in 1..2) {
-            if (attempt == 2) onMain { main.showTestPictureForTest(8, 0) } // the same value again would not re-apply
-            onMain { main.showPatternPictureForTest(false) }
-            waitUntil("the Picture panel has the pattern", detail = { state(main) }) { hasPicture(main) }
-            SystemClock.sleep(2 * SETTLE_MS)
-            if (hasPicture(main)) return
+        fun generation() = Regex(" picture=(\\d+)").find(main.shellValueNow("pictureStateForTest").toString())?.groupValues?.get(1)
+        val before = generation()
+        onMain { main.showPatternPictureForTest(false) }
+        waitUntil("the Picture panel has the pattern", detail = { state(main) }) {
+            generation().let { it != null && it != before } && hasPicture(main)
         }
-        throw AssertionError("the pattern was cleared twice ${state(main)}")
+        val shown = generation()
+        SystemClock.sleep(2 * SETTLE_MS)
+        if (generation() != shown || !hasPicture(main)) {
+            throw AssertionError("the pattern was replaced or cleared (generation $shown) ${state(main)}")
+        }
     }
 
     private fun hasPicture(main: MainActivity): Boolean = main.shellValueNow("pictureStateForTest").toString().contains("hasPicture=true")

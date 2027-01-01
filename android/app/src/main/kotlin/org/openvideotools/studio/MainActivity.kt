@@ -603,7 +603,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Test hook (SiblingSurfaceTest): the main Picture panel shows a synthetic 64x36 PQ picture of [bits] bits and luma
-     * [code], for a picture no file gives. Debuggable builds only; a call with other values shows it again.
+     * [code], for a picture no file gives. Debuggable builds only. Every call shows it again, the same values too
+     * ("<bits>:<code>:<sequence>", #2071): the stream's own decoded picture may have replaced it since.
      */
     @VisibleForTesting
     internal fun showTestPictureForTest(
@@ -611,9 +612,11 @@ class MainActivity : AppCompatActivity() {
         code: Int,
     ) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code")
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "$bits:$code:${++testPictureWritesForTest}")
         }
     }
+
+    private var testPictureWritesForTest = 0
 
     /** Test hook (HdrSurfaceTest, WI-A.454 part b): View ▸ HDR output on or off without a key. Debuggable builds only. */
     @VisibleForTesting
@@ -669,7 +672,7 @@ class MainActivity : AppCompatActivity() {
     @VisibleForTesting
     internal fun showPatternPictureForTest(hlg: Boolean) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            shell.write(SHELL_TEST_PICTURE_FOR_TEST, if (hlg) "pattern:hlg" else "pattern:pq")
+            shell.write(SHELL_TEST_PICTURE_FOR_TEST, "pattern:${if (hlg) "hlg" else "pq"}:${++testPictureWritesForTest}")
         }
     }
 

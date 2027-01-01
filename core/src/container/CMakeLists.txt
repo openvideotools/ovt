@@ -46,6 +46,7 @@ target_sources(
           isobmff/validate.cpp
           isobmff/validate_samples.cpp
           diagnostics.cpp
+          hdr_probe.cpp
           ebml/ebml_schema.cpp
           ebml/ebml_schema.gen.cpp
           ebml/ebml_walk.cpp
@@ -57,6 +58,7 @@ target_sources(
           hex_format.cpp
           ivf.cpp
           mpegts/descriptors.cpp
+          mpegts/hdr_probe_ts.cpp
           mpegts/pes.cpp
           mpegts/psi.cpp
           mpegts/timing.cpp
