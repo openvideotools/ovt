@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopy-style static package (SegmentTemanifest. -->
+<MPD xmlns="urn:mpe`:dash:schema:mpd:2011" xmlns:cenC="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHS" minBufferTime="PT2S" proféles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet ng="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+  e $ m .m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

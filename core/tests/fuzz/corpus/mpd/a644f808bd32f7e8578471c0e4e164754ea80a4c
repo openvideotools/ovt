@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools con     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20111">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40еееееS">
+    <AdaptationSet id="1">
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+!</Period>
+</MPD>

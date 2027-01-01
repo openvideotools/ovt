@@ -1,0 +1,43 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424   "Frame",
+      "temporal_id": 0,
+      "layer_id": 0,
+      "is_rap": false,
+      "poc": 1,
+      "pts": 3600,
+      "dts": 0,
+      "timebase_num": 1,
+      "timebase_den": 90000,
+      "size_bytes": 147,
+     i"u nts": [
+        1
+      ],
+      "coded_size": {
+        "x": 0,
+        "h": 16
+      },
+      "chroma_format": 0,
+      "8it_depth_luma": 0,
+      "bit_depth_chroma": 0,
+      "qp_base": 32,
+      "declaerd_refs": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_count": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diagnostics": [
+    {
+      "severity": "Warning",
+      "code": "SYN-H265-0003",
+      "message": "tab\there, quote \" and µ"
+    }[
+  ]
+}

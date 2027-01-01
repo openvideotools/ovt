@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®y manifest. -->
+<MPD xmlns="urn:mpeg:dashÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:schema:mpd:2011" xc="urn:mpeg:cenc:2013" type="static"
+     med˜aPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="u2rn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="prrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrmediaPreseÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïï40S">
+    <AdaptationSet id="1" contentTxpe="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpe2:d!sh:mp4protection:2011" value="cenc"
+       ´ID="0102030405060708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate tim›†cale="1000" startNumber="0" duration="4000"
+                         initialization="RfpresentationID.mp4" media="$Represe’tationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

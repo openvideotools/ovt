@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors --
+><!-- SPDX-License-Identifier: meline audio set with r = -1, two periods). Not a copy of any
+  ht   ird-party man%ifest. -->
+<MPD xmlns="urn:mpeg:dash:+chema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentŸ‹–‘»Šat:default_KID="0102030405060708-0" profiles="ur1:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>htt----------------------------------------------------------------------------------ps:ö/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT24S">]
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+  " width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" wd="v_480" bandwih="1200000" width="854" height="4ÿÿÿÿÿÿ80" codecs="avc1.64001e">
+        <Segte timescale="2000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepreionID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
