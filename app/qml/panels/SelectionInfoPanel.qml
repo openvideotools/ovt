@@ -19,6 +19,10 @@ Item {
     // The pinned probe's values at the previous frame and the signed differences (WI-1.475, FR-PLN-004), "" when none.
     property string previousText: ""
     property string deltaText: ""
+    // The decode of frame n−1 for the pinned probe is running (WI-1.475b).
+    property bool previousPending: false
+    // Room for the probe block under whichever state is shown (#1956).
+    readonly property real probeInset: probeBlock.visible ? probeBlock.height + OvtStyle.spacing : 0
     property alias model: info
     // Off inside the player's Info sheet (§11.5.8 item 4): no tooltip, no value menu, nothing in Overlay.overlay.
     property bool popups: true
@@ -145,6 +149,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
+        anchors.bottomMargin: panel.probeInset
         spacing: OvtStyle.spacing
         visible: info.state === "ready"
 
@@ -280,46 +285,13 @@ Item {
                         }
                     }
                 }
-                Label {
-                    objectName: "probeLabel"
-                    Layout.fillWidth: true
-                    visible: info.probeText.length > 0
-                    text: qsTr("Pixel probe (pinned) · %1").arg(info.probeText)
-                    color: OvtStyle.text
-                    wrapMode: Text.Wrap
-                }
-                Label {
-                    objectName: "probePreviousLabel"
-                    Layout.fillWidth: true
-                    visible: info.probeText.length > 0 && panel.previousText.length > 0
-                    text: qsTr("Previous frame · %1").arg(panel.previousText)
-                    color: OvtStyle.text
-                    wrapMode: Text.Wrap
-                }
-                Label {
-                    objectName: "probeHintLabel"
-                    Layout.fillWidth: true
-                    // No previous picture is kept (just pinned, a back-step or a seek): say how to get one.
-                    visible: info.probeText.length > 0 && panel.previousText.length === 0
-                    text: qsTr("Previous frame: step forward (→) to compare")
-                    color: OvtStyle.textMuted
-                    wrapMode: Text.Wrap
-                }
-                Label {
-                    objectName: "probeDeltaLabel"
-                    Layout.fillWidth: true
-                    visible: info.probeText.length > 0 && panel.deltaText.length > 0
-                    // Δ = current − previous, per component.
-                    text: qsTr("Δ · %1").arg(panel.deltaText)
-                    color: OvtStyle.text
-                    wrapMode: Text.Wrap
-                }
             }
         }
     }
 
     ColumnLayout {
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: -panel.probeInset / 2
         visible: info.state === "pending"
         spacing: OvtStyle.spacing
 
@@ -339,8 +311,56 @@ Item {
 
     EmptyState {
         anchors.fill: parent
+        anchors.bottomMargin: panel.probeInset
         visible: info.state === "none"
         text: textFor("selection_info")
+    }
+
+    // The pinned probe's values, the previous frame's and the differences (FR-PLN-004), whatever the state: with or
+    // without analysis data and with or without a selected block (#1956).
+    ColumnLayout {
+        id: probeBlock
+
+        objectName: "probeBlock"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        spacing: 2
+        visible: info.probePinned
+
+        Label {
+            objectName: "probeLabel"
+            Layout.fillWidth: true
+            text: qsTr("Pixel probe (pinned) · %1").arg(info.probeText)
+            color: OvtStyle.text
+            wrapMode: Text.Wrap
+        }
+        Label {
+            objectName: "probePreviousLabel"
+            Layout.fillWidth: true
+            visible: panel.previousText.length > 0
+            text: qsTr("Previous frame · %1").arg(panel.previousText)
+            color: OvtStyle.text
+            wrapMode: Text.Wrap
+        }
+        Label {
+            objectName: "probeHintLabel"
+            Layout.fillWidth: true
+            // No previous values: decoding frame n−1, or there is none (the first frame) or it could not be decoded.
+            visible: panel.previousText.length === 0
+            text: panel.previousPending ? qsTr("Previous frame: decoding…") : qsTr("Previous frame: not available")
+            color: OvtStyle.textMuted
+            wrapMode: Text.Wrap
+        }
+        Label {
+            objectName: "probeDeltaLabel"
+            Layout.fillWidth: true
+            visible: panel.deltaText.length > 0
+            // Δ = current − previous, per component.
+            text: qsTr("Δ · %1").arg(panel.deltaText)
+            color: OvtStyle.text
+            wrapMode: Text.Wrap
+        }
     }
 
     // Copy as JSON (Ctrl+Shift+C, WI-2.488c): the selected `Block` table, with what the panel lists of it (the block

@@ -31,3 +31,4 @@ org.openvideotools.studio.ProbeCodesTest
 org.openvideotools.studio.SiblingSurfaceTest#at1PopupHidesTheSiblingAndClosingItBringsNativeBack
 org.openvideotools.studio.SmokeTest
 org.openvideotools.studio.SiblingSurfaceTest#a464PlayerChromeKeepsNative
+org.openvideotools.studio.SafFlowsTest

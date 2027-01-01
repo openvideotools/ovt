@@ -31,6 +31,7 @@
 #include <QtGlobal>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -63,6 +64,12 @@ class ExportActions : public QObject {
   // Renames the complete temporary file `part` over `path` with the mode of a new file under the umask (file_mode.h);
   // "" or the error. Shared with ExtractActions.
   static QString finish_part(QTemporaryFile& part, const QString& path);
+
+  // Opens the write descriptor of a `content://` URI (Android Storage Access Framework, WI-A.452c: a path that is a
+  // `content://` URI is written through it, the bytes being those of a file path); the descriptor is closed after the
+  // write. Replaced by the tests; an empty function restores ContentFds.openWriteFd.
+  using ContentWriteOpener = std::function<int(const QString&)>;
+  static void setContentWriteOpener(ContentWriteOpener opener);
 
   explicit ExportActions(QObject* parent = nullptr);
   ~ExportActions() override;

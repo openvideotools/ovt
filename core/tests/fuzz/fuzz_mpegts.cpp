@@ -17,8 +17,10 @@
 #include <cstdlib>
 #include <span>
 
+#include "container/mpegts/hdr_probe_ts.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "io/memory_file.hpp"
+#include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
 
 namespace {
@@ -49,6 +51,23 @@ void check_pes(const ovt::io::MemoryFile& file, const ts::File& a, const ts::Fil
     }
     const auto table = reader.sample_table(static_cast<int>(i), 0, 0);
     require(flatbuffers::GetRoot<ovt::fb::SampleTable>(table.data())->count() == s.packets.size());
+    // The §8.4.6 sync-sample probe over the PES payloads (WI-4.217): bounded, and a valid HdrMetadata or nothing.
+    ovt::jobs::Cancel cancel;
+    const auto hdr = ts::build_hdr_metadata(file, a, i, cancel);
+    if (!hdr.empty()) {
+      flatbuffers::Verifier verifier(hdr.data(), hdr.size());
+      require(verifier.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr));
+    }
+    // read_sample (WI-4.215b): the PES payload comes back whole or flagged truncated, never longer than its size.
+    std::vector<uint8_t> bytes;
+    for (const size_t j : {size_t{0}, s.packets.size() - 1}) {
+      const auto r = reader.read_sample(static_cast<int>(i), j, bytes);
+      require(r.has_value() && !r->contiguous && r->prefix_length == 0 && r->file_offset == s.packets[j].offset);
+      require(bytes.size() <= s.packets[j].size && r->truncated == (bytes.size() < s.packets[j].size));
+    }
+    require(!reader.read_sample(static_cast<int>(i), s.packets.size(), bytes).has_value());
+    const auto seek = reader.seek_sample(static_cast<int>(i), s.packets.size() - 1);
+    require(!seek.has_value() || *seek < s.packets.size());
   }
 }
 

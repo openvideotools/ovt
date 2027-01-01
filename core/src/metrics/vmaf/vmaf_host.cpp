@@ -34,7 +34,9 @@ extern "C" {
 #include <libvmaf/picture.h>
 }
 
+#include "metrics/host/job_maps.h"
 #include "metrics/host/plugin_registry.h"
+#include "metrics/vmaf/cambi_maps.h"
 #include "ovt/cxx/log.hpp"
 #include "ovt_metrics_generated.h"
 
@@ -277,6 +279,11 @@ struct Instance {
   uint32_t width = 0;
   uint32_t height = 0;
   std::unique_ptr<flatbuffers::FlatBufferBuilder> last;  // the FrameScore of the last call (rule 4)
+  // cambi in a job (WI-4.307): the private directory libvmaf writes its heat maps to, the options the conversion
+  // needs and, per context index, the key of the map (the pair index the frame was scored for, else its decode index).
+  std::unique_ptr<CambiHeatmapDir> heat;
+  CambiMapParams heat_params;
+  std::vector<int64_t> heat_keys;
 
   Instance() = default;
   Instance(const Instance&) = delete;
@@ -393,6 +400,34 @@ ovt_status parse_feature_options(const char* options_json, const FeatureInfo& in
   return OVT_OK;
 }
 
+// WI-4.307: a cambi instance created in a job (a MapSink is installed) with `heatmaps_path` gets a private directory
+// below that path (cambi_maps.h); when none can be made the option is dropped and the instance runs without maps.
+void prepare_heatmaps(Instance& inst, std::vector<std::pair<std::string, std::string>>& entries) {
+  const auto path =
+      std::find_if(entries.begin(), entries.end(), [](const auto& kv) { return kv.first == "heatmaps_path"; });
+  if (path == entries.end() || map_sink() == nullptr) {
+    return;  // no maps wanted, or a bare plugin: libvmaf's own behaviour, files kept
+  }
+  inst.heat = CambiHeatmapDir::create(path->second);
+  if (inst.heat == nullptr) {
+    entries.erase(path);
+    return;
+  }
+  path->second = inst.heat->path().string();
+  const auto number = [&entries](std::string_view key, int fallback) {
+    for (const auto& kv : entries) {
+      if (kv.first == key) {
+        return std::stoi(kv.second);  // validated by option_value
+      }
+    }
+    return fallback;
+  };
+  inst.heat_params.window_size = number("window_size", 65);
+  inst.heat_params.max_log_contrast = number("max_log_contrast", 2);
+  inst.heat_params.enc_width = static_cast<uint32_t>(number("enc_width", 0));
+  inst.heat_params.enc_height = static_cast<uint32_t>(number("enc_height", 0));
+}
+
 ovt_status create_feature_instance(const FeatureInfo& info, const char* options_json, ovt_Metric** out) noexcept {
   if (options_json == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -412,6 +447,9 @@ ovt_status create_feature_instance(const FeatureInfo& info, const char* options_
     auto inst = std::make_unique<Instance>();
     inst->feature = &info;
     inst->use_float = use_float;
+    if (std::string_view(info.id) == "cambi") {
+      prepare_heatmaps(*inst, entries);
+    }
     if (const int err = init_context(*inst); err != 0) {
       return from_errno(err);
     }
@@ -618,7 +656,13 @@ int emit(Instance& inst, unsigned idx, ovt_Buffer* out) {
   const auto vec = fbb->CreateVector(values);
   const ovt_FrameId id = inst.ids.at(idx);
   const ovt::fb::FrameId fid(id.decode_index, id.display_index);
-  fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, vec));
+  if (inst.heat != nullptr) {
+    // The local key of the first scale (§9.4.7: the kernel's decode-index key; the host rewrites it to the pair).
+    const auto blob = fbb->CreateString(cambi_map_key(0, id.decode_index));
+    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, vec, blob, 1));
+  } else {
+    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, vec));
+  }
   inst.last = std::move(fbb);
   out->data = inst.last->GetBufferPointer();
   out->size = inst.last->GetSize();
@@ -688,11 +732,18 @@ ovt_status score_instance(ovt_Metric* m, const ovt_MetricPlanes* ref, const ovt_
     }
     const auto idx = static_cast<unsigned>(inst.ids.size());
     inst.ids.push_back(id);
+    if (inst.heat != nullptr) {
+      const int64_t pair = current_map_pair();
+      inst.heat_keys.push_back(pair >= 0 ? pair : int64_t{id.decode_index});
+    }
     if (const int err = vmaf_read_pictures(inst.ctx, &rp, &dp, idx); err != 0) {
       // Without a thread pool libvmaf returns before releasing the pictures on every error path.
       vmaf_picture_unref(&rp);
       vmaf_picture_unref(&dp);
       inst.ids.pop_back();
+      if (inst.heat != nullptr) {
+        inst.heat_keys.pop_back();
+      }
       return from_errno(err);
     }
     if (inst.feature != nullptr) {
@@ -719,6 +770,30 @@ ovt_status score_instance(ovt_Metric* m, const ovt_MetricPlanes* ref, const ovt_
 
 // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
+// WI-4.307: closes the libvmaf context (which flushes and closes the raw heat map files) and converts the files to
+// maps on the calling thread's MapSink. A failure costs the maps of this instance, never a score.
+void deliver_heatmaps(Instance& inst) noexcept {
+  if (inst.heat == nullptr) {
+    return;
+  }
+  try {
+    vmaf_close(inst.ctx);
+    inst.ctx = nullptr;
+    MapSink* const sink = map_sink();
+    if (sink != nullptr) {
+      CambiMapParams p = inst.heat_params;
+      if (p.enc_width == 0 || p.enc_height == 0) {
+        p.enc_width = inst.width;  // libvmaf: both default to the picture's
+        p.enc_height = inst.height;
+      }
+      (void)deliver_cambi_maps(inst.heat->path(), p, inst.heat_keys, *sink);
+    }
+    inst.heat.reset();
+  } catch (...) {
+    OVT_LOG(ovt::log::Level::Warn, kModule, "cambi heat maps: conversion failed; no maps from this instance");
+  }
+}
+
 ovt_status finish_instance(ovt_Metric* m, ovt_Buffer* out) noexcept {
   if (m == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -738,6 +813,7 @@ ovt_status finish_instance(ovt_Metric* m, ovt_Buffer* out) noexcept {
       return from_errno(err);
     }
     if (inst.feature != nullptr) {
+      deliver_heatmaps(inst);
       return OVT_OK;  // every frame was delivered by score(); SPEC-ASSUMPTION(#460): no sequence-level score
     }
     // SPEC-ASSUMPTION(#394): the last frame's per-frame score, frame present.

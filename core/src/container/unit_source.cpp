@@ -14,9 +14,9 @@ UnitSourcePolicy unit_source_policy(Format format) noexcept {
     case Format::Ivf:
     case Format::AnnexB:
     case Format::Obu:
-      return UnitSourcePolicy::OwnReader;
-    case Format::Ebml:
+    case Format::Ebml:  // WI-4.215b (#1358): Matroska and MPEG-TS read their units through their own readers
     case Format::Mpegts:
+      return UnitSourcePolicy::OwnReader;
     case Format::Mxf:
       return UnitSourcePolicy::Libavformat;
     default:

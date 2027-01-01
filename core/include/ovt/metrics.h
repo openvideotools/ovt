@@ -10,12 +10,13 @@
  * (§9.2.3) and validates its inputs, but no metric is scored before the normalisation (WI-3.301) and
  * kernel (WI-3.306) work items land. WI-1.511 adds the public-layout structs ovt_MapView, ovt_PlanePair and
  * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
- * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
- * (WI-4.309); ovt_metrics_push / ovt_metrics_finish (WI-3.533); ovt_metrics_export_vmaf_json (WI-3.310);
- * ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531). WI-3.312 added ovt_metrics_export_csv and
- * ovt_metrics_export_fb and WI-3.312b ovt_metrics_export_json (#1621 ruling 1: in this header, not a header of
- * their own). WI-3.316 added ovt_metrics_map and the layout of ovt_MapBlobHeader; WI-3.316b added
- * ovt_metrics_job_planes and gave ovt_PlanePair its three-plane shape (#2032 ruling 5).
+ * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_push /
+ * ovt_metrics_finish (WI-3.533); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531). WI-4.309 added
+ * ovt_metrics_job_set_alignment. WI-3.312 added ovt_metrics_export_csv and ovt_metrics_export_fb, WI-3.312b
+ * ovt_metrics_export_json
+ * (#1621 ruling 1: in this header, not a header of their own) and WI-3.310a ovt_metrics_export_vmaf_json (#2107).
+ * WI-3.316 added ovt_metrics_map and the layout of ovt_MapBlobHeader; WI-3.316b added ovt_metrics_job_planes and gave
+ * ovt_PlanePair its three-plane shape (#2032 ruling 5).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -83,7 +84,8 @@ OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEven
  * transition. Blocking; call from a worker thread. @p cancel (nullable) is checked at least every 50 ms and
  * ends the job with OVT_E_CANCELLED. Returns OVT_E_INVALID_ARG for an unknown metric id or a full-reference
  * metric without a reference (VQ-JOB-0002, VQ-JOB-0003), and, in this skeleton, OVT_E_UNSUPPORTED once a
- * metric would have to be scored. A job runs once; a second call is OVT_E_INVALID_ARG.
+ * metric would have to be scored. A job runs once per arming: a second call is OVT_E_INVALID_ARG until
+ * ovt_metrics_job_set_alignment() re-arms the job after it ended (WI-4.309).
  */
 OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) OVT_NOEXCEPT;
 
@@ -96,12 +98,33 @@ OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) OVT
 OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) OVT_NOEXCEPT;
 
 /**
- * The alignment found so far as JSON `{"confidence":c,"offset_frames":o,"shift_x":x,"shift_y":y,
- * "status":"..."}` (§9.3.1 AlignmentReport; keys sorted). Meaningful once the Aligning state has completed;
- * before that it reports the configured fixed offset with status "fixed". *out_alignment_json is
- * caller-owned, NUL-terminated after `size` bytes, and released with ovt_buffer_free().
+ * The alignment found so far as JSON `{"confidence":c,"offset_frames":o,"segments":[{"offset_frames":o1,
+ * "ref_frame":r1},...],"shift_x":x,"shift_y":y,"status":"..."}` (§9.3.1 AlignmentReport; keys sorted). `segments`
+ * reflects the per-GOP re-alignment (§9.3.1 step 7; WI-4.309): `(0, offset_frames)` first, then one entry per
+ * reference RAP (display index) at which the offset changed; an empty array when `temporal.realign_per_gop` is off
+ * or the mode is fixed. The same object is `normalization.alignment` of every result (§9.2.4). Meaningful once the
+ * Aligning state has completed; before that it reports the configured fixed offset with status "fixed".
+ * *out_alignment_json is caller-owned, NUL-terminated after `size` bytes, and released with ovt_buffer_free().
  */
 OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buffer* out_alignment_json) OVT_NOEXCEPT;
+
+/**
+ * The manual alignment override of §9.10 item 2 (WI-4.309, ruling on #2141; `--align N` of §9.3.1 step 8 through the
+ * API): records `temporal.mode = "fixed"`, `temporal.offset_frames = offset_frames` (D9: distorted frame i
+ * corresponds to reference frame i + offset_frames), `spatial.mode = "none"` and the given `shift_x`, `shift_y`
+ * (§9.3.2 sign: dist(x + shift_x, y + shift_y) matches ref(x, y)), which the next ovt_metrics_job_run() applies from
+ * Probing on, so the results' `normalization.alignment` has `status == "fixed"`, `normalization_config.alignment` is
+ * `FixedOffset` and no VQ-ALIGN-0001/0002/0004 is raised. Valid in Created (before the first run) and once
+ * ovt_metrics_job_run() has returned (Done, Failed or Cancelled): the job is then put back into Created and one more
+ * run is accepted; ovt_metrics_job_results() is OVT_E_INVALID_ARG again until that run is Done (the report buffer a
+ * caller already holds stays valid: it is caller-owned), and ovt_metrics_job_alignment() reports the override until
+ * the next Aligning. Never while ovt_metrics_job_run() is in flight (rule 4): the GUI's override flow is
+ * ovt_job_cancel() on the run's `cancel`, wait for the run to return Cancelled (its Scoring chunks are joined first),
+ * ovt_job_reset() or a fresh ovt_Job, this call, ovt_metrics_job_run() again on a worker; the job keeps its thread
+ * pool across runs. A later call replaces an earlier override. OVT_E_INVALID_ARG only for a NULL job.
+ */
+OVT_API ovt_status ovt_metrics_job_set_alignment(ovt_MetricsJob* job, int offset_frames, int shift_x,
+                                                 int shift_y) OVT_NOEXCEPT;
 
 /** Releases a job created by ovt_metrics_job_create(). The job MUST NOT be running. NULL is ignored. */
 OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job) OVT_NOEXCEPT;
@@ -152,6 +175,21 @@ OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_si
  */
 OVT_API ovt_status ovt_metrics_export_json(const void* report_fb, size_t report_size, int pretty,
                                            ovt_Buffer* out) OVT_NOEXCEPT;
+
+/**
+ * The libvmaf-compatible JSON document of chapter 9 §9.5.8 (WI-3.310a): the layout `vmaf --json` writes for
+ * libvmaf 3.x (`version`, `fps`, `frames[].frameNum`, `frames[].metrics.{vmaf, psnr_y, ...}`, `pooled_metrics`
+ * with `min`/`max`/`mean`/`harmonic_mean`, `aggregate_metrics`), numbers as `%.6f`, NaN and the infinities as null,
+ * on one line without a trailing newline. Only the results the libvmaf host produced appear (MetricsResult.engine
+ * starting with "libvmaf "; the models and features of §9.5.3 under libvmaf's key names); OVT's own kernels never
+ * do. `frameNum` is the distorted display index, `fps` the reference frame rate the report recorded (null when
+ * absent). One report describes one distorted stream, so a caller exports once per distorted input. *@p out is
+ * caller-owned, NUL-terminated after `size` bytes, filled only on OVT_OK and released with ovt_buffer_free().
+ * @p report_fb is borrowed for the duration of the call. OVT_E_INVALID_ARG for a NULL argument, OVT_E_CORRUPT when
+ * the bytes are not a MetricsReport, OVT_E_UNSUPPORTED when the report holds no libvmaf result.
+ */
+OVT_API ovt_status ovt_metrics_export_vmaf_json(const void* report_fb, size_t report_size,
+                                                ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Header of a per-frame quality map blob: the 32-byte little-endian `.ovtmap` header of chapter 9 §9.4.7 (WI-3.316).

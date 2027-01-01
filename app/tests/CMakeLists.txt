@@ -59,6 +59,8 @@ add_executable(
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
+  models/test_command_builder.cpp
+  ../src/command_builder.cpp
   models/test_copy_as_json.cpp
   ../src/copy_as_json.cpp
   models/test_export_actions.cpp
@@ -70,6 +72,7 @@ add_executable(
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   picture/test_picture_decode_feed.cpp
+  picture/test_pinned_probe_prev_decode.cpp
   ../src/picture_decode_feed.cpp
   models/test_compare_feed_b.cpp
   ../src/compare_feed_b.cpp
@@ -188,6 +191,11 @@ endif()
 if(TARGET ovt_cli)
   add_dependencies(ovt_tests_app_models ovt_cli)
   target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_TEST_CLI_EXE=\"$<TARGET_FILE:ovt_cli>\"")
+endif()
+# WI-2.522: every command "Copy as command" builds is parsed by the CLI11 tree of the CLI front-end (no command runs).
+if(TARGET ovt_cli_lib)
+  target_link_libraries(ovt_tests_app_models PRIVATE ovt_cli_lib)
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_TEST_HAVE_CLI_LIB=1)
 endif()
 # Picture overlay plumbing (WI-2.481b): the feed and apply_overlays() against a recording VideoSurface. render/src for
 # the complete OverlaySet the recorded set is read through.
