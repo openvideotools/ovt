@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "container/hdr_probe.h"
 #include "ovt/color.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
@@ -21,14 +22,7 @@
 
 namespace ovt::container::isobmff {
 
-// §8.4.6. `max_bytes` bounds the sample bytes the bitstream probe reads: the probe stops before the sync sample that
-// would take the total over it. `allow_slow_scan` lifts that bound (`max_sync_samples` still applies).
-// SPEC-ASSUMPTION(#790): §8.4.6 declares allow_slow_scan without saying what it does.
-struct HdrProbeOptions {
-  uint32_t max_sync_samples = 8;
-  uint32_t max_bytes = 16U << 20U;
-  bool allow_slow_scan = false;
-};
+using container::HdrProbeOptions;  // §8.4.6; defined in container/hdr_probe.h (WI-4.217)
 
 // Builds the box-level HdrMetadata (step 1 and steps 3-5, probed_samples 0) of the track whose `trak` box is `trak`
 // (walked tree, object API). Never throws for malformed bytes: a box that does not parse is left out and the summary
