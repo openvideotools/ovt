@@ -49,11 +49,19 @@ struct CodecPrivateTree {
   std::unique_ptr<fb::BoxNodeT> node;
 };
 
+// The ContentCompression of a track entry (RFC 9559 §5.1.4.1.31.5, WI-4.215b); `present` false = none.
+struct ContentCompression {
+  bool present = false;
+  uint64_t algo = 0;              // ContentCompAlgo (default 0 = zlib); 3 = header stripping
+  std::vector<uint8_t> settings;  // ContentCompSettings: the bytes algo 3 removed from the front of every frame
+};
+
 struct MatroskaModel {
   std::vector<std::unique_ptr<fb::TrackInfoT>> tracks;           // TrackEntry order
   std::vector<std::unique_ptr<fb::HdrMetadataT>> hdr;            // one per video TrackEntry, TrackEntry order
   std::vector<std::unique_ptr<fb::EncryptionInfoT>> encryption;  // one per TrackEntry with ContentEncryption
   std::vector<CodecPrivateTree> codec_private;                   // decoded records, TrackEntry order
+  std::vector<ContentCompression> compression;                   // one per TrackEntry, TrackEntry order
   DiagList diagnostics;  // CNT-EBML-0006 / 0007 / 0008 and the mandatory-element check of the whole tree
 };
 

@@ -682,6 +682,27 @@ struct Entry::Impl {
     }
   }
 
+  // §6.7.3 I4b (#1539): an index.fb of an older builder revision goes; frames/ and planes/ stay, because frame
+  // identities do not change (the analysis lookup re-checks each record against the rebuilt index, and §7.5.3 A1
+  // re-resolves what the old index could not fill). Nothing else of the entry changes. Caller holds mu; a no-op on a
+  // read-only handle, without an index or at the revision.
+  void drop_stale_index_locked() {
+    if (read_only() || !index_file || check_index_revision(meta) == InvalidationReason::None) {
+      return;
+    }
+    index_file.reset();
+    index_view = {};
+    std::error_code ec;
+    const std::uint64_t freed = file_size_or_zero(dir / kIndexFb);
+    fs::remove(dir / kIndexFb, ec);
+    bytes -= std::min(freed, bytes);
+    meta.index_complete = false;
+    meta.index_revision.reset();
+    dirty = true;
+    OVT_LOG(log::Level::Info, kModule, "entry {} fails {}: deleted index.fb ({} bytes); frames/ and planes/ kept",
+            hex_hash, to_string(InvalidationReason::IndexRevision), freed);
+  }
+
   void discard(const fs::path& path, InvalidationReason reason) {
     const std::lock_guard<std::mutex> lock(mu);
     discard_locked(path, reason);
@@ -903,10 +924,11 @@ void Entry::put_index(std::span<const std::uint8_t> stream_index) {
   const std::vector<std::uint8_t> prefixed = add_size_prefix(stream_index);
   {
     const std::lock_guard<std::mutex> lock(impl_->mu);
-    impl_->replace_file_locked(dir_ / kIndexFb, prefixed);
+    impl_->replace_file_locked(dir_ / kIndexFb, prefixed);  // replaces an older-revision index.fb too (I4b)
     impl_->meta.codec = fb::EnumNameCodec(index->codec());
     impl_->meta.frame_count = index->frames() != nullptr ? index->frames()->size() : 0U;
     impl_->meta.index_complete = true;
+    impl_->meta.index_revision = kIndexRevision;
     impl_->dirty = true;
     impl_->touch_locked();
     impl_->map_index_locked();
@@ -925,6 +947,14 @@ std::optional<std::vector<std::uint8_t>> Entry::get_index_uncounted() const {
     throw CacheError(OVT_E_CORRUPT, "cache: '" + (dir_ / kIndexFb).string() + "' is malformed");
   }
   if (!impl_->index_file) {
+    return std::nullopt;
+  }
+  // §6.7.3 I4b (#1539): an index built by an older builder is a miss; put_index() replaces it. Cache::open_entry
+  // already said so at Info once per entry, so a caller that reads again before rebuilding only logs at Debug.
+  if (check_index_revision(impl_->meta) != InvalidationReason::None) {
+    OVT_LOG(log::Level::Debug, kModule,
+            "entry {} fails {}: index.fb has revision {}, the builder writes {}; rebuilding", impl_->hex_hash,
+            to_string(InvalidationReason::IndexRevision), impl_->meta.index_revision.value_or(0), kIndexRevision);
     return std::nullopt;
   }
   return strip_size_prefix(impl_->index_view.bytes);
@@ -1349,6 +1379,12 @@ std::shared_ptr<Entry> Cache::open_entry(const SourceHash& hash, fb::Codec codec
   std::shared_ptr<Entry> e = entry_locked(hash);
   {
     const std::lock_guard<std::mutex> lock(e->impl_->mu);
+    if (!open && e->impl_->index_file && check_index_revision(e->impl_->meta) != InvalidationReason::None) {
+      e->impl_->drop_stale_index_locked();
+      if (reason != nullptr && *reason == InvalidationReason::None) {
+        *reason = InvalidationReason::IndexRevision;
+      }
+    }
     e->impl_->invalidating = true;
     e->impl_->plugin = std::move(plugin);
   }

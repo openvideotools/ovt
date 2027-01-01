@@ -52,8 +52,8 @@ QtObject {
     // Platform hooks (WI-A.452b; §11.5.6): on Android the Storage Access Framework flows live in Kotlin. AndroidShell
     // sets `openHandler` (File ▸ Open…, the Welcome page's Open file…, Ctrl+O: the system document picker),
     // `recentHandler(path)` (a recent entry: reopened through the picker so its persisted grant is checked and the
-    // list re-ordered), `exportHandler` (File ▸ Export ▸ Container as JSON…: the open document's info JSON through
-    // ACTION_CREATE_DOCUMENT) and `platformRecents` (the RecentFiles.kt list, which the Welcome page shows instead of
+    // list re-ordered), `exportHandler` (File ▸ Export ▸ Container as JSON…: the core's ContainerTree JSON through
+    // ACTION_CREATE_DOCUMENT and a write descriptor, WI-A.452c) and `platformRecents` (the RecentFiles.kt list, which the Welcome page shows instead of
     // the desktop RecentFiles singleton). All null on the desktop.
     property var openHandler: null
     property var recentHandler: null
@@ -102,10 +102,17 @@ QtObject {
     function isEnabled(id) {
         if (id === "file.open" && openHandler)
             return true
-        // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
-        // It writes the info JSON until WI-A.452c (#1322) writes the desktop's container tree there too.
+        // On Android Container as JSON… runs the Kotlin SAF picker (WI-A.452b) instead of the Export dialog; the
+        // document it picks takes the desktop's container tree bytes (WI-A.452c, #1322).
+        // It waits for the file's session (the index is built in the background): the picker creates the document
+        // before the export starts, so an export that cannot run would leave an empty file behind.
         if (id === "file.export.containerJson" && exportHandler)
-            return Project.fileCount > 0
+            return Project.fileCount > 0 && ExportActions.enabledItems.indexOf(id) >= 0
+        // The other Export items (spec §11.5.6, #1964: WI-A.452d owns them) open the desktop Export dialog with a local file chooser, which Android has no
+        // SAF flow for yet (only Container as JSON, WI-A.452c): they stay disabled there, as they were while
+        // ExportActions was not bound in the Android shell.
+        if (id.indexOf("file.export.") === 0 && id !== "file.export.menu" && exportHandler)
+            return false
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
         // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
@@ -231,6 +238,9 @@ QtObject {
             return isEnabled(id) ? "" : OverlayModes.analysisUnavailableReason  // StreamSessions' active stream
         if (id.indexOf("overlays.mode.f") === 0)
             return OverlayModes.modeReason(parseInt(id.substring("overlays.mode.f".length)))
+        // Android Container as JSON…, while the opened file has no session yet (WI-A.452c).
+        if (id === "file.export.containerJson" && exportHandler && Project.fileCount > 0)
+            return isEnabled(id) ? "" : ExportActions.unavailableReason(id)
         return ""
     }
 

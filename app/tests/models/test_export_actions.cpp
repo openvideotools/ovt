@@ -17,6 +17,9 @@
 #include <QTemporaryDir>
 #include <QVariantMap>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -460,6 +463,42 @@ TEST_CASE("ExportActions: Syntax and Container as JSON are ovt_fb_to_json of the
   CHECK_FALSE(ok);
   CHECK(message.contains(QStringLiteral("ContainerTree")));
   CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("bad.json"))));
+}
+
+TEST_CASE("ExportActions: a content:// URI is written through its write descriptor with the file's bytes",
+          "[fast][gui][export]") {  // WI-A.452c AT1 (host half: the bytes; the SAF provider half runs on a device)
+  Fixture f;
+  const QString target = f.dir.filePath(QStringLiteral("provider-file.json"));
+  QFile existing(target);
+  REQUIRE(existing.open(QIODevice::WriteOnly));
+  existing.write(QByteArray(4096, 'x'));  // a longer document the user picked: the export must truncate it
+  existing.close();
+  // The opener is static and its lambdas capture locals: restore the default on every exit.
+  struct OpenerGuard {
+    ~OpenerGuard() { ExportActions::setContentWriteOpener({}); }
+  } const guard;
+  QStringList opened;
+  ExportActions::setContentWriteOpener([&](const QString& uri) {
+    opened << uri;
+    return ::open(target.toLocal8Bit().constData(), O_WRONLY | O_TRUNC | O_CLOEXEC);
+  });
+  const QString uri = QStringLiteral("content://com.example.documents/document/42");
+  QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kContainerJson, uri, QString(), true));
+  REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
+  const QList<QVariant> args = spy.takeFirst();
+  CHECK(args.at(1).toString() == uri);
+  CHECK(args.at(2).toBool());
+  CHECK(opened == QStringList({uri}));
+  CHECK(read_file(target) == fb_json(make_container_tree(), "ContainerTree"));  // the desktop export's bytes
+
+  // A provider that refuses the descriptor fails the export with a message and writes nothing.
+  ExportActions::setContentWriteOpener([](const QString&) { return -1; });
+  REQUIRE(f.actions.run(kContainerJson, uri, QString(), true));
+  REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
+  const QList<QVariant> failed = spy.takeFirst();
+  CHECK_FALSE(failed.at(2).toBool());
+  CHECK(failed.at(3).toString().contains(QStringLiteral("for writing")));
 }
 
 TEST_CASE("ExportActions: Frame as PNG asks the Picture host for SdrPng8 or HdrPng16 and notes HDR input",

@@ -64,6 +64,7 @@ ExternalWindowHandover::Frame ExternalWindowHandover::begin_frame(const void* re
   } else if (renderer_window_ != nullptr && renderer != take_renderer_) {
     ++take_;  // another renderer continues the hold on the same window: it is that renderer's now
     take_renderer_ = renderer;
+    presented_ = false;  // #2129: what the earlier renderer presented is not this one's
   }
   withdrawn_ = false;
   in_frame_ = true;
@@ -123,6 +124,7 @@ bool ExternalWindowHandover::claim(const void* owner) {
   const std::scoped_lock lock(mutex_);
   if (owner_ == nullptr) {
     owner_ = owner;
+    presented_ = false;  // #2129: a new claim waits for a present of its own
   }
   return owner_ == owner;
 }

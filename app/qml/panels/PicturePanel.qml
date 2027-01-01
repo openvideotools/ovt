@@ -849,6 +849,14 @@ Rectangle {
             text: qsTr("Actual size (100 %)")
             onTriggered: controller.zoomTo(1)
         }
+        MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
+            objectName: "pictureMenuCopyCommand"
+            text: qsTr("Copy as command")
+            visible: CommandBuilder.available
+            enabled: CommandBuilder.available
+            onTriggered: CommandBuilder.copyCommand(panel.panelId, "analyze")
+        }
         MenuSeparator {}
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
         // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.

@@ -85,6 +85,8 @@ std::string_view to_string(InvalidationReason reason) noexcept {
       return "I6 plane";
     case InvalidationReason::OvtVersion:
       return "I7 ovt version";
+    case InvalidationReason::IndexRevision:
+      return "I4b index revision";
   }
   return "unknown";
 }
@@ -160,6 +162,11 @@ InvalidationReason check_plane(const fb::FrameAnalysis& frame, fb::PlaneStage st
     }
   }
   return InvalidationReason::Plane;
+}
+
+InvalidationReason check_index_revision(const Meta& meta) noexcept {
+  return meta.index_revision.value_or(0) >= kIndexRevision ? InvalidationReason::None
+                                                           : InvalidationReason::IndexRevision;
 }
 
 InvalidationReason check_ovt_version(const Meta& meta) noexcept {

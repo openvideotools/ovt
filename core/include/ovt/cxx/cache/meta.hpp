@@ -25,6 +25,13 @@ namespace ovt::cache {
 /// retired (§6.7.3 I2) instead of served.
 inline constexpr std::uint32_t kCacheFormat = 3;
 
+/// `meta.index_revision`: the revision of the StreamIndex builder compiled into this binary. Bump it whenever the
+/// builder's output for the same bytes changes (1: #1539, raw H.264/H.265 time bases from the VUI/VPS clock). An
+/// index.fb written at a lower revision, or with no `index_revision`, is a miss (§6.7.3 I4b): Cache::open_entry() and
+/// Entry::put_index() delete it, frames/ and planes/ stay (frame identities do not change; the analysis lookup
+/// re-checks each record against the rebuilt index), and the caller rebuilds the index.
+inline constexpr std::uint32_t kIndexRevision = 1;
+
 /// One `schemas.<name>` object: the schema major the writer was built with and the SHA-256 of its .fbs text.
 struct SchemaRev {
   std::uint32_t major = 1;
@@ -56,6 +63,7 @@ struct Meta {
   std::string codec = "Unknown";  ///< H264 | H265 | AV1 | VP9 | H266 | MPEG2 | Unknown
   std::uint64_t frame_count = 0;
   std::optional<bool> index_complete;
+  std::optional<std::uint32_t> index_revision;  ///< kIndexRevision of the writer of index.fb; unset = 0
   std::vector<PluginFrames> plugins;
   std::optional<bool> planes_cached;
   friend bool operator==(const Meta&, const Meta&) = default;

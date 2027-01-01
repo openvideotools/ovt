@@ -102,12 +102,14 @@ _ovt_log_write
 _ovt_metrics_export_csv
 _ovt_metrics_export_fb
 _ovt_metrics_export_json
+_ovt_metrics_export_vmaf_json
 _ovt_metrics_job_alignment
 _ovt_metrics_job_create
 _ovt_metrics_job_planes
 _ovt_metrics_job_release
 _ovt_metrics_job_results
 _ovt_metrics_job_run
+_ovt_metrics_job_set_alignment
 _ovt_metrics_list_descriptors
 _ovt_metrics_map
 _ovt_picture_export_plane

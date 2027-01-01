@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -108,9 +110,22 @@ std::string planes_words(const NativeDiagDraw& draw, const std::vector<ReadbackP
   return out + "]";
 }
 
-// pl_render_image of the draw into `twin` with `params`, then the points as "r/g/b" (no commas, see above).
+// The render errors `renderer` has cached (features it turned off after a failure), as "<name>:<hex>/<hooks>".
+std::string errors_word(pl_renderer renderer, const char* name) {
+  const struct pl_render_errors e = pl_renderer_get_errors(renderer);
+  std::array<char, 48> b{};
+  static_cast<void>(
+      std::snprintf(b.data(), b.size(), "%s:%x/%d", name, static_cast<unsigned>(e.errors), e.num_disabled_hooks));
+  return b.data();
+}
+
+// pl_render_image of the draw into `twin` with `params`, then the points as "r/g/b" (no commas, see above). With
+// `signatures`, the passes' shader signatures follow as " s:<sig>.<sig>…" (#1989: tells a different code path from
+// different resources behind the same one).
 std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
-                       pl_renderer renderer, const struct pl_render_params& params, const char* name) {
+                       pl_renderer renderer, const struct pl_render_params& params, const char* name,
+                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr,
+                       const struct pl_frame* image = nullptr) {
   std::string out = std::string(name) + "[";
   struct pl_frame t = *draw.target;
   t.num_planes = 1;
@@ -125,7 +140,18 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
   t.num_overlays = 0;
   const std::array<float, 4> clear = {0.0F, 0.0F, 0.0F, 0.0F};  // what no draw leaves
   pl_tex_clear(draw.gpu, twin, clear.data());
-  if (!pl_render_image(renderer, draw.image, &t, &params)) {
+  struct pl_render_params rp = params;
+  std::vector<std::uint32_t> sigs;
+  if (signatures) {
+    rp.info_priv = &sigs;
+    rp.info_callback = [](void* priv, const struct pl_render_info* info) {
+      if (info != nullptr && info->pass != nullptr) {
+        static_cast<std::vector<std::uint32_t>*>(priv)->push_back(
+            static_cast<std::uint32_t>(info->pass->signature & 0xffffffffU));
+      }
+    };
+  }
+  if (!pl_render_image(renderer, image != nullptr ? image : draw.image, &t, &rp)) {
     return out + "fail]";
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
@@ -141,14 +167,98 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
       continue;
     }
     const auto byte = [&hex](std::size_t at) {
-      return std::to_string(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
+      return static_cast<int>(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
     };
-    out += byte(0) + "/" + byte(2) + "/" + byte(4);
+    const std::array<int, 3> rgb = {byte(0), byte(2), byte(4)};
+    if (values != nullptr) {
+      values->resize(points.size(), {-1, -1, -1});
+      values->at(i) = rgb;
+    }
+    out += std::to_string(rgb[0]) + "/" + std::to_string(rgb[1]) + "/" + std::to_string(rgb[2]);
+  }
+  if (signatures) {
+    out += " s:";
+    std::array<char, 12> b{};
+    for (std::size_t i = 0; i < sigs.size(); ++i) {
+      static_cast<void>(std::snprintf(b.data(), b.size(), "%s%08x", i == 0 ? "" : ".", static_cast<unsigned>(sigs[i])));
+      out += b.data();
+    }
   }
   return out + "]";
 }
 
+// A channel more than this apart between the live renderer's twin and a fresh renderer's draw is a suspect draw:
+// the device test's drawnRight tolerance (REFERENCE_TOLERANCE), well above the ±1 real GPUs show between variants.
+constexpr int kSuspectTolerance = 12;
+
+bool suspect_between(const std::vector<std::array<int, 3>>& a, const std::vector<std::array<int, 3>>& b) {
+  if (a.size() != b.size()) {
+    return true;
+  }
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (std::abs(a[i].at(c) - b[i].at(c)) > kSuspectTolerance) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::atomic<bool> g_force_suspect{false};
+
+constexpr int kReuseDraws = 8;
+
+// #1989: a new renderer's first draw of the frame is the reference; it then draws the frame kReuseDraws times more
+// ("same": its pool textures reused, so invalidated and drawn again each time, 1+8 draws). Then kReuseDraws draws
+// alternate the source crop, narrowed by 2 luma samples at the right edge, and the full one ("alt": the intermediates
+// change size, so they are recreated each time). A narrow draw is compared with a first narrow draw made before them
+// (the narrow picture is rescaled, so a point near a patch edge may move), a full one with the reference. Counts the
+// draws more than kSuspectTolerance off, as "reuse[same:<n>/8 alt:<narrow n>/4+<full n>/4 ms=<time>]". The live
+// renderer is untouched; a count above 0 reproduces the fault on demand.
+std::string reuse_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
+                        const struct pl_render_params& params) {
+  const auto start = std::chrono::steady_clock::now();
+  pl_renderer rr = pl_renderer_create(draw.gpu->log, draw.gpu);
+  if (rr == nullptr) {
+    return "reuse[none]";
+  }
+  const auto draw_values = [&](const struct pl_frame* image) {
+    std::vector<std::array<int, 3>> v;
+    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v, image));
+    return v;
+  };
+  const std::vector<std::array<int, 3>> first = draw_values(nullptr);
+  int same = 0;
+  for (int i = 0; i < kReuseDraws; ++i) {
+    same += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
+  }
+  struct pl_frame narrow = *draw.image;
+  narrow.crop.x1 -= 2.0F;
+  const std::vector<std::array<int, 3>> first_narrow = draw_values(&narrow);
+  int alt_narrow = 0;
+  int alt_full = 0;
+  for (int i = 0; i < kReuseDraws; ++i) {
+    if (i % 2 == 0) {
+      alt_narrow += suspect_between(first_narrow, draw_values(&narrow)) ? 1 : 0;
+    } else {
+      alt_full += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
+    }
+  }
+  pl_renderer_destroy(&rr);
+  const auto ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+  const std::string half = "/" + std::to_string(kReuseDraws / 2);
+  return "reuse[same:" + std::to_string(same) + "/" + std::to_string(kReuseDraws) +
+         " alt:" + std::to_string(alt_narrow) + half + "+" + std::to_string(alt_full) + half +
+         " ms=" + std::to_string(ms) + "]";
+}
+
 }  // namespace
+
+void native_diag_force_suspect_for_test(bool on) {
+  g_force_suspect.store(on, std::memory_order_relaxed);
+}
 
 bool native_diag_switch_on() {
 #if defined(__ANDROID__)
@@ -215,7 +325,9 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   struct pl_render_params base = *draw.params;
   base.info_callback = nullptr;
   base.info_priv = nullptr;
-  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin");
+  out += " errors[" + errors_word(draw.renderer, "live") + "]";
+  std::vector<std::array<int, 3>> twin_values;
+  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin", true, &twin_values);
 
   struct pl_render_params v = base;
   v.dither_params = nullptr;
@@ -238,12 +350,30 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   v = base;
   v.lut = nullptr;
   out += " " + twin_words(draw, points, twin, draw.renderer, v, "nolut");
+  // #1989: a new renderer, drawn twice. "fresh" right and "fresh2" wrong means reuse inside one renderer goes wrong;
+  // both right means the live renderer's state from before is what is wrong.
   pl_renderer fresh = pl_renderer_create(draw.gpu->log, draw.gpu);
+  std::vector<std::array<int, 3>> fresh_values;
   if (fresh == nullptr) {
     out += " fresh[none]";
   } else {
-    out += " " + twin_words(draw, points, twin, fresh, base, "fresh");
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh", true, &fresh_values);
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh2", true);
+    out += " errors[" + errors_word(fresh, "fresh") + "]";
     pl_renderer_destroy(&fresh);
+  }
+  // Only on a suspect draw (the live renderer's twin off a fresh renderer's by more than kSuspectTolerance), and then
+  // "suspect" is in the words, which fails the device test (Reviewer D): lowbit changes the live renderer (its pool
+  // textures recreated in a low-bit format), so a clean renderer is never touched and a cure can't hide a fault.
+  // Right here with twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs.
+  out += " " + reuse_words(draw, points, twin, base);
+  const bool compared = !fresh_values.empty();  // no fresh renderer: nothing to compare with
+  const bool suspect =
+      g_force_suspect.load(std::memory_order_relaxed) || (compared && suspect_between(twin_values, fresh_values));
+  if (suspect) {
+    v = base;
+    v.force_low_bit_depth_fbos = true;
+    out += " suspect " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
   }
   return out;
 }

@@ -995,6 +995,11 @@ void StreamSessions::on_file_closing(const QString& id) {
       selection_->setIndex(nullptr);
     }
     Q_EMIT activeChanged();  // the panels drop the index model before it goes
+    if (selection_ != nullptr && selection_->file_id() == id) {
+      // The closed file's selection goes with it, after the listeners of activeChanged (playback stops for the file
+      // change, not for a selection change).
+      selection_->setSource(QString(), 0, QStringLiteral("session"));
+    }
   }
   session->close();
   session->deleteLater();
@@ -1085,6 +1090,14 @@ void StreamSessions::update_active() {
   if (selection_ != nullptr) {
     selection_->setIndex(
         active_ != nullptr && active_->indexModel() != nullptr ? active_->indexModel()->selectionIndex() : nullptr);
+    // The selection names the file and track its frame, unit and block belong to (#2105): a switch to another file
+    // clears the old file's selection. A selection that already names this file (Android's AndroidState::restore puts
+    // the saved one back before the session is Ready) is kept.
+    const QString file_id = active_ != nullptr ? active_->fileId() : QString();
+    if (selection_->file_id() != file_id) {
+      selection_->setSource(file_id, active_ != nullptr ? std::max(active_->trackIndex(), 0) : 0,
+                            QStringLiteral("session"));
+    }
   }
   if (host_ != nullptr) {
     if (active_ != nullptr && active_->hasAnalysis()) {

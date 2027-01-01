@@ -590,8 +590,8 @@
 **FR-GUI-022** (Phase 1) — All operations that may take longer than 50 ms (the GUI budget of chapter 11 §11.7; 100 ms in the C API rule of FR-API-004) MUST run on `jobs::Pool` threads with a progress indicator in the status bar and a cancel button, and the UI thread MUST never block on core calls other than the cheap getters listed in `docs/dev/threading.md`.
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when the index builds, then the UI responds to a window resize within 50 ms (measured by the Qt event-loop latency probe `app/tests/latency_probe`) and pressing Cancel stops the job within 100 ms.
 
-**FR-GUI-023** (Phase 1) — All user-visible strings MUST be wrapped in `qsTr()` and extracted to `app/i18n/ovt-studio_*.ts`, and the application MUST switch language from Settings without restart; the initial languages are English (source) and a pseudo-locale for testing.
-- Acceptance: Given `lupdate` runs in CI, when `tools/check_qstr.py` scans `app/qml/**/*.qml`, then zero unwrapped string literals longer than 1 character are reported outside the allow-list; when the pseudo-locale is selected, then every menu label is bracketed `[…]`.
+**FR-GUI-023** (Phase 1) — All user-visible strings MUST be wrapped in `qsTr()` and extracted with `lupdate`, and the application MUST switch language from Settings without restart. The initial languages are English (the source text) and a pseudo-locale for testing; both are generated in the build tree from the extracted strings. Catalogues written by people live in `app/i18n/ovt-studio_<locale>.ts` (accepted `spec-question` #2139, from WI-1.476b on).
+- Acceptance: Given `lupdate` runs in CI, when `tools/check_qstr.py` scans `app/qml/**/*.qml`, then zero unwrapped string literals longer than 1 character are reported outside the allow-list; when the pseudo-locale is selected, then every menu label is bracketed `[…]`; when `lupdate` runs over `app/qml` and `app/src`, then it reports no warning.
 
 **FR-GUI-024** (Phase 1) — Every panel MUST be operable by keyboard alone (Tab order, arrow keys in trees and lists, `Enter` to activate, `Esc` to close floating panels), focus MUST be visibly indicated, and text/background contrast MUST be ≥ 4.5:1 in both light and dark themes.
 - Acceptance: Given `ovt-studio` with the Syntax panel focused, when the tester navigates with arrow keys and presses `Enter` on a VCL unit, then the current frame changes; when `tools/check_contrast.py` runs on the theme tokens, then every text/background pair reports ≥ 4.5.
@@ -950,7 +950,7 @@
 - Acceptance: Given `corpus/syn_{h264,h265,av1}_gop60_1080p`, when `ovt analyze --frames 0-7 --flatbuffers` runs with `--threads 1` and `--threads 8` on macOS and Linux, then all SHA-256 sums are equal (`test:DeterminismThreads`).
 
 **NFR-018** (Phase 3) — Metric results MUST be reproducible to the last printed digit across runs and thread counts, and the engine version (`MetricsResult.engine`) MUST be recorded so that differences between library versions are attributable.
-- Acceptance: Given the Netflix vectors, when `ovt metrics --metric vmaf,psnr,ssim --threads 1` and `--threads 8` run, then the JSON outputs are byte-identical except the `engine.threads` field.
+- Acceptance: Given the Netflix vectors, when `ovt metrics --metric vmaf,psnr,ssim --threads 1` and `--threads 8` run, then the JSON outputs are byte-identical except the `engine.threads` field; `run_id` changes when any `engines` entry changes (WI-4.312 AT2).
 
 ### 4.15.5 Security
 
@@ -1358,7 +1358,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-015 | 1 | must | WI-0.031, WI-0.558 |
 | NFR | NFR-016 | 1 | must | WI-0.559, WI-1.102 |
 | NFR | NFR-017 | 1 | must | WI-0.085, WI-1.510 |
-| NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590 |
+| NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590, WI-4.312 |
 | NFR | NFR-019 | 0 | must | WI-0.001, WI-0.061 |
 | NFR | NFR-020 | 4 | nice | WI-4.304, WI-4.304b |
 | NFR | NFR-021 | 1 | must | WI-1.450, WI-3.315, WI-4.210 |

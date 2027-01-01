@@ -18,6 +18,9 @@
 //    keeps every map in the job's MapStore under its pair key (job_maps.h, map_store.h; WI-3.316). Pooling fills the
 //    fixed §9.8.1 statistics and the MetricsResult fields, MetricsResult.maps included.
 // A job without metrics opens nothing and ends in Done with no results.
+// set_alignment() (WI-4.309, §9.10 item 2, #2141) is the manual override: it records a fixed alignment and, when the
+// job has ended, puts it back into Created, so that the next run() runs from Probing with temporal.mode = fixed. The
+// GUI's cancel-and-re-run is the caller's sequence: ovt_job_cancel → run() returns Cancelled → set_alignment → run().
 
 #ifndef OVT_SRC_METRICS_HOST_METRIC_JOB_H
 #define OVT_SRC_METRICS_HOST_METRIC_JOB_H
@@ -116,9 +119,23 @@ struct AlignmentReport {         // §9.3.1; serialised into normalization.align
   uint32_t ref_frames = 0, dist_frames = 0, paired_frames = 0, skipped_ref_frames = 0, skipped_dist_frames = 0;
 };
 
-// The ovt_metrics_job_alignment() document: {"confidence":..,"offset_frames":..,"shift_x":..,"shift_y":..,
-// "status":".."} with sorted keys.
+// The ovt_metrics_job_alignment() document: {"confidence":..,"offset_frames":..,"segments":[{"offset_frames":..,
+// "ref_frame":..},..],"shift_x":..,"shift_y":..,"status":".."} with sorted keys. `segments` reflects
+// AlignmentReport::segments in order (empty when realign_per_gop is off or the mode is fixed; WI-4.309, #2141).
 [[nodiscard]] std::string alignment_json(const AlignmentReport& r);
+
+// The manual alignment override (§9.3.1 step 8 through the API; WI-4.309): temporal.mode = fixed with this offset,
+// spatial.mode = none with this shift.
+struct AlignmentOverride {
+  int offset_frames = 0;
+  int shift_x = 0;
+  int shift_y = 0;
+};
+
+// `normalization_json` with `override` written in (temporal.mode/offset_frames, spatial.mode/shift_x/shift_y).
+// Text that is not a JSON object is returned unchanged, so that the resolver reports it.
+[[nodiscard]] std::string apply_alignment_override(const std::string& normalization_json,
+                                                   const AlignmentOverride& override);
 
 class MetricJob {
  public:
@@ -135,9 +152,18 @@ class MetricJob {
   MetricJob(MetricJob&&) = delete;
   MetricJob& operator=(MetricJob&&) = delete;
 
-  // Blocking; call from a job thread. `cancel` (nullable) ends the job with OVT_E_CANCELLED. A job runs once:
-  // a second call returns OVT_E_INVALID_ARG without changing the state.
+  // Blocking; call from a job thread. `cancel` (nullable) ends the job with OVT_E_CANCELLED. A job runs once per
+  // arming: a second call returns OVT_E_INVALID_ARG without changing the state, until set_alignment() re-arms the job
+  // after it ended.
   ovt_status run(ovt_Job* cancel);
+
+  // The manual override of §9.10 item 2 (WI-4.309; ruling on #2141): records temporal.mode = fixed / offset_frames and
+  // spatial.mode = none / shift_x, shift_y, which Probing writes into the normalisation, and reports them as the
+  // alignment() until then. Valid in Created and once run() has returned (Done, Failed, Cancelled): then the run state
+  // is cleared and the job is back in Created, so that one more run() is accepted; results() is empty again until that
+  // run is Done. Never while run() is in flight (§12.3.1 rule 4: the caller cancels through the ovt_Job, waits for
+  // run() to return, then calls this). A later call replaces an earlier override. Never fails.
+  void set_alignment(int offset_frames, int shift_x, int shift_y) noexcept;
 
   // One MetricsResult per MetricRequest (FlatBuffers object API; the C API packs them into the MetricsReport
   // without unpacking, which the clang analyzer cannot follow through the generated UnPack); filled when
@@ -176,6 +202,9 @@ class MetricJob {
   void transition(JobState to, std::string message = {});
   [[nodiscard]] ovt_status fail(ovt_status st, std::string message);
   [[nodiscard]] static bool cancelled(const ovt_Job* cancel) noexcept;
+  // Clears everything a run produced (inputs, pairs, results, maps, diagnostics, alignment) and returns the job to
+  // Created (set_alignment() after a terminal state).
+  void reset_run_state();
   [[nodiscard]] ovt_status probe();
   [[nodiscard]] ovt_status open_inputs(ovt_Job* cancel);
   [[nodiscard]] ovt_status align(ovt_Job* cancel, nlohmann::json& resolved);
@@ -197,7 +226,7 @@ class MetricJob {
   // The MapBlob descriptors (§6.5) of every map of metric `r` in the store (WI-3.316).
   void describe_maps(ovt::fb::MetricsResultT& r) const;
   // JobSpec.map_dir, or the §9.9.4 default; empty when no cache root resolves.
-  [[nodiscard]] std::string resolve_map_dir() const;
+  [[nodiscard]] std::string resolve_map_dir(const std::vector<ScoredMetric>& scored) const;
   [[nodiscard]] ovt_status walk_without_metrics(ovt_Job* cancel);
   [[nodiscard]] ovt_status cancel_now();
 
@@ -208,6 +237,7 @@ class MetricJob {
   JobState state_ = JobState::Created;
   ovt_status status_ = OVT_OK;
   bool started_ = false;
+  std::optional<AlignmentOverride> override_;  // set_alignment(), applied by probe() (WI-4.309)
   std::string normalization_;
   AlignmentReport alignment_;
   uint32_t domains_ = 0;
