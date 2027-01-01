@@ -950,7 +950,7 @@
 - Acceptance: Given `corpus/syn_{h264,h265,av1}_gop60_1080p`, when `ovt analyze --frames 0-7 --flatbuffers` runs with `--threads 1` and `--threads 8` on macOS and Linux, then all SHA-256 sums are equal (`test:DeterminismThreads`).
 
 **NFR-018** (Phase 3) — Metric results MUST be reproducible to the last printed digit across runs and thread counts, and the engine version (`MetricsResult.engine`) MUST be recorded so that differences between library versions are attributable.
-- Acceptance: Given the Netflix vectors, when `ovt metrics --metric vmaf,psnr,ssim --threads 1` and `--threads 8` run, then the JSON outputs are byte-identical except the `engine.threads` field.
+- Acceptance: Given the Netflix vectors, when `ovt metrics --metric vmaf,psnr,ssim --threads 1` and `--threads 8` run, then the JSON outputs are byte-identical except the `engine.threads` field; `run_id` changes when any `engines` entry changes (WI-4.312 AT2).
 
 ### 4.15.5 Security
 
@@ -1358,7 +1358,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-015 | 1 | must | WI-0.031, WI-0.558 |
 | NFR | NFR-016 | 1 | must | WI-0.559, WI-1.102 |
 | NFR | NFR-017 | 1 | must | WI-0.085, WI-1.510 |
-| NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590 |
+| NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590, WI-4.312 |
 | NFR | NFR-019 | 0 | must | WI-0.001, WI-0.061 |
 | NFR | NFR-020 | 4 | nice | WI-4.304, WI-4.304b |
 | NFR | NFR-021 | 1 | must | WI-1.450, WI-3.315, WI-4.210 |
