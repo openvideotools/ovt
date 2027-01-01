@@ -5,12 +5,12 @@
 
 #include "surface/native_diag.h"
 
+#include <libplacebo/dispatch.h>
 #include <libplacebo/tone_mapping.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +23,8 @@
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
 #endif
+
+#include "platform/gl_uniforms.h"
 
 namespace ovt::render::detail {
 
@@ -124,8 +126,7 @@ std::string errors_word(pl_renderer renderer, const char* name) {
 // different resources behind the same one).
 std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
                        pl_renderer renderer, const struct pl_render_params& params, const char* name,
-                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr,
-                       const struct pl_frame* image = nullptr) {
+                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr) {
   std::string out = std::string(name) + "[";
   struct pl_frame t = *draw.target;
   t.num_planes = 1;
@@ -151,7 +152,7 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
       }
     };
   }
-  if (!pl_render_image(renderer, image != nullptr ? image : draw.image, &t, &rp)) {
+  if (!pl_render_image(renderer, draw.image, &t, &rp)) {
     return out + "fail]";
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
@@ -206,53 +207,6 @@ bool suspect_between(const std::vector<std::array<int, 3>>& a, const std::vector
 }
 
 std::atomic<bool> g_force_suspect{false};
-
-constexpr int kReuseDraws = 8;
-
-// #1989: a new renderer's first draw of the frame is the reference; it then draws the frame kReuseDraws times more
-// ("same": its pool textures reused, so invalidated and drawn again each time, 1+8 draws). Then kReuseDraws draws
-// alternate the source crop, narrowed by 2 luma samples at the right edge, and the full one ("alt": the intermediates
-// change size, so they are recreated each time). A narrow draw is compared with a first narrow draw made before them
-// (the narrow picture is rescaled, so a point near a patch edge may move), a full one with the reference. Counts the
-// draws more than kSuspectTolerance off, as "reuse[same:<n>/8 alt:<narrow n>/4+<full n>/4 ms=<time>]". The live
-// renderer is untouched; a count above 0 reproduces the fault on demand.
-std::string reuse_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
-                        const struct pl_render_params& params) {
-  const auto start = std::chrono::steady_clock::now();
-  pl_renderer rr = pl_renderer_create(draw.gpu->log, draw.gpu);
-  if (rr == nullptr) {
-    return "reuse[none]";
-  }
-  const auto draw_values = [&](const struct pl_frame* image) {
-    std::vector<std::array<int, 3>> v;
-    static_cast<void>(twin_words(draw, points, twin, rr, params, "r", false, &v, image));
-    return v;
-  };
-  const std::vector<std::array<int, 3>> first = draw_values(nullptr);
-  int same = 0;
-  for (int i = 0; i < kReuseDraws; ++i) {
-    same += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
-  }
-  struct pl_frame narrow = *draw.image;
-  narrow.crop.x1 -= 2.0F;
-  const std::vector<std::array<int, 3>> first_narrow = draw_values(&narrow);
-  int alt_narrow = 0;
-  int alt_full = 0;
-  for (int i = 0; i < kReuseDraws; ++i) {
-    if (i % 2 == 0) {
-      alt_narrow += suspect_between(first_narrow, draw_values(&narrow)) ? 1 : 0;
-    } else {
-      alt_full += suspect_between(first, draw_values(nullptr)) ? 1 : 0;
-    }
-  }
-  pl_renderer_destroy(&rr);
-  const auto ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-  const std::string half = "/" + std::to_string(kReuseDraws / 2);
-  return "reuse[same:" + std::to_string(same) + "/" + std::to_string(kReuseDraws) +
-         " alt:" + std::to_string(alt_narrow) + half + "+" + std::to_string(alt_full) + half +
-         " ms=" + std::to_string(ms) + "]";
-}
 
 }  // namespace
 
@@ -366,14 +320,21 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   // "suspect" is in the words, which fails the device test (Reviewer D): lowbit changes the live renderer (its pool
   // textures recreated in a low-bit format), so a clean renderer is never touched and a cure can't hide a fault.
   // Right here with twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs.
-  out += " " + reuse_words(draw, points, twin, base);
   const bool compared = !fresh_values.empty();  // no fresh renderer: nothing to compare with
   const bool suspect =
       g_force_suspect.load(std::memory_order_relaxed) || (compared && suspect_between(twin_values, fresh_values));
   if (suspect) {
+    // #1989: the live renderer once more with every uniform pushed (libplacebo patch 0004's switch, then set back).
+    // Right here while twin is wrong means its programs drew with stale uniforms. u: the updates that draw pushed.
+    pl_dispatch_ovt_always_update_vars(true);
+    const unsigned long long updates = pl_dispatch_ovt_var_updates();
+    std::string nocache = twin_words(draw, points, twin, draw.renderer, base, "nocache");
+    apply_gl_uniform_policy();
+    nocache.insert(nocache.size() - 1, " u:" + std::to_string(pl_dispatch_ovt_var_updates() - updates));
+    out += " suspect " + nocache;
     v = base;
     v.force_low_bit_depth_fbos = true;
-    out += " suspect " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
+    out += " " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
   }
   return out;
 }

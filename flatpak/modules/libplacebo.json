@@ -44,6 +44,10 @@
     {
       "path": "../../third_party/patches/libplacebo/0003-opengl-read-framebuffer-and-gles-timer-backport.patch",
       "type": "patch"
+    },
+    {
+      "path": "../../third_party/patches/libplacebo/0004-dispatch-ovt-switch-to-push-every-variable.patch",
+      "type": "patch"
     }
   ]
 }

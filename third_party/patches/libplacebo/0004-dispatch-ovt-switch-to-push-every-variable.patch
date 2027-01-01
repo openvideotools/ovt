@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2027-01-01
+Subject: [PATCH] dispatch: a switch to push every variable on OpenGL, and a count of the updates
+
+update_pass_var() keeps the last value it pushed for each variable of a pass and skips the update when the new
+value is the same, so a pass that runs again with unchanged parameters sends no glUniform* call (or UBO write) and
+relies on the program keeping the values it was given. On the Android emulator's GLES translator (SwiftShader) a
+renderer that has drawn some frames can keep drawing wrong (OVT issue #1989: one patch column black, another off
+by one; a new renderer with the same shaders draws it right). A stale uniform is believed to be the cause (#1989),
+not yet proven. This adds a process-wide
+switch, pl_dispatch_ovt_always_update_vars(), that makes every pass of a dispatch on a non-Vulkan pl_gpu push all
+of its variables each time it runs, and pl_dispatch_ovt_var_updates(), the number of updates pushed so far, for
+tests. Off by default, the behaviour is unchanged; Vulkan dispatches never change.
+
+Upstream-Status: Inappropriate [OVT-specific test switch; not reported upstream]
+SPDX-FileCopyrightText: 2027 The Open Video Tools contributors
+SPDX-License-Identifier: LGPL-2.1-or-later
+Rationale: the cause is believed (#1989) to be in the emulator's translator, not in libplacebo; OVT needs the switch
+  to prove it and to work around it on that GL. stdatomic.h comes with src/common.h, as for the other atomics.
+---
+diff --git a/src/dispatch.c b/src/dispatch.c
+index ce4e667..c8cc2a5 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -167,6 +167,22 @@ void pl_dispatch_mark_dynamic(pl_dispatch dp, bool dynamic)
+     dp->dynamic_constants = dynamic;
+ }
+ 
++// OVT patch 0004: a process-wide switch that makes every pass of an OpenGL dispatch push all of its variables
++// (plain uniforms and UBO-backed ones alike) instead of skipping those equal to the last value pushed, and a count
++// of the variable updates pushed by all dispatches (for tests).
++static atomic_bool ovt_always_update_vars;
++static atomic_ullong ovt_var_updates;
++
++void pl_dispatch_ovt_always_update_vars(bool on)
++{
++    atomic_store(&ovt_always_update_vars, on);
++}
++
++unsigned long long pl_dispatch_ovt_var_updates(void)
++{
++    return atomic_load(&ovt_var_updates);
++}
++
+ void pl_dispatch_callback(pl_dispatch dp, void *priv,
+                           void (*cb)(void *priv, const struct pl_dispatch_info *))
+ {
+@@ -976,8 +992,11 @@ static void update_pass_var(pl_dispatch dp, struct pass *pass,
+     pl_assert(host_layout.size);
+ 
+     // Use the cache to skip updates if possible
+-    if (pv->cached_data && !memcmp(sv->data, pv->cached_data, host_layout.size))
++    const bool ovt_always = atomic_load(&ovt_always_update_vars) && !dp->gpu->glsl.vulkan;
++    if (pv->cached_data && !ovt_always &&
++        !memcmp(sv->data, pv->cached_data, host_layout.size))
+         return;
++    atomic_fetch_add(&ovt_var_updates, 1);
+     if (!pv->cached_data)
+         pv->cached_data = pl_alloc(pass, host_layout.size);
+     memcpy(pv->cached_data, sv->data, host_layout.size);
+diff --git a/src/include/libplacebo/dispatch.h b/src/include/libplacebo/dispatch.h
+index 141055c..a2681c1 100644
+--- a/src/include/libplacebo/dispatch.h
++++ b/src/include/libplacebo/dispatch.h
+@@ -33,6 +33,14 @@ typedef struct pl_dispatch_t *pl_dispatch;
+ PL_API pl_dispatch pl_dispatch_create(pl_log log, pl_gpu gpu);
+ PL_API void pl_dispatch_destroy(pl_dispatch *dp);
+ 
++// OVT patch 0004: when `on`, every pass of a dispatch on an OpenGL/GLES pl_gpu (GLSL not for Vulkan) pushes all of
++// its variables each time it runs, instead of skipping those whose value equals the one it pushed last time.
++// Process-wide; off by default. Vulkan dispatches are not affected.
++PL_API void pl_dispatch_ovt_always_update_vars(bool on);
++
++// OVT patch 0004: the number of variable updates pushed by all dispatches of the process so far.
++PL_API unsigned long long pl_dispatch_ovt_var_updates(void);
++
+ // Reset/increments the internal counters of the pl_dispatch. This must be
+ // called whenever the user is going to begin with a new frame, in order to
+ // perform garbage collection and advance the state of the internal PRNG.
