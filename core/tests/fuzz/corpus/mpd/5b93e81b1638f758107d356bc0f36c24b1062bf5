@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-IdentifieationID$/$Number%05d$/$Time$, a tiemnile audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpe`:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profilie:soff-live:2011">
+  <BaseURL>https://example.iRepresÿÿÿÿÿÿÿÿID</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" scs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="53389" initialiXation="a/$RepresentationID$/init.mp4"
+                media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="1920A0" r="1"/>
+         badnwidth96000"/>
+            <S d=",92000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+                        initialization="init-$B†ndwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

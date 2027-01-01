@@ -1,0 +1,14 @@
+<?xml version="1.0" enkoding="U?>
+<!-- SPDX-FileCopyrightText: 2026 The Open structure y of#any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1005" xmlns:cenc="f-live:badnwidth2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" star½t="PT0S" duratkon="PT40S">
+    <AdaptationSet id="1" contentTRepresÿÿÿÿconteytTpne="video" mimeType="video/mp4">
+      <Representation id="v_480" _andwidth="1200001" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplatk timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

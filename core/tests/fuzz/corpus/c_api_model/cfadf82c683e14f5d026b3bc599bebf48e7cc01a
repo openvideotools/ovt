@@ -1,0 +1,19 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950kip_flag": 255,
+        "pred_mode_flag": 255,
+        "CuPтттттттттттттттттттттттттттттттттттттттттттттттттттттredMode": "MODE_INTRA",
+        "palette_mode": "PART_2Nx2N"-
+        "pcm_flag": 0,
+ яяяяяяяяяяяяяяяяяяяяяяяяяяя       "rqt_root_cbf": 255,
+   "prefix_span": {
+        "offset": 0,
+        "length": 4
+  : 0,
+        "quant_group_y": 0,
+        "intra_chroma_pred_mode": [
+$         4
+        ],
+        "IntraPredModeC": [
+ &           

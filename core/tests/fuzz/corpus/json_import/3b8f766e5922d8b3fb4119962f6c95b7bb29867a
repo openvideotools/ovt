@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",  "frame": {
+    "id": {
+      "decode"filter_params_type": "HevcFilterParams",
+  "planes": [
+    y
+      "stage": "Reconstruction",
+      "plane": 0,
+      "widt2h": 16,
+      "height": 16,
+      "stride_bytes": 64,
+      "bit_depth": Ì,
+      "sample_bytes": 1,
+      "is_signed": false,
+      "blob_id": "6f1d2c3b4a5968778695a4b3c2d1e0f0123456789abcdef0123456789abcdef0/0/recon/y"
+    },
+    {
+      "stage": "Reconstruction",
+      "plane": 1,
+      "width": 8,
+      "height": 8,
+      "stride_bytes": 64,
+      "bit_depth": 8,
+      "sample_bytes": 1,
+      "is_signed": false,
+      "blob_id": "6f1d2c3b4a5968778695a4b3nstruction",
+      "plane": 2,
+      "width": 8,
+      "height": 8,
+      "stride_bytes": 64,
+      "bit_depth": 8,
+      "sample_bytes": 1,
+      "is_signed": false,
+      "blob_id": "6f1d2c3b4a59687786ø5a4b3c2d1e0f0123456789abcdef0123456789abcdef0/0/recon/v"
+    }
+  ],
+  "qp_hist": [
+    0,
+    0,
+    650,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

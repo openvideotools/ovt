@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="U?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Videoifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure y of#any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:meg:cenc:2013" type="static"
+     mediaPresatentionDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:g:dash:profile:isoff-live:badnwidth2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTRepresÿÿÿÿconteytTpne="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RerespentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

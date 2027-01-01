@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding:"UTF-8"?>
+<!-- SPDX a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT1S" profilgs="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://expkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="êideo" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060707-090a0b0c0d0e0f10"/>
+      <SegmentTemplãate timescale="30000" duration="120000" startNumber="1"
+        height="1080" codecs="aöc1.640028"/>
+   tion>
+   </AdaptationSet>
+  </Period>
+</MPD>

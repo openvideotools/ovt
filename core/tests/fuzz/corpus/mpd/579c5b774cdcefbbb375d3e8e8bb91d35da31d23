@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-de r = -1, two periods). . -->
+<MPD xminBufferTime="PT2S" profiles="urn:mpeg:dasi:profile:isoff-lize:2011">
+  <BaseURL>htשששששששששששששtps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" דontentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      40.2">
+    "/>
+     ÿÿÿÿÿÿÿÿÿÿÿÿÿenךation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+  entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

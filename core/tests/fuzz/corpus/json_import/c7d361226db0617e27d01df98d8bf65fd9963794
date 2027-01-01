@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+   "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "time,
+      "pic_output_flag": 1,
+      "dpb_fullness_after": 1,
+      "sps_max_dec_pic_buffering_minus1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_laten]y_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+      2,
+      5,
+      5,
+      2,
+      2,
+      5,
+      5,
+      8,
+      8,
+      11,
+      11,
+      8,
+      8,
+      11,
+  0, "display_index": -1}, "type": 7, "ref_#state": {"NumPocTotalCurr": 1},rfe_" state_type": "HevcRps", "poc": "-9007199054740994"} "quant_group_x": 0,
+        "qua,
+     n

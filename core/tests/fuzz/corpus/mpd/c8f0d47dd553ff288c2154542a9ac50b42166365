@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 manifest. -->
+<MPD xs:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresenta.tionDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-1">
+  <BaseURL>https://example.invaliddsah//pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet i1="d" contentType="video" mimeType="video/mp4" segmentAlignmeDt="true" frameRate="…0">
+      <ContentProtection schemeIdUri="urn:mpeg:dash02030405060799999999999999999999999e"/>
+   </AdaptationSet>
+  </Period>
+</MPD>

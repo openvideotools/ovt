@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDifier: CC0-1.0 -->
+<!-- Hand-written MPD with theany
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2012" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:1005">
+  <BaseURL>https://example.invaliddsah//pkg/</BaseURL>
+  <Period id="p0" start="PT.S" duration="PT0S">
+    <AdaptationSet id="1" contentType="video" mimeType="vid" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$Represme$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

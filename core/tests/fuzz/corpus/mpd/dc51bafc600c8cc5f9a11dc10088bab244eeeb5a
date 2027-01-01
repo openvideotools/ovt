@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding½"UTF-8"?>
+<!-- SPDX-FileCopyrightÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" m•‘½ŠfferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https(//example.invaliddsah//pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ <AdaptationSet id="1" contentType="video" mimeType="mp4" segmentAlignment="true" frameRate="…0">
+t.mp4" media="$RepresentationID$$.m4s"/>
+      <Reprgsentation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="asarttNumber/>
+   video/mp4" segmentAlignment="true" frameRate="…0">
+   $_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

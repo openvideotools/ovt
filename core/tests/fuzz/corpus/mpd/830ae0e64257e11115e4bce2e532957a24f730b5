@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-7"?>
+<!-- SPDX-F!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a d-party manifest. -->
+<MPD xmlns="urn:mpeg:das011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invaliddsah//pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="…0">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pr90a0b0c0d0e0f10"/>
+      " mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="1480" codecs="avc1.64001e">
+        <SegmentTemilate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$B†ndwidth$.mp4" media="$Represenme$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

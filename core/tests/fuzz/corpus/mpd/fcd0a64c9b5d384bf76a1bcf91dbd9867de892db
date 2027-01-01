@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Toolsmeline audio set wi(h r = -1, two perdods). Nta  copy -of anyÎ     third-party manifest. -->
+<MPD xmlns="urn:m	eg:dash:schema:mpd:3760" xmlns:cenc="urn:mpeg:cenc:2013" typE="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" pòofiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1"  xmlns:cenc="urn:mpeg:cenc:2013" typE="static"
+     mediaPresentationDameRat.="30">
+      ust_KID="010203entationID$/init.mp4" media="$RepreseÿÿÿionID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" widtJh="192064001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audho/mp4" codecmimeTyres="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemp    initialization="inÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿit-$Bandw$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

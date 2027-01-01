@@ -1,0 +1,14 @@
+<?xml version="1.0" encodin-8"?>
+<!-- SPDX-FileCntifiird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="stash:profile:isoff-live:2011">
+  <BaseURL>https://example.invþÿÿaliddsah//pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet i1="d" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="…0">
+      <ContentProtection schemeIi="urn:mpeg:dash:mp4pr:mp4protection:2011" value="cenc"
+                         cenc:default_KID="01020304050607999999999999999999999999999999999999999999999908-ÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆresentŸ‹–nID$/init.mp4" media="$RepresentationID$/seg-$Number%10d$.mAs"/>
+     vc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+/>
+   </AdaptationSet>
+  </Period>
+</MPD>

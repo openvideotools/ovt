@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:!2026 The Openot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schemtatic"
+     mediaPs="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.iRepresÿÿÿÿÿÿÿÿID</BaseURL>
+  <Period id="Yp0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" scs="mp4a.40.2">
+      /Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

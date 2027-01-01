@@ -1,0 +1,17 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950575e656c737a½1888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d14",
+  "units": [
+    {
+      "index": 0,
+      "file_span": s": 147,
+      "units": [
+        1
+      ],
+ "severity": "Warning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and Âµ"
+    }
+  ]
+}

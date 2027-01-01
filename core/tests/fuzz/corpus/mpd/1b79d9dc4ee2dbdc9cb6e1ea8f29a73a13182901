@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="8-TUF"?>
+<!-- SPDX-Fileperiods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mPresenta.tionDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpÅĞ×example.invaliddsah//pkg/</BaseURL>
+$  <Period iœÂİÏİßŠtart="PT0S" dµµµµµµuration="PT40S">
+    <AdaptationSet i1="d" contentType="video" micale="30000" duration="120000" startNumber="1"
+                       initialight="480" codecs="avc1.ÆË001e"/>
+  ÿÿÿdaptationSet>
+  </Period>
+</MPD>
