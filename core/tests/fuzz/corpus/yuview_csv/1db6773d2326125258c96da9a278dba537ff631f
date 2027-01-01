@@ -1,0 +1,6 @@
+syn2
+%;seq-specs;tiny16;0;16;16;255;"nes
+%;type;16;OVT_DeblockBsV;ran400;200
+%;mapColor;1
+0;0;0;8;8;1;û32
+0;PredMode;mpColoapr;

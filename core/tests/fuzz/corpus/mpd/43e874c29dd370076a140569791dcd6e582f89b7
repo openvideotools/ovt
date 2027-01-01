@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigmentTemplate>
+      < any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cezc:2013" type="static"
+     mediaPresentationD‹”ation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:p@rofile:isoff-live:2011">
+  <BaseURL>ht/st:p/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dqration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyid="1" contentType="video" mimeType="video/mp4">
+  esentation:
+    </AdaptationSet>
+  </Period>
+</MPD>

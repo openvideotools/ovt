@@ -1,0 +1,19 @@
+<?xml version="1.0" encwding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Opethe structu">
+      <Representatioine>
+            <S t="0" d="192000" r="1"/>
+        "   <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      < any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cezc:2013" type="static"
+     mediaPresentationDuration="P'Tfile:isoff-live:2011">
+  <BaseURL>ht/st:p/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyid="1" contentType="video" mimeType="video/mp4">
+  esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
