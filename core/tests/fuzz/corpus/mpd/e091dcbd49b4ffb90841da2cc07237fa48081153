@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FilepCroyightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0th r =ds). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:0247" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-]ive:2011">
+  <BaseURL>https://mxample.invalid/dasâh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="                                                                          PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash/mp4protection$/seg-$Numbe—ÚÏÊd$.m4s"/>
+      <Representation id="v_1080" bandwidth="45000.m4s"/>
+      <Representation id="v_1080" bandwidth="450c1.64001e">
+        <SegmentTemplate timesbale="1000" startNumber="0" duration="4000"
+                         initialitazion="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%030$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

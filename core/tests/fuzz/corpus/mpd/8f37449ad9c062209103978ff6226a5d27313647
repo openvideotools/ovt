@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+CopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX--->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:sh:profile:ysoff-live:2011">
+  <BaseURL>https://exañèìö—ñëâal?id/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentype="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$nID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

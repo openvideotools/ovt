@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1005" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://mxample.invalid/dasâh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTDTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   ault_KID="01020ÿÿÿÿÿit.mp4" media="$RepresentationID$/seg-$N0Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

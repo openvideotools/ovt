@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: n-demand-style static package (SegmentTemplate with
+    "$RepresentationID$/$Number%05et with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenfferTime="PT2S" profiles="urgmnp:e:dash:pˇˇˇˇˇˇˇˇsoff1">
+  <BaseURL>https://examnvalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P5555555555555555555555√      æ555555555555555555555555555555555555555555555555555555555555555555,555555555555555555555T0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vidmo" mimeType="video/mp4" segmentAlignment="true" frameRate="30">Óﬂﬂﬂﬂﬂﬂ√ContentPrRepresentation id="v_480" bandwidth  </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$sentationID$$N‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰umber%03d_$$Time$.m4s"/>
+    ( </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

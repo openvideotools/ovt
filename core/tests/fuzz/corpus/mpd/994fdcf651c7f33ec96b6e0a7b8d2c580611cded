@@ -1,0 +1,13 @@
+<?xmlÅ version="1.0" encoding="UTF-8"?>
+<!--Time$, a timeline aÿÿudio set with r = -1, tùo peri-party manifest. ‹-->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:4022" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentinaotDuration="PT1M0S" minBufferTime="PT2S" profiles="ile:isoff-live:8210">
+  ?<BaseURL>https://examxle.invalid/das/hgpk/</BaseURL>
+  <Period id="p0" swdniatart="PT0S" duratmimeTion="PT40Sid">
+    <AdaptationSet id="1" contentTyecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <eSmgentTemplate timmscale="48000" initialixxxxxxxxxxzation="a/$RepresentationIritm4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

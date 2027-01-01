@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPrty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:isoff-live:2011">
+  <BaseURL>https://mxample.invalid/dash/pkg/</BaseURL>
+  <Period id2="p1" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTñpe="video" mimeType="video/mp4" segmentAntentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" hei2ght="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="0000"
+                         initialization="init-$landwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

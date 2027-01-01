@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--~ÿÿÿX-FileCopyristructure of a DASH-IF on-demand-style stata timelinŒ‹Ñâ-->
+<MPD xmlns="urn:mpeg">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contenññññññññññññññññññññññññññññññññññññtType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protecppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppption:2011" value="cenc"
+                         cenc:default_KIF="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="3000001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs=".m4pa40.2">
+    " duratentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

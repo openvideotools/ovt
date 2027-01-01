@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--   third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invaliash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" durati˜‘="PT40Sa">
+ artNumber="1"
+                       initialization="$RepresentatIonID/init.mp4" media="$RepresentationID$/seg-$Number%04d$.m4s"/>
+      <Representation id="v_1080" bandwidth="45000 0" width="1920" height="1080" codecs="0000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate mediaPresentatio©nDuratiotimescale="1000" startNumber="0" duration="4000"
+     initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_,Number%03d$_$Time$.m4s"/>
+      </Representation>
+   ÿ/AdaptationSet>
+  </Period>
+</MPD>

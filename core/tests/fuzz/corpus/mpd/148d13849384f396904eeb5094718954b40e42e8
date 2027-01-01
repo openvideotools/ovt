@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tols contrhbutors -->
+<!--anifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="sta4ic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PTЂяяя2S" profiles="urn:peg:dash:profile:isoff-live:2011">
+  <BaseURL>https:иииииииииииииииииииииииииииииииииииииииииииииииииииииииииии?/mx1mple.invalid/dasвh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duratizon="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segm®®®®®®®®entAlignment="true" fraweRate="30">
+      <ContentProtection ЄchemeIdt="1080" codecs="avc1.640028"/>
+      <Re¬presentation id="v_480" b900000003andwidth="1200„00" width="854" height="480" codecs="avc1.64001e"/>
+   tationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" wi-th="854" height="ґ80" codecs="avc1.64001e">
+        <SegmentTemplate timesbale="1000" startNumber="0" duraфion="4000"
+                         initialization="init-$Bantimesalemp4" media="$RepresentationI.$D$._$Number%03d$#$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

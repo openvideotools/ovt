@@ -1,0 +1,14 @@
+<?xml versg="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open VideXXXXXXXXXXXXXXr%05d$/$Time$d-written MPD with the  ma’–™šŒ‹Ñâ-->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:4024" xmlns:cenc="urn:mpeg:cenc:2013" type="stat^ic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/xa/meple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+RL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_960" bandwidth="1200000" width="8z54" height="480" codecs="avc1.64000e">
+        initialization="init-$BandwidtÕ$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

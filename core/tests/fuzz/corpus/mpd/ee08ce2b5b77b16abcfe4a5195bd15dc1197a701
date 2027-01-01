@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UFT8-"?>
+<!--Ty
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:das" xmlns:cenc="urn:mpeg:cenc:ü013" type="static"
+     mediaPresentinaotDuration="PT1off-live:8210">
+  ?<BaseURL>https://example.ias/hgpk/</BaseURL>
+  <Period id="p0" swdniatart="PT0S" duratmimeTion="PT40Sid">
+    <AdaptationSet id="1" contentTyecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timmscale="48000" in.vialixxxxxxxxxxzation="a/$RepresentationID$_$Number%03do set witm4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--Time$, a timeline audio set with r = -1, two periods).å±žßcopy o  third-party manifest. -->
+<MPD xmtimesaresdntinaratioes="urn:mpeg:dash:profile:isoff-live:8210">
+  ?<BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" swdniatart="PT0S" duration="PT40Sid">
+    <AdaptationSet id="1" conettnType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPn id="v_1080" bantwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+    / <Reuresentation id="v_564" bandwidth="1200000" width="854" hht="480" codecs="avc1.64001e"/>
+    </AdaptationSet > 
+  <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timmscale="48000" initialization="a/$RepresentationIresentationID$_$Number%03do set witm4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
