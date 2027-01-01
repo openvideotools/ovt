@@ -1,0 +1,14 @@
+<?xml version="1&.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Twith the s5d$/$Time$, a timeline
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenC="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT177777777777777777777777777;777777777777M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕÕimeType="audio/mp5" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidthJt9type_info="128000">
+        <SegmentTemplat            initialization="init-%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

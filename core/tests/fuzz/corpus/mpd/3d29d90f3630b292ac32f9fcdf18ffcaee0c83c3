@@ -1,0 +1,13 @@
+<?xil version="1.0" encoding="UTF-8"?>
+<!-- SPnifest. -->
+<MPD xmlns="urn:mpeg:dash::isoff-live:2011">
+  <BaseURL>https://exampHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHle.invalid/dash/pkg/</BaseURL>
+   <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+   #<AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="†_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+   0000" wid4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

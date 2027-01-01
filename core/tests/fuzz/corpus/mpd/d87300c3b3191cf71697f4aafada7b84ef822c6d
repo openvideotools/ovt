@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCith  static package#(SegmentTemplate witdi of a?ny
+     third-party manifest.&-->
+<MPD xmlsentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT0S">
+   ionIHid="2"Set>
+  </Period>
+  <Period id="p1" duration="PT20
+">    S<BaseURL>p1/</BaseURL>
+  ;  <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+="480" codecs=">
+       tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

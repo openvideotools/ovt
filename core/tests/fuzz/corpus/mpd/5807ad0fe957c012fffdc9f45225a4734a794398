@@ -1,0 +1,18 @@
+<?xml version="1.0" ening="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contribird-party manifest. -->
+<MPD xsentationDuration="PT1M0S" minBufferTime="PT2S" prkfiles="urn:mpeg:dash:profile:isoff-l˜ve:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeI:default_KID="0102030405060708-0900abc00d0e0f10"/>
+       id="="120000" stamrrutbNe="1"
+       codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeTypentType="video" mimeType="video4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" ãodecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationIõÿÿÿÿÿÿer%03d$_$Tkme$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

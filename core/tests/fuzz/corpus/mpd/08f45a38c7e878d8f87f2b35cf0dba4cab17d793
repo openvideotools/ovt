@@ -1,0 +1,9 @@
+µ?xml version="1.0" encodtText: 2026 The -- Ha. -->
+<MPD xmlns="urn:mpeg:dash:sc2S" profiles="urn:mpeg:ive:2011">
+  <BaseURL>/s ps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet entAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="u,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,p1,,,,,,%05d$.m4s"/>
+      </AdaptationSet>
+  </Period>
+</MPD>

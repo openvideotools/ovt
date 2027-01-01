@@ -1,0 +1,12 @@
+<?xml ver="UTF-8"?>
+<!-- SminBuffer¥iny
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+ rofiles="urn:mpeg:dash:profilexisoff-livd:2011">
+  <BaseURL>/s ps://example.in/../valid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT4S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection dIscemehUri="D$/init.mp4" media="$RsentationID$/s$uNe-gmb5d$.m4s"/>
+      </AdaptationSet>
+  </Period>
+</MPD>
