@@ -8,3 +8,5 @@
 0002-de265-persist-pu-tu-syntax.patch
 0003-de265-plane-snapshots.patch
 0004-de265-no-output-of-prior-pics.patch
+0005-sao-chroma-ctb-slice.patch
+0006-scaling-list-inter-32x32.patch

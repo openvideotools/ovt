@@ -41,6 +41,14 @@
     {
       "path": "../../plugins/ovt-plugin-de265/patches/0004-de265-no-output-of-prior-pics.patch",
       "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0005-sao-chroma-ctb-slice.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0006-scaling-list-inter-32x32.patch",
+      "type": "patch"
     }
   ]
 }

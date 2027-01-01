@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2026-12-25
+Subject: [PATCH] Dequantise inter 32x32 luma blocks with the inter 32x32 scaling list
+
+read_scaling_list() steps matrixId by 3 for sizeId 3 (H.265 7.3.4), so it
+stores the coded inter 32x32 luma list in ScalingFactor_Size3[3]. Its final
+loop then fills ScalingFactor_Size3[1], [2], [4] and [5] with the upsampled
+8x8 chroma lists, so index 1 holds the 8x8 intra Cb list. The inverse
+quantisation in scale_coefficients_internal() picks matrixID 0 for 32x32
+blocks and adds 1 for inter blocks, so every inter 32x32 luma block is scaled
+with the intra Cb list instead of the inter 32x32 luma list (H.265 7.4.5,
+m[x][y] = ScalingFactor[3][matrixId] with matrixId 3 for inter luma). Only
+set_default_scaling_lists() stored the inter list at index 1, which hid the
+bug for streams that use the default lists.
+
+Seen as a decoded picture hash SEI mismatch in luma only, on inter pictures of
+JCT-VC SLIST_A_Sony_5 and of x265 streams with explicit scaling lists (OVT
+issue #1600); HM and FFmpeg match the SEI. The intra pictures, and every
+stream whose inter 32x32 list equals its 8x8 intra Cb list, are unaffected.
+
+The patch uses matrixID + 3 for inter blocks of every size and stores the
+default inter 32x32 list at index 3. Like patches 0001 to 0005, the change is
+compiled only when DE265_INTERNALS is defined, so the OFF library stays
+identical to upstream.
+
+Upstream-Status: Pending [report to strukturag/libde265 awaits the owner's OK]
+Issue: #1600
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: LGPL-3.0-or-later
+Rationale: a decoder bug in the inverse quantisation; no public API can correct reconstructed
+  samples (chapter 07 section 7.6.2).
+---
+ libde265/sps.cc       | 10 ++++++++++
+ libde265/transform.cc | 12 ++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/libde265/sps.cc b/libde265/sps.cc
+index ca66dc7..03d9f79 100644
+--- a/libde265/sps.cc
++++ b/libde265/sps.cc
+@@ -16,6 +16,10 @@
+  *
+  * You should have received a copy of the GNU Lesser General Public License
+  * along with libde265.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * Modified 2026-12-25 by The Open Video Tools contributors (OVT patch 0006,
++ * inter 32x32 scaling list): stores the default inter 32x32 luma list at
++ * matrixId 3, only when DE265_INTERNALS is defined.
+  */
+ 
+ #include "sps.h"
+@@ -1123,8 +1127,14 @@ void set_default_scaling_lists(scaling_list_data* sclist)
+ 
+   fill_scaling_factor(&sclist->ScalingFactor_Size3[0][0][0],
+                       default_ScalingList_8x8_intra, 3);
++#ifdef DE265_INTERNALS
++  // OVT patch 0006: the inter 32x32 luma list is matrixId 3, where read_scaling_list() puts it.
++  fill_scaling_factor(&sclist->ScalingFactor_Size3[3][0][0],
++                      default_ScalingList_8x8_inter, 3);
++#else
+   fill_scaling_factor(&sclist->ScalingFactor_Size3[1][0][0],
+                       default_ScalingList_8x8_inter, 3);
++#endif
+ }
+ 
+ 
+diff --git a/libde265/transform.cc b/libde265/transform.cc
+index 5e7801f..2299d05 100644
+--- a/libde265/transform.cc
++++ b/libde265/transform.cc
+@@ -21,6 +21,10 @@
+  * plane snapshots): hands the prediction and the dequantised
+  * coefficients of each transform block to the snapshot hooks when
+  * DE265_INTERNALS is defined.
++ *
++ * Modified 2026-12-25 by The Open Video Tools contributors (OVT patch 0006,
++ * inter 32x32 scaling list): dequantises inter 32x32 luma blocks with the
++ * list at matrixId 3, only when DE265_INTERNALS is defined.
+  */
+ 
+ #include "transform.h"
+@@ -527,10 +531,18 @@ void scale_coefficients_internal(thread_context* tctx,
+         matrixID=0;
+       }
+ 
++#ifdef DE265_INTERNALS
++      // OVT patch 0006: read_scaling_list() keeps the inter 32x32 luma list at matrixId 3
++      // (H.265 7.3.4 steps matrixId by 3 for sizeId 3) and fills matrixId 1 with the
++      // upsampled 8x8 intra Cb list, so the inter 32x32 luma list is matrixId 3, as for
++      // the smaller sizes.
++      if (!intra) { matrixID += 3; }
++#else
+       if (!intra) {
+         if (nT<32) { matrixID += 3; }
+         else { matrixID++; }
+       }
++#endif
+ 
+       switch (nT) {
+       case  4: sclist = &pps.scaling_list.ScalingFactor_Size0[matrixID][0][0]; break;
+-- 
+2.43.0
+

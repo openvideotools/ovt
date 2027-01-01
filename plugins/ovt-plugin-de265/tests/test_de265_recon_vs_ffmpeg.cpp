@@ -12,7 +12,7 @@
 // thread, no cropping so that the picture is the decoded picture of H.265 D.3.19, which the plugin's planes are too).
 // Each picture is compared as one MD5 per plane, so a failure names the picture and the plane.
 //
-// SLIST_A_Sony_5 is left out: libde265 1.0.15 mis-decodes it (#254, the same exclusion as the SEI test).
+// SLIST_A_Sony_5 has its own test case: only the bundled libde265 with patch 0006 decodes it right (#254, #1600).
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
@@ -317,8 +317,8 @@ void compare_with_ffmpeg(std::string_view id) {
 }
 
 // The `jctvc` Main / Main 10 fast subset: every stream with an HM grid golden (tests/golden/h265/<id>.hm-grid.json.gz),
-// the list test_de265_map.cpp compares, less SLIST_A_Sony_5 (#254) and MVCLIP_A_qualcomm_3 (nightly). The ten from
-// AMP_D to TSKIP_A got their grid goldens in #1916 (#1997).
+// the list test_de265_map.cpp compares, less SLIST_A_Sony_5 (own test case below, #1600) and MVCLIP_A_qualcomm_3
+// (nightly). The ten from AMP_D to TSKIP_A got their grid goldens in #1916 (#1997).
 constexpr std::array<std::string_view, 41> kStreams = {
     "jctvc_AMP_A_Samsung_7",
     "jctvc_AMP_D_Hisilicon_3",
@@ -419,6 +419,17 @@ TEST_CASE("de265 plugin: the jctvc fast subset parts together are kStreams, in o
     all.insert(all.end(), ids.begin(), ids.end());
   }
   CHECK(all == std::vector<std::string_view>(kStreams.begin(), kStreams.end()));
+}
+
+// #1600: libde265 dequantised inter 32x32 luma blocks with the wrong scaling list; patch 0006 fixes it, so a system
+// libde265 (no DE265_INTERNALS, no patches) still fails on this stream.
+TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on SLIST_A_Sony_5 (#1600)",
+          "[fast][third_party][needs-corpus][golden]") {
+#ifndef OVT_DE265_INTERNALS
+  SKIP("patch 0006 is compiled only into the bundled libde265 (DE265_INTERNALS)");
+#else
+  compare_with_ffmpeg("jctvc_SLIST_A_Sony_5");
+#endif
 }
 
 TEST_CASE("de265 plugin: de265_recon_vs_ffmpeg on MVCLIP_A_qualcomm_3",

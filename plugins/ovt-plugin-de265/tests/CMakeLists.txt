@@ -30,8 +30,9 @@ ovt_catch_discover_tests(ovt_plugin_de265_probe_tests)
 add_executable(ovt_plugin_de265_smoke_tests test_de265_plugin_smoke.cpp)
 target_link_libraries(ovt_plugin_de265_smoke_tests PRIVATE ovt_core_objects tp::ffmpeg_core ovt_schemas
                                                            ovt_test_support ovt::flags ${Catch2_TARGET})
-target_compile_definitions(ovt_plugin_de265_smoke_tests
-                           PRIVATE "OVT_DE265_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_de265>\"")
+target_compile_definitions(
+  ovt_plugin_de265_smoke_tests PRIVATE "OVT_DE265_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_de265>\""
+                                       "OVT_DE265_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\"")
 if(NOT OVT_SYSTEM_DE265)
   target_compile_definitions(ovt_plugin_de265_smoke_tests PRIVATE OVT_DE265_INTERNALS=1)
 endif()
@@ -48,6 +49,9 @@ target_link_libraries(ovt_plugin_de265_recon_tests PRIVATE ovt_core_objects tp::
                                                            ovt_test_support ovt::flags ${Catch2_TARGET})
 target_compile_definitions(ovt_plugin_de265_recon_tests
                            PRIVATE "OVT_DE265_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_de265>\"")
+if(NOT OVT_SYSTEM_DE265)
+  target_compile_definitions(ovt_plugin_de265_recon_tests PRIVATE OVT_DE265_INTERNALS=1)
+endif()
 add_dependencies(ovt_plugin_de265_recon_tests ovt_plugin_de265)
 ovt_set_license(ovt_plugin_de265_recon_tests "LGPL-3.0-or-later")
 ovt_catch_discover_tests(ovt_plugin_de265_recon_tests)

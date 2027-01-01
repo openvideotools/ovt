@@ -876,10 +876,10 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
 }
 
 // The `jctvc` Main / Main 10 fast streams that have an HM grid golden (WI-2.582 AT1): every one of them but
-// MVCLIP_A_qualcomm_3 (nightly, below) and SLIST_A_Sony_5, which libde265 1.0.15 mis-decodes (#254). The RExt ones
+// MVCLIP_A_qualcomm_3 (nightly, below); SLIST_A_Sony_5 needs libde265 patch 0006 (#254, #1600). The RExt ones
 // (Bitdepth_A, GENERAL_444_8bit, Main_422_10_A) are not Main / Main 10. The eleven from AMP_A to TSKIP_A got their
 // grid goldens in #1916 (#1920); AT1 also uses AMP_A's hm-cutree golden.
-constexpr std::array<std::string_view, 41> kGoldenStreams = {
+constexpr std::array<std::string_view, 42> kGoldenStreams = {
     "jctvc_AMP_A_Samsung_7",
     "jctvc_AMP_D_Hisilicon_3",
     "jctvc_CAINIT_A_SHARP_4",
@@ -912,6 +912,7 @@ constexpr std::array<std::string_view, 41> kGoldenStreams = {
     "jctvc_RPS_F_docomo_2",
     "jctvc_SAO_A_MediaTek_4",
     "jctvc_SDH_A_Orange_4",
+    "jctvc_SLIST_A_Sony_5",
     "jctvc_STRUCT_B_Samsung_7",
     "jctvc_TILES_B_Cisco_1",
     "jctvc_TSCL_A_VIDYO_5",

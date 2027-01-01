@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2026-12-25
+Subject: [PATCH] SAO: look up the slice of a chroma CTB at its luma position
+
+apply_sao_internal() takes the slice of the current CTB with
+img->get_SliceHeader(xC, yC), where (xC, yC) is the CTB origin in samples of
+component cIdx. get_SliceHeader() expects luma samples, so for 4:2:0 chroma it
+returns the slice of the CTB at half the position (the CTB up and to the left).
+ctbSliceAddrRS is then wrong for every chroma CTB whose half-position CTB lies
+in another slice, and the H.265 8.7.3 test "the sample at location (xSik, ySjk)
+is in a different slice than the current sample" (with
+slice_loop_filter_across_slices_enabled_flag of the later slice) compares the
+neighbour against the wrong slice: edge-offset SAO is skipped for chroma samples
+whose neighbours are all in the current slice. Luma (shift 0) is unaffected, as
+are single-slice pictures.
+
+Seen as a decoded picture hash SEI mismatch in chroma only, on x265 streams
+with several slices per picture and slice_loop_filter_across_slices_enabled_flag
+= 0 (OVT issue #1510); FFmpeg matches the SEI. The neighbour lookups in the
+same function already shift by chromashiftW/H.
+
+Like patches 0001 to 0004, the change is compiled only when DE265_INTERNALS is
+defined, so the OFF library stays identical to upstream.
+
+Upstream-Status: Pending [report to strukturag/libde265 awaits the owner's OK]
+Issue: #1510
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: LGPL-3.0-or-later
+Rationale: a decoder bug inside the SAO filter; no public API can correct reconstructed
+  samples (chapter 07 section 7.6.2).
+---
+ libde265/sao.cc | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/libde265/sao.cc b/libde265/sao.cc
+index fce7496c..80d57a9a 100644
+--- a/libde265/sao.cc
++++ b/libde265/sao.cc
+@@ -16,6 +16,10 @@
+  *
+  * You should have received a copy of the GNU Lesser General Public License
+  * along with libde265.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * Modified 2026-12-25 by The Open Video Tools contributors (OVT patch 0005,
++ * SAO slice of chroma CTBs): looks up the slice of a chroma CTB at its luma
++ * position, only when DE265_INTERNALS is defined.
+  */
+ 
+ #include "sao.h"
+@@ -53,11 +57,18 @@ void apply_sao_internal(de265_image* img, int xCtb,int yCtb,
+   const int width  = img->get_width(cIdx);
+   const int height = img->get_height(cIdx);
+ 
++#ifndef DE265_INTERNALS
+   const int ctbSliceAddrRS = img->get_SliceHeader(xC,yC)->SliceAddrRS;
++#endif
+ 
+   const int picWidthInCtbs = sps->PicWidthInCtbsY;
+   const int chromashiftW = sps->get_chroma_shift_W(cIdx);
+   const int chromashiftH = sps->get_chroma_shift_H(cIdx);
++#ifdef DE265_INTERNALS
++  // OVT patch 0005: (xC,yC) is in samples of component cIdx, get_SliceHeader() takes luma
++  // samples. Without the shift a chroma CTB takes the slice of the CTB at half its position.
++  const int ctbSliceAddrRS = img->get_SliceHeader(xC<<chromashiftW, yC<<chromashiftH)->SliceAddrRS;
++#endif
+   const int ctbshiftW = sps->Log2CtbSizeY - chromashiftW;
+   const int ctbshiftH = sps->Log2CtbSizeY - chromashiftH;
+ 
+-- 
+2.43.0
+
