@@ -58,7 +58,13 @@ const ovt_AnalysisCaps kCaps = {
     1,  // bit_exact: conformance-exact for Main / Main 10
     1,  // supports_threads: libde265 worker threads
     "de265",
-    "0.1.2+libde265." LIBDE265_VERSION,  // 0.1.1: canonical ext (#1809); 0.1.2: no TU when rqt_root_cbf 0 (#1599)
+// 0.1.1: canonical ext (#1809); 0.1.2: no TU when rqt_root_cbf 0 (#1599). With the bundled libde265 the patch
+// series id (CMakeLists.txt) follows, so analyses cached under another series are not reused (#1600).
+#ifdef OVT_DE265_INTERNALS
+    "0.1.2+libde265." LIBDE265_VERSION ".ovt." OVT_DE265_PATCH_ID,
+#else
+    "0.1.2+libde265." LIBDE265_VERSION,
+#endif
     "LGPL-3.0-or-later",
     "HEVC Main / Main 10 / Main Still Picture via libde265 " LIBDE265_VERSION
     " (OVT patches 0001 to 0003); RExt, SCC and multi-layer streams: use ovt-plugin-hm",

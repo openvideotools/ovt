@@ -393,6 +393,10 @@ function(_ovt_ffmpeg_flavour flavour)
     set_target_properties(${t} PROPERTIES IMPORTED_LOCATION "${location}" INTERFACE_INCLUDE_DIRECTORIES
                                                                           "${prefix}/include")
     add_dependencies(${t} tp_ffmpeg_${flavour})
+    # Relink consumers when FFmpeg is rebuilt (#1599): the install step writes the libraries, not the build step that
+    # owns BUILD_BYPRODUCTS; see ovt_tp_import_static in cmake/OvtThirdPartyCommon.cmake.
+    externalproject_get_property(tp_ffmpeg_${flavour} STAMP_DIR)
+    set_property(TARGET ${t} PROPERTY INTERFACE_LINK_DEPENDS "${STAMP_DIR}/tp_ffmpeg_${flavour}-install")
     ovt_set_dependency_license(
       ${t}
       SOURCE

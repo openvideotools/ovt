@@ -25,6 +25,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -342,10 +343,22 @@ void check_stream(const StreamResult& r) {
   int mismatches = 0;
   for (const auto& [idx, want] : r.expected) {
     const auto it = r.actual.find(idx);
-    if (it == r.actual.end() || want.hash_type < 0 || want.hash_type > 2 ||
-        it->second[static_cast<size_t>(want.hash_type)].planes != want.planes) {
+    if (it == r.actual.end() || want.hash_type < 0 || want.hash_type > 2) {
       ++mismatches;
-      UNSCOPED_INFO("hash mismatch at decode index " << idx);
+      UNSCOPED_INFO("no picture or hash type at decode index " << idx);
+      continue;
+    }
+    const auto& got = it->second[static_cast<size_t>(want.hash_type)].planes;
+    if (got != want.planes) {
+      ++mismatches;
+      std::string planes;
+      for (size_t c = 0; c < want.planes.size(); ++c) {
+        if (c >= got.size() || got[c] != want.planes[c]) {
+          planes += planes.empty() ? "" : ", ";
+          planes += std::array<const char*, 3>{"Y", "Cb", "Cr"}.at(std::min<size_t>(c, 2));
+        }
+      }
+      UNSCOPED_INFO("hash mismatch at decode index " << idx << " in plane(s) " << planes);
     }
   }
   CHECK(mismatches == 0);
@@ -367,7 +380,10 @@ TEST_CASE("de265 plugin: caps and ABI table", "[fast][third_party]") {
 #ifdef OVT_DE265_INTERNALS
   // WI-2.164 / WI-2.165: every grid vector, bits_x8 from patch 0002.
   CHECK(caps->grid_fields == 0xFFFFU);
+  // #1600: the version (part of the analysis cache key) names the patch series, so a patch change redoes analyses.
+  CHECK(std::regex_match(caps->version, std::regex(R"(\d+\.\d+\.\d+\+libde265\.\d+\.\d+\.\d+\.ovt\.[0-9a-f]{8})")));
 #else
+  CHECK(std::regex_match(caps->version, std::regex(R"(\d+\.\d+\.\d+\+libde265\.\d+\.\d+\.\d+)")));
   CHECK(caps->grid_fields == 0U);  // a system libde265 has no block metadata
 #endif
   CHECK(caps->bit_exact == 1);
@@ -472,8 +488,8 @@ TEST_CASE("de265 plugin: garbage units never crash the plugin", "[fast][third_pa
 // (no pic_output_flag = 0, no skipped RASL or no_output_of_prior_pics), covering PCM, merge, temporal layers, MV
 // clipping, SAO, RPS, HRD, CABAC init types, entry points, multiple PPS, transform skip, dependent slices, WPP and
 // 10-bit. RPS_A, RPS_F, POC_A, AMP_A, AMP_D, CONFWIN_A, MAXBINS_A, STRUCT_B and TILES_B carry no SEI at all, so they
-// cannot serve here (issue #255). SLIST_A_Sony_5 is left out: libde265 1.0.15 mis-decodes it (#254). Every id must
-// have a fetchable manifest entry (sha256, size, extract member).
+// cannot serve here (issue #255). SLIST_A_Sony_5 has its own test below, because only patch 0006 decodes it right
+// (#254, #1600). Every id must have a fetchable manifest entry (sha256, size, extract member).
 constexpr std::array<std::string_view, 20> kAt1Streams = {
     "jctvc_ipcm_A_NEC_3",          "jctvc_PMERGE_A_TI_3",
     "jctvc_MERGE_B_TI_3",          "jctvc_VPSID_A_VIDYO_2",
@@ -503,6 +519,46 @@ TEST_CASE("de265 plugin: de265_md5_vs_sei on 20 HEVC_v1 streams", "[fast][third_
   const std::optional<std::filesystem::path> path = ovt::test::corpus_path(id);
   REQUIRE(path.has_value());
   check_stream(run_stream(read_file(*path), 2));
+}
+
+// #1510 (patch 0005): the SAO of a chroma CTB tests its neighbours against the CTB's own slice (H.265 8.7.3), which
+// libde265 looked up at the chroma position, so it took the slice of the CTB at half the position. The fixture is an
+// x265 stream (data/make_sao_fixture.sh: testsrc2 256x128, 2 pictures, 2 slices, WPP, CTU 32, MD5 SEI, loop filter
+// not across slices); without the patch both pictures fail in Cb and Cr, and Y matches. Builds against a system
+// libde265 (no DE265_INTERNALS) lack the patch.
+TEST_CASE("de265 plugin: chroma SAO next to a slice boundary matches the SEI (#1510)", "[fast][third_party]") {
+#ifndef OVT_DE265_INTERNALS
+  SKIP("patch 0005 is compiled only into the bundled libde265 (DE265_INTERNALS)");
+#else
+  const StreamResult r = run_stream(read_file(OVT_DE265_TEST_DATA_DIR "/sao_chroma_slices.hevc"), 0);
+  REQUIRE(r.pictures == 2);
+  check_stream(r);
+#endif
+}
+
+// #1600 (patch 0006): libde265 dequantised inter 32x32 luma blocks with the 8x8 intra Cb scaling list, which its
+// parser leaves at the index the dequantiser read; the inter 32x32 luma list is matrixId 3 (H.265 7.4.5). The fixture
+// is an x265 stream (data/make_scaling_list_fixture.sh: testsrc2 256x128, I P P, CTU 64, MD5 SEI, explicit SPS
+// scaling lists whose inter 32x32 luma list differs from the 8x8 intra Cb list); without the patch the P pictures
+// fail in Y. Builds against a system libde265 (no DE265_INTERNALS) lack the patch.
+TEST_CASE("de265 plugin: inter 32x32 blocks use the inter 32x32 scaling list (#1600)", "[fast][third_party]") {
+#ifndef OVT_DE265_INTERNALS
+  SKIP("patch 0006 is compiled only into the bundled libde265 (DE265_INTERNALS)");
+#else
+  const StreamResult r = run_stream(read_file(OVT_DE265_TEST_DATA_DIR "/scaling_list_inter32.hevc"), 0);
+  REQUIRE(r.pictures == 3);
+  check_stream(r);
+#endif
+}
+
+// #1600 on the conformance stream that found it: upstream libde265 fails its MD5 SEI on the inter pictures.
+TEST_CASE("de265 plugin: SLIST_A_Sony_5 matches its MD5 SEI (#1600)", "[fast][third_party][needs-corpus]") {
+#ifndef OVT_DE265_INTERNALS
+  SKIP("patch 0006 is compiled only into the bundled libde265 (DE265_INTERNALS)");
+#else
+  const std::filesystem::path path = ovt::test::corpus_or_skip("jctvc_SLIST_A_Sony_5");
+  check_stream(run_stream(read_file(path), 2));
+#endif
 }
 
 TEST_CASE("de265 plugin: decoding pauses at the outstanding-frame limit and resumes on pull",
