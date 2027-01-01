@@ -1053,8 +1053,31 @@ TEST_CASE("ts hdr probe: av1_obus_from_ts undoes emulation prevention and adds a
                0x00, 0x00, 0x01, static_cast<uint8_t>(15U << 3U), 0xCC};
   CHECK(ts::av1_obus_from_ts(raw) ==
         Bytes{static_cast<uint8_t>((15U << 3U) | 2U), 2, 0xAA, 0xBB, static_cast<uint8_t>((15U << 3U) | 2U), 1, 0xCC});
+  // A sized OBU keeps exactly header + leb128 + obu_size bytes: trailing zeros before the next start code are dropped,
+  // and a size that runs past the unit keeps what is there.
+  const Bytes sized = {0x00, 0x00, 0x01, 0x12, 0x00, 0x00, 0x00, 0x00, 0x01, static_cast<uint8_t>((15U << 3U) | 2U),
+                       9,    0xAA};
+  CHECK(ts::av1_obus_from_ts(sized) == Bytes{0x12, 0x00, static_cast<uint8_t>((15U << 3U) | 2U), 9, 0xAA});
   CHECK(ts::av1_obus_from_ts(Bytes{0x01, 0x02}).empty());  // no start code, nothing
   CHECK(ts::av1_obus_from_ts({}).empty());
+}
+
+TEST_CASE("ts hdr probe: a trailing zero after a sized temporal delimiter does not hide the sequence header",
+          "[container][mpegts][hdr][fast]") {
+  const Bytes av01 = {0x05, 0x04, 'A', 'V', '0', '1'};
+  Bytes file = psi_packets_es(kVideoPid, {{kVideoPid, 0x06, av01}});
+  Bytes payload = av1_ts_unit({0x12, 0x00});
+  payload.push_back(0x00);  // trailing_zero_8bits before the next start code
+  const Bytes seq = av1_ts_unit(av1_sequence_obu(9, 16, 9));
+  payload.insert(payload.end(), seq.begin(), seq.end());
+  uint8_t vcc = 0;
+  packetize(file, kVideoPid, vcc, pes(payload, 9000, 9000, true), pcr_af(0, 0x40));
+  const auto h = ts_hdr(file, kVideoPid);
+  REQUIRE(h);
+  ovt_ColorDescription c{};
+  REQUIRE(h->color.size() == sizeof c);
+  std::memcpy(&c, h->color.data(), sizeof c);
+  CHECK(c.transfer == 16);
 }
 
 TEST_CASE("ts hdr probe: private PES data without the AV01 descriptor is not probed",

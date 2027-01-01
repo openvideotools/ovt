@@ -132,7 +132,21 @@ void append_section5(std::vector<uint8_t>& unit, std::vector<uint8_t>& out) {
     return;
   }
   if ((unit[0] & 0x02U) != 0) {
-    out.insert(out.end(), unit.begin(), unit.end());
+    // Exactly header + leb128 + obu_size bytes: a trailing zero must not read as a sizeless OBU to the splitter. A size
+    // that runs past the unit (or a leb128 that does) keeps what is there.
+    uint64_t size = 0;
+    size_t at = header;
+    bool complete = false;
+    for (unsigned shift = 0; at < unit.size() && shift < 56; shift += 7) {
+      const uint8_t b = unit[at++];
+      size |= static_cast<uint64_t>(b & 0x7FU) << shift;
+      if ((b & 0x80U) == 0) {
+        complete = true;
+        break;
+      }
+    }
+    const size_t total = complete ? std::min<uint64_t>(unit.size(), at + size) : unit.size();
+    out.insert(out.end(), unit.begin(), unit.begin() + static_cast<std::ptrdiff_t>(total));
     return;
   }
   while (unit.size() > header && unit.back() == 0) {
