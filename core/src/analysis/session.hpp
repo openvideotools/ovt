@@ -220,9 +220,11 @@ class Session {
   void repair_refs(int t, std::vector<uint8_t>& fb) const;
   void repair_partitions(int t, uint32_t stage_mask, uint32_t stored_mask, std::vector<uint8_t>& fb);
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
+  // A1 on a cache hit: the record verifies (checked once here), matches the index's frame (#1539) and has its planes.
+  [[nodiscard]] bool usable_hit(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
-  // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.
-  [[nodiscard]] bool restore_planes(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
+  // cache into it. false (treat the hit as a miss) when one cannot be had. `fa` has been verified by the caller.
+  [[nodiscard]] bool restore_planes(uint32_t t, const ovt::fb::FrameAnalysis& fa, uint32_t stage_mask) const;
   // One plane of restore_planes(): true when it is resident or was copied from the cache into the store.
   [[nodiscard]] bool restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const;
   // §7.5.3 A1 on a cache hit (#1792, #1794): `fb` loses the PlaneRefs of stages `stage_mask` did not ask

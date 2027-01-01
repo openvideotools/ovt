@@ -273,6 +273,8 @@ def index_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "bytes": u64,
             "avg_frame_bytes": ref(FLOAT),
             "bitrate_bps": ref(FLOAT),
+            # #1539: only present (true) when the stream has no timing and the rate is the assumed 25 fps.
+            "frame_rate_assumed": {"type": "boolean", "const": True},
             "temporal_layers": count,
             "max_temporal_id": count,
             "fields": {"type": "boolean"},

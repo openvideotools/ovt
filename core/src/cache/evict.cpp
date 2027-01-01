@@ -74,6 +74,7 @@ void forget_index(Meta& m) {
   if (m.index_complete.has_value()) {
     m.index_complete = false;
   }
+  m.index_revision.reset();
 }
 
 // Deletes @p path (file or tree); the bytes it held.

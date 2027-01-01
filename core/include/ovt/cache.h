@@ -113,7 +113,8 @@ OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* str
  * The stored StreamIndex, as put (no size prefix). *@p out is owned by the caller and released with
  * ovt_buffer_free() (§12.3.1 rule 3a).
  *
- * @return OVT_OK; OVT_E_INVALID_ARG for a NULL handle or @p out; OVT_E_IO when the entry has no index;
+ * @return OVT_OK; OVT_E_INVALID_ARG for a NULL handle or @p out; OVT_E_IO when the entry has no index, or
+ *         one written by an older index builder (meta.json `index_revision` below the running one, §6.7.3 I4b);
  *         OVT_E_CORRUPT when `index.fb` does not verify. *@p out is zeroed on failure.
  */
 OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out) OVT_NOEXCEPT;
