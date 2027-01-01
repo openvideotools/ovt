@@ -605,12 +605,15 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
   // first picture ahead of the options (an extra decode, only when a cambi request has no `eotf`).
   DisplayModelConfig defaults_model = cfg.display_model;
   if (defaults_model.preset == "auto" && !pairs_.empty() && wants_cambi_eotf_default(spec_.metrics)) {
-    const auto sources = open_chunk_sources(cancel);
-    if (sources) {
-      FrameSource& ref = sources.value().first != nullptr ? *sources.value().first : *sources.value().second;
+    // Only the reference stream is opened (the distorted one when the job has no reference, as the pipeline reads it).
+    const bool has_ref = spec_.ref_path.has_value();
+    const auto source =
+        has_ref ? open_frame_source(*spec_.ref_path, spec_.ref_track, spec_.ref_raw_format.value_or(""), cancel)
+                : open_frame_source(spec_.dist_path, spec_.dist_track, spec_.dist_raw_format.value_or(""), cancel);
+    if (source) {
       const auto& first = pairs_.front();
-      if (const auto transfer = first_reference_transfer(
-              ref, sources.value().first != nullptr ? first.first : first.second, cfg.assume_unknown)) {
+      if (const auto transfer =
+              first_reference_transfer(*source.value(), has_ref ? first.first : first.second, cfg.assume_unknown)) {
         defaults_model = display_model_for_defaults(defaults_model, *transfer);
       }
     }

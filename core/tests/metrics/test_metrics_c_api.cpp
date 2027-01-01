@@ -767,4 +767,31 @@ TEST_CASE("cambi eotf defaults under the auto display preset from the reference 
   CHECK(sdr.warnings == 0);
   CHECK(explicit_bt.engine_options == R"({"eotf":"bt1886"})");  // AT3: explicit wins, no warning
   CHECK(explicit_bt.warnings == 0);
+
+  // A preset that gives no default (`custom`) on a PQ reference: no `eotf` is added and VQ-HDR-0005 still reports.
+  nlohmann::json spec = {
+      {"distorted", clip.path()},
+      {"dist_raw_format", "352x288:yuv420p:25"},
+      {"metrics", {{{"id", "cambi"}, {"options", nlohmann::json::object()}}}},
+      {"normalize",
+       {{"colour", {{"assume_unknown_as", {{"transfer", 16}}}}}, {"display_model", {{"preset", "custom"}}}}}};
+  ovt_MetricsJob* job = nullptr;
+  REQUIRE(ovt_metrics_job_create(spec.dump().c_str(), nullptr, nullptr, &job) == OVT_OK);
+  REQUIRE(ovt_metrics_job_run(job, nullptr) == OVT_OK);
+  ovt_Buffer report{};
+  REQUIRE(ovt_metrics_job_results(job, &report) == OVT_OK);
+  const auto* r = ovt::fb::GetSizePrefixedMetricsReport(report.data)->results()->Get(0);
+  CHECK(r->normalization_config()->engine_options_json()->str() == "{}");
+  size_t warnings = 0;
+  if (r->diagnostics() != nullptr) {
+    for (const auto* d : *r->diagnostics()) {
+      if (d->code() != nullptr && d->code()->str() == "VQ-HDR-0005" &&
+          d->message()->str().find("smpte2084") != std::string::npos) {
+        ++warnings;
+      }
+    }
+  }
+  CHECK(warnings == 1);
+  ovt_buffer_free(&report);
+  ovt_metrics_job_release(job);
 }
