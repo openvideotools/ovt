@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDuperiods). Not a copy of any
+     third-party manife=t. -->
+<MPD xmlns="urn:mpe▄▄▄▄▄▄▄▄▄▄▄ile:isoff-live:2010Р">
+  <BaseURL>https/.://exampleashя▐■∙/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PTсссссссссссссссссссссссссmime╛├▐ёсссссссссссссссссссссссссссссссссссссссссссссссссссссссссссссссссссс40Q">
+    <AdaptationSet identType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="15">
+    ationSet id="1" o" mimeType="vation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDuX-FileCopyrightText: 20en Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeŒŒŒŒŒŒŒŒsoff-live:2011">
+  <BaseURL>https/.://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="15">
+    ationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc2.64001e">
+        <SegmentTemplate media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

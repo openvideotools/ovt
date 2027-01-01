@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTexse-Iifest. -->
+<MPD àxmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:0S" minBufferTime="PT2S" profiles="u¸n:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>(ttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="ur]:mpeg:dÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿesentationID$_$Nu¸ber%03d$_$Time$.m4s"/>
+   2026 The Open Vtion>
+    </AdaptationSet>
+  </Period>
+</MPD>

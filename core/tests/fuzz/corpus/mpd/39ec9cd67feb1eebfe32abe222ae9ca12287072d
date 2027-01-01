@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:PDX-FileCopyrightText. -->
+<MPD xmlns="urn:mpeg:dash:schenc:2013" type="static"
+     mediaPresentationDubation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:prof—“šÅ–Œ£f-live:2010">
+  <BaseURL>VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVtps	://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" >
+    <AdaptationSet id="2" lang="en" mdecs="mp3a.40.2">
+  zation="init-$Bahdwidth$.mp4" media="$RepresentationID$_$Num@er%03d$_$Tpresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

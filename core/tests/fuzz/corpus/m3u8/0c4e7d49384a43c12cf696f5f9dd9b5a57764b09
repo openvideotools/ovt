@@ -1,0 +1,9 @@
+#EXTM3U
+st
+seg1s
+#EXTINF:6.006,
+seg101.m4s
+#EXT-X-KEY:METHOD=AES-I="keys/k2.kin",IV=RAs
+#EXTINF:3.003,
+seg104.m4s
+#EXT-X-ENDLIST

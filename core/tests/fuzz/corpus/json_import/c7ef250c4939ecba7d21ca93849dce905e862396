@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+        8,
+      11,
+      11
+    ],
+    "partition_id": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+ qp     0,
+      0
+    ],
+    "pred": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+ 0,
+      "bits_x8": 1048
+    },
+    {
+      "id": 1,
+      "parent": 0,
+      "children": [
+        2,
+        5,
+     ÿÿÿÿÿÿÿ      11
+      ],
+      "kind": "CTU",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "level": 1,
+  _x": [
+A         2,
+          255,
+          255
+        ],
+        "last_sig_coeff_y": [
+          1,
+          255,
+          255
+        ],
+        "num_nonzero": [
+          5,
+          0,
+          0
+        ],
+        "coeff_abs_sum": [
+          37,
+          0,
+          0
+        ],
+        "sign_data_hiding_used": [
+          1,
+          0,
+          0
+        ],
+        "dst_used": 0,
+        "scaling_list_used": 0,
+        "bitypet

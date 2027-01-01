@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -rioest. -->
+<MPD xmlns="umpeg:dash:profile:csoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" centÜÜÜÜÜÜÜÜÜÜÜnotType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp3protection:2011" value="cenc"
+                         cenc:default_KID="ÿB@0102030405060[08-0900b0ac0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecight="480" codecs="avc1.64001e">
+ 00Ú" startNumber="6" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepråsentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

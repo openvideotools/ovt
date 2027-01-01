@@ -1,0 +1,8 @@
+#EXTM3U
+#EXT-X-I0"
+v5/prog_index.m3u8
+#EXT-X-STREAM-INF:BAN.mp4
+?EXTINF:10.0pres:10.0,
+-BYTERANed.
+
+#EXT-Xc-MEDIA:TYPEu8

@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "chroma_format": 1,
+    "bit_depth_luma": 8,
+    "bit_depth_chroma": 8,
+    "qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocated_from_l0_flag": 255,
+      "collocated_ref_idx": 255,
+      "NoRaslOutputFlag": 1,
+      "pic_output_flag": 1,
+      "dpb_fullness_after": 1,
+      "sps_max_dec_pic_buffering_minus1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count":false,
+      "merge_or_direct": false,
+      "qp": 0,
+      "bits_x8": 1048
+    },
+    {
+      "id": 1,
+      "parent": 0,
+      "children": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "kind": "CTU",
+  cu_chroma_qp_offset_idx    "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "level": 1,
+      "partition2_type": 255,
+      "pred": "None",
+      "skip": false,
+      "merge_or_direct": false,
+{"schema_ver      "qp": 32,
+      "bits_x8": 1048,
+      "ext_type": "HevcCtu",
+      "ext": {
+        "CtbAddrInRs": 0,
+        "CtbAddrInTs": 0,
+        "sion":	 "1", "plugindex": : {}w, "êïuànëë›≈‚[n9254740993"}, "blocks": [{"ext":  "ê]slice_segment_idx": 0,
+        "tile_idx": 65535,
+        "end_of_slice_segment_flag": 1,
+        "sao_merge_left_flag": 255,
+        "sao_merge_up_flag": 255,
+        "bit_count_x8": 1048
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [
+    9    3,
+        4
+      ],
+      "kind": "CU",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": , "filter_params": null8,
+        "h: 8
+      },
+      "level": 2,
+      "part: 0,
+        "CuQpOffsetCr": 0,
+        "quant_group_x": 1,
+        "quant_group_y": 0,
+        "intra_chroma_pred_mode": [
+          4
+        ],
+        "IntraPredModeC": [
+          1
+  1,
+          255,
+          255
+        ],
+        "num_nonze’ro}": [
+          5,
+          0,
+          0
+        ],
+        "coeff_abs_sum": [
+          37,
+          0,
+          0
+        ],
+        "sign_data_hiding_used": [
+          1,
+          0,
+          0
+        ],
+        "dst_used": 0,
+  
+      "scaling_list_used": 0,
+        "bitypet

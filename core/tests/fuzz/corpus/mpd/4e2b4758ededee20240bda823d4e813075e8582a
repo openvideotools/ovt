@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video T‡ls contributors -->
+<!-- SPDX-License-Ide. Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="umpeg:dash2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+ #<Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video>
+<!-- SPDX-License-Identifier: CC0-1.0 -riods). Not a" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+     cenc:default_KID="00d0e0f10"/>
+     presentationID$_$Number%03d$_$Time$.m4s"/>
+      ¼/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

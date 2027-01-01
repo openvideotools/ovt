@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>eo Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with thå °°°stru¿cture (Segm   third-party manifest. -->
+<MPD xmlns="urm:enpg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDubation="PT0M0S" minBufferTime="PT2S">
+  <Period id="p0" stArt="PT0S" duration="PT40S">
+`   <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="tr@ue" frameRate="30">
+*     <ContentProtection schemeIdUri="ur]:mpeg:dash:mp4protection:2011" value="cenc"
+                ion="'Represen028"/>audio/mp4" codecs="mp4a.40.2">
+      <Representation if="a_en" bandwidth="128000">
+        <SegmentTemplatate timescale="1000" startNumber="0" duration="4000"
+                     edia="$RepresentationID$_$Number%03d$_/../e$.m3s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

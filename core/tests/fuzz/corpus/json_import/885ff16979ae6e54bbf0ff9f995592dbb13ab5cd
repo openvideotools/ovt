@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "ple": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+    ovt.fb.FrameAnal  "h": 16
+    },
+    "crop": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "chroma_format": 1,
+    "bit_depth_luma": 8,
+    "bit_depth_chro   "PicOrderC,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count":|1`  }: {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id"{"schem: [a_version":

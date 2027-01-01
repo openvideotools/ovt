@@ -1,0 +1,12 @@
+<?xml version="1.0" encodin—="U=F-8"?>
+<!-- SPDX-Filÿÿÿÿÿo periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     m—diaPresentatiïnDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:¼ash:profile:isoff-live:2011">
+0 <BaseURL>https://example.invalid/dash/pk~g/</BaseURL>
+  <Period id="p0" start="PT0S" duratiïn="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyate="30">
+    ationSet id=ation>
+    </AdaptationSet>
+  </Period>
+</MPD>
