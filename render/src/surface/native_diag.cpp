@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -122,7 +123,7 @@ std::string errors_word(pl_renderer renderer, const char* name) {
 // different resources behind the same one).
 std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoint>& points, pl_tex twin,
                        pl_renderer renderer, const struct pl_render_params& params, const char* name,
-                       bool signatures = false) {
+                       bool signatures = false, std::vector<std::array<int, 3>>* values = nullptr) {
   std::string out = std::string(name) + "[";
   struct pl_frame t = *draw.target;
   t.num_planes = 1;
@@ -164,9 +165,14 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
       continue;
     }
     const auto byte = [&hex](std::size_t at) {
-      return std::to_string(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
+      return static_cast<int>(std::strtoul(hex.substr(at, 2).c_str(), nullptr, 16));
     };
-    out += byte(0) + "/" + byte(2) + "/" + byte(4);
+    const std::array<int, 3> rgb = {byte(0), byte(2), byte(4)};
+    if (values != nullptr) {
+      values->resize(points.size(), {-1, -1, -1});
+      values->at(i) = rgb;
+    }
+    out += std::to_string(rgb[0]) + "/" + std::to_string(rgb[1]) + "/" + std::to_string(rgb[2]);
   }
   if (signatures) {
     out += " s:";
@@ -179,7 +185,31 @@ std::string twin_words(const NativeDiagDraw& draw, const std::vector<ReadbackPoi
   return out + "]";
 }
 
+// A channel more than this apart between the live renderer's twin and a fresh renderer's draw is a suspect draw:
+// the device test's drawnRight tolerance (REFERENCE_TOLERANCE), well above the ±1 real GPUs show between variants.
+constexpr int kSuspectTolerance = 12;
+
+bool suspect_between(const std::vector<std::array<int, 3>>& a, const std::vector<std::array<int, 3>>& b) {
+  if (a.size() != b.size()) {
+    return true;
+  }
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (std::abs(a[i].at(c) - b[i].at(c)) > kSuspectTolerance) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::atomic<bool> g_force_suspect{false};
+
 }  // namespace
+
+void native_diag_force_suspect_for_test(bool on) {
+  g_force_suspect.store(on, std::memory_order_relaxed);
+}
 
 bool native_diag_switch_on() {
 #if defined(__ANDROID__)
@@ -247,7 +277,8 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   base.info_callback = nullptr;
   base.info_priv = nullptr;
   out += " errors[" + errors_word(draw.renderer, "live") + "]";
-  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin", true);
+  std::vector<std::array<int, 3>> twin_values;
+  out += " " + twin_words(draw, points, twin, draw.renderer, base, "twin", true, &twin_values);
 
   struct pl_render_params v = base;
   v.dither_params = nullptr;
@@ -273,20 +304,27 @@ std::string native_diag_run(const NativeDiagDraw& draw, const std::vector<Readba
   // #1989: a new renderer, drawn twice. "fresh" right and "fresh2" wrong means reuse inside one renderer goes wrong;
   // both right means the live renderer's state from before is what is wrong.
   pl_renderer fresh = pl_renderer_create(draw.gpu->log, draw.gpu);
+  std::vector<std::array<int, 3>> fresh_values;
   if (fresh == nullptr) {
     out += " fresh[none]";
   } else {
-    out += " " + twin_words(draw, points, twin, fresh, base, "fresh", true);
+    out += " " + twin_words(draw, points, twin, fresh, base, "fresh", true, &fresh_values);
     out += " " + twin_words(draw, points, twin, fresh, base, "fresh2", true);
     out += " errors[" + errors_word(fresh, "fresh") + "]";
     pl_renderer_destroy(&fresh);
   }
-  // Last, since it changes the live renderer: its pool textures are recreated in a low-bit format. Right here with
-  // twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs. Later frames'
-  // readbacks show whether recreating the pool cured the renderer.
-  v = base;
-  v.force_low_bit_depth_fbos = true;
-  out += " " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
+  // Only on a suspect draw (the live renderer's twin off a fresh renderer's by more than kSuspectTolerance), and then
+  // "suspect" is in the words, which fails the device test (Reviewer D): lowbit changes the live renderer (its pool
+  // textures recreated in a low-bit format), so a clean renderer is never touched and a cure can't hide a fault.
+  // Right here with twin's signatures unchanged points at the pool; still wrong at the scaler LUTs or the programs.
+  const bool compared = !fresh_values.empty();  // no fresh renderer: nothing to compare with
+  const bool suspect =
+      g_force_suspect.load(std::memory_order_relaxed) || (compared && suspect_between(twin_values, fresh_values));
+  if (suspect) {
+    v = base;
+    v.force_low_bit_depth_fbos = true;
+    out += " suspect " + twin_words(draw, points, twin, draw.renderer, v, "lowbit", true);
+  }
   return out;
 }
 

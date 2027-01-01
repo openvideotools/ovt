@@ -1483,6 +1483,7 @@ class SiblingSurfaceTest {
             SystemClock.sleep(FIRST_FRAME_POLL_MS)
         }
         requireFirstFrameDrawn(main, what)
+        requireNoSuspectDiag(main, what, firstReadback)
         requireSiblingShownFirst(main, what, since)
         if (shown) return
         val drawn = readbackPatches(firstReadback)
@@ -1547,6 +1548,24 @@ class SiblingSurfaceTest {
                     state(main),
             )
         }
+    }
+
+    /**
+     * #1989 (Reviewer D): the diag's twin of the live renderer's draw was far from a fresh renderer's ("suspect"), so it
+     * ran lowbit, which changes the live renderer; later frames drawn right then prove nothing. Fails on the word in any
+     * readback line: frame 1's, the one judged here ([readback]) and the last.
+     */
+    private fun requireNoSuspectDiag(
+        main: MainActivity,
+        what: String,
+        readback: String,
+    ) {
+        val lines =
+            listOf(OvtNativeTest.nativeFirstReadbackForTest().orEmpty(), readback, OvtNativeTest.nativeReadbackForTest().orEmpty())
+        val suspect = lines.firstOrNull { it.contains(" suspect ") } ?: return
+        throw AssertionError(
+            "$what: the #1989 diag saw a suspect draw (the live renderer's twin off a fresh one's): {$suspect} ${state(main)}",
+        )
     }
 
     /**
