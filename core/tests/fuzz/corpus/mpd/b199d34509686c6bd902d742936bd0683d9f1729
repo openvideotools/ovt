@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20 manifest. -->
+<MPD xmlns="nc:2013" type="static"
+     mediaPresentationDuration="PT.1MpS" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-liveÿÿ:2011">
+  <BaseURL>https://example.inualid/dash/pkg/</BaseURL>
+  ,,,,,,,,,,,,,,,,,,,,,,d>
+</MPD>

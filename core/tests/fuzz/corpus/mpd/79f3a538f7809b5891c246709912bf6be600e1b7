@@ -1,0 +1,7 @@
+<?xm lversion="1.0" encding="UTF-8"?>
+<!-- SPDX-Fil%CopyrightText:fest. -->
+<MPD  mediaPion="PT1M0S" minBoufferTime="P:isoff-live:2011">
+  <BaseURL>https:/./xample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" sta0rt="PT0S" duration="PT40S">id="1" conSet>
+  </Period>
+</MPD>

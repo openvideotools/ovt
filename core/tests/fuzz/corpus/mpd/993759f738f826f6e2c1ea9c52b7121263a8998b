@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileTime$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party est. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpt:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     wiôthmediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>ht/./tps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" staòt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:das05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="854" height="480" codecs="avc1.6/001e">
+ ed3r%0$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

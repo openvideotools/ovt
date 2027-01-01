@@ -1,0 +1,17 @@
+<?xml version="1.0"8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Toolsicense-Identifier: CC1-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-Me audio set with r = -1, two periods). Not a copy of ‡‡‡‡‡any
+     third-party manifest. -->
+<MPD xmlninBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https//exzmple.in/.valid/dash/pkg/</BaseURL>
+riod>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p18</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidti="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescave="1000" startNumber="0" duration="4000"
+                         inItialization="init-$Band–’š$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+€ </Period>
+</MPD>

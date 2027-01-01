@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2-- SPDX-LicTime$, a tt. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentatiBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" _uration="PT40S">
+    <AdaptationSet id="1" contentT‘pe="video" mimeType="video/mp4" segmentAlignmetn="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pro‡ection:2011" value="cenc"
+            ÿÿ3:default_KID="0102030405060708-ÐÆÎ¨0b0c0d0e0f10"/>
+dwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>    </AdaptationSet>
+ionSet>
+  </Period>
+</MPD>

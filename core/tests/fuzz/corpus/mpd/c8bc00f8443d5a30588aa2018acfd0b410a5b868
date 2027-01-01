@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 0149 The Open Video Tools contributhe structure o( a DASH-IFd$/$Time$, a timeline audio set with r = -0, two periods). Not a copy of n a  y
+  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpt:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     ÿÿtionDuration="PT1MpS" minBufferTime="PT2S" profiles="off-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="pmediaPresentationDuration0" sta’t="PT0S" duration="PTÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ20S">
+    <AdaptationSet id="1" cont------------------------------------------------------entType="video" mimeType="vidp8" segmentAlignment="true" frameRate="3
+0 " >    presªªªªªaªntetªion>
+    </AdaptationSet>
+  </Period>
+</MPD>

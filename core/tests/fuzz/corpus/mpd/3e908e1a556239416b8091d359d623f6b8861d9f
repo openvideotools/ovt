@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video   third-party manifest. -->
+<MPD xmlns="urn:mpc"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mgeg:dash:mp4protection:2011" value="ceRepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="PT20S">
+ peg:dash:mp4protection:2011".m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="192s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

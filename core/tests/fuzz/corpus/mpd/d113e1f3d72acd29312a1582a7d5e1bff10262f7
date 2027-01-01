@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyr=ghtTrd-party manifest. -->
+<MPD xmlns="sh:profile:isoff-live:2011">
+  <BaseURL>(https://example.invalid/daçï/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" cont----------rameRate="30">
+      pres™™™™™™™entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

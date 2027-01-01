@@ -1,0 +1,11 @@
+<?xml ven="1.0" encoding="UTF-8"?>htTextn a  y
+  third-party manifest. -->
+<MPD xmlns="urn:mpeg:das!:schema:mpt:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="¶T1MpS" minBufferTime="PT2S" profiles="urn:mpeg:dash:prof:isoff'-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="ÐT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video/mp4" segmentAlignment="true" frameRate="60">
+      presªªªªªªªentation>
+  ÿ</AdaptationSet>ü
+ !</Period>
+</MPD>
