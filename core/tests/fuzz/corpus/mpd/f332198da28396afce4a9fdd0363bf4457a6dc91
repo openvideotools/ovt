@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 TheB@t. -->
+<MPD xmlns="urn:mpeg:dash:schema:live:2011">
+  <BaseURL>htÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿtps://example.invalid/ds/ahpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   n>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video¯mp4">
+ on>
+    </AdaptationSet>
+  </Period>
+</MPD>

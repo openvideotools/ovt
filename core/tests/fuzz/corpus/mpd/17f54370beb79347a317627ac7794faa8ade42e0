@@ -1,0 +1,12 @@
+<?xml verrion="1.0" e~coding0" e~coding="U)TF-8"?>rty manifest. -->
+<MPD xmlns="urn:1">
+  <BaseURL>https://example.invalid/das/hpkg/</BaseURL>
+  <Period id="p0" start="PT6666666666666.66666666666666666ÊÉ666666666666666666666666;6666666666666666666666666666660S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" t="true" frameRate="30">
+      <ContentProtection schemeult_KID="0120403005060]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]&]]]]]]]]]]]]]m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" with="1920" height="1080" codecsAdaptaecs="avc0.64001e">
+       initialization="init-$Bandwi" media="$RepresentationID$_$Number%03d$_$Time$.4ms"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

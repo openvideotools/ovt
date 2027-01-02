@@ -1,0 +1,15 @@
+<?xml version="1.0" encoÆing="UTF-8"?>
+<!-- static package (SegmentTemplate with
+     $RepresentationIe$,åž timeline audio set with r = -1, trd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/.kg.</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1/mp4" smgmentAlignment="true" frameRate="30">
+      <ContentProtection sID="0102030405060708-090a0tam4s"/>
+ '    <Representation id="v_1080" bath="128000">
+        <Segmemplate t“’šÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿŒœž“š="0500" snitiŸ“–‹ation="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%06d$_$Timg$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

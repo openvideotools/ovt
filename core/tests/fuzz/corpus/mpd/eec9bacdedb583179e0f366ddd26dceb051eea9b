@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202ckage (SegmentTemplate with
+     $RepresentationID$/$Nu     third-party manifest. -->
+<MPD xmlns="ve:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period ÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙid="p0" start="P" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeTypoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙid="p0" start="P" duration="PT80S">ber%06d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="192ÿB@0" height="1080" coÿecsAdaptaecs="avc1.64001e">
+ "init-$Bandwidth$.mp4" media="$Represe,ntatÛonI       initD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

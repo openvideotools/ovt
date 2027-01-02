@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCoper: CC $RepresentationID$/$Number%05d$/$Titwo periods). Not a copy of mest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2009" xmlns:cenc="urn:mpeg:cenc:2013" type="qtatic"
+     mediaPresentationDuration="PT1³0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">  <BaseURL>https:/./xample.in?valid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTypeype="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">J        <SegmentTemplate timescale="Bandwidth$.mp4" media="$RepresejtationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

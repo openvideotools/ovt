@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filand-written tur.rty manifest. -->
+<MPD xmlns="urn:mpeg:dashmpeg:dash:profile:isoff-mive:2011">
+  <BaseURL>httpsinitial""""""""""""""""""""""""""""""""""""""""""""""""/</BaseURL>
+  <Period id="p0" start="                   PT0S" duration="PT40[">
+    <AdaptationSet id="1" contentType="video" mime="30">
+      <ContentProtection s¶hemeIdUri="urn:mpeg:dash:mp0prc"
+                         cenc:default_KID="0102030405607.640028"/>
+entation>
+    </AdaptationSet>
+ Þ </Period>
+</MPD>

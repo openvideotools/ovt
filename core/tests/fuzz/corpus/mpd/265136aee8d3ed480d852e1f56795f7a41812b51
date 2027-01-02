@@ -1,0 +1,18 @@
+<?xml version="1.0" eniocdng="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2n Vidyle static package (SegmentTemplateID$/ith r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1MT2S" profiles="urn:mpeg:dash:profile:isoff-:2011">
+  <BaseURL>https:/..///</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contenmType="video" mimeType="video/mp4" s–˜’šntAlignment="true" frameRate="30">
+      <Contentprotectzon sc="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresenID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

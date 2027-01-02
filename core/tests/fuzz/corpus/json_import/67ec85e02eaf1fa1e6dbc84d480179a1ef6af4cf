@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+  =    "display_index": 0
+    },
+    "type": "I",	    "shown": true,
+    "showps_max_latency_incrskip_flaease_plusg": 1, "palette_type": "HevcPal1": 0
+    },
+    "ref_stateet

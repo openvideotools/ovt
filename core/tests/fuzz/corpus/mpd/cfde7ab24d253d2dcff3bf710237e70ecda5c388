@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>$/$Number%05d$/$Time$, a timeline audio set with r = -1arty manifest. -->
+<MPD xmlns="ðd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P51M0S" minBuff³³³³³³³³³³³³³³³³³³erTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentT="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+       ion id="a_en" bandwidth=umber%03d$O$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

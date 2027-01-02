@@ -1,0 +1,20 @@
+<?xml versikn="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrig    <SegmentTempl#ate time````````````````````````````````````````````````````````````````````````````````````````````````````````````````````scale="10"/>
+      </Representation>
+    </AdaptationSet>
+  <st. -->
+<MPD xmlns="urn:mpef:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P11">
+  <BaseURL>https://example.invaléd/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dur1tion="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="vide‰/mp4" segmentAlignment="true" frameRate="30">
+>
+      <SegmentTemplate timescale="003875820019684212727" height="1080" cdoecs="avc1.640028"/>
+      codecs="mp4a.40.2">
+à     <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timesczation="a/$R00"
+                        initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

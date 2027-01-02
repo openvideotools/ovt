@@ -1,0 +1,9 @@
+<?xml version="1.0"3TF-8"?>te o se -->
+<MPD xmlns="urn:mpeg:dpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:-/example.invalid/dash/pkg/</BaseURL>
+ ÿÿÿÿÿÿÿÿ <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" concs="mp0.2">
+     >
+    </AdaptationSet>
+  </Period>
+</MPD>

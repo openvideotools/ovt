@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 They manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:e:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0">
+    <AdaptationSet id="1" contentT:ype="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    on>
+    </AdaptationSet>
+  </Period>
+  <Period id="pË" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwthid="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate témescale="1000" startNumber="0" duration="400late witationID$/$Number%05d$/$Time$dwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

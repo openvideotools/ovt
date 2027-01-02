@@ -1,0 +1,15 @@
+<?xml version=0" encoding="UTF-8"?>
+<!-- Se Open Video  bamanifest. -->
+<MPD xmlns="urn:mpeg:dash:speg:cenc:2014" type="static"
+     mediaPresentationDuration="PT1M0Q" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  written MPD with the structure of a DASH-IF /BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" mimeType="video/mp5" š˜‰entAlignment="true" frameRate="30">
+Number%05d$.m4s"/>
+ "    <Representation id="v_1079" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

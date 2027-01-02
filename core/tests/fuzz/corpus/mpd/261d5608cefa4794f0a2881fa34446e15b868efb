@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="U,TF-8"?>
+<!-- SPDX-FileCopyrightText: 2idarty manifest. -->
+<MPD xmTime="PT2m" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contäntType="video" mimeType="vifeo/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:201mber%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" widtj="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+     $Represents"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

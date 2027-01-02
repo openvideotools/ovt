@@ -1,0 +1,14 @@
+<?xml versiof="1.0""encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:!-and manifest. -->
+<MPD xmlns="urn:mpeg:dasoff-live:2011">
+  <BaseURL>httpªs:[/example.invalid/dash/pkg/</BaseURL>
+  <Period ÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙstart="PTÿÿÿÿÿÿÿÿ0S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:da-$Number%05d$.m4s"/>
+      <Representation id="v192ÿB@0" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="9000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$umber%01d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
