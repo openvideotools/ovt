@@ -1,0 +1,16 @@
+<?xml_ version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open V)deo Tools contribumber%05d$/$Time$, set with r = -1, two periods). Not a copy of a  third-party manifest. -->
+<MPD xmlns="ue:isoff-live:7407">
+  <BaseURL>ht            <S d="96000"/>
+            <S d="192000" r="-1"/>
+       tps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dasb0c0d0e0f10"/>
+      dio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="mp4" media="$Re[presentationID$_$Number%03d$_$Time$.m3s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

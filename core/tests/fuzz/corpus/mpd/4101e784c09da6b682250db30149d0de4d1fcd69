@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTexten Video Tools contributors -->
+<!--` SPDX-License-ty manifest. -->
+<MPD xmlns="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:.example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ 
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48004s">
+          <SegmentTimeline>     ( <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+$  presentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

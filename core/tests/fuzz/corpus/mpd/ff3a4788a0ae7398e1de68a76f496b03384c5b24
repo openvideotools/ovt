@@ -1,0 +1,5 @@
+<?xml vrsion="1.0" encodng="UTF-8"?>anifest. -->
+<MPD xmlns="urn:mpeg:1ÿÿÿÿÿÿÿ1">~  <BaseURL>http/dash/pkg/</BaseURL>
+  <Period id="p1" start2="PT0S" duration="PT40S">
+</Period>
+</MPD>

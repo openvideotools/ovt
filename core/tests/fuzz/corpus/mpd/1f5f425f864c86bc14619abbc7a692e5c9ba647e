@@ -1,0 +1,16 @@
+<?xml version=0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTeÿ: 20o periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg12" xferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  written MPD with the structure of a DASH-IF /BaseURL>
+  <Period id="p0" Gtart="PT0S" duration="'PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContPr duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+ "    <Representation id="v_11e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="4777777777777777777777777#777777777777777777777777777777777777000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

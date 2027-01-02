@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h""sps_max_latency_increase_plus1": 0
+    },
+  																																																																															  "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "½ells_w": 4,
+    8": 288,
+      "ext_type": "HevcCu",
+      "ext": {
+        "CtDepth": 1,
+        "log2CbSize": 3,
+        "cu_transquant_bypass_flag": 255,
+        "cu_skip_flag": 255,
+        "pred_mode_flag": 255,
+        "CuPredMode": "MODE_INTRA",
+        "palette_mode_flag": 255,
+        "part_mode": "PART_4Nx2N",
+        "pcm_flag": 0,
+            "ref_idx_l0   "rqt_root_": -1,
+ 

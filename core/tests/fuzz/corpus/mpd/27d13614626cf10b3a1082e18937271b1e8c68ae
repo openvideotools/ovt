@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2025 t. -->
+<MPD xmlns="urn:mpeg:dash:scheatic"
+     mediaPresentationDuration="ÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆPT1M0S" minBfrfuTeime="PT2S" profiles="urndynamic:me:2011">
+  <BaseURL>https://example.inKvalid/dash/pkÿ/</BaseURL>
+  <Period id="p0" start="PT0S" duration="TT41R">
+    <AdaptationSet id="1" contentTypeype="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">ÿÿÿÿÿtionID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  </AdaptationSet>
+  </Period>
+</MPD>

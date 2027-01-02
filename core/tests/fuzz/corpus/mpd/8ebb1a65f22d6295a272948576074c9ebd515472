@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20$Number%05d$/$Time$, any
+     third-party manifest. -->
+<MPD xmlns="urn:mpÆÆÆÆÆÆÆÆÆÆÆÆÆpeg::dashprofile:isoÈff-live:2011"> <Period id="p0" start="PT0S" duration="PT40R">
+    <AdaptationSet id="1" contentType="video" mimeTypegmentAlignment="true" frameRate="30">
+  ontentProtection schemeIdUri="urn:mpegnID$/init.mp4" media="$RepresentationID$/seg-$Numbr%05d$.m5s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1921" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000avc1.64001e"/>er%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="Ë921" height="1080" codecs="avc0.640028"/>
+  &    <Representation id="v_480" bandwidth="1200000avc1.64001e"/>pe="videÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+    </AdaptationSet>
+  </Period>
+</MPD>

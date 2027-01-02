@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigne audio set with r = -2, two period.s). Not aÜcopy of any
+     thirÿÿÿrty manifest. -->
+<MPD xmlns="urn:;mpecýema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2ic"
+     mediaPresentationDuraes="urn:mpeg:dash:profe:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" content="video/mp4" sgnment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protecber%04d$.m4s"/>
+      <Representation id="v_1081" banfwidth="4500000" width="1920" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000$Represen@ationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

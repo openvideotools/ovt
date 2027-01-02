@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPpen Vido e bandwidth="1200000" width   <SegmentTemplate timescale="1000" sta of any
+     third-party manifest. -->
+<MPD xmlns="urn1" xmlns:cenc="urn:Àpeg:cenc:2013" type="static"
+     mediaPresentles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="010p12030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120mber%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="1900" height="1080" codecsAdaptaecs="avc1.64001e">
+        <SegmentTemplate timescale="10ID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

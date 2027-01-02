@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+     . Not a copy of any
+     third-party manifest. -->
+<MPD xationDuration="PTm" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpªs://example.invalid/dash/pkg/</BaseURL>
+  <Period ÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙÙid="p0" start="PTÿÿÿÿÿÿÿÿ0S" duration="PTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT52S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:da-$Number%05d$.m4s"/>
+      <Representation id="v_1080" banfwidth="4500000" width="192ÿB@0" height="1080" codecsAdaptaecs="avc1.64001e">
+        <ContentProteconSegmentTempl/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

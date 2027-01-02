@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: ds). Not a copy ™f any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2012" xmlns:cenc="urn:2011">'
+  <BaseURL>https://example.invalid/dash/.kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40y">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ IdUri="urn:mpeg:d^sh:mp4protection:2011" value="cenc"
+                         cenc:de05060708-Ê90a0b0c0d0e0f10"/>
+tion>
+    </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20t a copy ™f an¤yS">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200/.000" width="854" height="480" codecs="avc1.64001e">
+        !SegmentTemplate timescale="1000" startNumber="0" duration="4000"     initialization/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
